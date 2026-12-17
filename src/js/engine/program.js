@@ -1,0 +1,20 @@
+/* Компиляция шейдеров и сборка программ. program() кэширует адреса uniform-переменных в p.u(name). */
+function compile(type, src, name){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    fail('Ошибка шейдера «' + name + '»:\n' + gl.getShaderInfoLog(s));
+  return s;
+}
+function program(name, vs, fs, varyings){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs, name + ' (vertex)'));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs, name + ' (fragment)'));
+  if (varyings) gl.transformFeedbackVaryings(p, varyings, gl.INTERLEAVED_ATTRIBS);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail('Ошибка линковки «' + name + '»:\n' + gl.getProgramInfoLog(p));
+  p.loc = {};
+  p.u = n => (n in p.loc) ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
+  return p;
+}
