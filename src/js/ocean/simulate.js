@@ -1,6 +1,5 @@
 /* Проходы симуляции за кадр: спектр, FFT, сборка, пороги пены и обрушения, накопление пены. */
 let hs = 0, sigma = 0, jFoam = -10, jSpray = -10, cover = 0, jBreak = -10, foamVis = 0;
-const FOAM_DECAY = 0.45;   /* таяние пены, 1/с */
 const SPRAY_FADE = 2.5;   /* таяние поля брызг, 1/с */
 
 /* FFT идёт проходами радикса 4: N должно быть степенью четвёрки (и совпадать с const int N в fft.frag,
@@ -67,6 +66,8 @@ function simulate(time, dt, P){
   gl.uniform2f(progFFTFirst.u('uLs'), cascades[0].L, cascades[1].L);
   gl.uniform1f(progFFTFirst.u('uDepth'), P.depth);
   gl.uniform1f(progFFTFirst.u('uTime'), time);
+  gl.uniform1f(progFFTFirst.u('uWindAng'), P.wind);
+  gl.uniform1f(progFFTFirst.u('uDrift'), 0.03 * P.U);   /* течение несёт волны так же, как пену (foam.frag) */
   bindTex(progFFTFirst, 'uH0', simH0, 0);
   fullscreen();
   /* 2. средние проходы: X ступени 16, 64, 256; Z ступени 4, 16, 64 */
@@ -125,7 +126,9 @@ function simulate(time, dt, P){
   gl.uniform1f(progFoam.u('uDt'), dt);
   gl.uniform1f(progFoam.u('uJT'), jFoam);
   gl.uniform1f(progFoam.u('uJW'), Math.max(0.8 * sigma, 1e-3));
-  gl.uniform1f(progFoam.u('uDecay'), FOAM_DECAY);
+  gl.uniform1f(progFoam.u('uDecay'), P.foamDecay);   /* ползунок «Таяние пены», 1/с (0,7 по умолчанию: постоянная ~1,4 с) */
+  /* запас пены обрушения, «слоёв»: 2^(2 - 2b) от ползунка «Распад пены» — 4 / 2 / 1 при b = 0 / 0,5 / 1 */
+  gl.uniform1f(progFoam.u('uReserve'), Math.pow(2, 2 - 2 * P.foamBreakup));
   /* усиленная пена обрушения — самая острая треть пенной площади: её доля следует за ползунком пены */
   gl.uniform1f(progFoam.u('uJB'), cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10);
   gl.uniform1f(progFoam.u('uBreak'), P.brk);
@@ -134,6 +137,7 @@ function simulate(time, dt, P){
   gl.uniform1f(progFoam.u('uSRate'), SPRAY_FADE);
   gl.uniform1f(progFoam.u('uCrest'), 0.8 * G / peakOmega(P.U, P.F));   /* скорость обрушающегося гребня, м/с */
   gl.uniform1f(progFoam.u('uFoamN'), FOAM_N);
+  gl.uniform1f(progFoam.u('uDrift'), 0.03 * P.U);   /* дрейф пены по ветру, м/с */
   fullscreen();
   foamCur = 1 - foamCur;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);

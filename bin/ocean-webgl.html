@@ -45,6 +45,10 @@
   <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
   <label>Фактура пены <span id="vFtex"></span></label>
   <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+  <label>Таяние пены, 1/с <span id="vFoamDecay"></span></label>
+  <input type="range" id="foamDecay" min="0.2" max="2" step="0.01" value="0.7">
+  <label>Распад пены <span id="vFoamBreakup"></span></label>
+  <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
   <label>Рябь <span id="vRip"></span></label>
   <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
   <label>Обрушение гребней (барашки) <span id="vBrk"></span></label>
@@ -295,7 +299,11 @@ float spectrum(vec2 K){
   float sg = (w <= wp) ? 0.07 : 0.09;
   S *= pow(3.3, exp(-(w - wp) * (w - wp) / (2.0 * sg * sg * wp * wp)));
   float c = cos(atan(K.y, K.x) - uWindAng);
-  float D = 0.1 / (2.0 * PI) + 0.9 * ((c > 0.0) ? (2.0 / PI) * c * c : 0.0);
+  /* Угловое распределение: 90 % cos² вокруг ветра и 10 % ровно по полуплоскости ±90° от ветра (плотность 0,1/π:
+     полная энергия та же, что у прежних 0,1/(2π) по всему кругу). Против ветра волн нет совсем.
+     Для K против ветра spectrum = 0: в h0 одна из пар (h0(K) или conj(h0(-K))) равна нулю — делений на неё нет.
+     То же распределение — в spectrumJS (js/ocean/spectrum.js). */
+  float D = (c > 0.0) ? 0.1 / PI + 0.9 * (2.0 / PI) * c * c : 0.0;
   return S * D * dwdk(k) / k;
 }
 void main(){
@@ -315,6 +323,7 @@ const FFT_FIRST_FS = HDR + COMPLEX + SPEC_COMMON + FFT_COMMON + `
 uniform sampler2D uH0;                     /* начальный спектр обоих каскадов, атлас 2N x N */
 uniform float uTime;
 uniform vec2 uLs;                          /* размеры плиток каскадов, м */
+uniform float uWindAng, uDrift;            /* направление ветра; скорость поверхностного течения по ветру, м/с */
 layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
 
@@ -326,6 +335,11 @@ void timePack(vec4 h0, ivec2 ij, float L, out vec4 A, out vec4 B){
   float ph = omega(k) * uTime;
   vec2 e = vec2(cos(ph), sin(ph));
   vec2 h = cmul(h0.xy, vec2(e.x, -e.y)) + cmul(h0.zw, e);   /* exp(-iωt): волна бежит по K, то есть по ветру */
+  /* Поверхностное течение несёт и волны (доплеровский сдвиг ω + K·u): всё поле сдвигается на u·t, множитель
+     exp(-i(K·u)t). Без него пена и рябь, которые едут на течении, скользили бы по волнам. Смещения, наклоны
+     и якобиан ниже линейны по h, поэтому множителя на h достаточно. Знак проверен в numpy: сдвиг по ветру. */
+  float pd = dot(K, vec2(cos(uWindAng), sin(uWindAng)) * uDrift) * uTime;
+  h = cmul(h, vec2(cos(pd), -sin(pd)));
   float ik = (k > 1e-6) ? 1.0 / k : 0.0;
   vec2 ih = imul(h);
   vec2 dx  = ih * (-K.x * ik);
@@ -490,6 +504,8 @@ uniform float uJS, uSRate;                /* порог брызг по якоб
 uniform vec2 uWd;
 uniform float uCrest;                     /* скорость обрушающегося гребня, м/с (~0,8 фазовой скорости пика) */
 uniform float uFoamN;                     /* сторона текстуры пены (FOAM_N) */
+uniform float uDrift;                     /* снос пены поверхностным течением по ветру, м/с (~3 % скорости ветра) */
+uniform float uReserve;                   /* запас пены обрушения, «слоёв» (ползунок «Распад пены»: 4 / 2 / 1) */
 layout(location = 0) out vec4 oFoam;
 layout(location = 1) out vec4 oSpray;
 
@@ -529,9 +545,11 @@ void main(){
     vec2 sd = vec2(-uWd.y, uWd.x);
     float Jm = min(J, jac(uv + uWd * px));
     Jm = min(Jm, min(jac(uv + sd * px * 2.0), jac(uv - sd * px * 2.0)));
-    inj = max(inj, (1.0 - spent) * crest * uBreak * 2.0 * sqrt(clamp((uJB - Jm) / uJW, 0.0, 1.0)));
+    inj = max(inj, (1.0 - spent) * crest * uBreak * uReserve * sqrt(clamp((uJB - Jm) / uJW, 0.0, 1.0)));
   }
-  float prev = texelFetch(uPrev, ivec2(gl_FragCoord.xy), 0).r;
+  /* Пена — пассивная примесь: её несёт поверхностный дрейф по ветру (1–3 % скорости ветра).
+     Полулагранжев шаг: прошлую пену берём из точки, откуда её принесло за шаг. */
+  float prev = textureLod(uPrev, uv - uWd * (uDrift * uDt / uL1), 0.0).r;
   oFoam = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
 
   /* Поле брызг (0..1): где гребень схлопывается сильнее порога брызг. Тает линейно: в 8 битах
@@ -904,6 +922,9 @@ const WATER_FS = HDR + NOISE + SCENE + LIGHTING + CUBIC + `
 uniform sampler2D uDisp1, uFoamTex, uDisp2;   /* uNrm1, uNrm2, uL1, uL2 объявлены в LIGHTING */
 uniform sampler2D uJac;   /* составляющие сглаженного якобиана (A, B, C) на плитке крупного каскада */
 uniform float uFoamK, uHs, uJBreak, uBreak, uTex;   /* uTex: ползунок «Фактура пены» */
+uniform float uDrift;   /* снос пены поверхностным течением по ветру, м/с (как в foam.frag) */
+uniform float uAgeK, uLaceK, uHoleOn;   /* ползунок «Распад пены»: множители порога возраста и кружева, включение просветов */
+uniform float uTexN;    /* сторона текстур FFT (N); объявлена и в water.vert */
 uniform float uFoamN;   /* сторона текстуры пены (FOAM_N) */
 uniform float uWire;   /* 1 — режим сетки */
 uniform float uRipple;   /* сила ряби: ползунок × зависимость от ветра; 0 — ряби нет */
@@ -926,7 +947,10 @@ float breakAt(vec2 p){
 }
 
 /* Рябь: пять уровней градиентного шума длиной от 40 см до 1,3 см, вытянутых поперёк ветра.
-   Каждый уровень сносится по ветру со скоростью волны своей длины. fp — метров на пиксель:
+   Каждый уровень сносится по ветру: поверхностным течением uDrift (тем же, что несёт пену) и сверх того
+   своей фазовой скоростью. Рябь едет на том же течении, что и пена, и бежит впереди неё со своей
+   скоростью; у сантиметровой ряби поверхностное натяжение даёт скорость больше, чем по одной гравитации
+   (наименьшая фазовая скорость ~0,23 м/с при длине ~1,7 см). fp — метров на пиксель:
    уровень включается, когда его деталь крупнее ~3 пикселей. Высота в условных единицах.
    Возвращает градиент высоты dh/dp сразу, за один проход: градиентный шум с производной (gnoiseD)
    и цепочка через поворот уровня, растяжение 1,6 вдоль ветра и амплитуду 1/s. */
@@ -940,8 +964,9 @@ vec2 rippleG(vec2 p, vec2 wd, float fp, float t){
   for (int i = 0; i < 5; i++){
     float wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
     if (wgt <= 0.0) break;
-    float c = sqrt(9.81 / (6.2831853 * s));                     /* скорость волны длиной 1/s */
-    vec2 x = (q - vec2(c * t * 1.6, 0.0)) * s;
+    float kw = 6.2831853 * s;                                   /* волновое число волны длиной 1/s */
+    float c = sqrt(9.81 / kw + 7.4e-5 * kw);                    /* капиллярно-гравитационная фазовая скорость, м/с */
+    vec2 x = (q - vec2((uDrift + c) * t * 1.6, 0.0)) * s;       /* сдвиг в метрах до растяжения 1,6 */
     x = Rot * x + vec2(float(i) * 11.3, float(i) * 5.7);
     /* высота уровня wgt*a*n(x)/s, dx/dp = s*Rot*Mq: градиент wgt*a*(Rot*Mq)^T*grad n — наклон у уровней одинаковый */
     g += wgt * a * (gnoiseD(x).yz * RM);
@@ -965,6 +990,23 @@ float bicubicR(sampler2D tex, vec2 uv, float size){
   float sx = s.x / (s.x + s.y), sy = s.z / (s.z + s.w);
   return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
 }
+/* Кубический B-сплайн уровня 0, все 4 канала, за 4 билинейные выборки (как bspline в water.vert,
+   здесь — аппаратные веса textureLod). Только textureLod: можно звать и внутри ветвлений. */
+vec4 bspline4(sampler2D tex, vec2 uv){
+  vec2 size = vec2(uTexN);
+  uv = uv * size - 0.5;
+  vec2 f = fract(uv);
+  uv -= f;
+  vec4 xc = cubicW(f.x), yc = cubicW(f.y);
+  vec4 c = uv.xxyy + vec2(-0.5, 1.5).xyxy;
+  vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
+  vec4 o = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
+  vec4 s0 = textureLod(tex, o.xz, 0.0), s1 = textureLod(tex, o.yz, 0.0);
+  vec4 s2 = textureLod(tex, o.xw, 0.0), s3 = textureLod(tex, o.yw, 0.0);
+  float sx = s.x / (s.x + s.y), sy = s.z / (s.z + s.w);
+  return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+}
+
 /* Плотность накопленной пены: вблизи бикубическая (клетки текстуры не проступают), вдали обычная с mip.
    texel — размер клетки в метрах, fp — метров на пиксель. Вызывать только вне ветвлений. */
 float foamDens(sampler2D tex, vec2 uv, float texel, float fp){
@@ -973,11 +1015,14 @@ float foamDens(sampler2D tex, vec2 uv, float texel, float fp){
   return (wN > 0.0) ? mix(mipped, bicubicR(tex, uv, uFoamN), wN) : mipped;
 }
 
-/* Координаты фактуры пены: вдоль хода волны wd растянуты в 1,5 раза и искривлены медленными завихрениями
-   (дрейф по времени t). Общие для волокон (foamLook) и клубов (foamClumps): они лежат одинаково. */
-vec2 foamWarp(vec2 p, vec2 wd, float t){
-  vec2 q = vec2(dot(p, wd) / 1.5, dot(p, vec2(-wd.y, wd.x)));
-  return q + 0.9  * vec2(gnoise(q * 0.23 + vec2(t * 0.03, 0.0)), gnoise(q * 0.23 + vec2(31.7 - t * 0.03, 11.3)))
+/* Координаты фактуры пены: вдоль хода волны wd растянуты в 1,15 раза (сильнее растяжение давало «гребёнки»)
+   и искривлены завихрениями.
+   Узор статичен: он едет только вместе с пеной (p — уже сдвинутые дрейфом координаты, см. pT в main),
+   а меняется лишь потому, что пороги зависят от плотности и возраста. Общие для волокон (foamLook),
+   клубов (foamClumpsD) и пузырей: они лежат одинаково. 4 вызова gnoise. */
+vec2 foamWarp(vec2 p, vec2 wd){
+  vec2 q = vec2(dot(p, wd) / 1.15, dot(p, vec2(-wd.y, wd.x)));
+  return q + 0.9  * vec2(gnoise(q * 0.23), gnoise(q * 0.23 + vec2(31.7, 11.3)))
            + 0.25 * vec2(gnoise(q * 0.9 + vec2(5.1, 0.0)), gnoise(q * 0.9 + vec2(17.9, 7.7)));
 }
 
@@ -987,14 +1032,14 @@ vec2 foamWarp(vec2 p, vec2 wd, float t){
    - волокна вытянуты вдоль хода волны wd и искривлены медленными завихрениями;
    - прозрачность плавная: плотная пена сплошная, редкая — полупрозрачная вуаль из волокон;
    - мелкие октавы (4 см .. 9 мм) дают только мягкую зернистость яркости.
-   fp — метров на пиксель: октава включается, когда её деталь крупнее ~3 пикселей. */
-vec3 foamLook(vec2 p, float dens, vec2 wd, float fp, float t){
+   fp — метров на пиксель: октава включается, когда её деталь крупнее ~3 пикселей.
+   p — координаты фактуры (сдвинутые дрейфом), w — они же после foamWarp (считаются один раз в main). */
+vec3 foamLook(vec2 p, vec2 w, float dens, float fp){
   float wM = 1.0 - smoothstep(1.0, 3.0, fp);
   float M = clamp(0.5 + wM * 1.6 * (0.6 * gnoise(p / 19.0 + vec2(3.3, -1.7))
             + 0.4 * gnoise(vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) / 7.0 + vec2(9.1, 4.2))), 0.0, 1.0);
   float d = clamp(dens * mix(0.25 + 1.5 * M, 1.0, dens * dens), 0.0, 1.0);
 
-  vec2 w = foamWarp(p, wd, t);
   float s = 0.45, a = 1.0, tot = 0.0, fine = 0.0, fa = 1.0;
   vec2 x = w * s;
   for (int i = 0; i < 8; i++){
@@ -1016,22 +1061,29 @@ vec3 foamLook(vec2 p, float dens, vec2 wd, float fp, float t){
 /* Клубы пены: высота 0..1, мягкие выпуклости без острых складок (острые давали «червячков»).
    p — уже в координатах foamWarp (вытянуты вдоль хода волны, как волокна). 5 уровней от ~17 см до ~7 мм,
    каждый повёрнут; мелкие и слабые: крупные круглые клубы с ярким и тёмным боком выглядели как пузыри.
+   Высота и её градиент по p — за один проход (gnoiseD, по одному вызову на уровень): градиент даёт
+   светлый бок к солнцу без второй оценки клубов. Итог: vec3(высота, dh/dp).
    fp — метров на пиксель (мелкое гаснет вдали). w — вес фактуры: 0, когда даже крупные комки мельче пикселя. */
-float foamClumps(vec2 p, float fp, out float w){
+vec3 foamClumpsD(vec2 p, float fp, out float w){
   float h = 0.0, nrm = 0.0, s = 6.0, a = 0.5;
-  vec2 x = p * s;
+  vec2 g = vec2(0.0);
+  mat2 M = mat2(6.0, 0.0, 0.0, 6.0);                          /* x = M * p на текущем уровне */
+  mat2 R2 = mat2(0.8, 0.6, -0.6, 0.8) * 2.2;
   w = 0.0;
   for (int i = 0; i < 5; i++){
     float wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
     if (i == 0) w = wgt;
     if (wgt <= 0.0) break;
-    h += wgt * a * gnoise(x + vec2(float(i) * 7.1, float(i) * 3.3));
+    vec3 n = gnoiseD(M * p + vec2(float(i) * 7.1, float(i) * 3.3));
+    h += wgt * a * n.x;
+    g += wgt * a * (n.yz * M);                                 /* M^T * grad: по цепочке */
     nrm += a;
-    x = mat2(0.8, 0.6, -0.6, 0.8) * x * 2.2;
+    M = R2 * M;
     s *= 2.2;
     a *= 0.55;
   }
-  return clamp(0.5 + 0.9 * h / max(nrm, 1e-4), 0.0, 1.0);
+  float k = 0.9 / max(nrm, 1e-4);
+  return vec3(clamp(0.5 + k * h, 0.0, 1.0), k * g);
 }
 
 /* Пузыри в тающей пене: пузыри лопаются и оставляют круглые просветы разного размера с тонкой
@@ -1071,6 +1123,44 @@ vec2 bubbles(vec2 p, float fp){
   return max(bubbleLayer(p, 0.035, fp), bubbleLayer(p + vec2(3.7, 1.9), 0.08, fp));
 }
 
+/* Плот мелких пузырей свежей пены (ближний ярус): пузыри 1–10 мм как мелкая светотень — купола светлее,
+   промежутки между ними темнее. Расстояние до случайной точки клетки в долях радиуса пузыря (F1),
+   берётся ближайший; мягкий край, без границ клеток; узор статичен. Слой гаснет, когда клетка мельче
+   ~3 пикселей. Блик солнца — только на куполах, по нормали купола, слабый; гаснет у пузырей мельче
+   ~2–3 пикселей. Без радужной плёнки. Hl — полувектор солнце–взгляд в осях p (вдоль ветра, вверх, поперёк).
+   Итог: x — поправка яркости (около ±0,1), y — блик 0..1. */
+vec2 raftLayer(vec2 p, float cell, float fp, vec3 Hl){
+  float fpc = fp / cell;
+  float fade = 1.0 - smoothstep(0.12, 0.35, fpc);
+  if (fade <= 0.0) return vec2(0.0);
+  vec2 x = p / cell;
+  vec2 i = floor(x), f = x - i;
+  float best = 8.0, br = 0.5;
+  vec2 bv = vec2(0.0);
+  for (int yy = -1; yy <= 1; yy++){
+    for (int xx = -1; xx <= 1; xx++){
+      vec2 g = vec2(float(xx), float(yy));
+      float r = 0.5 * mix(0.4, 1.0, hash22(i + g + vec2(41.0, 17.0)).x);   /* радиус в долях клетки */
+      vec2 v = g + hash22(i + g) - f;
+      float dd = length(v) / r;
+      if (dd < best){ best = dd; bv = v / r; br = r; }
+    }
+  }
+  float cap = 1.0 - smoothstep(0.7, 1.0, best);               /* купол пузыря */
+  float glint = 0.0;
+  float wG = smoothstep(2.0, 3.0, 2.0 * br / fpc);             /* диаметр в пикселях */
+  if (best < 1.0 && wG > 0.0){
+    vec3 n = normalize(vec3(bv.x, sqrt(max(1.0 - dot(bv, bv), 0.0)), bv.y));
+    glint = wG * pow(max(dot(n, Hl), 0.0), 60.0);
+  }
+  return vec2(0.2 * (cap - 0.5), glint) * fade;
+}
+/* Два слоя плота: клетки 4 и 9 мм (пузыри ~1,6–4 и ~3,6–9 мм). */
+vec2 raft(vec2 p, float fp, vec3 Hl){
+  vec2 a = raftLayer(p, 0.004, fp, Hl), b = raftLayer(p + vec2(1.3, 2.9), 0.009, fp, Hl);
+  return vec2(a.x + b.x, max(a.y, b.y));
+}
+
 void main(){
   /* Режим сетки: линии красятся по высоте (впадина тёмная, гребень светлый), оранжевым — зона обрушения */
   if (uWire > 0.5){
@@ -1087,7 +1177,21 @@ void main(){
   /* Нормаль и якобиан из двух каскадов FFT */
   vec2 uv1 = vRest / uL1, uv2 = vRest / uL2;
   vec4 n1 = texture(uNrm1, uv1), n2 = texture(uNrm2, uv2);
-  float c  = texture(uDisp1, uv1).w + texture(uDisp2, uv2).w;
+  float c1 = texture(uDisp1, uv1).w, c2 = texture(uDisp2, uv2).w;
+  /* Вблизи (клетка текстуры крупнее пикселя) — кубический B-сплайн вместо билинейной выборки: у билинейного
+     увеличения излом наклонов на сетке клеток, неподвижной в мире; бегущие сквозь неё волны делают изломы
+     видимыми как неподвижные линии поперёк ветра. Выборки с неявным уровнем остаются здесь, вне ветвлений. */
+  float tC1 = uL1 / uTexN, tC2 = uL2 / uTexN;               /* клетки каскадов, м */
+  float wB1 = 1.0 - smoothstep(0.5 * tC1, tC1, fpx), wB2 = 1.0 - smoothstep(0.5 * tC2, tC2, fpx);
+  if (wB1 > 0.0){
+    n1 = mix(n1, bspline4(uNrm1, uv1), wB1);
+    c1 = mix(c1, bspline4(uDisp1, uv1).w, wB1);
+  }
+  if (wB2 > 0.0){
+    n2 = mix(n2, bspline4(uNrm2, uv2), wB2);
+    c2 = mix(c2, bspline4(uDisp2, uv2).w, wB2);
+  }
+  float c  = c1 + c2;
   float sx = n1.x + n2.x, sz = n1.y + n2.y, a = n1.z + n2.z, b = n1.w + n2.w;
   float J  = (1.0 - a) * (1.0 - b) - c * c;
   vec3 N = normalize(vec3(-(c * sz + (1.0 - b) * sx), max(J, 0.15), -(c * sx + (1.0 - a) * sz)));
@@ -1117,7 +1221,11 @@ void main(){
   /* Пена из накопленной текстуры: родилась на гребне, тает позади него.
      Координаты выборки слегка искривлены шумом, чтобы контур не повторял клетки текстуры. */
   float tx1 = uL1 / uFoamN;
-  vec2 wp1 = 0.35 * tx1 * vec2(gnoise(vRest / (1.3 * tx1)), gnoise(vRest / (1.3 * tx1) + 7.7));
+  /* Координаты узора пены едут вместе с пеной (она сносится дрейфом в foam.frag): плотность берётся
+     в точке покоя vRest, а узор — в pT, сдвинутых тем же дрейфом по времени. Искривление контура
+     тоже по pT; сама выборка плотности — в vRest + wp1. */
+  vec2 pT = vRest - vec2(cos(uWindAng), sin(uWindAng)) * (uDrift * t);
+  vec2 wp1 = 0.35 * tx1 * vec2(gnoise(pT / (1.3 * tx1)), gnoise(pT / (1.3 * tx1) + 7.7));
   float fPers = foamDens(uFoamTex, (vRest + wp1) / uL1, tx1, fpx);
 
   /* Белая вода — только узкая зона обрушения на переднем склоне у самой вершины (едет вместе с гребнем):
@@ -1205,42 +1313,72 @@ void main(){
   /* Плотность пены -> вид: плотное белое ядро на гребне, вокруг полупрозрачная вуаль из волокон */
   float thick = clamp(fPers - 1.0, 0.0, 3.0) / 3.0;      /* запас пены в точке обрушения */
   float dens = max(min(fPers, 1.0), whiteWater);
-  /* Вид пены считается только там, где она есть: при малой плотности smoothstep(0.18, 0.80, …) в foamLook
-     всё равно даёт ноль (порог недостижим при d < 0.068), а его шум — самая дорогая часть шейдера.
-     Производных foamLook не использует, поэтому ветвь безопасна; fl.y и fl.z дальше идут только в члены,
-     которые умножаются на foam (или на sh, равное нулю при глубине дна ~35 м). */
+  float age = 1.0 - smoothstep(0.7 * uAgeK, 1.6 * uAgeK, max(fPers, whiteWater * 2.0));   /* 0 свежая, 1 тает */
+  /* узор — в дрейфующих координатах pT (выше, у выборки плотности) */
+  /* Три яруса по размеру пикселя fpx, с плавными переходами:
+     дальний (fpx от ~0,5 м) — только доля покрытия, ровная матовая белизна, без шума;
+     средний (~1–50 см) — волокна и рваные края, клубы, кружево просветов в тающей пене;
+     ближний (до ~1–2 см) — пузыри: плот мелких в свежей пене, лопнувшие в тающей, блики на куполах. */
+  float wTex = 1.0 - smoothstep(0.3, 0.6, fpx);           /* вес среднего и ближнего ярусов */
   vec3 fl = vec3(0.0, 1.0, 0.5);
   float foam = 0.0;
+  vec2 fw0 = vec2(0.0);
+  /* Вид пены считается только там, где она есть; шум foamLook — только в среднем и ближнем ярусах.
+     Производных foamLook не использует, поэтому ветвь безопасна; fl.y и fl.z дальше идут только в члены,
+     которые умножаются на foam (или на sh, равное нулю при глубине дна ~35 м). */
   if (dens > 1e-3){
-    fl = foamLook(vRest, dens, wd, fpx, t);
+    fl = vec3(smoothstep(0.18, 0.80, dens), 1.0, 0.5);    /* дальний ярус: доля покрытия по плотности из mip */
+    if (wTex > 0.0){
+      fw0 = foamWarp(pT, wd);
+      fl = mix(fl, foamLook(pT, fw0, dens, fpx), wTex);
+    }
     foam = clamp(fl.x * uFoamK, 0.0, 1.0);
   }
 
-  /* Фактура внутри пены (ползунок uTex, 0 = ровная пена): мелкие клубы, вытянутые вдоль хода волны,
-     со светлым и тёмным боком. Фактура зависит от возраста пены: свежая пена на гребне почти ровная белая;
-     по мере таяния позади гребня проступают клубы, а лопнувшие пузыри оставляют круглые голубоватые
-     просветы разного размера с тонкой светлой стенкой. */
+  /* Фактура внутри пены (ползунок uTex, 0 = ровная матовая пена): свежая пена на гребне почти ровная белая;
+     по мере таяния позади гребня проступают клубы, открывается кружево просветов, лопнувшие пузыри
+     оставляют круглые голубоватые просветы с тонкой светлой стенкой. Вблизи свежая пена — плот мелких
+     пузырей со слабыми бликами солнца на куполах. */
   float foamShade = 1.0;
   vec3 foamTint = vec3(1.0);
-  if (uTex > 0.0 && foam > 0.0){
-    float wC, wC2;
-    vec2 fw0 = foamWarp(vRest, wd, t);
-    float h0 = foamClumps(fw0, fpx, wC);
-    float e = max(2.0 * fpx, 0.01);   /* шаг к солнцу: заметно меньше клуба ~17 см */
-    float h1 = foamClumps(foamWarp(vRest + normalize(S.xz + 1e-4) * e, wd, t), fpx, wC2);
-    float age = 1.0 - smoothstep(0.7, 1.6, max(fPers, whiteWater * 2.0));   /* 0 свежая, 1 тает */
-    float k = uTex * wC * mix(0.25, 1.0, age);               /* свежая пена — слабая фактура */
-    float side = clamp((h0 - h1) / e * 0.12, -1.0, 1.0);     /* склон выпуклости к солнцу светлее */
-    /* пузыри: те же течение и завихрения, что у волокон; вдоль ветра растяжение 1,5 снято — размеры в метрах */
-    vec2 bb = bubbles(fw0 * vec2(1.5, 1.0), fpx);
-    /* Сила пузырей — без веса клубов wC: дырки и стенки гаснут вдали вместе, по своему слою в bubbles.
+  float glint = 0.0;
+  if (uTex > 0.0 && foam > 0.0 && wTex > 0.0){
+    float wC;
+    vec3 hc = foamClumpsD(fw0, fpx, wC);
+    /* градиент клубов в мировых осях: dq/dp у foamWarp (растяжение вдоль ветра; завихрения не учтены) */
+    vec2 gW = vec2(hc.y * wd.x / 1.15 - hc.z * wd.y, hc.y * wd.y / 1.15 + hc.z * wd.x);
+    float k = uTex * wTex * wC * mix(0.25, 1.0, age);        /* свежая пена — слабая фактура */
+    float side = clamp(-dot(gW, normalize(S.xz + 1e-4)) * 0.12, -1.0, 1.0);   /* склон выпуклости к солнцу светлее */
+    /* Кружево: в тающей пене открываются просветы по своему, почти изотропному статичному узору
+       (растяжение вдоль ветра 1,1; два уровня градиентного шума, ~1,25 м и ~0,5 м, со своим зерном) —
+       не по вытянутым волокнам, иначе просветы выстраиваются гребёнкой. Порог растёт с возрастом
+       и с падением плотности; мягкий край. У свежей пены (age 0) просветов нет. Уровни гаснут по размеру пикселя. */
+    vec2 qL = vec2(dot(pT, wd) / 1.1, dot(pT, vec2(-wd.y, wd.x)));
+    float wL1 = 1.0 - smoothstep(0.12, 0.35, 0.8 * fpx), wL2 = 1.0 - smoothstep(0.12, 0.35, 2.0 * fpx);
+    float nL = 0.65 * wL1 * gnoise(qL * 0.8 + vec2(13.7, 4.1)) + 0.35 * wL2 * gnoise(qL * 2.0 + vec2(2.9, 21.3));
+    float tL = clamp(0.5 + 1.1 * nL, 0.0, 1.0);
+    float holeTh = age * (0.2 + 0.35 * (1.0 - min(dens, 1.0))) * uLaceK;
+    float lace = (1.0 - smoothstep(holeTh - 0.08, holeTh + 0.04, tL)) * smoothstep(0.0, 0.15, age);
+    foam *= 1.0 - uTex * wTex * lace * uHoleOn;
+    /* пузыри: те же течение и завихрения, что у волокон; вдоль ветра растяжение 1,15 снято — размеры в метрах */
+    vec2 pb = fw0 * vec2(1.15, 1.0);
+    vec2 bb = bubbles(pb, fpx);
+    /* Сила лопнувших пузырей — без веса клубов wC: дырки и стенки гаснут вдали вместе, по своему слою.
        Возраст входит один раз: у свежей пены пузыри слабее (четверть силы), у тающей — в полную силу.
-       Порог по покрытию foam (до просветов) отсекает только самую тонкую вуаль: тающая пена тонкая,
-       и как раз в ней видны лопающиеся пузыри; плотная пена почти всегда свежая. */
+       Порог по покрытию foam (до просветов) отсекает только самую тонкую вуаль. */
     float kb = uTex * mix(0.25, 1.0, age) * smoothstep(0.08, 0.3, foam);
-    foamShade = 1.0 + k * (0.2 * side + 0.14 * (h0 - 0.5)) + 0.20 * kb * bb.y;   /* светлая стенка пузыря */
-    foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), kb * bb.x * 0.8);   /* голубоватые просветы */
-    foam *= 1.0 - kb * bb.x;                                 /* лопнувшие пузыри: мягкие круглые просветы */
+    foamShade = 1.0 + k * (0.2 * side + 0.14 * (hc.x - 0.5)) + 0.20 * kb * bb.y;   /* светлая стенка пузыря */
+    foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), kb * bb.x * 0.8 * uHoleOn);   /* голубоватые просветы */
+    foam *= 1.0 - kb * bb.x * uHoleOn;                       /* лопнувшие пузыри: мягкие круглые просветы */
+    /* плот мелких пузырей свежей пены и блики — только в ближнем ярусе (клетки 4–9 мм видны при fpx < ~3 мм) */
+    if (fpx < 0.0032){
+      vec3 Hw = normalize(S + V);
+      vec3 Hl = vec3(dot(Hw.xz, wd), Hw.y, dot(Hw.xz, vec2(-wd.y, wd.x)));
+      vec2 rf = raft(pb, fpx, Hl);
+      float wR = uTex * (1.0 - age) * smoothstep(0.3, 0.7, foam);
+      foamShade += wR * rf.x;
+      glint = wR * rf.y;
+    }
   }
 
   float alpha = 1.0;
@@ -1250,9 +1388,17 @@ void main(){
     foam = max(foam, sh * (0.4 + 0.6 * wv * fl.z) * uFoamK);
     alpha = smoothstep(0.0, 0.3, depthHere);
   }
-  /* тонкая пена чуть темнее, зерно; склон волны, отвёрнутый от солнца, темнее — у пены появляется объём */
-  vec3 foamCol = vec3(0.85, 0.9, 0.95) * (0.35 + 1.3 * sunI) * mix(0.94, fl.y, uTex)
-                 * (0.72 + 0.4 * clamp(dot(N, S), 0.0, 1.0)) * (1.0 + 0.12 * thick) * foamShade * foamTint;
+  /* Матовая пена: рассеивает свет почти одинаково во всём видимом диапазоне, без зеркального блика.
+     Цвет = альбедо x освещённость. Альбедо по возрасту: свежая ~0,92, старая тусклее и тоньше ~0,62,
+     почти без цвета (чуть холоднее). Освещённость: солнце по нормали волны с «обёрнутым» Ламбертом
+     (склон от солнца не чёрный) плюс небо — цвет у горизонта против солнца (без облачного шума). */
+  vec3 alb = mix(0.92, 0.62, age) * vec3(0.97, 0.99, 1.0);
+  float wrapL = clamp((dot(N, S) + 0.4) / 1.4, 0.0, 1.0);
+  vec2 hzD = -normalize(S.xz + 1e-4);
+  vec3 lightF = sunColor(S) * 0.55 * wrapL * smoothstep(-0.05, 0.1, S.y)
+              + skyCol(vec3(hzD.x, 0.0, hzD.y), S) * 0.6;
+  vec3 foamCol = alb * lightF * mix(1.0, fl.y, uTex) * (1.0 + 0.12 * thick) * foamShade * foamTint
+               + sunColor(S) * 0.15 * glint;                /* слабый блик на куполах пузырей (ближний ярус) */
   col = mix(col, foamCol, foam);
 
   /* Водяная пыль: гуще над пеной и гребнями, плюс слой у поверхности вдоль луча */
@@ -1260,7 +1406,17 @@ void main(){
   col = applyMist(col, uCam.y, vWorld.y, dist, S);
 
   /* Дымка и туман */
-  col = applyFog(col, skyCol(normalize(vec3(-V.x, 0.02, -V.z)), S), dist, S);
+  /* Цвет дымки — небо у горизонта в сторону взгляда. Прежняя формула normalize(vec3(-V.x, 0.02, -V.z))
+     у надира (горизонтальная часть взгляда стремится к нулю) поднимала направление к зениту и вращала его
+     по кругу, проходя через солнце: маленький яркий клин (диск солнца в цвете дымки) и тёмное пятно (зенит)
+     прямо под камерой. Теперь направление — горизонт под постоянным углом ~1° в сторону взгляда, а у надира
+     цвет плавно переходит к горизонту без азимута (поперёк солнца, без солнечного блика). */
+  vec2 hzV = -V.xz;
+  float lhV = length(hzV);
+  vec2 sAz = normalize(S.xz + 1e-4);
+  vec3 hazeC = skyCol(vec3(-sAz.y, 0.0, sAz.x), S);
+  if (lhV > 1e-5) hazeC = mix(hazeC, skyCol(normalize(vec3(hzV.x / lhV, 0.02, hzV.y / lhV)), S), smoothstep(0.05, 0.25, lhV));
+  col = applyFog(col, hazeC, dist, S);
 
   frag = vec4(tone(col), alpha);
 }`;
@@ -1301,7 +1457,12 @@ void main(){
   if (uUnder > 0.5) col = underFog(col, dir, dist, uSun);   /* камера под водой: вместо пыли и тумана — толща */
   else {
     col = applyMist(col, uCam.y, vWorld.y, dist, uSun);
-    col = applyFog(col, skyCol(normalize(vec3(dir.x, 0.02, dir.z)), uSun), dist, uSun);
+    /* цвет дымки — как у воды (water.frag): горизонт в сторону взгляда, у надира — без азимута и без солнца */
+    float lhD = length(dir.xz);
+    vec2 sAz = normalize(uSun.xz + 1e-4);
+    vec3 hazeC = skyCol(vec3(-sAz.y, 0.0, sAz.x), uSun);
+    if (lhD > 1e-5) hazeC = mix(hazeC, skyCol(normalize(vec3(dir.x / lhD, 0.02, dir.z / lhD)), uSun), smoothstep(0.05, 0.25, lhD));
+    col = applyFog(col, hazeC, dist, uSun);
   }
   frag = vec4(tone(col), 1.0);
 }`;
@@ -1774,7 +1935,9 @@ function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
   const sg = w <= wp ? 0.07 : 0.09;
   S *= Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
   const c = Math.cos(Math.atan2(kz, kx) - wang);
-  const D = 0.1 / (2 * Math.PI) + 0.9 * (c > 0 ? (2 / Math.PI) * c * c : 0);
+  /* то же угловое распределение, что в simulation/init.frag: 90 % cos² и 10 % ровно по полуплоскости ±90°
+     от ветра (0,1/π); против ветра энергии нет */
+  const D = c > 0 ? 0.1 / Math.PI + 0.9 * (2 / Math.PI) * c * c : 0;
   return S * D * dwdkJS(k, h) / k;
 }
 /* Дисперсия высоты и Σk²S для каждого каскада (зависит только от спектра) */
@@ -1819,7 +1982,6 @@ function invNorm(p){
 /* ===== js/ocean/simulate.js ===== */
 /* Проходы симуляции за кадр: спектр, FFT, сборка, пороги пены и обрушения, накопление пены. */
 let hs = 0, sigma = 0, jFoam = -10, jSpray = -10, cover = 0, jBreak = -10, foamVis = 0;
-const FOAM_DECAY = 0.45;   /* таяние пены, 1/с */
 const SPRAY_FADE = 2.5;   /* таяние поля брызг, 1/с */
 
 /* FFT идёт проходами радикса 4: N должно быть степенью четвёрки (и совпадать с const int N в fft.frag,
@@ -1886,6 +2048,8 @@ function simulate(time, dt, P){
   gl.uniform2f(progFFTFirst.u('uLs'), cascades[0].L, cascades[1].L);
   gl.uniform1f(progFFTFirst.u('uDepth'), P.depth);
   gl.uniform1f(progFFTFirst.u('uTime'), time);
+  gl.uniform1f(progFFTFirst.u('uWindAng'), P.wind);
+  gl.uniform1f(progFFTFirst.u('uDrift'), 0.03 * P.U);   /* течение несёт волны так же, как пену (foam.frag) */
   bindTex(progFFTFirst, 'uH0', simH0, 0);
   fullscreen();
   /* 2. средние проходы: X ступени 16, 64, 256; Z ступени 4, 16, 64 */
@@ -1944,7 +2108,9 @@ function simulate(time, dt, P){
   gl.uniform1f(progFoam.u('uDt'), dt);
   gl.uniform1f(progFoam.u('uJT'), jFoam);
   gl.uniform1f(progFoam.u('uJW'), Math.max(0.8 * sigma, 1e-3));
-  gl.uniform1f(progFoam.u('uDecay'), FOAM_DECAY);
+  gl.uniform1f(progFoam.u('uDecay'), P.foamDecay);   /* ползунок «Таяние пены», 1/с (0,7 по умолчанию: постоянная ~1,4 с) */
+  /* запас пены обрушения, «слоёв»: 2^(2 - 2b) от ползунка «Распад пены» — 4 / 2 / 1 при b = 0 / 0,5 / 1 */
+  gl.uniform1f(progFoam.u('uReserve'), Math.pow(2, 2 - 2 * P.foamBreakup));
   /* усиленная пена обрушения — самая острая треть пенной площади: её доля следует за ползунком пены */
   gl.uniform1f(progFoam.u('uJB'), cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10);
   gl.uniform1f(progFoam.u('uBreak'), P.brk);
@@ -1953,6 +2119,7 @@ function simulate(time, dt, P){
   gl.uniform1f(progFoam.u('uSRate'), SPRAY_FADE);
   gl.uniform1f(progFoam.u('uCrest'), 0.8 * G / peakOmega(P.U, P.F));   /* скорость обрушающегося гребня, м/с */
   gl.uniform1f(progFoam.u('uFoamN'), FOAM_N);
+  gl.uniform1f(progFoam.u('uDrift'), 0.03 * P.U);   /* дрейф пены по ветру, м/с */
   fullscreen();
   foamCur = 1 - foamCur;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -2083,8 +2250,8 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','chop','wind','foam','spray','sprayAmt','ftex','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+['amp','fetch','chop','wind','foam','spray','sprayAmt','ftex','foamDecay','foamBreakup','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
 }
@@ -2165,6 +2332,9 @@ function frame(now){
     chop: parseFloat(ui.chop.value),
     wind: ui.wind.value * Math.PI / 180,
     foam: parseFloat(ui.foam.value),
+    /* таяние пены, 1/с; ползунок от 0,2, а не от 0: при 0 пена не таяла бы никогда и копилась бы без конца */
+    foamDecay: parseFloat(ui.foamDecay.value),
+    foamBreakup: parseFloat(ui.foamBreakup.value),   /* распад пены: 0 — сплошная до таяния, 0,5 — как прежде, 1 — сразу клочья */
     sprayOn: ui.spray.checked,                    /* выключатель брызг: ни шлейфов, ни тумана */
     sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — брызг нет */
     brk: parseFloat(ui.brk.value),
@@ -2324,6 +2494,15 @@ function frame(now){
   gl.uniform1f(progWater.u('uJBreak'), jBreak);
   gl.uniform1f(progWater.u('uBreak'), P.brk);
   gl.uniform1f(progWater.u('uTex'), parseFloat(ui.ftex.value));
+  /* Распад пены b (0..1), гладкие отображения; при b = 0,5 — прежние числа точно:
+     порог возраста x 2^(2b-1) (0,5 / 1 / 2): при большем b пена «стареет» при большей плотности;
+     порог кружевных просветов x 2^(1,2(b-0,5)) (0,66 / 1 / 1,52): при большем b дыры растут быстрее;
+     просветы (кружево и лопнувшие пузыри) x smoothstep(0, 0,5, b): при b = 0 их нет совсем, с 0,5 — полностью. */
+  const bu = P.foamBreakup;
+  gl.uniform1f(progWater.u('uAgeK'), Math.pow(2, 2 * bu - 1));
+  gl.uniform1f(progWater.u('uLaceK'), Math.pow(2, 1.2 * (bu - 0.5)));
+  gl.uniform1f(progWater.u('uHoleOn'), smooth(0, 0.5, bu));
+  gl.uniform1f(progWater.u('uDrift'), 0.03 * P.U);   /* дрейф пены по ветру, м/с — как в проходе пены */
   gl.uniform1f(progWater.u('uRipple'), parseFloat(ui.rip.value) * smooth(1, 10, P.U));   /* в штиль ряби нет, с 10 м/с — в полную силу */
   gl.uniform3fv(progWater.u('uCam'), eye);
   gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);

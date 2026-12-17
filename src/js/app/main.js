@@ -68,6 +68,9 @@ function frame(now){
     chop: parseFloat(ui.chop.value),
     wind: ui.wind.value * Math.PI / 180,
     foam: parseFloat(ui.foam.value),
+    /* таяние пены, 1/с; ползунок от 0,2, а не от 0: при 0 пена не таяла бы никогда и копилась бы без конца */
+    foamDecay: parseFloat(ui.foamDecay.value),
+    foamBreakup: parseFloat(ui.foamBreakup.value),   /* распад пены: 0 — сплошная до таяния, 0,5 — как прежде, 1 — сразу клочья */
     sprayOn: ui.spray.checked,                    /* выключатель брызг: ни шлейфов, ни тумана */
     sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — брызг нет */
     brk: parseFloat(ui.brk.value),
@@ -227,6 +230,15 @@ function frame(now){
   gl.uniform1f(progWater.u('uJBreak'), jBreak);
   gl.uniform1f(progWater.u('uBreak'), P.brk);
   gl.uniform1f(progWater.u('uTex'), parseFloat(ui.ftex.value));
+  /* Распад пены b (0..1), гладкие отображения; при b = 0,5 — прежние числа точно:
+     порог возраста x 2^(2b-1) (0,5 / 1 / 2): при большем b пена «стареет» при большей плотности;
+     порог кружевных просветов x 2^(1,2(b-0,5)) (0,66 / 1 / 1,52): при большем b дыры растут быстрее;
+     просветы (кружево и лопнувшие пузыри) x smoothstep(0, 0,5, b): при b = 0 их нет совсем, с 0,5 — полностью. */
+  const bu = P.foamBreakup;
+  gl.uniform1f(progWater.u('uAgeK'), Math.pow(2, 2 * bu - 1));
+  gl.uniform1f(progWater.u('uLaceK'), Math.pow(2, 1.2 * (bu - 0.5)));
+  gl.uniform1f(progWater.u('uHoleOn'), smooth(0, 0.5, bu));
+  gl.uniform1f(progWater.u('uDrift'), 0.03 * P.U);   /* дрейф пены по ветру, м/с — как в проходе пены */
   gl.uniform1f(progWater.u('uRipple'), parseFloat(ui.rip.value) * smooth(1, 10, P.U));   /* в штиль ряби нет, с 10 м/с — в полную силу */
   gl.uniform3fv(progWater.u('uCam'), eye);
   gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);

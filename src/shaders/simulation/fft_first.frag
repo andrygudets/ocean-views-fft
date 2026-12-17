@@ -1,6 +1,7 @@
 uniform sampler2D uH0;                     /* начальный спектр обоих каскадов, атлас 2N x N */
 uniform float uTime;
 uniform vec2 uLs;                          /* размеры плиток каскадов, м */
+uniform float uWindAng, uDrift;            /* направление ветра; скорость поверхностного течения по ветру, м/с */
 layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
 
@@ -12,6 +13,11 @@ void timePack(vec4 h0, ivec2 ij, float L, out vec4 A, out vec4 B){
   float ph = omega(k) * uTime;
   vec2 e = vec2(cos(ph), sin(ph));
   vec2 h = cmul(h0.xy, vec2(e.x, -e.y)) + cmul(h0.zw, e);   /* exp(-iωt): волна бежит по K, то есть по ветру */
+  /* Поверхностное течение несёт и волны (доплеровский сдвиг ω + K·u): всё поле сдвигается на u·t, множитель
+     exp(-i(K·u)t). Без него пена и рябь, которые едут на течении, скользили бы по волнам. Смещения, наклоны
+     и якобиан ниже линейны по h, поэтому множителя на h достаточно. Знак проверен в numpy: сдвиг по ветру. */
+  float pd = dot(K, vec2(cos(uWindAng), sin(uWindAng)) * uDrift) * uTime;
+  h = cmul(h, vec2(cos(pd), -sin(pd)));
   float ik = (k > 1e-6) ? 1.0 / k : 0.0;
   vec2 ih = imul(h);
   vec2 dx  = ih * (-K.x * ik);

@@ -5,6 +5,8 @@ uniform float uJS, uSRate;                /* порог брызг по якоб
 uniform vec2 uWd;
 uniform float uCrest;                     /* скорость обрушающегося гребня, м/с (~0,8 фазовой скорости пика) */
 uniform float uFoamN;                     /* сторона текстуры пены (FOAM_N) */
+uniform float uDrift;                     /* снос пены поверхностным течением по ветру, м/с (~3 % скорости ветра) */
+uniform float uReserve;                   /* запас пены обрушения, «слоёв» (ползунок «Распад пены»: 4 / 2 / 1) */
 layout(location = 0) out vec4 oFoam;
 layout(location = 1) out vec4 oSpray;
 
@@ -44,9 +46,11 @@ void main(){
     vec2 sd = vec2(-uWd.y, uWd.x);
     float Jm = min(J, jac(uv + uWd * px));
     Jm = min(Jm, min(jac(uv + sd * px * 2.0), jac(uv - sd * px * 2.0)));
-    inj = max(inj, (1.0 - spent) * crest * uBreak * 2.0 * sqrt(clamp((uJB - Jm) / uJW, 0.0, 1.0)));
+    inj = max(inj, (1.0 - spent) * crest * uBreak * uReserve * sqrt(clamp((uJB - Jm) / uJW, 0.0, 1.0)));
   }
-  float prev = texelFetch(uPrev, ivec2(gl_FragCoord.xy), 0).r;
+  /* Пена — пассивная примесь: её несёт поверхностный дрейф по ветру (1–3 % скорости ветра).
+     Полулагранжев шаг: прошлую пену берём из точки, откуда её принесло за шаг. */
+  float prev = textureLod(uPrev, uv - uWd * (uDrift * uDt / uL1), 0.0).r;
   oFoam = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
 
   /* Поле брызг (0..1): где гребень схлопывается сильнее порога брызг. Тает линейно: в 8 битах

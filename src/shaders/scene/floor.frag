@@ -13,7 +13,12 @@ void main(){
   if (uUnder > 0.5) col = underFog(col, dir, dist, uSun);   /* камера под водой: вместо пыли и тумана — толща */
   else {
     col = applyMist(col, uCam.y, vWorld.y, dist, uSun);
-    col = applyFog(col, skyCol(normalize(vec3(dir.x, 0.02, dir.z)), uSun), dist, uSun);
+    /* цвет дымки — как у воды (water.frag): горизонт в сторону взгляда, у надира — без азимута и без солнца */
+    float lhD = length(dir.xz);
+    vec2 sAz = normalize(uSun.xz + 1e-4);
+    vec3 hazeC = skyCol(vec3(-sAz.y, 0.0, sAz.x), uSun);
+    if (lhD > 1e-5) hazeC = mix(hazeC, skyCol(normalize(vec3(dir.x / lhD, 0.02, dir.z / lhD)), uSun), smoothstep(0.05, 0.25, lhD));
+    col = applyFog(col, hazeC, dist, uSun);
   }
   frag = vec4(tone(col), 1.0);
 }

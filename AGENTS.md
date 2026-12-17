@@ -41,7 +41,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - Memory is shared with the system (integrated GPU). Pick the smallest texture format that holds
   the data: foam is `R16F`, the spray field `R8`, the spray plume field `RG16F` 512², the spray fog
   target `RGBA8` at half the canvas size.
-- The project folder is a local git repository with no remote. Commit only when asked.
+- The project folder is a git repository with the remote `origin` on GitHub. Commit and push only
+  when asked.
 - The parent folder holds unrelated files. Do not touch anything outside `waves-ocean/`.
 
 ## 4. JavaScript
@@ -109,15 +110,27 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   attenuation and scattering as the view of the floor from above (`scene/water.frag`); keep them
   equal, or the floor looks darker from below than from above.
 - **A slider at zero switches its effect off completely.** This holds for foam, spray (also its
-  checkbox), foam texture, ripples, breaking, cloud cover, fog and water mist. One deliberate exception: with fog at zero a
+  checkbox), foam texture, foam breakup, ripples, breaking, cloud cover, fog and water mist. The foam
+  decay slider stops at 0.2, not 0: at 0 foam would never decay. One deliberate exception: with fog at zero a
   faint aerial haze (`0.0012` per metre in `common/lighting.glsl`) remains, because it hides the
   edge of the water mesh.
 - **The checkbox `wire` off leaves the picture unchanged**: the wire mode only adds its own branches.
 - **Waves travel with the wind.** The time step (`timePack` in `simulation/fft_first.frag`) uses
-  `exp(-iωt)` for `h0(K)`. The opposite sign sends every wave against the wind.
+  `exp(-iωt)` for `h0(K)`. The opposite sign sends every wave against the wind. The directional
+  spreading has no energy beyond ±90° of the wind (`init.frag` and `spectrum.js` must match).
+- **One surface current carries waves, ripples and foam.** `uDrift = 0.03·U` along the wind: the
+  waves through the Doppler factor `exp(-i·K·u·t)` in `timePack`, the ripples (`rippleG`) on top of
+  their capillary-gravity phase speed, the foam density by semi-Lagrangian advection in the foam
+  pass, the foam pattern through `pT`. If one of them misses the current, the others slide over it
+  (the water then seems to run backwards). Never offset the foam density lookup in `water.frag` by
+  time: it detaches foam from the crests.
+- **Slopes are read without bilinear kinks where magnified.** `water.frag` reads the slope maps and
+  the Jacobian terms of both cascades with a cubic B-spline (`bspline4`) where a texel is larger
+  than a pixel. Bilinear kinks stand still in the world and moving waves make them visible as
+  stationary lines across the wind.
 - **Foam is born on crests and dies behind them.** `simulation/foam.frag` adds foam where the
   smoothed Jacobian is below the threshold, more for a sharper crest, and lets it decay
-  (`FOAM_DECAY`). Birth is limited to the crest top (`crest`: the Jacobian is not higher than
+  (slider `foamDecay`). Birth is limited to the crest top (`crest`: the Jacobian is not higher than
   2 m ahead and behind along the wave) and stops once the crest is spent (`spent`: fresh foam
   already lies `uCrest · tA` behind it). Without these, foam covers whole slopes and solid trails
   tens of metres long. The white water in `scene/water.frag` is a band of at most 1.8 m below the
@@ -132,7 +145,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **The foam slider is linear in visible foam.** `coverOf` in `js/ocean/simulate.js` inverts a
   relation measured on screenshots, `V = 1.35 · c^1.36`. A change to foam birth, decay or
   appearance invalidates the constants: measure again and update them. The constants predate the
-  crest-top birth and the spent-crest limit and were not measured again after them.
+  crest-top birth, the spent-crest limit, the matte foam and the faster default decay, and were not
+  measured again after them.
 - **The foam slider runs from 0 to 0.03** (`src/index.html`). The mapping
   `min(2·W, 0.45) · value / 0.1` in `simulate.js` keeps the meaning of a value; change the range in
   the input only. Spray does not depend on the foam slider: its threshold `jSpray` comes from the
@@ -143,9 +157,20 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   at half resolution in a slab above the water (`scene/sprayfog.frag`) and composited over water
   and sky (`scene/fogcomp.frag`). Plumes must disperse strongly in flight: dense at the crest, a
   veil after 10–20 m, gone by 25–30 m.
-- **Fresh foam is nearly even white; texture belongs to decaying foam.** Clumps, bluish hollows
-  and bubble gaps (`bubbles`: F1 distance to a jittered point, soft edge, random size and depth,
-  not cell borders) grow with foam age; no bubbles in the faintest veil.
+- **Foam is a matte scatterer.** Colour = albedo by age (fresh ≈ 0.92, aged ≈ 0.62) × diffuse
+  sun and sky light; no specular sparkles, no iridescence, no time-animated bubbles or morphing
+  noise (all were tried and rejected). Only tiny glints on the near bubble raft are allowed.
+- **Foam detail follows distance.** Far (`fpx` ≳ 0.6 m): coverage from the foam mip only. Middle:
+  torn edges, clumps, lace holes from a static, nearly isotropic noise. Near (`fpx` ≲ 3 mm): bubble
+  raft in fresh foam, burst-bubble gaps in decaying foam. The pattern is static relative to the
+  water (`pT`); `foamWarp` stretches 1.15 along the wind (1.5 made comb-like teeth).
+- **Fresh foam is nearly even white; texture belongs to decaying foam.** Clumps, bluish hollows,
+  lace and bubble gaps (`bubbles`: F1 distance to a jittered point, soft edge, random size and
+  depth, not cell borders) grow with foam age; the slider `foamBreakup` sets how fast (0: no
+  breakup, 0.5: the default look, 1: shreds right behind the crest).
+- **A crest-moving breaking memory does not work.** A field advected at one crest speed was tried
+  to limit each crest to one breaking episode; crests of other speeds left it and re-broke, giving
+  barcode stripes. Trail length is limited by `spent` and the decay rate instead.
 - **Foam has no regular pattern.** Each of these produces one and is not used: Voronoi cell
   borders (a net), ridged value noise (round blobs and holes), value noise on a lattice (evenly
   spaced spots), `|noise|` creases (thin dark lines), a hard threshold on density (two-tone foam).

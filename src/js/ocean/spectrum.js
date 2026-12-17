@@ -14,7 +14,9 @@ function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
   const sg = w <= wp ? 0.07 : 0.09;
   S *= Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
   const c = Math.cos(Math.atan2(kz, kx) - wang);
-  const D = 0.1 / (2 * Math.PI) + 0.9 * (c > 0 ? (2 / Math.PI) * c * c : 0);
+  /* то же угловое распределение, что в simulation/init.frag: 90 % cos² и 10 % ровно по полуплоскости ±90°
+     от ветра (0,1/π); против ветра энергии нет */
+  const D = c > 0 ? 0.1 / Math.PI + 0.9 * (2 / Math.PI) * c * c : 0;
   return S * D * dwdkJS(k, h) / k;
 }
 /* Дисперсия высоты и Σk²S для каждого каскада (зависит только от спектра) */
