@@ -4,6 +4,33 @@ const vec3 ABSORB_SEA = vec3(0.17, 0.05, 0.03);
 vec3 absorbK(){ return ABSORB_SEA * mix(1.0, 0.12, uBottom); }   /* с дном: очень прозрачная вода */
 #define ABSORB absorbK()
 
+uniform float uUnder, uCamDepth;   /* 1 — камера под водой; глубина камеры под поверхностью, м */
+
+/* Цвет толщи воды в направлении d для камеры под водой.
+   Без дна: к поверхности светлее, в глубину темнее; чем глубже камера, тем темнее всё.
+   С дном вода прозрачная и светлая: та же бирюза рассеянного света, что видна сверху, плюс свет,
+   отражённый песком; к поверхности чуть светлее. */
+vec3 underColor(vec3 d, vec3 S){
+  float sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, uStorm);
+  vec3 dim = exp(-ABSORB * uCamDepth * 0.7);
+  float g = smoothstep(-1.0, 1.0, d.y);                      /* 0 — взгляд вниз, 1 — вверх */
+  vec3 deep = vec3(0.02, 0.20, 0.24) * (0.25 + 0.75 * sunI) * dim
+            * mix(0.12, 1.5, g * g) * exp(-ABSORB * max(-d.y, 0.0) * 12.0);
+  vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
+  vec3 lit = (scat * (0.7 + 0.6 * g) + vec3(0.47, 0.41, 0.29) * 0.18 * sunI) * dim;
+  return mix(deep, lit, uBottom);
+}
+/* Толща между камерой под водой и точкой на расстоянии dist по лучу d. Формулы те же, что при взгляде
+   на дно сверху (water.frag): ослабление exp(-ABSORB*dist) и рассеянный свет, растущий с путём.
+   С дном рассеянный свет тот же бирюзовый, что сверху; без дна — цвет толщи с градиентом в глубину. */
+vec3 underFog(vec3 col, vec3 d, float dist, vec3 S){
+  float sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, uStorm);
+  vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
+  vec3 inC = mix(underColor(d, S), scat, uBottom);
+  float w = 1.0 - exp(-mix(0.08, 0.025, uBottom) * dist);
+  return col * exp(-ABSORB * dist) + inC * w;
+}
+
 vec3 sunColor(vec3 S){
   return mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * mix(1.0, 0.35, uStorm);
 }

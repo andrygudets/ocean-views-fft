@@ -15,7 +15,8 @@ src/css/               styles
 src/shaders/           one GLSL file per shader or shared chunk
 src/js/config.js       model constants
 src/js/engine/         WebGL plumbing: context, programs, textures, math, draw helpers
-src/js/ocean/          the model: programs, render targets, grid, spectrum, simulation, spray, boat
+src/js/ocean/          the model: programs, render targets, radial water mesh, spectrum, simulation,
+                       spray, boat
 src/js/app/            controls and the frame loop
 ```
 
@@ -35,6 +36,10 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - The page opens from disk (`file://`). No web server, no network requests, no external files, no
   libraries, no build tools other than `build.py`. Node is not installed on the machine.
 - The page needs WebGL2 and `EXT_color_buffer_float`. It reports their absence itself, in `#err`.
+  `OES_texture_float_linear` is optional: with it the wave displacement textures are `RGBA32F`,
+  without it `RGBA16F` (`js/ocean/targets.js`).
+- Memory is shared with the system (integrated GPU). Pick the smallest texture format that holds
+  the data: foam is `R16F`, the spray field `R8`.
 - The project folder is a local git repository with no remote. Commit only when asked.
 - The parent folder holds unrelated files. Do not touch anything outside `waves-ocean/`.
 
@@ -62,7 +67,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - GLSL ES 3.00 rejects a second declaration of the same uniform in one shader. Before declaring a
   uniform in a shader file, check the chunks it prepends: `common/scene.glsl` declares `uTime`,
   `uWindAng`, `uStorm`, `uBottom`, `uFog`, `uMist`, `uSun`, `uFloorDrop`; `common/lighting.glsl`
-  declares `uNrm1`, `uNrm2`, `uL1`, `uL2`; `common/spectrum.glsl` declares `uL`, `uDepth`.
+  declares `uNrm1`, `uNrm2`, `uL1`, `uL2`, `uUnder`, `uCamDepth`; `common/spectrum.glsl` declares
+  `uL`, `uDepth`.
 - Derivatives are undefined inside non-uniform control flow. Call `fwidth`, `dFdx`, `dFdy` and
   `texture()` without an explicit level only at the top level of `main`, or in a function called
   from there. Inside a branch, use `textureLod` and values computed earlier (`fpx` in
@@ -75,8 +81,21 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 
 ## 6. Behaviour that must hold
 
+- **The whole world is simulated, only the visible part is drawn.** Waves, foam, the spray field
+  and the boat probe run on the full cascades. The water mesh is radial and tied to the camera
+  (`js/ocean/radial.js`): `radFootprint` fits its angle ranges to the view frustum every frame. Do
+  not add a world-fixed mesh or draw water outside the footprint.
+- **The mesh slides with the camera, so near-camera vertex fetches must be exact.** In
+  `scene/water.vert`, where the mip level is below 1, displacement is read with `texelFetch` and
+  weights computed in the shader, and the fine cascade with a cubic B-spline: the code does not
+  rely on the precision of hardware filter weights, and the shortest waves of the fine cascade
+  (about two texels long) do not pulse in place. From 1 m, 1 mm of surface movement is about one
+  pixel.
+- **The underwater view is the same water seen from the other side.** `underFog` uses the same
+  attenuation and scattering as the view of the floor from above (`scene/water.frag`); keep them
+  equal, or the floor looks darker from below than from above.
 - **A slider at zero switches its effect off completely.** This holds for foam and spray, foam
-  texture, breaking, cloud cover, fog and water mist. One deliberate exception: with fog at zero a
+  texture, ripples, breaking, cloud cover, fog and water mist. One deliberate exception: with fog at zero a
   faint aerial haze (`0.0012` per metre in `common/lighting.glsl`) remains, because it hides the
   edge of the water mesh.
 - **The checkbox `wire` off leaves the picture unchanged**, pixel for pixel.

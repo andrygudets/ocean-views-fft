@@ -1,6 +1,7 @@
 uniform sampler2D uDisp1, uFoamTex, uDisp2;   /* uNrm1, uNrm2, uL1, uL2 объявлены в LIGHTING */
 uniform float uJFoam, uFoamK, uHs, uJBreak, uBreak, uTex;   /* uTex: ползунок «Фактура пены» */
 uniform float uWire;   /* 1 — режим сетки */
+uniform float uRipple;   /* сила ряби: ползунок × зависимость от ветра; 0 — ряби нет */
 uniform vec3 uCam;
 in vec3 vWorld;
 in vec2 vRest;
@@ -35,6 +36,25 @@ float gnoise(vec2 p){
   float c = dot(ghash(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
   float d = dot(ghash(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+/* Рябь: пять уровней градиентного шума длиной от 40 см до 1,3 см, вытянутых поперёк ветра.
+   Каждый уровень сносится по ветру со скоростью волны своей длины. fp — метров на пиксель:
+   уровень включается, когда его деталь крупнее ~3 пикселей. Высота в условных единицах. */
+float rippleH(vec2 p, vec2 wd, float fp, float t){
+  vec2 q = vec2(dot(p, wd) * 1.6, dot(p, vec2(-wd.y, wd.x)));   /* вдоль ветра короче: гребешки поперёк ветра */
+  float h = 0.0, s = 2.5, a = 1.0;                              /* s — 1/длина, м⁻¹; первая длина 40 см */
+  for (int i = 0; i < 5; i++){
+    float wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
+    if (wgt <= 0.0) break;
+    float c = sqrt(9.81 / (6.2831853 * s));                     /* скорость волны длиной 1/s */
+    vec2 x = (q - vec2(c * t * 1.6, 0.0)) * s;
+    x = mat2(0.8, 0.6, -0.6, 0.8) * x + vec2(float(i) * 11.3, float(i) * 5.7);
+    h += wgt * a * gnoise(x) / s;                               /* амплитуда ~ длине: наклон у уровней одинаковый */
+    s *= 2.35;
+    a *= 0.85;
+  }
+  return h;
 }
 
 /* Бикубическая выборка красного канала (B-сплайн за 4 выборки): без клеток при увеличении. size — размер текстуры */
@@ -119,11 +139,6 @@ float foamClumps(vec2 p, float fp, out float w){
   return clamp(0.5 + 1.8 * h / max(nrm, 1e-4), 0.0, 1.0);
 }
 
-vec2 ngrad(vec2 p){
-  float e = 0.1, f0 = fbm(p);
-  return vec2(fbm(p + vec2(e, 0.0)) - f0, fbm(p + vec2(0.0, e)) - f0) / e;
-}
-
 void main(){
   /* Режим сетки: линии красятся по высоте (впадина тёмная, гребень светлый), оранжевым — зона обрушения */
   if (uWire > 0.5){
@@ -149,14 +164,61 @@ void main(){
   vec3 V = uCam - vWorld;
   float dist = length(V);
   V /= dist;
-  float fade = 1.0 / (1.0 + dist * 0.05);
-  vec2 g1 = ngrad(vRest * 1.7 + vec2(t * 0.5, t * 0.3));
-  N = normalize(N + vec3(g1.x, 0.0, g1.y) * 0.05 * fade);
+
+  /* Геометрическая нормаль треугольника (не зависит от интерполяции), повёрнутая вверх.
+     Производные считаем здесь, вне ветвлений; ниже она нужна и для взгляда снизу, и для козырька. */
+  vec3 NgUp = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  if (NgUp.y < 0.0) NgUp = -NgUp;
+
+  /* Рябь: нормаль из конечных разностей высоты ряби; без производных и текстур — ветвь безопасна */
+  if (uRipple > 0.0){
+    vec2 wdR = vec2(cos(uWindAng), sin(uWindAng));
+    float eR = max(fpx, 0.004);
+    float h0 = rippleH(vRest, wdR, fpx, t);
+    vec2 gR = vec2(rippleH(vRest + vec2(eR, 0.0), wdR, fpx, t) - h0,
+                   rippleH(vRest + vec2(0.0, eR), wdR, fpx, t) - h0) / eR;
+    N = normalize(N + vec3(-gR.x, 0.0, -gR.y) * 0.06 * uRipple);
+  }
+
   N = normalize(mix(N, vec3(0.0, 1.0, 0.0), clamp(1.0 - exp(-dist * 0.0025), 0.0, 0.6)));
-  /* козырёк обрушения: там вершины сдвинуты, нормаль берём из реальной геометрии.
-     Производные считаем вне ветвления, иначе они не определены. */
-  vec3 Ng = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-  if (dot(Ng, V) < 0.0) Ng = -Ng;
+
+  /* Выборки с неявным mip-уровнем (texture() внутри foamDens и jacLow) — здесь, до ветви взгляда снизу:
+     она завершается return по условию от varying, и после неё производные на границе не определены.
+     Пиксели, которые выходят в той ветви, эти значения просто не используют. */
+
+  /* Пена из накопленной текстуры: родилась на гребне, тает позади него.
+     Координаты выборки слегка искривлены шумом, чтобы контур не повторял клетки текстуры. */
+  float tx1 = uL1 / float(textureSize(uFoamTex, 0).x);
+  vec2 wp1 = 0.35 * tx1 * vec2(gnoise(vRest / (1.3 * tx1)), gnoise(vRest / (1.3 * tx1) + 7.7));
+  float fPers = foamDens(uFoamTex, (vRest + wp1) / uL1, tx1, fpx);
+
+  /* Белая вода сползает по переднему склону: гребень обрушается чуть позади точки (против хода волны) */
+  vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
+  float stp = 0.4 * uHs + 0.5;
+  float ww = max(0.9 * breakAt(vRest - wd * stp),
+             max(0.65 * breakAt(vRest - wd * 2.0 * stp), 0.4 * breakAt(vRest - wd * 3.0 * stp)));
+
+  /* Поверхность видна снизу: камера под водой или часть объектива под волной (треугольник обращён
+     от камеры). Козырёк обрушения исключён: его низ виден из воздуха.
+     В конусе над головой сквозь поверхность видно небо, вне конуса — полное внутреннее отражение толщи.
+     Пена снизу — тёмные пятна. Вместо тумана — толща. Ветвь зависит от varying: только textureLod. */
+  bool fromBelow = uUnder > 0.5 || (dot(NgUp, V) < 0.0 && vBreak < 0.05);
+  if (fromBelow){
+    vec3 I = -V;                                  /* от камеры к поверхности */
+    vec3 Nd = -N;                                 /* нормаль в сторону камеры */
+    vec3 body = underColor(reflect(I, Nd), S);
+    vec3 Tr = refract(I, Nd, 1.33);               /* из воды в воздух; нулевой вектор — полное отражение */
+    vec3 cU = body;
+    if (dot(Tr, Tr) > 1e-4){
+      float Fu = 0.02 + 0.98 * pow(1.0 - clamp(dot(Tr, N), 0.0, 1.0), 5.0);
+      cU = mix(skyCol(normalize(vec3(Tr.x, max(Tr.y, 0.01), Tr.z)), S), body, Fu);
+    }
+    cU *= 1.0 - 0.55 * clamp(textureLod(uFoamTex, vRest / uL1, 0.0).r, 0.0, 1.0);
+    frag = vec4(tone(underFog(cU, I, dist, S)), 1.0);
+    return;
+  }
+  /* козырёк обрушения: там вершины сдвинуты, нормаль берём из реальной геометрии (NgUp, к камере) */
+  vec3 Ng = dot(NgUp, V) < 0.0 ? -NgUp : NgUp;
   N = normalize(mix(N, Ng, clamp(vBreak * 1.5, 0.0, 1.0) * 0.6));
   float nv = dot(N, V);
   if (nv < 0.02) N = normalize(N + V * (0.02 - nv));
@@ -195,25 +257,17 @@ void main(){
     under = vec3(0.004, 0.03, 0.06) * (0.4 + 0.6 * sunI);
   }
 
-  /* Подповерхностное рассеяние: свет сквозь гребни, ярче против солнца */
+  /* Подповерхностное рассеяние: свет сквозь гребни, ярче против солнца. Горизонтальная часть взгляда
+     не нормируется: при крутом взгляде член гаснет, потому что свет сквозь гребень виден вдоль воды,
+     а не сверху (и под камерой нет клина, который поворачивается вокруг точки под ней). */
   float hN = clamp(vWorld.y / (0.5 * uHs + 0.3), -1.0, 1.0) * 0.5 + 0.5;
-  float back = pow(clamp(dot(normalize(-V.xz + 1e-4), normalize(S.xz + 1e-4)), 0.0, 1.0), 4.0);
+  float back = pow(clamp(dot(-V.xz, normalize(S.xz + 1e-4)), 0.0, 1.0), 4.0);
   under += vec3(0.03, 0.38, 0.33) * hN * hN * (0.2 + 1.3 * back) * sunI;
 
   vec3 col = under * (1.0 - F) + refl * F;
 
-  /* Пена из накопленной текстуры: родилась на гребне, тает позади него.
-     Координаты выборки слегка искривлены шумом, чтобы контур не повторял клетки текстуры. */
-  float tx1 = uL1 / float(textureSize(uFoamTex, 0).x);
-  vec2 wp1 = 0.35 * tx1 * vec2(gnoise(vRest / (1.3 * tx1)), gnoise(vRest / (1.3 * tx1) + 7.7));
-  float fPers = foamDens(uFoamTex, (vRest + wp1) / uL1, tx1, fpx);
-
-  /* Белая вода сползает по переднему склону: гребень обрушается чуть позади точки (против хода волны) */
-  vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
+  /* Белая вода сползает по переднему склону (выборки обрушения ww — выше, до ветви взгляда снизу) */
   float front = smoothstep(0.0, 0.25, dot(N.xz, wd));
-  float stp = 0.4 * uHs + 0.5;
-  float ww = max(0.9 * breakAt(vRest - wd * stp),
-             max(0.65 * breakAt(vRest - wd * 2.0 * stp), 0.4 * breakAt(vRest - wd * 3.0 * stp)));
   float whiteWater = uBreak * front * ww;
 
   /* Плотность пены -> вид: плотное белое ядро на гребне, вокруг полупрозрачная вуаль из волокон */

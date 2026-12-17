@@ -2,39 +2,33 @@
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
 
-let clipStat = { blocks: 0, tris: 0 };   /* сетка воды в последнем кадре: нарисовано блоков и треугольников */
+let probeEye = [0, 100, 0];   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
+let radPhi = Math.PI;   /* полуширина сетки по азимуту в последнем кадре, рад: для строки состояния */
 
-/* uniform'ы уровня сетки-клипмапа lv (из clipCull) для программы p: клетка, центр, камера, сглаживание к следующему уровню */
-function clipLevelUniforms(p, lv, eye){
-  gl.uniform1f(p.u('uCell'), lv.cell);
-  gl.uniform2f(p.u('uCentre'), lv.cx, lv.cz);
-  gl.uniform2f(p.u('uCamXZ'), eye[0], eye[2]);
-  gl.uniform1f(p.u('uHalf'), CLIP_N / 2);
-  gl.uniform1f(p.u('uMorph'), lv.morph);
+/* uniform'ы радиальной сетки для программы p: диапазоны углов из radFootprint (fp), вершина веера, размер сетки */
+function radUniforms(p, fp){
+  gl.uniform1f(p.u('uYaw0'), fp.yaw0);
+  gl.uniform1f(p.u('uPhi'), fp.phi);
+  gl.uniform1f(p.u('uPsiLo'), fp.psiLo);
+  gl.uniform1f(p.u('uPsiHi'), fp.psiHi);
+  gl.uniform1f(p.u('uHm'), fp.hm);
+  gl.uniform2f(p.u('uEyeXZ'), fp.ax, fp.az);   /* вершина веера — чуть позади камеры */
+  gl.uniform2f(p.u('uGrid'), RAD_COLS, RAD_ROWS);
 }
 
-/* Все уровни сетки программой p (uniform'ы программы уже заданы), только видимые блоки.
-   Режим сетки: сначала глубина всех уровней (дальние линии не просвечивают сквозь ближние гребни
-   и на стыках уровней), затем линии всех уровней. */
-function drawClip(p, cull, eye, wire){
-  const pass = (lines) => {
-    for (const lv of cull.lv){
-      clipLevelUniforms(p, lv, eye);
-      const runs = lines ? lv.line : lv.tri;
-      if (runs.length === 0) continue;
-      gl.bindVertexArray(lines ? lv.mesh.wireVAO : lv.mesh.vao);
-      for (let k = 0; k < runs.length; k += 2)
-        gl.drawElements(lines ? gl.LINES : gl.TRIANGLES, runs[k + 1], gl.UNSIGNED_INT, runs[k] * 4);
-    }
-  };
-  if (!wire){ pass(false); return; }
+/* Радиальная сетка программой p (uniform'ы программы уже заданы).
+   Режим сетки: сначала только глубина (дальние линии не просвечивают сквозь ближние гребни), затем линии. */
+function drawRad(wire){
+  gl.bindVertexArray(radVAOTri);
+  if (!wire){ gl.drawElements(gl.TRIANGLES, radTriCount, gl.UNSIGNED_INT, 0); return; }
   gl.colorMask(false, false, false, false);
   gl.enable(gl.POLYGON_OFFSET_FILL);
   gl.polygonOffset(1, 1);
-  pass(false);
+  gl.drawElements(gl.TRIANGLES, radTriCount, gl.UNSIGNED_INT, 0);
   gl.colorMask(true, true, true, true);
   gl.disable(gl.POLYGON_OFFSET_FILL);
-  pass(true);
+  gl.bindVertexArray(radVAOWire);
+  gl.drawElements(gl.LINES, radWireCount, gl.UNSIGNED_INT, 0);
 }
 
 function frame(now){
@@ -69,24 +63,36 @@ function frame(now){
   const mistAmt = parseFloat(ui.mist.value) * smooth(12, 30, P.U);   /* водяная пыль — только при сильном ветре */
 
   simulate(time, dt, P);
-  probeSurface();
+  probeSurface(probeEye);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
 
   /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
+  /* Замер приходит не каждый кадр: между замерами цель продолжает движение с последней скоростью,
+     не дальше чем на 0,1 с вперёд, — без ступенек на кадрах со свежим замером. */
   if (probeFresh){
     probeFresh = false;
-    boat.tx = probeOut[0]; boat.ty = probeOut[1]; boat.tz = probeOut[2];
-    boat.tsx = probeOut[4]; boat.tsz = probeOut[5];
+    const nx = probeOut[0], ny = probeOut[1], nz = probeOut[2], nsx = probeOut[4], nsz = probeOut[5];
+    const gap = time - boat.tRead;
+    if (boat.ready && gap > 0 && gap <= 0.5){
+      boat.vx = (nx - boat.tx) / gap; boat.vy = (ny - boat.ty) / gap; boat.vz = (nz - boat.tz) / gap;
+      boat.vsx = (nsx - boat.tsx) / gap; boat.vsz = (nsz - boat.tsz) / gap;
+    } else {
+      boat.vx = boat.vy = boat.vz = boat.vsx = boat.vsz = 0;
+    }
+    boat.tRead = time;
+    boat.tx = nx; boat.ty = ny; boat.tz = nz;
+    boat.tsx = nsx; boat.tsz = nsz;
     if (!boat.ready){
       boat.x = boat.tx; boat.y = boat.ty; boat.z = boat.tz; boat.sx = boat.tsx; boat.sz = boat.tsz;
       boat.ready = true;
     }
   }
   const kPos = 1 - Math.exp(-dt / 0.15), kTilt = 1 - Math.exp(-dt / 0.35);
-  boat.x += (boat.tx - boat.x) * kPos;
-  boat.y += (boat.ty - boat.y) * kPos;
-  boat.z += (boat.tz - boat.z) * kPos;
-  boat.sx += (boat.tsx - boat.sx) * kTilt;
-  boat.sz += (boat.tsz - boat.sz) * kTilt;
+  const ahead = Math.min(time - boat.tRead, 0.1);   /* насколько продолжить цель после замера, с */
+  boat.x += (boat.tx + boat.vx * ahead - boat.x) * kPos;
+  boat.y += (boat.ty + boat.vy * ahead - boat.y) * kPos;
+  boat.z += (boat.tz + boat.vz * ahead - boat.z) * kPos;
+  boat.sx += (boat.tsx + boat.vsx * ahead - boat.sx) * kTilt;
+  boat.sz += (boat.tsz + boat.vsz * ahead - boat.sz) * kTilt;
 
   const fov = 60 * Math.PI / 180, asp = W / H;
   let eye, Fw, Up;
@@ -111,6 +117,11 @@ function frame(now){
   }
   const VP = mul(perspective(fov, asp, 0.1, 4000),
                  lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
+  probeEye = eye;
+
+  /* камера под водой: волна накрыла её или она ниже поверхности (высота поверхности — из зонда) */
+  const under = eye[1] < camSurfY;
+  const camDepth = Math.max(0, camSurfY - eye[1]);
 
   /* брызги: частицы рождаются в секторе воды, который видит камера */
   {
@@ -155,6 +166,15 @@ function frame(now){
   const Ut = cross(Rt, F);
   const th = Math.tan(fov / 2);
 
+  /* радиальная сетка воды и дна: диапазоны углов под пирамиду видимости; amp — запас на смещение волнами.
+     Под водой — для камеры, отражённой в плоскости y = 0: камера под плоскостью, глядящая вверх,
+     покрывает ту же площадь плоскости, что и её отражение, глядящее вниз. */
+  const amp = 1.2 * hs + 1.5;
+  const mir = v => [v[0], -v[1], v[2]];
+  const radFp = under ? radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), fov, asp, amp)
+                      : radFootprint(eye, Fw, Rt, Ut, fov, asp, amp);
+  radPhi = radFp.phi;
+
   function scene(p){
     gl.uniform1f(p.u('uTime'), time);
     gl.uniform1f(p.u('uWindAng'), P.wind);
@@ -164,6 +184,8 @@ function frame(now){
     gl.uniform1f(p.u('uBottom'), bottom);
     gl.uniform1f(p.u('uFloorDrop'), floorDrop);
     gl.uniform3fv(p.u('uSun'), sun);
+    gl.uniform1f(p.u('uUnder'), under ? 1 : 0);
+    gl.uniform1f(p.u('uCamDepth'), camDepth);
   }
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -188,16 +210,10 @@ function frame(now){
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
 
-  /* отсечение по полю зрения: блоки сетки, видимые в этом кадре; коробка блока с запасом на смещение волнами */
-  const planes = clipPlanes(VP);
-  const ya = 1.2 * hs + 1.5;
-  const waterCull = clipCull(planes, eye, 0.6 * hs + 1, -ya, ya);
-  clipStat = waterCull;
-
-  /* 2. дно: сетка только в режиме сетки; в обычном режиме цвет дна считает шейдер воды */
-  if (bottom && wire){
-    const fy = -35 - floorDrop;
-    const floorCull = clipCull(planes, eye, 1, fy - 2, fy + 6);
+  /* 2. дно: над водой — сетка только в режиме сетки (в обычном режиме цвет дна считает шейдер воды);
+     под водой дно видно прямо, рисуется и в обычном режиме, со своей подгонкой сетки: камера на высоте
+     над плоскостью дна (-35 - floorDrop, гряды до 5 м), не отражённая */
+  if (bottom && (wire || under)){
     gl.useProgram(progFloor);
     scene(progFloor);
     gl.uniformMatrix4fv(progFloor.u('uVP'), false, VP);
@@ -206,8 +222,10 @@ function frame(now){
     bindTex(progFloor, 'uNrm2', cascades[1].nrm, 1);
     gl.uniform1f(progFloor.u('uL1'), L1);
     gl.uniform1f(progFloor.u('uL2'), L2);
-    gl.uniform1f(progFloor.u('uWire'), 1);
-    drawClip(progFloor, floorCull, eye, true);
+    gl.uniform1f(progFloor.u('uWire'), wire ? 1 : 0);
+    const floorFp = under ? radFootprint([eye[0], eye[1] + 35 + floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
+    radUniforms(progFloor, floorFp);
+    drawRad(wire);
   }
 
   /* 3. вода */
@@ -229,12 +247,14 @@ function frame(now){
   gl.uniform1f(progWater.u('uJBreak'), jBreak);
   gl.uniform1f(progWater.u('uBreak'), P.brk);
   gl.uniform1f(progWater.u('uTex'), parseFloat(ui.ftex.value));
+  gl.uniform1f(progWater.u('uRipple'), parseFloat(ui.rip.value) * smooth(1, 10, P.U));   /* в штиль ряби нет, с 10 м/с — в полную силу */
   gl.uniform3fv(progWater.u('uCam'), eye);
   gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);
-  drawClip(progWater, waterCull, eye, wire);
+  radUniforms(progWater, radFp);
+  drawRad(wire);
 
-  /* 4. брызги */
-  if (P.foam > 0.001){
+  /* 4. брызги (под водой не рисуются; обновление идёт всегда) */
+  if (P.foam > 0.001 && !under){
     gl.useProgram(progPart);
     gl.uniformMatrix4fv(progPart.u('uVP'), false, VP);
     gl.uniform3fv(progPart.u('uCam'), eye);
@@ -269,8 +289,8 @@ function frame(now){
     const wp = peakOmega(P.U, P.F);
     infoEl.textContent = 'Hs ≈ ' + hs.toFixed(1) + ' м · длина пика ≈ ' + Math.round(2 * Math.PI * G / (wp * wp)) +
                          ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади' +
-                         ' · сетка: ' + clipStat.blocks + ' из ' + clipBlocksAll + ' блоков, ' +
-                         Math.round(clipStat.tris / 1000) + ' тыс. треугольников';
+                         ' · сетка: ' + Math.round(RAD_COLS * RAD_ROWS * 2 / 1000) + ' тыс. треугольников, сектор ±' +
+                         Math.round(radPhi * 180 / Math.PI) + '°';
   }
   requestAnimationFrame(frame);
 }

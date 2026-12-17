@@ -42,6 +42,8 @@
   <input type="range" id="foam" min="0" max="0.1" step="0.0005" value="0.05">
   <label>Фактура пены <span id="vFtex"></span></label>
   <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+  <label>Рябь <span id="vRip"></span></label>
+  <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
   <label>Обрушение гребней (барашки) <span id="vBrk"></span></label>
   <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
   <label>Высота солнца <span id="vEl"></span></label>
@@ -71,11 +73,10 @@ const N = 256, G = 9.81;
 const L1 = 1000, L2 = 100;                 /* размеры двух каскадов, м */
 const KCUT = 2 * Math.PI / L2 * 4;         /* граница волновых чисел между каскадами */
 const KMAX2 = Math.PI * N / L2 * 0.95;     /* верхняя граница второго каскада */
-/* Сетка воды и дна: вложенные квадратные кольца вокруг камеры (geometry clipmap). */
-const CLIP_N = 128;                        /* клеток на сторону уровня; кратно 8 и CLIP_BLOCK */
-const CLIP_BLOCK = 16;                     /* клеток на сторону блока отсечения по полю зрения */
-const CLIP_CELL0 = 0.05;                   /* клетка уровня 0, м */
-const CLIP_LEVELS = 11;                    /* число уровней */
+/* Сетка воды и дна: радиальная, в координатах камеры (азимут и угол под горизонтом). */
+const RAD_COLS = 192;                      /* ячеек по азимуту */
+const RAD_ROWS = 240;                      /* ячеек по углу под горизонтом */
+const RAD_RMAX = 3500;                     /* дальний радиус сетки, м */
 const NP = 40000;                          /* число частиц брызг */
 
 /* Сглаживание якобиана для пены, обрушения и брызг: mip-уровень мелкого каскада.
@@ -322,6 +323,33 @@ const vec3 ABSORB_SEA = vec3(0.17, 0.05, 0.03);
 vec3 absorbK(){ return ABSORB_SEA * mix(1.0, 0.12, uBottom); }   /* с дном: очень прозрачная вода */
 #define ABSORB absorbK()
 
+uniform float uUnder, uCamDepth;   /* 1 — камера под водой; глубина камеры под поверхностью, м */
+
+/* Цвет толщи воды в направлении d для камеры под водой.
+   Без дна: к поверхности светлее, в глубину темнее; чем глубже камера, тем темнее всё.
+   С дном вода прозрачная и светлая: та же бирюза рассеянного света, что видна сверху, плюс свет,
+   отражённый песком; к поверхности чуть светлее. */
+vec3 underColor(vec3 d, vec3 S){
+  float sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, uStorm);
+  vec3 dim = exp(-ABSORB * uCamDepth * 0.7);
+  float g = smoothstep(-1.0, 1.0, d.y);                      /* 0 — взгляд вниз, 1 — вверх */
+  vec3 deep = vec3(0.02, 0.20, 0.24) * (0.25 + 0.75 * sunI) * dim
+            * mix(0.12, 1.5, g * g) * exp(-ABSORB * max(-d.y, 0.0) * 12.0);
+  vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
+  vec3 lit = (scat * (0.7 + 0.6 * g) + vec3(0.47, 0.41, 0.29) * 0.18 * sunI) * dim;
+  return mix(deep, lit, uBottom);
+}
+/* Толща между камерой под водой и точкой на расстоянии dist по лучу d. Формулы те же, что при взгляде
+   на дно сверху (water.frag): ослабление exp(-ABSORB*dist) и рассеянный свет, растущий с путём.
+   С дном рассеянный свет тот же бирюзовый, что сверху; без дна — цвет толщи с градиентом в глубину. */
+vec3 underFog(vec3 col, vec3 d, float dist, vec3 S){
+  float sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, uStorm);
+  vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
+  vec3 inC = mix(underColor(d, S), scat, uBottom);
+  float w = 1.0 - exp(-mix(0.08, 0.025, uBottom) * dist);
+  return col * exp(-ABSORB * dist) + inC * w;
+}
+
 vec3 sunColor(vec3 S){
   return mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * mix(1.0, 0.35, uStorm);
 }
@@ -506,26 +534,71 @@ vec3 floorColor(vec3 p, vec3 S, float t, float fp){
 /* Вода: смещение вершин по текстурам FFT и козырёк обрушения. */
 /* shaders/scene/water.vert */
 const WATER_VS = HDR + `
-layout(location = 0) in vec2 aPos;          /* целые координаты узла сетки уровня */
+layout(location = 0) in vec2 aPos;          /* (u, v) в [0,1]: азимут и угол под горизонтом в координатах камеры */
 uniform mat4 uVP;
 uniform float uL1, uL2, uJBreak, uBreak, uHs, uWindAng;
-uniform float uCell, uHalf, uMorph;          /* клетка уровня, м; полсетки в клетках; 1 — сглаживать к следующему уровню */
-uniform vec2 uCentre, uCamXZ;                /* центр уровня на решётке двойной клетки; камера в плоскости xz */
+uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
+uniform vec2 uEyeXZ, uGrid;                  /* вершина веера в плоскости xz, чуть позади камеры; (RAD_COLS, RAD_ROWS) */
 uniform sampler2D uDisp1, uDisp2, uNrm1, uNrm2;
 out vec3 vWorld;
 out vec2 vRest;
 out float vBreak;
+
+/* Кубический B-сплайн на mip-уровне 0 за 4 билинейные выборки (как bicubicR в water.frag, но все 4 канала).
+   Волны мелкого каскада у предела Найквиста (~2 клетки на длину) при билинейной фильтрации пульсируют
+   на месте вместо того, чтобы бежать; B-сплайн их подавляет и даёт гладкую поверхность. Мелкие детали
+   остаются в карте нормалей фрагментного шейдера. */
+/* Билинейная выборка уровня 0 с весами во float: 4 texelFetch, повтор плитки — по mod (у текстур REPEAT).
+   Аппаратный фильтр считает веса в фиксированной точке, а сетка едет вместе с камерой: ближние вершины
+   прыгают между ступенями весов (у каскада 1000 м шаг ~15 мм), и с 1 м над водой это видно как дрожь. */
+vec4 bilinFetch(sampler2D tex, vec2 uv){
+  ivec2 n = textureSize(tex, 0);
+  vec2 sz = vec2(n);
+  vec2 x = uv * sz - 0.5;
+  vec2 i = floor(x), f = x - i;
+  ivec2 a = ivec2(mod(i, sz)) % n, b = ivec2(mod(i + 1.0, sz)) % n;   /* % от неотрицательных — на случай округления до sz */
+  vec4 t00 = texelFetch(tex, a, 0),            t10 = texelFetch(tex, ivec2(b.x, a.y), 0);
+  vec4 t01 = texelFetch(tex, ivec2(a.x, b.y), 0), t11 = texelFetch(tex, b, 0);
+  return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+}
+
+vec4 cubicW(float v){
+  vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
+  vec4 s = n * n * n;
+  float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x;
+  return vec4(x, y, z, 6.0 - x - y - z) / 6.0;
+}
+vec4 bspline(sampler2D tex, vec2 uv){
+  vec2 size = vec2(textureSize(tex, 0));
+  uv = uv * size - 0.5;
+  vec2 f = fract(uv);
+  uv -= f;
+  vec4 xc = cubicW(f.x), yc = cubicW(f.y);
+  vec4 c = uv.xxyy + vec2(-0.5, 1.5).xyxy;
+  vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
+  vec4 o = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
+  vec4 s0 = bilinFetch(tex, o.xz), s1 = bilinFetch(tex, o.yz);   /* веса фильтра во float, не аппаратные */
+  vec4 s2 = bilinFetch(tex, o.xw), s3 = bilinFetch(tex, o.yw);
+  float sx = s.x / (s.x + s.y), sy = s.z / (s.z + s.w);
+  return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+}
+
 void main(){
-  vec2 p = uCentre + aPos * uCell;                              /* узел на мировой решётке */
-  float H = uHalf * uCell;
-  float dC = max(abs(p.x - uCamXZ.x), abs(p.y - uCamXZ.y));    /* расстояние Чебышёва до камеры */
-  float al = uMorph * smoothstep(0.65 * H, H - 6.0 * uCell, dC);
-  vec2 odd = fract(aPos * 0.5) * 2.0;                           /* 1 для нечётного узла, 0 для чётного */
-  vec2 p0 = p - odd * uCell * al;                               /* нечётные узлы съезжают на решётку следующего уровня */
-  float s = uCell * (1.0 + al);                                 /* шаг выборки растёт вместе со съездом */
+  float az  = uYaw0 + (aPos.x - 0.5) * 2.0 * uPhi;
+  float psi = mix(uPsiHi, uPsiLo, aPos.y);                          /* v = 0 — ближний край, v = 1 — дальний */
+  float sp = sin(psi), cp = cos(psi);
+  float r = uHm * cp / max(sp, 1e-4);                               /* расстояние от точки под камерой */
+  vec2 p0 = uEyeXZ + r * vec2(cos(az), sin(az));
+  float st = r * 2.0 * uPhi / uGrid.x;                              /* сторона ячейки вдоль дуги */
+  float sr = uHm * (uPsiHi - uPsiLo) / uGrid.y / max(sp * sp, 1e-6); /* сторона ячейки вдоль луча */
+  float s = max(st, sr);                                            /* шаг выборки — по большей стороне */
   float lod1 = log2(max(s / (uL1 / 256.0), 1.0));
   float lod2 = log2(max(s / (uL2 / 256.0), 1.0));
   vec4 d1 = textureLod(uDisp1, p0 / uL1, lod1), d2 = textureLod(uDisp2, p0 / uL2, lod2);
+  /* у камеры (lod1 < 1) крупный каскад — билинейно с весами во float (см. bilinFetch), к lod1 = 1 — обычная выборка */
+  if (lod1 < 1.0) d1 = mix(bilinFetch(uDisp1, p0 / uL1), d1, smoothstep(0.5, 1.0, lod1));
+  /* у камеры (lod2 < 1) мелкий каскад — через B-сплайн, к lod2 = 1 плавно переходим к обычной выборке */
+  if (lod2 < 1.0) d2 = mix(bspline(uDisp2, p0 / uL2), d2, smoothstep(0.5, 1.0, lod2));
   vec4 n1 = textureLod(uNrm1,  p0 / uL1, lod1), n2 = textureLod(uNrm2,  p0 / uL2, lod2);
   vec3 d = d1.xyz + d2.xyz;
 
@@ -552,6 +625,7 @@ const WATER_FS = HDR + SCENE + LIGHTING + `
 uniform sampler2D uDisp1, uFoamTex, uDisp2;   /* uNrm1, uNrm2, uL1, uL2 объявлены в LIGHTING */
 uniform float uJFoam, uFoamK, uHs, uJBreak, uBreak, uTex;   /* uTex: ползунок «Фактура пены» */
 uniform float uWire;   /* 1 — режим сетки */
+uniform float uRipple;   /* сила ряби: ползунок × зависимость от ветра; 0 — ряби нет */
 uniform vec3 uCam;
 in vec3 vWorld;
 in vec2 vRest;
@@ -586,6 +660,25 @@ float gnoise(vec2 p){
   float c = dot(ghash(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
   float d = dot(ghash(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+/* Рябь: пять уровней градиентного шума длиной от 40 см до 1,3 см, вытянутых поперёк ветра.
+   Каждый уровень сносится по ветру со скоростью волны своей длины. fp — метров на пиксель:
+   уровень включается, когда его деталь крупнее ~3 пикселей. Высота в условных единицах. */
+float rippleH(vec2 p, vec2 wd, float fp, float t){
+  vec2 q = vec2(dot(p, wd) * 1.6, dot(p, vec2(-wd.y, wd.x)));   /* вдоль ветра короче: гребешки поперёк ветра */
+  float h = 0.0, s = 2.5, a = 1.0;                              /* s — 1/длина, м⁻¹; первая длина 40 см */
+  for (int i = 0; i < 5; i++){
+    float wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
+    if (wgt <= 0.0) break;
+    float c = sqrt(9.81 / (6.2831853 * s));                     /* скорость волны длиной 1/s */
+    vec2 x = (q - vec2(c * t * 1.6, 0.0)) * s;
+    x = mat2(0.8, 0.6, -0.6, 0.8) * x + vec2(float(i) * 11.3, float(i) * 5.7);
+    h += wgt * a * gnoise(x) / s;                               /* амплитуда ~ длине: наклон у уровней одинаковый */
+    s *= 2.35;
+    a *= 0.85;
+  }
+  return h;
 }
 
 /* Бикубическая выборка красного канала (B-сплайн за 4 выборки): без клеток при увеличении. size — размер текстуры */
@@ -670,11 +763,6 @@ float foamClumps(vec2 p, float fp, out float w){
   return clamp(0.5 + 1.8 * h / max(nrm, 1e-4), 0.0, 1.0);
 }
 
-vec2 ngrad(vec2 p){
-  float e = 0.1, f0 = fbm(p);
-  return vec2(fbm(p + vec2(e, 0.0)) - f0, fbm(p + vec2(0.0, e)) - f0) / e;
-}
-
 void main(){
   /* Режим сетки: линии красятся по высоте (впадина тёмная, гребень светлый), оранжевым — зона обрушения */
   if (uWire > 0.5){
@@ -700,14 +788,61 @@ void main(){
   vec3 V = uCam - vWorld;
   float dist = length(V);
   V /= dist;
-  float fade = 1.0 / (1.0 + dist * 0.05);
-  vec2 g1 = ngrad(vRest * 1.7 + vec2(t * 0.5, t * 0.3));
-  N = normalize(N + vec3(g1.x, 0.0, g1.y) * 0.05 * fade);
+
+  /* Геометрическая нормаль треугольника (не зависит от интерполяции), повёрнутая вверх.
+     Производные считаем здесь, вне ветвлений; ниже она нужна и для взгляда снизу, и для козырька. */
+  vec3 NgUp = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  if (NgUp.y < 0.0) NgUp = -NgUp;
+
+  /* Рябь: нормаль из конечных разностей высоты ряби; без производных и текстур — ветвь безопасна */
+  if (uRipple > 0.0){
+    vec2 wdR = vec2(cos(uWindAng), sin(uWindAng));
+    float eR = max(fpx, 0.004);
+    float h0 = rippleH(vRest, wdR, fpx, t);
+    vec2 gR = vec2(rippleH(vRest + vec2(eR, 0.0), wdR, fpx, t) - h0,
+                   rippleH(vRest + vec2(0.0, eR), wdR, fpx, t) - h0) / eR;
+    N = normalize(N + vec3(-gR.x, 0.0, -gR.y) * 0.06 * uRipple);
+  }
+
   N = normalize(mix(N, vec3(0.0, 1.0, 0.0), clamp(1.0 - exp(-dist * 0.0025), 0.0, 0.6)));
-  /* козырёк обрушения: там вершины сдвинуты, нормаль берём из реальной геометрии.
-     Производные считаем вне ветвления, иначе они не определены. */
-  vec3 Ng = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-  if (dot(Ng, V) < 0.0) Ng = -Ng;
+
+  /* Выборки с неявным mip-уровнем (texture() внутри foamDens и jacLow) — здесь, до ветви взгляда снизу:
+     она завершается return по условию от varying, и после неё производные на границе не определены.
+     Пиксели, которые выходят в той ветви, эти значения просто не используют. */
+
+  /* Пена из накопленной текстуры: родилась на гребне, тает позади него.
+     Координаты выборки слегка искривлены шумом, чтобы контур не повторял клетки текстуры. */
+  float tx1 = uL1 / float(textureSize(uFoamTex, 0).x);
+  vec2 wp1 = 0.35 * tx1 * vec2(gnoise(vRest / (1.3 * tx1)), gnoise(vRest / (1.3 * tx1) + 7.7));
+  float fPers = foamDens(uFoamTex, (vRest + wp1) / uL1, tx1, fpx);
+
+  /* Белая вода сползает по переднему склону: гребень обрушается чуть позади точки (против хода волны) */
+  vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
+  float stp = 0.4 * uHs + 0.5;
+  float ww = max(0.9 * breakAt(vRest - wd * stp),
+             max(0.65 * breakAt(vRest - wd * 2.0 * stp), 0.4 * breakAt(vRest - wd * 3.0 * stp)));
+
+  /* Поверхность видна снизу: камера под водой или часть объектива под волной (треугольник обращён
+     от камеры). Козырёк обрушения исключён: его низ виден из воздуха.
+     В конусе над головой сквозь поверхность видно небо, вне конуса — полное внутреннее отражение толщи.
+     Пена снизу — тёмные пятна. Вместо тумана — толща. Ветвь зависит от varying: только textureLod. */
+  bool fromBelow = uUnder > 0.5 || (dot(NgUp, V) < 0.0 && vBreak < 0.05);
+  if (fromBelow){
+    vec3 I = -V;                                  /* от камеры к поверхности */
+    vec3 Nd = -N;                                 /* нормаль в сторону камеры */
+    vec3 body = underColor(reflect(I, Nd), S);
+    vec3 Tr = refract(I, Nd, 1.33);               /* из воды в воздух; нулевой вектор — полное отражение */
+    vec3 cU = body;
+    if (dot(Tr, Tr) > 1e-4){
+      float Fu = 0.02 + 0.98 * pow(1.0 - clamp(dot(Tr, N), 0.0, 1.0), 5.0);
+      cU = mix(skyCol(normalize(vec3(Tr.x, max(Tr.y, 0.01), Tr.z)), S), body, Fu);
+    }
+    cU *= 1.0 - 0.55 * clamp(textureLod(uFoamTex, vRest / uL1, 0.0).r, 0.0, 1.0);
+    frag = vec4(tone(underFog(cU, I, dist, S)), 1.0);
+    return;
+  }
+  /* козырёк обрушения: там вершины сдвинуты, нормаль берём из реальной геометрии (NgUp, к камере) */
+  vec3 Ng = dot(NgUp, V) < 0.0 ? -NgUp : NgUp;
   N = normalize(mix(N, Ng, clamp(vBreak * 1.5, 0.0, 1.0) * 0.6));
   float nv = dot(N, V);
   if (nv < 0.02) N = normalize(N + V * (0.02 - nv));
@@ -746,25 +881,17 @@ void main(){
     under = vec3(0.004, 0.03, 0.06) * (0.4 + 0.6 * sunI);
   }
 
-  /* Подповерхностное рассеяние: свет сквозь гребни, ярче против солнца */
+  /* Подповерхностное рассеяние: свет сквозь гребни, ярче против солнца. Горизонтальная часть взгляда
+     не нормируется: при крутом взгляде член гаснет, потому что свет сквозь гребень виден вдоль воды,
+     а не сверху (и под камерой нет клина, который поворачивается вокруг точки под ней). */
   float hN = clamp(vWorld.y / (0.5 * uHs + 0.3), -1.0, 1.0) * 0.5 + 0.5;
-  float back = pow(clamp(dot(normalize(-V.xz + 1e-4), normalize(S.xz + 1e-4)), 0.0, 1.0), 4.0);
+  float back = pow(clamp(dot(-V.xz, normalize(S.xz + 1e-4)), 0.0, 1.0), 4.0);
   under += vec3(0.03, 0.38, 0.33) * hN * hN * (0.2 + 1.3 * back) * sunI;
 
   vec3 col = under * (1.0 - F) + refl * F;
 
-  /* Пена из накопленной текстуры: родилась на гребне, тает позади него.
-     Координаты выборки слегка искривлены шумом, чтобы контур не повторял клетки текстуры. */
-  float tx1 = uL1 / float(textureSize(uFoamTex, 0).x);
-  vec2 wp1 = 0.35 * tx1 * vec2(gnoise(vRest / (1.3 * tx1)), gnoise(vRest / (1.3 * tx1) + 7.7));
-  float fPers = foamDens(uFoamTex, (vRest + wp1) / uL1, tx1, fpx);
-
-  /* Белая вода сползает по переднему склону: гребень обрушается чуть позади точки (против хода волны) */
-  vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
+  /* Белая вода сползает по переднему склону (выборки обрушения ww — выше, до ветви взгляда снизу) */
   float front = smoothstep(0.0, 0.25, dot(N.xz, wd));
-  float stp = 0.4 * uHs + 0.5;
-  float ww = max(0.9 * breakAt(vRest - wd * stp),
-             max(0.65 * breakAt(vRest - wd * 2.0 * stp), 0.4 * breakAt(vRest - wd * 3.0 * stp)));
   float whiteWater = uBreak * front * ww;
 
   /* Плотность пены -> вид: плотное белое ядро на гребне, вокруг полупрозрачная вуаль из волокон */
@@ -816,18 +943,17 @@ void main(){
 /* Дно: сетка по высоте дна. */
 /* shaders/scene/floor.vert */
 const FLOOR_VS = HDR + SCENE + `
-layout(location = 0) in vec2 aPos;          /* целые координаты узла сетки уровня */
+layout(location = 0) in vec2 aPos;          /* (u, v) в [0,1]: азимут и угол под горизонтом в координатах камеры */
 uniform mat4 uVP;
-uniform float uCell, uHalf, uMorph;          /* клетка уровня, м; полсетки в клетках; 1 — сглаживать к следующему уровню */
-uniform vec2 uCentre, uCamXZ;                /* центр уровня на решётке двойной клетки; камера в плоскости xz */
+uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
+uniform vec2 uEyeXZ, uGrid;                  /* вершина веера в плоскости xz, чуть позади камеры; (RAD_COLS, RAD_ROWS) */
 out vec3 vWorld;
 void main(){
-  vec2 p = uCentre + aPos * uCell;                              /* узел на мировой решётке */
-  float H = uHalf * uCell;
-  float dC = max(abs(p.x - uCamXZ.x), abs(p.y - uCamXZ.y));    /* расстояние Чебышёва до камеры */
-  float al = uMorph * smoothstep(0.65 * H, H - 6.0 * uCell, dC);
-  vec2 odd = fract(aPos * 0.5) * 2.0;                           /* 1 для нечётного узла, 0 для чётного */
-  vec2 p0 = p - odd * uCell * al;                               /* нечётные узлы съезжают на решётку следующего уровня */
+  float az  = uYaw0 + (aPos.x - 0.5) * 2.0 * uPhi;
+  float psi = mix(uPsiHi, uPsiLo, aPos.y);                          /* v = 0 — ближний край, v = 1 — дальний */
+  float sp = sin(psi), cp = cos(psi);
+  float r = uHm * cp / max(sp, 1e-4);                               /* расстояние от точки под камерой */
+  vec2 p0 = uEyeXZ + r * vec2(cos(az), sin(az));
   vWorld = vec3(p0.x, floorH(p0), p0.y);
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
@@ -844,8 +970,11 @@ void main(){
   vec3 col = floorColor(vWorld, uSun, uTime, length(fwidth(vWorld.xz)));
   float dist = length(uCam - vWorld);
   vec3 dir = normalize(vWorld - uCam);
-  col = applyMist(col, uCam.y, vWorld.y, dist, uSun);
-  col = applyFog(col, skyCol(normalize(vec3(dir.x, 0.02, dir.z)), uSun), dist, uSun);
+  if (uUnder > 0.5) col = underFog(col, dir, dist, uSun);   /* камера под водой: вместо пыли и тумана — толща */
+  else {
+    col = applyMist(col, uCam.y, vWorld.y, dist, uSun);
+    col = applyFog(col, skyCol(normalize(vec3(dir.x, 0.02, dir.z)), uSun), dist, uSun);
+  }
   frag = vec4(tone(col), 1.0);
 }`;
 
@@ -864,10 +993,14 @@ in vec2 vUV;
 out vec4 frag;
 void main(){
   vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
+  if (uUnder > 0.5){ frag = vec4(tone(underColor(d, uSun)), 1.0); return; }   /* камера под водой: фон — толща воды */
   vec3 c = skyCol(vec3(d.x, max(d.y, 0.0), d.z), uSun);
   c = mix(c, fogColor(uSun), uFog * mix(1.0, 0.3, smoothstep(0.0, 0.4, d.y)));   /* туман закрывает горизонт */
   float tauM = 0.015 * uMist * 4.0 * exp(-max(uCam.y, 0.0) / 4.0) / max(d.y, 0.02);   /* пыль у горизонта */
   c = mix(c, mistColor(uSun), 1.0 - exp(-tauM));
+  /* Луч вниз, не встретивший воду, идёт в толще (объектив частично под волной): цвет толщи вместо неба.
+     Узкая полоса у горизонта остаётся небом: там сетка воды кончается на дальнем радиусе. */
+  c = mix(c, underColor(d, uSun), smoothstep(0.03, 0.08, -d.y));
   frag = vec4(tone(c), 1.0);
 }`;
 
@@ -1060,15 +1193,26 @@ const PROBE_FS = HDR + `
 uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2;
 uniform float uL1, uL2;
 uniform vec2 uP;
+uniform vec2 uCamP;   /* камера в плоскости xz: над ней ищем высоту поверхности */
 out vec4 frag;
+/* Смещение поверхности (сумма двух каскадов, mip-уровень 0) в точке покоя q */
+vec3 dispAt(vec2 q){
+  return textureLod(uDisp1, q / uL1, 0.0).xyz + textureLod(uDisp2, q / uL2, 0.0).xyz;
+}
 void main(){
   vec2 uv1 = uP / uL1, uv2 = uP / uL2;
-  if (int(gl_FragCoord.x) == 0){
+  int px = int(gl_FragCoord.x);
+  if (px == 0){
     /* мелкие волны сглажены mip-уровнем 3 (~3 м): лодка длиной ~6 м их не чувствует */
     frag = vec4(textureLod(uDisp1, uv1, 0.0).xyz + textureLod(uDisp2, uv2, 3.0).xyz, 1.0);
-  } else {
+  } else if (px == 1){
     vec4 n1 = textureLod(uNrm1, uv1, 0.0), n2 = textureLod(uNrm2, uv2, 3.0);
     frag = vec4(n1.xy + n2.xy, 0.0, 1.0);
+  } else {
+    /* высота поверхности над камерой: текстуры заданы по точкам покоя, точка над мировой точкой P —
+       из точки покоя q = P - D(q).xz; одно уточнение */
+    vec2 q = uCamP - dispAt(uCamP).xz;
+    frag = vec4(dispAt(q).y, 0.0, 0.0, 1.0);
   }
 }`;
 
@@ -1083,6 +1227,8 @@ if (!gl) fail('WebGL2 недоступен в этом браузере.');
 if (!gl.getExtension('EXT_color_buffer_float'))
   fail('Нет расширения EXT_color_buffer_float: видеокарта или драйвер не рендерят во float-текстуры, FFT-океан не запустится.');
 const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+/* линейная фильтрация и mip-уровни 32-битных float-текстур: без него смещение хранится в 16 битах */
+const floatLinear = gl.getExtension('OES_texture_float_linear');
 const POINT_MAX = Math.min(512, gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]);   /* предел размера точки у драйвера */
 
 /* ===== js/engine/program.js ===== */
@@ -1212,7 +1358,9 @@ const cascades = [
   c.A = [tex32(), tex32()];
   c.B = [tex32(), tex32()];
   c.fbAB = [makeFB([c.A[0], c.B[0]]), makeFB([c.A[1], c.B[1]])];
-  c.disp = tex16();
+  /* смещение — в 32 битах, если их можно фильтровать: у 16 бит шаг 1–4 мм при смещении 1–8 м, а с 1 м
+     над водой 1 мм — уже доля пикселя; без OES_texture_float_linear — как прежде, 16 бит */
+  c.disp = floatLinear ? makeTex(gl.RGBA32F, gl.FLOAT, gl.LINEAR, true) : tex16();
   c.nrm = tex16();
   c.fbOut = makeFB([c.disp, c.nrm]);
   c.k2sum = 0; c.k2low = 0; c.var = 0; c.sigma = 0;
@@ -1227,64 +1375,33 @@ const sprayTex = [0, 1].map(() => makeTex(gl.R8, gl.UNSIGNED_BYTE, gl.LINEAR, tr
 const foamFB = [0, 1].map(k => makeFB([foamTex[k], sprayTex[k]]));
 let foamCur = 0;
 
-/* ===== js/ocean/clipmap.js ===== */
-/* Сетка воды и дна: вложенные квадратные кольца вокруг камеры (geometry clipmap).
-   Один буфер вершин на все уровни: целые координаты узла (i, j), каждая от -CLIP_N/2 до +CLIP_N/2.
-   Мировое положение узла и размер клетки уровня задаёт вершинный шейдер (uCentre, uCell).
-   Два набора индексов: FULL — все клетки (уровень 0), RING — без центральной дыры (уровни 1 и выше).
-   Индексы уложены по блокам CLIP_BLOCK × CLIP_BLOCK клеток: рисуются только блоки в поле зрения. */
-
-const CLIP_B = CLIP_N / CLIP_BLOCK;   /* блоков на сторону уровня */
-
-/* Индексы треугольников и линий для клеток, где drawn(i, j) истинно; (i, j) — нижний угол клетки.
-   Порядок — блок за блоком: внешний цикл по строкам блоков (j), внутренний по столбцам (i).
-   Треугольники клетки: (a, c, b) и (b, c, d), диагональ всегда b–c — на ней держатся стыки уровней.
-   Линии: у каждой клетки рёбра a–b, a–c, b–c; правое b–d, если клетки (i+1, j) нет в наборе,
-   верхнее c–d, если нет клетки (i, j+1) (внешний край и край дыры), иначе их рисует соседняя клетка.
-   Для каждого блока запоминаются начало и длина его отрезка в обоих буферах (в индексах). */
-function clipIndices(drawn){
-  const h = CLIP_N / 2, row = CLIP_N + 1, nb = CLIP_B * CLIP_B;
-  const has = (i, j) => i >= -h && i < h && j >= -h && j < h && drawn(i, j);   /* клетка есть в наборе */
-  const tri = [], line = [];
-  const triOff = new Int32Array(nb), triCnt = new Int32Array(nb);
-  const lineOff = new Int32Array(nb), lineCnt = new Int32Array(nb);
-  for (let bj = 0, n = 0; bj < CLIP_B; bj++)
-    for (let bi = 0; bi < CLIP_B; bi++, n++){
-      triOff[n] = tri.length; lineOff[n] = line.length;
-      const i0 = -h + bi * CLIP_BLOCK, j0 = -h + bj * CLIP_BLOCK;
-      for (let j = j0; j < j0 + CLIP_BLOCK; j++)
-        for (let i = i0; i < i0 + CLIP_BLOCK; i++){
-          if (!has(i, j)) continue;
-          const a = (j + h) * row + (i + h), b = a + 1, c = a + row, d = c + 1;
-          tri.push(a, c, b, b, c, d);
-          line.push(a, b, a, c, b, c);
-          if (!has(i + 1, j)) line.push(b, d);
-          if (!has(i, j + 1)) line.push(c, d);
-        }
-      triCnt[n] = tri.length - triOff[n]; lineCnt[n] = line.length - lineOff[n];
-    }
-  return { tri: new Uint32Array(tri), line: new Uint32Array(line), triOff, triCnt, lineOff, lineCnt };
-}
+/* ===== js/ocean/radial.js ===== */
+/* Сетка воды и дна: радиальная, в координатах камеры.
+   Вершина задана двумя углами от камеры: азимутом относительно горизонтального направления взгляда
+   и углом под горизонтом. Луч с этими углами встречает средний уровень воды (y = 0), там и стоит вершина:
+   кольца вокруг точки под камерой и лучи из неё. Диапазоны углов каждый кадр подгоняются под пирамиду
+   видимости с запасом (radFootprint), поэтому сетка покрывает видимое и ничего больше. */
 
 /* Сохраняем привязки, чтобы вернуть их в конце. */
-const clipPrevVAO = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
-const clipPrevBuf = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+const radPrevVAO = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
+const radPrevBuf = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
 
-const clipBuf = gl.createBuffer();
+/* Вершины: (u, v) = (i / RAD_COLS, j / RAD_ROWS) — доли диапазонов азимута и угла под горизонтом. */
+const radBuf = gl.createBuffer();
 {
-  const h = CLIP_N / 2, v = new Float32Array((CLIP_N + 1) * (CLIP_N + 1) * 2);
-  for (let j = -h, k = 0; j <= h; j++)
-    for (let i = -h; i <= h; i++){ v[k++] = i; v[k++] = j; }
-  gl.bindBuffer(gl.ARRAY_BUFFER, clipBuf);
+  const v = new Float32Array((RAD_COLS + 1) * (RAD_ROWS + 1) * 2);
+  for (let j = 0, k = 0; j <= RAD_ROWS; j++)
+    for (let i = 0; i <= RAD_COLS; i++){ v[k++] = i / RAD_COLS; v[k++] = j / RAD_ROWS; }
+  gl.bindBuffer(gl.ARRAY_BUFFER, radBuf);
   gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
 }
 
-/* VAO с атрибутом 0 из общего буфера вершин и своим индексным буфером.
+/* VAO с атрибутом 0 из буфера вершин и своим индексным буфером.
    VAO привязываем ДО индексного буфера: привязка элементов — состояние VAO. */
-function clipVAO(indices){
+function radVAO(indices){
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, clipBuf);
+  gl.bindBuffer(gl.ARRAY_BUFFER, radBuf);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
@@ -1292,79 +1409,105 @@ function clipVAO(indices){
   return vao;
 }
 
-/* Набор сетки: VAO треугольников и VAO линий (режим сетки), отрезки блоков, число непустых блоков. */
-function clipMesh(drawn){
-  const ix = clipIndices(drawn);
-  let used = 0;
-  for (let n = 0; n < ix.triCnt.length; n++) if (ix.triCnt[n] > 0) used++;
-  return { vao: clipVAO(ix.tri), wireVAO: clipVAO(ix.line),
-           triOff: ix.triOff, triCnt: ix.triCnt, lineOff: ix.lineOff, lineCnt: ix.lineCnt, used };
+/* Треугольники ячейки: (a, c, b) и (b, c, d). Линии для режима сетки: у каждой ячейки рёбра a–b, a–c, b–c,
+   плюс замыкающие рёбра последнего столбца (b–d) и последней строки (c–d). */
+const radTriCount = RAD_COLS * RAD_ROWS * 6;
+const radWireCount = (RAD_COLS * RAD_ROWS * 3 + RAD_COLS + RAD_ROWS) * 2;
+let radVAOTri, radVAOWire;
+{
+  const row = RAD_COLS + 1;
+  const tri = new Uint32Array(radTriCount), line = new Uint32Array(radWireCount);
+  let t = 0, l = 0;
+  for (let j = 0; j < RAD_ROWS; j++)
+    for (let i = 0; i < RAD_COLS; i++){
+      const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+      tri[t++] = a; tri[t++] = c; tri[t++] = b; tri[t++] = b; tri[t++] = c; tri[t++] = d;
+      line[l++] = a; line[l++] = b;
+      line[l++] = a; line[l++] = c;
+      line[l++] = b; line[l++] = c;
+      if (i === RAD_COLS - 1){ line[l++] = b; line[l++] = d; }
+      if (j === RAD_ROWS - 1){ line[l++] = c; line[l++] = d; }
+    }
+  radVAOTri = radVAO(tri);
+  radVAOWire = radVAO(line);
 }
 
-const clipFull = clipMesh(() => true);
-const clipRing = (() => {
-  const hh = CLIP_N / 4 - 1;   /* дыра на 2 клетки этого уровня меньше области предыдущего: уровни перекрываются */
-  return clipMesh((i, j) => !(i >= -hh && i < hh && j >= -hh && j < hh));
-})();
-const clipBlocksAll = clipFull.used + (CLIP_LEVELS - 1) * clipRing.used;   /* непустых блоков на все уровни */
+gl.bindVertexArray(radPrevVAO);
+gl.bindBuffer(gl.ARRAY_BUFFER, radPrevBuf);
 
-gl.bindVertexArray(clipPrevVAO);
-gl.bindBuffer(gl.ARRAY_BUFFER, clipPrevBuf);
+/* Подгонка диапазонов углов под пирамиду видимости, раз в кадр.
+   Fw, Rt, Ut — единичные векторы камеры вперёд, вправо, вверх; amp — наибольшее ожидаемое смещение
+   поверхности от y = 0. Итог: yaw0 — азимут оси сектора, phi — полуширина по азимуту, psiLo и psiHi —
+   углы под горизонтом дальнего и ближнего края, hm — высота, по которой ставятся кольца. */
+function radFootprint(eye, Fw, Rt, Ut, fov, asp, amp){
+  const th = Math.tan(fov / 2), m = 1.15;   /* запас 15 % */
+  const PI = Math.PI;
+  const wrap = x => { while (x > PI) x -= 2 * PI; while (x <= -PI) x += 2 * PI; return x; };
 
-/* Шесть плоскостей пирамиды видимости из матрицы VP (Gribb–Hartmann). VP хранится по столбцам:
-   элемент (строка r, столбец c) — VP[c*4 + r]. Плоскость (a, b, c, d): точка внутри, если a·x+b·y+c·z+d >= 0. */
-function clipPlanes(VP){
-  const pl = new Float32Array(24);
-  const row = r => [VP[r], VP[4 + r], VP[8 + r], VP[12 + r]];
-  const r3 = row(3);
-  for (let k = 0; k < 6; k++){
-    const rk = row(k >> 1), sg = (k & 1) ? -1 : 1;   /* левая, правая, нижняя, верхняя, ближняя, дальняя */
-    for (let e = 0; e < 4; e++) pl[k * 4 + e] = r3[e] + sg * rk[e];
+  /* азимут горизонтальной части взгляда; при взгляде прямо вверх или вниз — горизонтальной части «верха» */
+  const yaw0 = Math.hypot(Fw[0], Fw[2]) >= 1e-3 ? Math.atan2(Fw[2], Fw[0]) : Math.atan2(Ut[2], Ut[0]);
+
+  /* высота для колец: камера может быть низко или под средним уровнем во впадине */
+  const hm = Math.max(eye[1], 0.6 * amp);
+
+  /* восемь направлений пирамиды: четыре угла и четыре середины сторон */
+  let psiMax = -PI, psiMin = PI, azMax = 0;
+  for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]){
+    const kx = sx * th * asp * m, ky = sy * th * m;
+    const d = norm([Fw[0] + Rt[0] * kx + Ut[0] * ky, Fw[1] + Rt[1] * kx + Ut[1] * ky, Fw[2] + Rt[2] * kx + Ut[2] * ky]);
+    const psi = Math.asin(Math.max(-1, Math.min(1, -d[1])));   /* угол под горизонтом */
+    const az = wrap(Math.atan2(d[2], d[0]) - yaw0);
+    psiMax = Math.max(psiMax, psi); psiMin = Math.min(psiMin, psi);
+    azMax = Math.max(azMax, Math.abs(az));
   }
-  return pl;
-}
 
-/* Коробка [x0,x1]×[y0,y1]×[z0,z1] вне поля зрения: дальний по нормали угол лежит снаружи хотя бы одной плоскости. */
-function clipBoxOut(pl, x0, x1, y0, y1, z0, z1){
-  for (let k = 0; k < 24; k += 4){
-    const a = pl[k], b = pl[k + 1], c = pl[k + 2];
-    if (a * (a >= 0 ? x1 : x0) + b * (b >= 0 ? y1 : y0) + c * (c >= 0 ? z1 : z0) + pl[k + 3] < 0) return true;
+  /* точка прямо под камерой внутри расширенной пирамиды? (вектор вниз в осях камеры) */
+  const kz = -Fw[1], kx = -Rt[1], ky = -Ut[1];
+  const nadirIn = kz > 0 && Math.abs(kx / kz) <= th * asp * m && Math.abs(ky / kz) <= th * m;
+
+  /* ближний край */
+  let psiHi, phi;
+  if (nadirIn){ psiHi = PI / 2; phi = PI; }   /* полный круг */
+  else { psiHi = psiMax; phi = Math.max(0.2, Math.min(PI, azMax + 0.08)); }
+
+  /* Волны у ближнего края: гребень высотой amp луч встречает ближе к камере, чем плоскость.
+     Если гребень сравним с высотой камеры, луч может встретить его прямо у её ног: ближний край
+     доводится до точки под камерой. Диапазон азимута при этом не расширяется: гребень укорачивает
+     луч, но не меняет его азимута, и сетка позади камеры не нужна. */
+  if (amp >= 0.8 * hm) psiHi = PI / 2;
+  else if (psiHi < PI / 2 - 1e-3) psiHi = Math.atan(Math.tan(psiHi) * hm / (hm - amp));
+
+  /* Запас по азимуту на горизонтальный сдвиг вершин волнами. Диапазон азимута взят по лучам к плоскости
+     y = 0, а волны сдвигают вершины и вбок, на метр-два. Вдали такой сдвиг — ничтожный угол, но в нижних
+     углах кадра вода в нескольких метрах от камеры, и тот же сдвиг втягивает край сетки в кадр.
+     Поэтому запас — угол, под которым сдвиг dispH виден с расстояния rNear до ближней видимой воды:
+     чем ближе ближний край, тем запас больше. rNear учитывает, что гребень укорачивает луч. */
+  if (!nadirIn){
+    const psiRaw = psiMax;                    /* наибольший угол под горизонтом до поправки на волны */
+    const dispH = 0.2 * amp + 0.2;            /* горизонтальный сдвиг вершины волнами, м */
+    let margin = 0;
+    if (psiRaw > 0.05){
+      const rNear = psiRaw >= PI / 2 - 1e-3 ? 0 : (hm - Math.min(amp, 0.5 * hm)) / Math.tan(psiRaw);
+      margin = Math.min(0.5, Math.atan(dispH / Math.max(rNear, 0.3)));
+    }
+    phi = Math.min(PI, phi + margin);
   }
-  return false;
-}
 
-/* Отсечение на кадр: для каждого уровня — клетка, центр, видимые блоки, слитые в отрезки индексов.
-   pad0 — запас по смещению вершин (м), к нему добавляется малый запас 0,15 блока; y0, y1 — высоты коробки.
-   Отрезки: tri и line — пары (начало в индексах, длина). Соседние видимые блоки, чьи отрезки идут
-   в буфере подряд, сливаются в один вызов. Итог: blocks — нарисованных блоков, tris — треугольников. */
-function clipCull(pl, eye, pad0, y0, y1){
-  const lv = [];
-  let blocks = 0, tris = 0;
-  for (let l = 0; l < CLIP_LEVELS; l++){
-    const cell = CLIP_CELL0 * Math.pow(2, l), snap = 2 * cell;
-    const cx = Math.round(eye[0] / snap) * snap, cz = Math.round(eye[2] / snap) * snap;
-    const mesh = l === 0 ? clipFull : clipRing;
-    const pad = pad0 + 0.15 * CLIP_BLOCK * cell, ext = CLIP_BLOCK * cell;
-    const tri = [], line = [];
-    for (let bj = 0, n = 0; bj < CLIP_B; bj++)
-      for (let bi = 0; bi < CLIP_B; bi++, n++){
-        if (mesh.triCnt[n] === 0) continue;
-        const x0 = cx + (bi * CLIP_BLOCK - CLIP_N / 2) * cell, z0 = cz + (bj * CLIP_BLOCK - CLIP_N / 2) * cell;
-        if (clipBoxOut(pl, x0 - pad, x0 + ext + pad, y0, y1, z0 - pad, z0 + ext + pad)) continue;
-        blocks++; tris += mesh.triCnt[n] / 3;
-        clipRun(tri, mesh.triOff[n], mesh.triCnt[n]);
-        clipRun(line, mesh.lineOff[n], mesh.lineCnt[n]);
-      }
-    lv.push({ mesh, cell, cx, cz, morph: l < CLIP_LEVELS - 1 ? 1 : 0, tri, line });
-  }
-  return { lv, blocks, tris };
-}
+  /* дальний край: не дальше RAD_RMAX; если горизонт или небо в кадре — до RAD_RMAX */
+  const psiFloor = Math.atan(hm / RAD_RMAX);
+  const psiLo = psiMin <= psiFloor ? psiFloor
+              : Math.max(psiFloor, 0.95 * Math.atan(Math.tan(psiMin) * hm / (hm + amp)));
 
-/* Добавить отрезок (off, cnt) к списку пар; если он продолжает последний — удлинить последний. */
-function clipRun(runs, off, cnt){
-  const k = runs.length;
-  if (k > 0 && runs[k - 2] + runs[k - 1] === off) runs[k - 1] += cnt;
-  else runs.push(off, cnt);
+  /* камера смотрит выше горизонта: остаётся тонкая дальняя полоса */
+  if (psiHi < psiLo + 0.02) psiHi = psiLo + 0.02;
+
+  /* Вершина веера — позади камеры на наибольший горизонтальный сдвиг вершин волнами: волны сдвигают
+     все ближние вершины в одну сторону, и веер с вершиной прямо под камерой отъехал бы от неё, оставив
+     перед камерой непокрытую воду. Диапазоны углов считаются от камеры: для сдвинутой вершины они
+     чуть шире нужного, так и задумано. */
+  const back = 0.35 * amp + 0.5;   /* м */
+  return { yaw0, phi, psiLo, psiHi, hm, back,
+           ax: eye[0] - Math.cos(yaw0) * back, az: eye[2] - Math.sin(yaw0) * back };
 }
 
 /* ===== js/ocean/spectrum.js ===== */
@@ -1618,23 +1761,28 @@ function updateSpray(dt, P, spawn){
 
 /* ===== js/ocean/boat.js ===== */
 /* Лодка: зонд поверхности воды (чтение через PBO и fence) и поворот взгляда по крену. */
-/* Зонд для лодки: 2×1 RGBA32F, чтение через PBO + fence, без остановки GPU */
+/* Зонд: 3×1 RGBA32F, чтение через PBO + fence, без остановки GPU.
+   Пиксель 0 — смещение под лодкой, 1 — наклоны под лодкой, 2 — высота поверхности над камерой. */
 const probeTex = gl.createTexture();
 gl.bindTexture(gl.TEXTURE_2D, probeTex);
-gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, 1, 0, gl.RGBA, gl.FLOAT, null);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 3, 1, 0, gl.RGBA, gl.FLOAT, null);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 const probeFB = makeFB([probeTex]);
 const probePBO = gl.createBuffer();
 gl.bindBuffer(gl.PIXEL_PACK_BUFFER, probePBO);
-gl.bufferData(gl.PIXEL_PACK_BUFFER, 32, gl.STREAM_READ);
+gl.bufferData(gl.PIXEL_PACK_BUFFER, 48, gl.STREAM_READ);
 gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-const probeOut = new Float32Array(8);
+const probeOut = new Float32Array(12);
 let probeFence = null, probeFresh = false;
-const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0 };
+let camSurfY = 0;   /* высота поверхности воды над камерой, последний прочитанный замер */
+const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
+               vx: 0, vy: 0, vz: 0, vsx: 0, vsz: 0,   /* скорости целей по последним двум замерам, 1/с */
+               tRead: 0 };                            /* время последнего свежего замера, с */
 
-/* Зонд поверхности под лодкой (точка покоя 0,0). Новый запрос — только когда прочитан прошлый. */
-function probeSurface(){
+/* Зонд поверхности под лодкой (точка покоя 0,0) и над камерой cam (массив x, y, z).
+   Новый запрос — только когда прочитан прошлый. */
+function probeSurface(cam){
   if (probeFence){
     const st = gl.clientWaitSync(probeFence, 0, 0);
     if (st === gl.TIMEOUT_EXPIRED) return;               /* GPU ещё не дошёл — ждём следующего кадра */
@@ -1645,10 +1793,11 @@ function probeSurface(){
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, probeOut);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       probeFresh = true;
+      camSurfY = probeOut[8];
     }
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, probeFB);
-  gl.viewport(0, 0, 2, 1);
+  gl.viewport(0, 0, 3, 1);
   gl.disable(gl.BLEND);
   gl.disable(gl.DEPTH_TEST);
   gl.useProgram(progProbe);
@@ -1659,9 +1808,10 @@ function probeSurface(){
   gl.uniform1f(progProbe.u('uL1'), L1);
   gl.uniform1f(progProbe.u('uL2'), L2);
   gl.uniform2f(progProbe.u('uP'), 0, 0);
+  gl.uniform2f(progProbe.u('uCamP'), cam[0], cam[2]);
   fullscreen();
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, probePBO);
-  gl.readPixels(0, 0, 2, 1, gl.RGBA, gl.FLOAT, 0);
+  gl.readPixels(0, 0, 3, 1, gl.RGBA, gl.FLOAT, 0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   probeFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1702,8 +1852,8 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','chop','wind','foam','ftex','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', ftex:'vFtex', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+['amp','fetch','chop','wind','foam','ftex','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', ftex:'vFtex', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
 }
@@ -1718,39 +1868,33 @@ const infoEl = document.getElementById('info');
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
 
-let clipStat = { blocks: 0, tris: 0 };   /* сетка воды в последнем кадре: нарисовано блоков и треугольников */
+let probeEye = [0, 100, 0];   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
+let radPhi = Math.PI;   /* полуширина сетки по азимуту в последнем кадре, рад: для строки состояния */
 
-/* uniform'ы уровня сетки-клипмапа lv (из clipCull) для программы p: клетка, центр, камера, сглаживание к следующему уровню */
-function clipLevelUniforms(p, lv, eye){
-  gl.uniform1f(p.u('uCell'), lv.cell);
-  gl.uniform2f(p.u('uCentre'), lv.cx, lv.cz);
-  gl.uniform2f(p.u('uCamXZ'), eye[0], eye[2]);
-  gl.uniform1f(p.u('uHalf'), CLIP_N / 2);
-  gl.uniform1f(p.u('uMorph'), lv.morph);
+/* uniform'ы радиальной сетки для программы p: диапазоны углов из radFootprint (fp), вершина веера, размер сетки */
+function radUniforms(p, fp){
+  gl.uniform1f(p.u('uYaw0'), fp.yaw0);
+  gl.uniform1f(p.u('uPhi'), fp.phi);
+  gl.uniform1f(p.u('uPsiLo'), fp.psiLo);
+  gl.uniform1f(p.u('uPsiHi'), fp.psiHi);
+  gl.uniform1f(p.u('uHm'), fp.hm);
+  gl.uniform2f(p.u('uEyeXZ'), fp.ax, fp.az);   /* вершина веера — чуть позади камеры */
+  gl.uniform2f(p.u('uGrid'), RAD_COLS, RAD_ROWS);
 }
 
-/* Все уровни сетки программой p (uniform'ы программы уже заданы), только видимые блоки.
-   Режим сетки: сначала глубина всех уровней (дальние линии не просвечивают сквозь ближние гребни
-   и на стыках уровней), затем линии всех уровней. */
-function drawClip(p, cull, eye, wire){
-  const pass = (lines) => {
-    for (const lv of cull.lv){
-      clipLevelUniforms(p, lv, eye);
-      const runs = lines ? lv.line : lv.tri;
-      if (runs.length === 0) continue;
-      gl.bindVertexArray(lines ? lv.mesh.wireVAO : lv.mesh.vao);
-      for (let k = 0; k < runs.length; k += 2)
-        gl.drawElements(lines ? gl.LINES : gl.TRIANGLES, runs[k + 1], gl.UNSIGNED_INT, runs[k] * 4);
-    }
-  };
-  if (!wire){ pass(false); return; }
+/* Радиальная сетка программой p (uniform'ы программы уже заданы).
+   Режим сетки: сначала только глубина (дальние линии не просвечивают сквозь ближние гребни), затем линии. */
+function drawRad(wire){
+  gl.bindVertexArray(radVAOTri);
+  if (!wire){ gl.drawElements(gl.TRIANGLES, radTriCount, gl.UNSIGNED_INT, 0); return; }
   gl.colorMask(false, false, false, false);
   gl.enable(gl.POLYGON_OFFSET_FILL);
   gl.polygonOffset(1, 1);
-  pass(false);
+  gl.drawElements(gl.TRIANGLES, radTriCount, gl.UNSIGNED_INT, 0);
   gl.colorMask(true, true, true, true);
   gl.disable(gl.POLYGON_OFFSET_FILL);
-  pass(true);
+  gl.bindVertexArray(radVAOWire);
+  gl.drawElements(gl.LINES, radWireCount, gl.UNSIGNED_INT, 0);
 }
 
 function frame(now){
@@ -1785,24 +1929,36 @@ function frame(now){
   const mistAmt = parseFloat(ui.mist.value) * smooth(12, 30, P.U);   /* водяная пыль — только при сильном ветре */
 
   simulate(time, dt, P);
-  probeSurface();
+  probeSurface(probeEye);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
 
   /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
+  /* Замер приходит не каждый кадр: между замерами цель продолжает движение с последней скоростью,
+     не дальше чем на 0,1 с вперёд, — без ступенек на кадрах со свежим замером. */
   if (probeFresh){
     probeFresh = false;
-    boat.tx = probeOut[0]; boat.ty = probeOut[1]; boat.tz = probeOut[2];
-    boat.tsx = probeOut[4]; boat.tsz = probeOut[5];
+    const nx = probeOut[0], ny = probeOut[1], nz = probeOut[2], nsx = probeOut[4], nsz = probeOut[5];
+    const gap = time - boat.tRead;
+    if (boat.ready && gap > 0 && gap <= 0.5){
+      boat.vx = (nx - boat.tx) / gap; boat.vy = (ny - boat.ty) / gap; boat.vz = (nz - boat.tz) / gap;
+      boat.vsx = (nsx - boat.tsx) / gap; boat.vsz = (nsz - boat.tsz) / gap;
+    } else {
+      boat.vx = boat.vy = boat.vz = boat.vsx = boat.vsz = 0;
+    }
+    boat.tRead = time;
+    boat.tx = nx; boat.ty = ny; boat.tz = nz;
+    boat.tsx = nsx; boat.tsz = nsz;
     if (!boat.ready){
       boat.x = boat.tx; boat.y = boat.ty; boat.z = boat.tz; boat.sx = boat.tsx; boat.sz = boat.tsz;
       boat.ready = true;
     }
   }
   const kPos = 1 - Math.exp(-dt / 0.15), kTilt = 1 - Math.exp(-dt / 0.35);
-  boat.x += (boat.tx - boat.x) * kPos;
-  boat.y += (boat.ty - boat.y) * kPos;
-  boat.z += (boat.tz - boat.z) * kPos;
-  boat.sx += (boat.tsx - boat.sx) * kTilt;
-  boat.sz += (boat.tsz - boat.sz) * kTilt;
+  const ahead = Math.min(time - boat.tRead, 0.1);   /* насколько продолжить цель после замера, с */
+  boat.x += (boat.tx + boat.vx * ahead - boat.x) * kPos;
+  boat.y += (boat.ty + boat.vy * ahead - boat.y) * kPos;
+  boat.z += (boat.tz + boat.vz * ahead - boat.z) * kPos;
+  boat.sx += (boat.tsx + boat.vsx * ahead - boat.sx) * kTilt;
+  boat.sz += (boat.tsz + boat.vsz * ahead - boat.sz) * kTilt;
 
   const fov = 60 * Math.PI / 180, asp = W / H;
   let eye, Fw, Up;
@@ -1827,6 +1983,11 @@ function frame(now){
   }
   const VP = mul(perspective(fov, asp, 0.1, 4000),
                  lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
+  probeEye = eye;
+
+  /* камера под водой: волна накрыла её или она ниже поверхности (высота поверхности — из зонда) */
+  const under = eye[1] < camSurfY;
+  const camDepth = Math.max(0, camSurfY - eye[1]);
 
   /* брызги: частицы рождаются в секторе воды, который видит камера */
   {
@@ -1871,6 +2032,15 @@ function frame(now){
   const Ut = cross(Rt, F);
   const th = Math.tan(fov / 2);
 
+  /* радиальная сетка воды и дна: диапазоны углов под пирамиду видимости; amp — запас на смещение волнами.
+     Под водой — для камеры, отражённой в плоскости y = 0: камера под плоскостью, глядящая вверх,
+     покрывает ту же площадь плоскости, что и её отражение, глядящее вниз. */
+  const amp = 1.2 * hs + 1.5;
+  const mir = v => [v[0], -v[1], v[2]];
+  const radFp = under ? radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), fov, asp, amp)
+                      : radFootprint(eye, Fw, Rt, Ut, fov, asp, amp);
+  radPhi = radFp.phi;
+
   function scene(p){
     gl.uniform1f(p.u('uTime'), time);
     gl.uniform1f(p.u('uWindAng'), P.wind);
@@ -1880,6 +2050,8 @@ function frame(now){
     gl.uniform1f(p.u('uBottom'), bottom);
     gl.uniform1f(p.u('uFloorDrop'), floorDrop);
     gl.uniform3fv(p.u('uSun'), sun);
+    gl.uniform1f(p.u('uUnder'), under ? 1 : 0);
+    gl.uniform1f(p.u('uCamDepth'), camDepth);
   }
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1904,16 +2076,10 @@ function frame(now){
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
 
-  /* отсечение по полю зрения: блоки сетки, видимые в этом кадре; коробка блока с запасом на смещение волнами */
-  const planes = clipPlanes(VP);
-  const ya = 1.2 * hs + 1.5;
-  const waterCull = clipCull(planes, eye, 0.6 * hs + 1, -ya, ya);
-  clipStat = waterCull;
-
-  /* 2. дно: сетка только в режиме сетки; в обычном режиме цвет дна считает шейдер воды */
-  if (bottom && wire){
-    const fy = -35 - floorDrop;
-    const floorCull = clipCull(planes, eye, 1, fy - 2, fy + 6);
+  /* 2. дно: над водой — сетка только в режиме сетки (в обычном режиме цвет дна считает шейдер воды);
+     под водой дно видно прямо, рисуется и в обычном режиме, со своей подгонкой сетки: камера на высоте
+     над плоскостью дна (-35 - floorDrop, гряды до 5 м), не отражённая */
+  if (bottom && (wire || under)){
     gl.useProgram(progFloor);
     scene(progFloor);
     gl.uniformMatrix4fv(progFloor.u('uVP'), false, VP);
@@ -1922,8 +2088,10 @@ function frame(now){
     bindTex(progFloor, 'uNrm2', cascades[1].nrm, 1);
     gl.uniform1f(progFloor.u('uL1'), L1);
     gl.uniform1f(progFloor.u('uL2'), L2);
-    gl.uniform1f(progFloor.u('uWire'), 1);
-    drawClip(progFloor, floorCull, eye, true);
+    gl.uniform1f(progFloor.u('uWire'), wire ? 1 : 0);
+    const floorFp = under ? radFootprint([eye[0], eye[1] + 35 + floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
+    radUniforms(progFloor, floorFp);
+    drawRad(wire);
   }
 
   /* 3. вода */
@@ -1945,12 +2113,14 @@ function frame(now){
   gl.uniform1f(progWater.u('uJBreak'), jBreak);
   gl.uniform1f(progWater.u('uBreak'), P.brk);
   gl.uniform1f(progWater.u('uTex'), parseFloat(ui.ftex.value));
+  gl.uniform1f(progWater.u('uRipple'), parseFloat(ui.rip.value) * smooth(1, 10, P.U));   /* в штиль ряби нет, с 10 м/с — в полную силу */
   gl.uniform3fv(progWater.u('uCam'), eye);
   gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);
-  drawClip(progWater, waterCull, eye, wire);
+  radUniforms(progWater, radFp);
+  drawRad(wire);
 
-  /* 4. брызги */
-  if (P.foam > 0.001){
+  /* 4. брызги (под водой не рисуются; обновление идёт всегда) */
+  if (P.foam > 0.001 && !under){
     gl.useProgram(progPart);
     gl.uniformMatrix4fv(progPart.u('uVP'), false, VP);
     gl.uniform3fv(progPart.u('uCam'), eye);
@@ -1985,8 +2155,8 @@ function frame(now){
     const wp = peakOmega(P.U, P.F);
     infoEl.textContent = 'Hs ≈ ' + hs.toFixed(1) + ' м · длина пика ≈ ' + Math.round(2 * Math.PI * G / (wp * wp)) +
                          ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади' +
-                         ' · сетка: ' + clipStat.blocks + ' из ' + clipBlocksAll + ' блоков, ' +
-                         Math.round(clipStat.tris / 1000) + ' тыс. треугольников';
+                         ' · сетка: ' + Math.round(RAD_COLS * RAD_ROWS * 2 / 1000) + ' тыс. треугольников, сектор ±' +
+                         Math.round(radPhi * 180 / Math.PI) + '°';
   }
   requestAnimationFrame(frame);
 }

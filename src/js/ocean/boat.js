@@ -1,21 +1,26 @@
 /* Лодка: зонд поверхности воды (чтение через PBO и fence) и поворот взгляда по крену. */
-/* Зонд для лодки: 2×1 RGBA32F, чтение через PBO + fence, без остановки GPU */
+/* Зонд: 3×1 RGBA32F, чтение через PBO + fence, без остановки GPU.
+   Пиксель 0 — смещение под лодкой, 1 — наклоны под лодкой, 2 — высота поверхности над камерой. */
 const probeTex = gl.createTexture();
 gl.bindTexture(gl.TEXTURE_2D, probeTex);
-gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, 1, 0, gl.RGBA, gl.FLOAT, null);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 3, 1, 0, gl.RGBA, gl.FLOAT, null);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 const probeFB = makeFB([probeTex]);
 const probePBO = gl.createBuffer();
 gl.bindBuffer(gl.PIXEL_PACK_BUFFER, probePBO);
-gl.bufferData(gl.PIXEL_PACK_BUFFER, 32, gl.STREAM_READ);
+gl.bufferData(gl.PIXEL_PACK_BUFFER, 48, gl.STREAM_READ);
 gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-const probeOut = new Float32Array(8);
+const probeOut = new Float32Array(12);
 let probeFence = null, probeFresh = false;
-const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0 };
+let camSurfY = 0;   /* высота поверхности воды над камерой, последний прочитанный замер */
+const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
+               vx: 0, vy: 0, vz: 0, vsx: 0, vsz: 0,   /* скорости целей по последним двум замерам, 1/с */
+               tRead: 0 };                            /* время последнего свежего замера, с */
 
-/* Зонд поверхности под лодкой (точка покоя 0,0). Новый запрос — только когда прочитан прошлый. */
-function probeSurface(){
+/* Зонд поверхности под лодкой (точка покоя 0,0) и над камерой cam (массив x, y, z).
+   Новый запрос — только когда прочитан прошлый. */
+function probeSurface(cam){
   if (probeFence){
     const st = gl.clientWaitSync(probeFence, 0, 0);
     if (st === gl.TIMEOUT_EXPIRED) return;               /* GPU ещё не дошёл — ждём следующего кадра */
@@ -26,10 +31,11 @@ function probeSurface(){
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, probeOut);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       probeFresh = true;
+      camSurfY = probeOut[8];
     }
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, probeFB);
-  gl.viewport(0, 0, 2, 1);
+  gl.viewport(0, 0, 3, 1);
   gl.disable(gl.BLEND);
   gl.disable(gl.DEPTH_TEST);
   gl.useProgram(progProbe);
@@ -40,9 +46,10 @@ function probeSurface(){
   gl.uniform1f(progProbe.u('uL1'), L1);
   gl.uniform1f(progProbe.u('uL2'), L2);
   gl.uniform2f(progProbe.u('uP'), 0, 0);
+  gl.uniform2f(progProbe.u('uCamP'), cam[0], cam[2]);
   fullscreen();
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, probePBO);
-  gl.readPixels(0, 0, 2, 1, gl.RGBA, gl.FLOAT, 0);
+  gl.readPixels(0, 0, 3, 1, gl.RGBA, gl.FLOAT, 0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   probeFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);

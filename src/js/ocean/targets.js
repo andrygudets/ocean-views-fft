@@ -8,7 +8,9 @@ const cascades = [
   c.A = [tex32(), tex32()];
   c.B = [tex32(), tex32()];
   c.fbAB = [makeFB([c.A[0], c.B[0]]), makeFB([c.A[1], c.B[1]])];
-  c.disp = tex16();
+  /* смещение — в 32 битах, если их можно фильтровать: у 16 бит шаг 1–4 мм при смещении 1–8 м, а с 1 м
+     над водой 1 мм — уже доля пикселя; без OES_texture_float_linear — как прежде, 16 бит */
+  c.disp = floatLinear ? makeTex(gl.RGBA32F, gl.FLOAT, gl.LINEAR, true) : tex16();
   c.nrm = tex16();
   c.fbOut = makeFB([c.disp, c.nrm]);
   c.k2sum = 0; c.k2low = 0; c.var = 0; c.sigma = 0;
