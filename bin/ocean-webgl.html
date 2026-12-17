@@ -1,0 +1,1824 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Океан — WebGL2 FFT демо</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #panel {
+    position: fixed; top: 12px; left: 12px; width: 260px; padding: 12px 14px;
+    background: rgba(10, 20, 30, .62); color: #e8f2f8; border-radius: 10px;
+    backdrop-filter: blur(6px); font-size: 13px; user-select: none;
+  }
+  #panel h1 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+  #panel label { display: block; margin: 7px 0 2px; }
+  #panel input[type=range] { width: 100%; }
+  #panel .row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  #panel .hint { margin-top: 10px; opacity: .65; font-size: 11.5px; line-height: 1.35; }
+  #info { margin-top: 8px; font-size: 12px; color: #bfe3f5; }
+  #fps { position: fixed; right: 12px; top: 10px; color: #fff; opacity: .6; font-size: 12px; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+         color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="fps"></div>
+<div id="err"></div>
+<div id="panel">
+  <h1>Океан (FFT, спектр JONSWAP)</h1>
+  <label>Скорость ветра, м/с <span id="vAmp"></span></label>
+  <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
+  <label>Разгон волны, км <span id="vFetch"></span></label>
+  <input type="range" id="fetch" min="10" max="800" step="10" value="100">
+  <label>Острота гребней <span id="vChop"></span></label>
+  <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
+  <label>Направление ветра <span id="vWind"></span></label>
+  <input type="range" id="wind" min="-180" max="180" step="1" value="0">
+  <label>Пена и брызги <span id="vFoam"></span></label>
+  <input type="range" id="foam" min="0" max="0.1" step="0.0005" value="0.05">
+  <label>Фактура пены <span id="vFtex"></span></label>
+  <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+  <label>Обрушение гребней (барашки) <span id="vBrk"></span></label>
+  <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
+  <label>Высота солнца <span id="vEl"></span></label>
+  <input type="range" id="el" min="3" max="85" step="1" value="30">
+  <label>Азимут солнца <span id="vAz"></span></label>
+  <input type="range" id="az" min="-180" max="180" step="1" value="25">
+  <label>Облачность <span id="vCloud"></span></label>
+  <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
+  <label>Туман <span id="vFog"></span></label>
+  <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
+  <label>Водяная пыль (при ветре от 12 м/с) <span id="vMist"></span></label>
+  <input type="range" id="mist" min="0" max="1" step="0.01" value="0.5">
+  <div class="row"><input type="checkbox" id="boat"><label for="boat" style="margin:0">Камера на лодке</label></div>
+  <div class="row"><input type="checkbox" id="bottom"><label for="bottom" style="margin:0">Дно (−35 м, прозрачная вода, свет от волн)</label></div>
+  <div class="row"><input type="checkbox" id="auto"><label for="auto" style="margin:0">Солнце движется само</label></div>
+  <div class="row"><input type="checkbox" id="wire"><label for="wire" style="margin:0">Сетка (wireframe)</label></div>
+  <div id="info"></div>
+  <div class="hint">Мышь: вращать камеру. Колесо: приблизить. На лодке: мышь — смотреть по сторонам, колесо — высота глаз над водой. Короткий разгон даёт молодое крутое штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.</div>
+</div>
+
+<script>
+'use strict';
+
+/* ===== js/config.js ===== */
+/* Константы модели: размеры сеток FFT, границы каскадов, сетка воды, частицы. */
+const N = 256, G = 9.81;
+const L1 = 1000, L2 = 100;                 /* размеры двух каскадов, м */
+const KCUT = 2 * Math.PI / L2 * 4;         /* граница волновых чисел между каскадами */
+const KMAX2 = Math.PI * N / L2 * 0.95;     /* верхняя граница второго каскада */
+const GRID_R = 1200;                       /* радиус сетки воды и дна, м */
+const NP = 40000;                          /* число частиц брызг */
+
+/* Сглаживание якобиана для пены, обрушения и брызг: mip-уровень мелкого каскада.
+   Уровень 5 = 32 клетки = 12,5 м: решают гребни волн длиннее ~25 м, рябь не в счёт. */
+const FOAM_LOD = 5;
+
+/* ===== Шейдеры: собраны из src/shaders ===== */
+
+/* Заголовок каждого шейдера: версия, точность и уровень сглаживания якобиана LODJ (из FOAM_LOD). */
+/* shaders/common/header.glsl */
+const HDR = `#version 300 es
+precision highp float;
+precision highp int;
+const float LODJ = ${FOAM_LOD.toFixed(1)};
+`;
+
+/* Вершинный шейдер полноэкранного прохода. */
+/* shaders/simulation/fullscreen.vert */
+const FS_VS = `#version 300 es
+layout(location = 0) in vec2 aPos;
+void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
+
+/* Общее для спектра: комплексные числа, волновой вектор клетки, дисперсия с учётом глубины. */
+/* shaders/common/spectrum.glsl */
+const SPEC_COMMON = `
+const int N = 256;
+const float PI = 3.14159265359;
+const float G = 9.81;
+uniform float uL, uDepth;
+vec2 cmul(vec2 a, vec2 b){ return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+vec2 imul(vec2 z){ return vec2(-z.y, z.x); }
+vec2 kvec(ivec2 ij){
+  ivec2 m = ivec2(ij.x < N / 2 ? ij.x : ij.x - N, ij.y < N / 2 ? ij.y : ij.y - N);
+  return vec2(m) * (2.0 * PI / uL);
+}
+float omega(float k){ return sqrt(G * k * tanh(min(k * uDepth, 20.0))); }   /* дисперсия с учётом глубины */
+`;
+
+/* Начальный спектр h0(K): JONSWAP с ограниченным разгоном и угловое распределение. */
+/* shaders/simulation/init.frag */
+const INIT_FS = HDR + SPEC_COMMON + `
+uniform float uU, uFetch, uWindAng, uKmin, uKmax;
+uniform uint uSeed;
+out vec4 frag;
+
+uvec2 pcg2d(uvec2 v){
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+  v ^= v >> 16u;
+  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+  v ^= v >> 16u;
+  return v;
+}
+vec2 gauss(ivec2 ij){
+  uvec2 h = pcg2d(uvec2(ij) + uvec2(uSeed, uSeed * 7919u));
+  vec2 u = (vec2(h) + 0.5) / 4294967296.0;
+  float r = sqrt(-2.0 * log(u.x));
+  return r * vec2(cos(2.0 * PI * u.y), sin(2.0 * PI * u.y));
+}
+float dwdk(float k){
+  float kh = k * uDepth;
+  float t = tanh(min(kh, 20.0));
+  return G * (t + min(kh, 1e4) * (1.0 - t * t)) / (2.0 * max(omega(k), 1e-6));
+}
+float spectrum(vec2 K){
+  float k = length(K);
+  if (k < max(uKmin, 1e-6) || k >= uKmax) return 0.0;
+  float w = omega(k);
+  float wp = max(22.0 * pow(G * G / (uU * uFetch), 1.0 / 3.0), 0.877 * G / uU);
+  float alpha = 0.076 * pow(uU * uU / (uFetch * G), 0.22);
+  float S = alpha * G * G / pow(w, 5.0) * exp(-1.25 * pow(wp / w, 4.0));
+  float sg = (w <= wp) ? 0.07 : 0.09;
+  S *= pow(3.3, exp(-(w - wp) * (w - wp) / (2.0 * sg * sg * wp * wp)));
+  float c = cos(atan(K.y, K.x) - uWindAng);
+  float D = 0.1 / (2.0 * PI) + 0.9 * ((c > 0.0) ? (2.0 / PI) * c * c : 0.0);
+  return S * D * dwdk(k) / k;
+}
+void main(){
+  ivec2 ij = ivec2(gl_FragCoord.xy);
+  if (ij.x == N / 2 || ij.y == N / 2){ frag = vec4(0.0); return; }
+  float dk = 2.0 * PI / uL;
+  vec2 K = kvec(ij);
+  ivec2 nj = (ivec2(N) - ij) % N;
+  vec2 a = gauss(ij) * sqrt(spectrum(K) * 0.25) * dk;
+  vec2 b = gauss(nj) * sqrt(spectrum(-K) * 0.25) * dk;
+  frag = vec4(a, b.x, -b.y);
+}`;
+
+/* Сдвиг спектра по времени и упаковка 8 действительных полей в 4 комплексных. */
+/* shaders/simulation/time.frag */
+const TIME_FS = HDR + SPEC_COMMON + `
+uniform sampler2D uH0;
+uniform float uTime;
+layout(location = 0) out vec4 o0;
+layout(location = 1) out vec4 o1;
+void main(){
+  ivec2 ij = ivec2(gl_FragCoord.xy);
+  vec4 h0 = texelFetch(uH0, ij, 0);
+  vec2 K = kvec(ij);
+  float k = length(K);
+  float ph = omega(k) * uTime;
+  vec2 e = vec2(cos(ph), sin(ph));
+  vec2 h = cmul(h0.xy, vec2(e.x, -e.y)) + cmul(h0.zw, e);   /* exp(-iωt): волна бежит по K, то есть по ветру */
+  float ik = (k > 1e-6) ? 1.0 / k : 0.0;
+  vec2 ih = imul(h);
+  vec2 dx  = ih * (-K.x * ik);
+  vec2 dz  = ih * (-K.y * ik);
+  vec2 sx  = ih * K.x;
+  vec2 sz  = ih * K.y;
+  vec2 jxx = h * (K.x * K.x * ik);
+  vec2 jzz = h * (K.y * K.y * ik);
+  vec2 jxz = h * (K.x * K.y * ik);
+  o0 = vec4(h  + imul(dx),  dz  + imul(sx));
+  o1 = vec4(sz + imul(jxx), jzz + imul(jxz));
+}`;
+
+/* Один проход обратного FFT (Стокхем, радикс 2), сразу для двух текстур. */
+/* shaders/simulation/fft.frag */
+const FFT_FS = HDR + `
+const int N = 256;
+uniform sampler2D uIn0, uIn1;
+uniform int uHoriz, uSub;
+layout(location = 0) out vec4 o0;
+layout(location = 1) out vec4 o1;
+vec2 cmul(vec2 a, vec2 b){ return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+void main(){
+  ivec2 ij = ivec2(gl_FragCoord.xy);
+  int idx = (uHoriz == 1) ? ij.x : ij.y;
+  int hs = uSub / 2;
+  int ev = (idx / uSub) * hs + idx % hs;
+  int od = ev + N / 2;
+  ivec2 ie = (uHoriz == 1) ? ivec2(ev, ij.y) : ivec2(ij.x, ev);
+  ivec2 io = (uHoriz == 1) ? ivec2(od, ij.y) : ivec2(ij.x, od);
+  float arg = 6.283185307179586 * float(idx % uSub) / float(uSub);
+  vec2 tw = vec2(cos(arg), sin(arg));
+  vec4 a = texelFetch(uIn0, ie, 0), b = texelFetch(uIn0, io, 0);
+  o0 = vec4(a.xy + cmul(tw, b.xy), a.zw + cmul(tw, b.zw));
+  a = texelFetch(uIn1, ie, 0); b = texelFetch(uIn1, io, 0);
+  o1 = vec4(a.xy + cmul(tw, b.xy), a.zw + cmul(tw, b.zw));
+}`;
+
+/* Сборка: смещение, наклоны, якобиан. */
+/* shaders/simulation/combine.frag */
+const COMB_FS = HDR + `
+uniform sampler2D uA, uB, uFoamPrev;
+uniform float uChop, uDt, uJInj, uDecay;
+layout(location = 0) out vec4 oDisp;   /* -λDx, h, -λDz, λJxz   */
+layout(location = 1) out vec4 oNrm;    /* sx, sz, λJxx, λJzz    */
+layout(location = 2) out vec4 oFoam;   /* накопленная пена      */
+void main(){
+  ivec2 ij = ivec2(gl_FragCoord.xy);
+  vec4 A = texelFetch(uA, ij, 0);      /* h, Dx, Dz, sx       */
+  vec4 B = texelFetch(uB, ij, 0);      /* sz, Jxx, Jzz, Jxz   */
+  float l = uChop;
+  oDisp = vec4(-l * A.y, A.x, -l * A.z, l * B.w);
+  oNrm  = vec4(A.w, B.x, l * B.y, l * B.z);
+  float J = (1.0 - l * B.y) * (1.0 - l * B.z) - l * l * B.w * B.w;
+  float inj = 1.0 - smoothstep(uJInj - 0.12, uJInj + 0.02, J);
+  float prev = texelFetch(uFoamPrev, ij, 0).r;
+  oFoam = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
+}`;
+
+/* Накопление пены в координатах покоя воды: рождается на гребне тем сильнее, чем глубже якобиан под порогом uJT, тает по экспоненте. Якобиан сглажен: мелкий каскад берётся с mip-уровня LODJ, рябь пену не рождает. */
+/* shaders/simulation/foam.frag */
+const FOAM_FS = HDR + `
+uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2, uPrev;
+uniform float uL1, uL2, uDt, uJT, uJW, uDecay, uJB, uBreak;
+uniform vec2 uWd;
+out vec4 frag;
+float jac(vec2 uv){
+  vec2 u2 = uv * (uL1 / uL2);
+  vec4 n1 = textureLod(uNrm1, uv, 0.0), n2 = textureLod(uNrm2, u2, LODJ);
+  float c = textureLod(uDisp1, uv, 0.0).w + textureLod(uDisp2, u2, LODJ).w;
+  return (1.0 - (n1.z + n2.z)) * (1.0 - (n1.w + n2.w)) - c * c;
+}
+void main(){
+  vec2 px = 1.0 / vec2(textureSize(uPrev, 0));
+  vec2 uv = gl_FragCoord.xy * px;
+  float J = jac(uv);
+  /* острее гребень — плотнее пена: сила задаётся сразу глубиной схлопывания, без накопления по времени,
+     иначе быстрый гребень не успевает оставить след */
+  float inj = pow(clamp((uJT - J) / uJW, 0.0, 1.0), 0.7);
+
+  /* Обрушение: в точке обрушения пены больше — до 4 «слоёв» (значение выше 1 дольше остаётся сплошным
+     и дольше тает). Пятно шире гребня: вода падает вперёд по ходу волны (~3 м) и в стороны (~2 м),
+     поэтому точка получает пену, если обрушается гребень чуть позади неё или сбоку. */
+  if (uBreak > 0.0){
+    vec2 sd = vec2(-uWd.y, uWd.x);
+    float Jm = min(min(J, jac(uv - uWd * px * 1.5)), min(jac(uv - uWd * px * 3.0), jac(uv + uWd * px)));
+    Jm = min(Jm, min(jac(uv + sd * px * 2.0), jac(uv - sd * px * 2.0)));
+    inj = max(inj, uBreak * 4.0 * sqrt(clamp((uJB - Jm) / uJW, 0.0, 1.0)));
+  }
+  float prev = texelFetch(uPrev, ivec2(gl_FragCoord.xy), 0).r;
+  frag = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
+}`;
+
+/* Общее для сцены: общие uniform-переменные, шум, высота дна. */
+/* shaders/common/scene.glsl */
+const SCENE = `
+uniform float uTime, uWindAng, uStorm, uBottom, uFog, uMist;   /* облачность, туман, водяная пыль */
+uniform vec3  uSun;
+
+float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fbm(vec2 p){
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++){ s += a * vnoise(p); p = p * 2.03 + 11.7; a *= 0.5; }
+  return s;
+}
+
+vec2 hash22(vec2 p){
+  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+  return fract(sin(p) * 43758.5453);
+}
+
+/* Высота дна. Вода в покое на y = 0. Дно целиком под водой: около -35 м, без пляжа и скал.
+   uFloorDrop опускает его ещё ниже, когда волны выше ~20 м, чтобы впадины не доставали до песка. */
+uniform float uFloorDrop;
+float floorH(vec2 p){
+  float basin = 3.0 * vnoise(p * 0.012) + 1.2 * vnoise(p * 0.05);
+  float dunes = 0.35 * sin(p.x * 0.45 + vnoise(p * 0.15) * 5.0) * vnoise(p * 0.05)
+              + 0.10 * sin(p.x * 1.3 + vnoise(p * 0.4) * 6.0) + 0.06 * vnoise(p * 2.0);
+  return -35.0 - uFloorDrop + basin + dunes;
+}
+`;
+
+/* Освещение: поглощение в воде, небо, туман, водяная пыль, тон-маппинг, свет на дне от волн, цвет дна. */
+/* shaders/common/lighting.glsl */
+const LIGHTING = `
+uniform sampler2D uNrm1, uNrm2;   /* наклоны поверхности двух каскадов FFT */
+uniform float uL1, uL2;
+const vec3 ABSORB_SEA = vec3(0.17, 0.05, 0.03);
+vec3 absorbK(){ return ABSORB_SEA * mix(1.0, 0.12, uBottom); }   /* с дном: очень прозрачная вода */
+#define ABSORB absorbK()
+
+vec3 sunColor(vec3 S){
+  return mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * mix(1.0, 0.35, uStorm);
+}
+
+vec3 skyCol(vec3 d, vec3 S){
+  float y = max(d.y, 0.0);
+  float sf = 1.0 - smoothstep(0.0, 0.5, S.y);
+  vec3 hor = mix(vec3(0.45, 0.62, 0.85), vec3(0.95, 0.5, 0.3), sf * 0.65);
+  vec3 zen = vec3(0.05, 0.15, 0.45) * mix(1.0, 0.35, sf);
+  hor = mix(hor, vec3(0.40, 0.44, 0.48), uStorm * 0.8);
+  zen = mix(zen, vec3(0.16, 0.19, 0.23), uStorm * 0.8);
+  vec3 col = mix(hor, zen, pow(y, 0.45));
+  float sd = max(dot(d, S), 0.0);
+  col += sunColor(S) * (pow(sd, 8000.0) * 60.0 * (1.0 - 0.8 * uStorm) + pow(sd, 100.0) * 0.4 + pow(sd, 6.0) * 0.15);
+  if (d.y > 0.02){
+    vec2 uv = d.xz / (d.y + 0.15) * 0.6 + uTime * (0.01 + 0.02 * uStorm);
+    float c = smoothstep(0.5 - 0.35 * uStorm, 0.85 - 0.2 * uStorm, fbm(uv));
+    vec3 cc = vec3(0.9) * (0.45 + 0.7 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.5, uStorm);
+    /* облачность 0 = чистое небо: облака появляются только вместе с ползунком */
+    col = mix(col, cc, c * mix(0.6, 0.9, uStorm) * smoothstep(0.02, 0.2, d.y) * smoothstep(0.0, 0.15, uStorm));
+  }
+  return col;
+}
+
+/* Туман отдельно от облачности: ясный штормовой день тоже бывает */
+vec3 fogColor(vec3 S){
+  return vec3(0.62, 0.66, 0.70) * (0.3 + 0.9 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.55, uStorm);
+}
+vec3 applyFog(vec3 col, vec3 hazeCol, float dist, vec3 S){
+  float fd = 0.0012 + 0.02 * uFog * uFog;
+  vec3 fc = mix(hazeCol, fogColor(S), smoothstep(0.0, 0.3, uFog));
+  return mix(col, fc, 1.0 - exp(-dist * fd));
+}
+
+/* Водяная пыль у поверхности при сильном ветре: плотность rho0*exp(-y/H), интеграл вдоль луча */
+vec3 mistColor(vec3 S){
+  return vec3(0.82, 0.86, 0.90) * (0.35 + 1.1 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.6, uStorm);
+}
+float mistDepth(float ye, float yp, float d){
+  const float H = 4.0;
+  ye = max(ye, 0.0);
+  yp = max(yp, 0.0);
+  float rho0 = 0.015 * uMist;
+  float dy = ye - yp;
+  float avg = (abs(dy) < 0.01) ? exp(-yp / H) : H * (exp(-yp / H) - exp(-ye / H)) / dy;
+  return rho0 * d * avg;
+}
+vec3 applyMist(vec3 col, float ye, float yp, float d, vec3 S){
+  return mix(col, mistColor(S), 1.0 - exp(-mistDepth(ye, yp, d)));
+}
+
+vec3 tone(vec3 x){
+  x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
+/* Наклон поверхности воды (dh/dx, dh/dz) в точке x, сглаженный до масштаба foot через mip-уровни */
+vec2 surfSlope(vec2 x, float lod1, float lod2){
+  return textureLod(uNrm1, x / uL1, lod1).xy + textureLod(uNrm2, x / uL2, lod2).xy;
+}
+
+/* Свет и тень на дне от настоящих волн. Луч солнца Tr (уже преломлённый, идёт вниз) входит в воду
+   в точке x и попадает на дно в y = x + D*(r0 + K*grad h): наклон волны отклоняет луч.
+   Яркость = 1/|det dy/dx|: под гребнем лучи сходятся (светлая жила), под впадиной расходятся (тень). */
+float waveCaustic(vec3 p, vec3 Tr){
+  const float K = 0.25;                                  /* 1 - 1/1.33 */
+  float D = max(-p.y, 0.0);
+  vec2 r0 = Tr.xz / max(-Tr.y, 0.3);
+  float foot = max(0.05 * D, 0.4);                       /* мельче этого волны на такой глубине размыты */
+  float lod1 = max(log2(foot / (uL1 / 256.0)), 0.0);
+  float lod2 = max(log2(foot / (uL2 / 256.0)), 0.0);
+  vec2 x = p.xz - D * r0;
+  x = p.xz - D * (r0 + K * surfSlope(x, lod1, lod2));    /* уточнение точки входа луча */
+  vec2 sxp = surfSlope(x + vec2(foot, 0.0), lod1, lod2), sxm = surfSlope(x - vec2(foot, 0.0), lod1, lod2);
+  vec2 szp = surfSlope(x + vec2(0.0, foot), lod1, lod2), szm = surfSlope(x - vec2(0.0, foot), lod1, lod2);
+  float hxx = (sxp.x - sxm.x) / (2.0 * foot);
+  float hzz = (szp.y - szm.y) / (2.0 * foot);
+  float hxz = 0.5 * ((sxp.y - sxm.y) + (szp.x - szm.x)) / (2.0 * foot);
+  float kd = K * D;
+  float det = (1.0 + kd * hxx) * (1.0 + kd * hzz) - kd * kd * hxz * hxz;
+  return clamp(1.05 / (abs(det) + 0.2), 0.0, 5.0);
+}
+
+/* Ближайшая ячейка Вороного: x — расстояние до её центра, yz — случайные числа ячейки */
+vec3 voroCell(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  vec3 best = vec3(8.0, 0.0, 0.0);
+  for (int y = -1; y <= 1; y++){
+    for (int x = -1; x <= 1; x++){
+      vec2 g = vec2(float(x), float(y));
+      vec2 h = hash22(i + g);
+      vec2 r = g + h - f;
+      float d = dot(r, r);
+      if (d < best.x) best = vec3(d, h);
+    }
+  }
+  best.x = sqrt(best.x);
+  return best;
+}
+
+/* Мелкий рельеф песка: гряды ~0,9 м с острыми гребнями и рябь ~0,24 м. fp — метров на пиксель,
+   деталь гаснет, когда становится мельче пикселя. */
+float floorDetail(vec2 p, float fp){
+  float w1 = 1.0 - smoothstep(0.25, 0.7, fp);
+  float w2 = 1.0 - smoothstep(0.06, 0.18, fp);
+  float r1 = 1.0 - abs(sin(p.x * 3.5 + 3.0 * fbm(p * 0.35)));
+  r1 *= r1;
+  float r2 = 0.5 + 0.5 * sin(p.x * 26.0 + 4.0 * vnoise(p * 1.5) + 5.0 * r1);
+  return 0.07 * w1 * r1 + 0.008 * w2 * r2;
+}
+
+/* Дно вдали: его средний цвет под тем же светом, без деталей и каустики. Дёшево и без скачка тона:
+   с расстоянием пропадают только детали, а не само дно. */
+vec3 floorColorFar(vec3 p, vec3 S){
+  float depth = max(-p.y, 0.0);
+  vec3 lit = vec3(0.0);
+  if (S.y > 0.0){
+    vec3 Tr = refract(-S, vec3(0.0, 1.0, 0.0), 0.75);
+    lit = sunColor(S) * max(-Tr.y, 0.0) * exp(-ABSORB * depth / max(-Tr.y, 0.3)) * 0.8;
+  }
+  vec3 amb = vec3(0.25, 0.35, 0.5) * 0.6 * exp(-ABSORB * depth * 0.8) * clamp(S.y + 0.3, 0.15, 1.0);
+  return vec3(0.47, 0.41, 0.29) * (lit + amb);
+}
+
+/* Цвет дна: песок с грядами и зерном, россыпи камней, луга водорослей, ракушки.
+   Освещение: преломлённое солнце с каустикой от волн + рассеянный свет. */
+vec3 floorColor(vec3 p, vec3 S, float t, float fp){
+  vec2 q = p.xz;
+
+  /* нормаль: крупный рельеф + мелкая рябь песка */
+  float e = 0.15, e2 = 0.04;
+  float hx = floorH(q + vec2(e, 0.0)) - p.y;
+  float hz = floorH(q + vec2(0.0, e)) - p.y;
+  float d0 = floorDetail(q, fp);
+  float dx = floorDetail(q + vec2(e2, 0.0), fp) - d0;
+  float dz = floorDetail(q + vec2(0.0, e2), fp) - d0;
+  vec3 Nf = normalize(vec3(-hx / e - dx / e2, 1.0, -hz / e - dz / e2));
+
+  /* песок: крупные пятна тона, светлые гребни гряд, зерно */
+  float wGrain = 1.0 - smoothstep(0.01, 0.04, fp);
+  float wMid   = 1.0 - smoothstep(0.05, 0.2, fp);
+  vec3 alb = mix(vec3(0.44, 0.36, 0.25), vec3(0.64, 0.56, 0.41), fbm(q * 0.06));
+  alb *= 0.9 + 0.2 * clamp(d0 / 0.07, 0.0, 1.0);
+  alb *= 1.0 + wGrain * 0.25 * (vnoise(q * 60.0) - 0.5) + wMid * 0.15 * (vnoise(q * 11.0) - 0.5);
+
+  /* россыпи камней */
+  float wS = 1.0 - smoothstep(0.15, 0.5, fp);
+  float field = smoothstep(0.45, 0.70, fbm(q * 0.045 + 5.0));
+  vec3 vc = voroCell(q * 1.6);
+  float rad = 0.16 + 0.22 * vc.z;
+  float stone = step(vc.y, 0.35 * field) * (1.0 - smoothstep(rad - 0.06, rad, vc.x));
+  vec3 stCol = mix(vec3(0.10, 0.10, 0.11), vec3(0.30, 0.27, 0.23), vc.z) * (0.75 + 0.5 * vnoise(q * 9.0));
+  stCol *= 0.6 + 0.6 * (1.0 - vc.x / rad);               /* выпуклость камня */
+  alb = mix(alb, stCol, stone * wS);
+  alb *= 1.0 - 0.1 * field * (1.0 - wS);                 /* вдали россыпь просто темнее */
+
+  /* луга водорослей: вблизи видны полосы листьев, они колышутся */
+  float wB = 1.0 - smoothstep(0.1, 0.35, fp);
+  float grass = smoothstep(0.52, 0.70, fbm(q * 0.035 + 9.0));
+  float blades = vnoise(vec2(q.x * 7.0 + 2.0 * sin(t * 0.6 + q.y * 0.3), q.y * 1.3));
+  float gm = grass * mix(0.75, smoothstep(0.2, 0.6, blades + 0.4 * grass), wB);
+  alb = mix(alb, mix(vec3(0.03, 0.10, 0.05), vec3(0.09, 0.24, 0.09), blades), gm);
+
+  /* ракушки */
+  float shell = step(0.985, hash21(floor(q * 25.0))) * wGrain;
+  alb = mix(alb, vec3(0.80, 0.78, 0.70), shell * 0.7 * (1.0 - gm));
+
+  /* свет: под водой солнце светит по преломлённому лучу */
+  float depth = max(-p.y, 0.0);
+  vec3 lit = vec3(0.0);
+  if (S.y > 0.0){
+    vec3 Tr = refract(-S, vec3(0.0, 1.0, 0.0), 0.75);
+    float c = mix(waveCaustic(p, Tr), 1.0, 0.6 * uStorm);    /* под облаками свет рассеянный, узор слабее */
+    lit = sunColor(S) * max(dot(Nf, -Tr), 0.0) * exp(-ABSORB * depth / max(-Tr.y, 0.3)) * c * 0.8;
+  }
+  vec3 amb = vec3(0.25, 0.35, 0.5) * 0.6 * (0.4 + 0.6 * Nf.y)
+           * exp(-ABSORB * depth * 0.8) * clamp(S.y + 0.3, 0.15, 1.0);
+  return alb * (lit + amb);
+}
+`;
+
+/* Вода: смещение вершин по текстурам FFT и козырёк обрушения. */
+/* shaders/scene/water.vert */
+const WATER_VS = HDR + `
+layout(location = 0) in vec2 aUV;
+uniform mat4 uVP;
+uniform float uRadius, uL1, uL2, uJBreak, uBreak, uHs, uWindAng;
+uniform sampler2D uDisp1, uDisp2, uNrm1, uNrm2;
+out vec3 vWorld;
+out vec2 vRest;
+out float vBreak;
+void main(){
+  vec2 p0 = uRadius * aUV * abs(aUV);
+  float s = 4.0 * uRadius * max(abs(aUV.x), abs(aUV.y)) / 250.0;     /* шаг сетки в этой точке */
+  float lod1 = log2(max(s / (uL1 / 256.0), 1.0));
+  float lod2 = log2(max(s / (uL2 / 256.0), 1.0));
+  vec4 d1 = textureLod(uDisp1, p0 / uL1, lod1), d2 = textureLod(uDisp2, p0 / uL2, lod2);
+  vec4 n1 = textureLod(uNrm1,  p0 / uL1, lod1), n2 = textureLod(uNrm2,  p0 / uL2, lod2);
+  vec3 d = d1.xyz + d2.xyz;
+
+  /* Обрушение (барашек): где гребень схлопывается, верхушка уходит вперёд по ходу волны.
+     Сдвиг ~ квадрату высоты над средним уровнем: двигается только верх, склон нависает. */
+  float lodJ = max(lod2, LODJ);                      /* рябь гребень не обрушивает */
+  vec4 m2 = textureLod(uNrm2, p0 / uL2, lodJ);
+  float c = d1.w + textureLod(uDisp2, p0 / uL2, lodJ).w;
+  float J = (1.0 - (n1.z + m2.z)) * (1.0 - (n1.w + m2.w)) - c * c;
+  float b = 1.0 - smoothstep(uJBreak - 0.15, uJBreak + 0.02, J);
+  float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
+  float lip = uBreak * b * hp * hp * (0.25 * uHs + 0.2);
+  vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
+
+  vWorld = vec3(p0.x + d.x + wd.x * lip, d.y - 0.25 * lip * hp, p0.y + d.z + wd.y * lip);
+  vRest = p0;
+  vBreak = uBreak * b;
+  gl_Position = uVP * vec4(vWorld, 1.0);
+}`;
+
+/* Вода: нормаль, Френель, отражение неба, толща и дно, пена, пыль, туман. */
+/* shaders/scene/water.frag */
+const WATER_FS = HDR + SCENE + LIGHTING + `
+uniform sampler2D uDisp1, uFoamTex, uDisp2;   /* uNrm1, uNrm2, uL1, uL2 объявлены в LIGHTING */
+uniform float uJFoam, uFoamK, uHs, uJBreak, uBreak, uTex;   /* uTex: ползунок «Фактура пены» */
+uniform float uWire;   /* 1 — режим сетки */
+uniform vec3 uCam;
+in vec3 vWorld;
+in vec2 vRest;
+in float vBreak;
+out vec4 frag;
+
+/* Обрушается ли гребень в точке p (якобиан двух каскадов ниже порога обрушения) */
+/* Сглаженный якобиан: крупные волны целиком, мелкий каскад — только детали крупнее ~3 м (mip-уровень 3
+   или грубее). Пена, обрушение и брызги идут по нему: пенятся гребни волн, а не каждая рябь. */
+float gLodJ;
+float jacLow(vec2 p){
+  vec2 u1 = p / uL1, u2 = p / uL2;
+  vec4 a1 = texture(uNrm1, u1), a2 = textureLod(uNrm2, u2, gLodJ);
+  float cc = texture(uDisp1, u1).w + textureLod(uDisp2, u2, gLodJ).w;
+  return (1.0 - (a1.z + a2.z)) * (1.0 - (a1.w + a2.w)) - cc * cc;
+}
+float breakAt(vec2 p){
+  return 1.0 - smoothstep(uJBreak - 0.15, uJBreak + 0.02, jacLow(p));
+}
+
+/* Градиентный шум с целочисленным хэшем: без синуса и без видимой решётки. Диапазон примерно -0,7..0,7. */
+vec2 ghash(vec2 p){
+  uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u);
+  uint n = (q.x ^ q.y) * 1597334673u;
+  return vec2(uvec2(n, n * 48271u) >> 8u) / 8388608.0 - 1.0;
+}
+float gnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = dot(ghash(i), f);
+  float b = dot(ghash(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+  float c = dot(ghash(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+  float d = dot(ghash(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+/* Бикубическая выборка красного канала (B-сплайн за 4 выборки): без клеток при увеличении. size — размер текстуры */
+vec4 cubicW(float v){
+  vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
+  vec4 s = n * n * n;
+  float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x;
+  return vec4(x, y, z, 6.0 - x - y - z) / 6.0;
+}
+float bicubicR(sampler2D tex, vec2 uv, float size){
+  uv = uv * size - 0.5;
+  vec2 f = fract(uv);
+  uv -= f;
+  vec4 xc = cubicW(f.x), yc = cubicW(f.y);
+  vec4 c = uv.xxyy + vec2(-0.5, 1.5).xyxy;
+  vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
+  vec4 o = (c + vec4(xc.yw, yc.yw) / s) / size;
+  float s0 = textureLod(tex, o.xz, 0.0).r, s1 = textureLod(tex, o.yz, 0.0).r;
+  float s2 = textureLod(tex, o.xw, 0.0).r, s3 = textureLod(tex, o.yw, 0.0).r;
+  float sx = s.x / (s.x + s.y), sy = s.z / (s.z + s.w);
+  return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+}
+/* Плотность накопленной пены: вблизи бикубическая (клетки текстуры не проступают), вдали обычная с mip.
+   texel — размер клетки в метрах, fp — метров на пиксель. Вызывать только вне ветвлений. */
+float foamDens(sampler2D tex, vec2 uv, float texel, float fp){
+  float mipped = texture(tex, uv).r;
+  float wN = 1.0 - smoothstep(0.5 * texel, texel, fp);
+  return (wN > 0.0) ? mix(mipped, bicubicR(tex, uv, float(textureSize(tex, 0).x)), wN) : mipped;
+}
+
+/* Вид пены по плотности dens (0..1). Формула проверена на картинках в numpy до переноса сюда.
+   x: непрозрачность, y: яркость, z: фактура волокон.
+   - крупная неравномерность (19 м и 7 м): редкая пена ложится пятнами, а не ровным слоем;
+   - волокна вытянуты вдоль хода волны wd и искривлены медленными завихрениями;
+   - прозрачность плавная: плотная пена сплошная, редкая — полупрозрачная вуаль из волокон;
+   - мелкие октавы (4 см .. 9 мм) дают только мягкую зернистость яркости.
+   fp — метров на пиксель: октава включается, когда её деталь крупнее ~3 пикселей. */
+vec3 foamLook(vec2 p, float dens, vec2 wd, float fp, float t){
+  float wM = 1.0 - smoothstep(1.0, 3.0, fp);
+  float M = clamp(0.5 + wM * 1.6 * (0.6 * gnoise(p / 19.0 + vec2(3.3, -1.7))
+            + 0.4 * gnoise(vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) / 7.0 + vec2(9.1, 4.2))), 0.0, 1.0);
+  float d = clamp(dens * mix(0.25 + 1.5 * M, 1.0, dens * dens), 0.0, 1.0);
+
+  vec2 q = vec2(dot(p, wd) / 1.5, dot(p, vec2(-wd.y, wd.x)));
+  vec2 w = q + 0.9  * vec2(gnoise(q * 0.23 + vec2(t * 0.03, 0.0)), gnoise(q * 0.23 + vec2(31.7 - t * 0.03, 11.3)))
+             + 0.25 * vec2(gnoise(q * 0.9 + vec2(5.1, 0.0)), gnoise(q * 0.9 + vec2(17.9, 7.7)));
+  float s = 0.45, a = 1.0, tot = 0.0, fine = 0.0, fa = 1.0;
+  vec2 x = w * s;
+  for (int i = 0; i < 8; i++){
+    float wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
+    if (wgt <= 0.0) break;                               /* более мелкие октавы тем более не видны */
+    float n = gnoise(x + vec2(float(i) * 17.3, -float(i) * 9.1));
+    if (i < 5) tot += wgt * a * n;
+    else { fine += wgt * fa * n; fa *= 0.6; }
+    x = mat2(0.8, 0.6, -0.6, 0.8) * x * 2.2;             /* поворот каждой октавы: решётка не читается */
+    s *= 2.2;
+    a *= 0.6;
+  }
+  float T = clamp(0.5 + 1.1 * tot, 0.0, 1.0);
+  /* фактура только рвёт существующую пену: её вклад гаснет вместе с плотностью, при d = 0 пены нет */
+  float al = smoothstep(0.18, 0.80, d + (T - 0.5) * (0.15 + 0.85 * (1.0 - d)) * min(d / 0.3, 1.0));
+  return vec3(al, (0.80 + 0.20 * al) * (0.86 + 0.28 * T) * (1.0 + 0.35 * fine), T);   /* волокна видны и внутри плотной пены */
+}
+
+/* Клубы пены: высота 0..1, мягкие выпуклости без острых складок (острые давали «червячков»).
+   5 уровней от 60 см до 2,5 см, каждый повёрнут. fp — метров на пиксель (мелкое гаснет вдали).
+   w — вес фактуры: 0, когда даже крупные комки мельче пикселя. */
+float foamClumps(vec2 p, float fp, out float w){
+  float h = 0.0, nrm = 0.0, s = 1.6, a = 0.5;
+  vec2 x = p * s;
+  w = 0.0;
+  for (int i = 0; i < 5; i++){
+    float wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
+    if (i == 0) w = wgt;
+    if (wgt <= 0.0) break;
+    h += wgt * a * gnoise(x + vec2(float(i) * 7.1, float(i) * 3.3));
+    nrm += a;
+    x = mat2(0.8, 0.6, -0.6, 0.8) * x * 2.2;
+    s *= 2.2;
+    a *= 0.55;
+  }
+  return clamp(0.5 + 1.8 * h / max(nrm, 1e-4), 0.0, 1.0);
+}
+
+vec2 ngrad(vec2 p){
+  float e = 0.1, f0 = fbm(p);
+  return vec2(fbm(p + vec2(e, 0.0)) - f0, fbm(p + vec2(0.0, e)) - f0) / e;
+}
+
+void main(){
+  /* Режим сетки: линии красятся по высоте (впадина тёмная, гребень светлый), оранжевым — зона обрушения */
+  if (uWire > 0.5){
+    float hW = clamp(vWorld.y / (0.5 * uHs + 0.3), -1.0, 1.0) * 0.5 + 0.5;
+    vec3 cW = mix(vec3(0.10, 0.45, 0.60), vec3(0.75, 0.95, 1.00), hW);
+    cW = mix(cW, vec3(1.0, 0.55, 0.15), clamp(vBreak * 1.5, 0.0, 1.0));
+    frag = vec4(cW, 1.0);
+    return;
+  }
+  float t = uTime;
+  vec3 S = uSun;
+  float fpx = length(fwidth(vRest));   /* метров на пиксель; считаем вне ветвлений */
+  gLodJ = max(LODJ, log2(max(fpx / (uL2 / 256.0), 1e-3)));
+
+  /* Нормаль и якобиан из двух каскадов FFT */
+  vec2 uv1 = vRest / uL1, uv2 = vRest / uL2;
+  vec4 n1 = texture(uNrm1, uv1), n2 = texture(uNrm2, uv2);
+  float c  = texture(uDisp1, uv1).w + texture(uDisp2, uv2).w;
+  float sx = n1.x + n2.x, sz = n1.y + n2.y, a = n1.z + n2.z, b = n1.w + n2.w;
+  float J  = (1.0 - a) * (1.0 - b) - c * c;
+  vec3 N = normalize(vec3(-(c * sz + (1.0 - b) * sx), max(J, 0.15), -(c * sx + (1.0 - a) * sz)));
+
+  vec3 V = uCam - vWorld;
+  float dist = length(V);
+  V /= dist;
+  float fade = 1.0 / (1.0 + dist * 0.05);
+  vec2 g1 = ngrad(vRest * 1.7 + vec2(t * 0.5, t * 0.3));
+  N = normalize(N + vec3(g1.x, 0.0, g1.y) * 0.05 * fade);
+  N = normalize(mix(N, vec3(0.0, 1.0, 0.0), clamp(1.0 - exp(-dist * 0.0025), 0.0, 0.6)));
+  /* козырёк обрушения: там вершины сдвинуты, нормаль берём из реальной геометрии.
+     Производные считаем вне ветвления, иначе они не определены. */
+  vec3 Ng = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  if (dot(Ng, V) < 0.0) Ng = -Ng;
+  N = normalize(mix(N, Ng, clamp(vBreak * 1.5, 0.0, 1.0) * 0.6));
+  float nv = dot(N, V);
+  if (nv < 0.02) N = normalize(N + V * (0.02 - nv));
+
+  /* Френель и отражение неба */
+  float cosv = clamp(dot(N, V), 0.0, 1.0);
+  float F = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
+  vec3 R = reflect(-V, N);
+  R.y = max(R.y, 0.01);
+  vec3 refl = skyCol(normalize(R), S);
+
+  /* Преломление: толща воды и дно */
+  float sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, uStorm);
+  vec3 T = refract(-V, N, 0.75);
+  vec3 under;
+  float depthHere = 1000.0;
+  if (uBottom > 0.5){
+    depthHere = vWorld.y - floorH(vWorld.xz);
+    if (depthHere <= 0.0) discard;
+    float ty = max(-T.y, 0.1);
+    float len = depthHere / ty;
+    for (int i = 0; i < 3; i++){
+      vec3 q = vWorld + T * len;
+      len = (vWorld.y - floorH(q.xz)) / ty;
+    }
+    vec3 p = vWorld + T * len;
+    p.y = floorH(p.xz);
+    len = length(p - vWorld);
+    vec3 fc = floorColorFar(p, S);
+    if (dist < 400.0)
+      fc = mix(floorColor(p, S, t, fpx * (1.0 + len / dist)), fc, smoothstep(150.0, 400.0, dist));
+    vec3 absV = exp(-ABSORB * len);
+    vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
+    under = fc * absV + scat * (1.0 - exp(-0.025 * len));
+  } else {
+    under = vec3(0.004, 0.03, 0.06) * (0.4 + 0.6 * sunI);
+  }
+
+  /* Подповерхностное рассеяние: свет сквозь гребни, ярче против солнца */
+  float hN = clamp(vWorld.y / (0.5 * uHs + 0.3), -1.0, 1.0) * 0.5 + 0.5;
+  float back = pow(clamp(dot(normalize(-V.xz + 1e-4), normalize(S.xz + 1e-4)), 0.0, 1.0), 4.0);
+  under += vec3(0.03, 0.38, 0.33) * hN * hN * (0.2 + 1.3 * back) * sunI;
+
+  vec3 col = under * (1.0 - F) + refl * F;
+
+  /* Пена из накопленной текстуры: родилась на гребне, тает позади него.
+     Координаты выборки слегка искривлены шумом, чтобы контур не повторял клетки текстуры. */
+  float tx1 = uL1 / float(textureSize(uFoamTex, 0).x);
+  vec2 wp1 = 0.35 * tx1 * vec2(gnoise(vRest / (1.3 * tx1)), gnoise(vRest / (1.3 * tx1) + 7.7));
+  float fPers = foamDens(uFoamTex, (vRest + wp1) / uL1, tx1, fpx);
+
+  /* Белая вода сползает по переднему склону: гребень обрушается чуть позади точки (против хода волны) */
+  vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
+  float front = smoothstep(0.0, 0.25, dot(N.xz, wd));
+  float stp = 0.4 * uHs + 0.5;
+  float ww = max(0.9 * breakAt(vRest - wd * stp),
+             max(0.65 * breakAt(vRest - wd * 2.0 * stp), 0.4 * breakAt(vRest - wd * 3.0 * stp)));
+  float whiteWater = uBreak * front * ww;
+
+  /* Плотность пены -> вид: плотное белое ядро на гребне, вокруг полупрозрачная вуаль из волокон */
+  float thick = clamp(fPers - 1.0, 0.0, 3.0) / 3.0;      /* запас пены в точке обрушения */
+  float dens = max(min(fPers, 1.0), whiteWater);
+  vec3 fl = foamLook(vRest, dens, wd, fpx, t);
+  float foam = clamp(fl.x * uFoamK, 0.0, 1.0);
+
+  /* Фактура внутри пены (ползунок uTex, 0 = ровная пена): клубы со светлым и тёмным боком,
+     тёмные складки между ними; когда пена тает, по складкам первыми открываются просветы воды. */
+  float foamShade = 1.0;
+  vec3 foamTint = vec3(1.0);
+  if (uTex > 0.0 && foam > 0.0){
+    float wC, wC2;
+    float h0 = foamClumps(vRest, fpx, wC);
+    float e = max(2.0 * fpx, 0.03);
+    float h1 = foamClumps(vRest + normalize(S.xz + 1e-4) * e, fpx, wC2);
+    float k = uTex * wC;
+    float side = clamp((h0 - h1) / e * 0.12, -1.0, 1.0);     /* склон выпуклости к солнцу светлее */
+    float low = 1.0 - smoothstep(0.22, 0.50, h0);            /* широкая мягкая низина */
+    float age = 1.0 - smoothstep(0.7, 1.6, max(fPers, whiteWater * 2.0));   /* 0 свежая, 1 тает */
+    foamShade = 1.0 + k * (0.45 * side + 0.14 * (h0 - 0.5) - 0.10 * low);
+    foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), k * low * 0.8);
+    foam *= 1.0 - k * age * low * 0.9;                       /* тающая пена редеет в низинах: мягкие просветы */
+  }
+
+  float alpha = 1.0;
+  if (uBottom > 0.5){
+    float sh = 1.0 - smoothstep(0.0, 1.0, depthHere);
+    float wv = 0.5 + 0.5 * sin(depthHere * 8.0 - t * 1.5 + vnoise(vRest * 0.6) * 6.0);
+    foam = max(foam, sh * (0.4 + 0.6 * wv * fl.z) * uFoamK);
+    alpha = smoothstep(0.0, 0.3, depthHere);
+  }
+  /* тонкая пена чуть темнее, зерно; склон волны, отвёрнутый от солнца, темнее — у пены появляется объём */
+  vec3 foamCol = vec3(0.85, 0.9, 0.95) * (0.35 + 1.3 * sunI) * mix(0.94, fl.y, uTex)
+                 * (0.72 + 0.4 * clamp(dot(N, S), 0.0, 1.0)) * (1.0 + 0.12 * thick) * foamShade * foamTint;
+  col = mix(col, foamCol, foam);
+
+  /* Водяная пыль: гуще над пеной и гребнями, плюс слой у поверхности вдоль луча */
+  col = mix(col, mistColor(S), uMist * clamp(fPers * 1.2, 0.0, 1.0) * 0.5);   /* над точкой обрушения пыль гуще */
+  col = applyMist(col, uCam.y, vWorld.y, dist, S);
+
+  /* Дымка и туман */
+  col = applyFog(col, skyCol(normalize(vec3(-V.x, 0.02, -V.z)), S), dist, S);
+
+  frag = vec4(tone(col), alpha);
+}`;
+
+/* Дно: сетка по высоте дна. */
+/* shaders/scene/floor.vert */
+const FLOOR_VS = HDR + SCENE + `
+layout(location = 0) in vec2 aUV;
+uniform mat4 uVP;
+uniform float uRadius;
+out vec3 vWorld;
+void main(){
+  vec2 p0 = uRadius * aUV * abs(aUV);
+  vWorld = vec3(p0.x, floorH(p0), p0.y);
+  gl_Position = uVP * vec4(vWorld, 1.0);
+}`;
+
+/* Дно: цвет и свет. */
+/* shaders/scene/floor.frag */
+const FLOOR_FS = HDR + SCENE + LIGHTING + `
+uniform vec3 uCam;
+in vec3 vWorld;
+uniform float uWire;
+out vec4 frag;
+void main(){
+  if (uWire > 0.5){ frag = vec4(0.30, 0.25, 0.15, 1.0); return; }   /* режим сетки: линии дна приглушены, чтобы сетка воды читалась поверх них */
+  vec3 col = floorColor(vWorld, uSun, uTime, length(fwidth(vWorld.xz)));
+  float dist = length(uCam - vWorld);
+  vec3 dir = normalize(vWorld - uCam);
+  col = applyMist(col, uCam.y, vWorld.y, dist, uSun);
+  col = applyFog(col, skyCol(normalize(vec3(dir.x, 0.02, dir.z)), uSun), dist, uSun);
+  frag = vec4(tone(col), 1.0);
+}`;
+
+/* Небо: полноэкранный фон. */
+/* shaders/scene/sky.vert */
+const SKY_VS = HDR + `
+layout(location = 0) in vec2 aUV;
+out vec2 vUV;
+void main(){ vUV = aUV; gl_Position = vec4(aUV, 1.0, 1.0); }`;
+
+/* Небо: цвет по направлению луча, туман и пыль у горизонта. */
+/* shaders/scene/sky.frag */
+const SKY_FS = HDR + SCENE + LIGHTING + `
+uniform vec3 uF, uR, uU, uCam;
+in vec2 vUV;
+out vec4 frag;
+void main(){
+  vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
+  vec3 c = skyCol(vec3(d.x, max(d.y, 0.0), d.z), uSun);
+  c = mix(c, fogColor(uSun), uFog * mix(1.0, 0.3, smoothstep(0.0, 0.4, d.y)));   /* туман закрывает горизонт */
+  float tauM = 0.015 * uMist * 4.0 * exp(-max(uCam.y, 0.0) / 4.0) / max(d.y, 0.02);   /* пыль у горизонта */
+  c = mix(c, mistColor(uSun), 1.0 - exp(-tauM));
+  frag = vec4(tone(c), 1.0);
+}`;
+
+/* Брызги: обновление частиц (transform feedback) — рождение на гребне, полёт, гибель. */
+/* shaders/spray/update.vert */
+const PART_TF_VS = HDR + `
+layout(location = 0) in vec4 aPos;   /* xyz, возраст      */
+layout(location = 1) in vec4 aVel;   /* скорость, зерно   */
+uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2;
+uniform float uL1, uL2, uDt, uWindSpd, uWindAng, uJSpray, uSpray, uSpawnR, uBreak, uCp;
+uniform uint uFrame;
+out vec4 vPos;
+out vec4 vVel;
+
+uvec2 pcg2d(uvec2 v){
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+  v ^= v >> 16u;
+  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+  v ^= v >> 16u;
+  return v;
+}
+vec4 rnd4(float s){
+  uvec2 a = pcg2d(uvec2(floatBitsToUint(s), uFrame));
+  uvec2 b = pcg2d(a ^ uvec2(0x9E3779B9u, 0x85EBCA6Bu));
+  return vec4(vec2(a), vec2(b)) / 4294967296.0;
+}
+float surfH(vec2 p){
+  return textureLod(uDisp1, p / uL1, 0.0).y + textureLod(uDisp2, p / uL2, 0.0).y;
+}
+void main(){
+  vec4 p = aPos, v = aVel;
+  float seed = v.w;
+  float maxLife = 0.8 + 1.6 * fract(seed * 7.13);
+  vec3 wdir = vec3(cos(uWindAng), 0.0, sin(uWindAng));
+  if (p.w < maxLife){
+    /* полёт: гравитация + сопротивление воздуха тянет к скорости ветра */
+    v.xyz += (vec3(0.0, -9.81, 0.0) + (wdir * uWindSpd - v.xyz) * 0.6) * uDt;
+    p.xyz += v.xyz * uDt;
+    p.w += uDt;
+    if (p.w > 0.2 && p.y < surfH(p.xz) - 0.3) p.w = 1000.0;
+  } else {
+    /* мёртвая частица: пробуем родиться в случайной точке, если там гребень схлопывается */
+    vec4 r = rnd4(seed);
+    vec2 q = uSpawnR * sqrt(r.x) * vec2(cos(6.2831853 * r.y), sin(6.2831853 * r.y));
+    vec4 d1 = textureLod(uDisp1, q / uL1, 0.0), d2 = textureLod(uDisp2, q / uL2, 0.0);
+    vec4 n1 = textureLod(uNrm1,  q / uL1, 0.0), n2 = textureLod(uNrm2,  q / uL2, 0.0);
+    vec4 m2 = textureLod(uNrm2, q / uL2, LODJ);         /* как пена: рябь брызг не даёт */
+    float a = n1.z + m2.z, b = n1.w + m2.w, c = d1.w + textureLod(uDisp2, q / uL2, LODJ).w;
+    float J = (1.0 - a) * (1.0 - b) - c * c;
+    p.w = 1000.0;
+    if (J < uJSpray && r.z < uSpray){
+      p = vec4(q.x + d1.x + d2.x, d1.y + d2.y + 0.1, q.y + d1.z + d2.z, 0.0);
+      vec4 r2 = rnd4(seed + 17.0);
+      vec3 side = vec3(-wdir.z, 0.0, wdir.x);
+      if (r2.w < uBreak * 0.6){
+        /* простыня с козырька: летит со скоростью гребня, вверх слабо — падает по переднему склону */
+        v.xyz = wdir * uCp * (0.85 + 0.3 * r2.x) + vec3(0.0, 0.5 + 1.5 * r2.y, 0.0) + side * (r2.z - 0.5) * 1.0;
+      } else {
+        v.xyz = wdir * uWindSpd * (0.2 + 0.4 * r2.x) + vec3(0.0, 1.5 + 5.0 * r2.y, 0.0) + side * (r2.z - 0.5) * 3.0;
+      }
+    }
+  }
+  vPos = p;
+  vVel = vec4(v.xyz, seed);
+}`;
+
+/* Брызги: пустой фрагментный шейдер прохода обновления. */
+/* shaders/spray/update.frag */
+const PART_TF_FS = HDR + `out vec4 frag;
+void main(){ frag = vec4(0.0); }
+`;
+
+/* Брызги: размер точки, возраст и направление полёта на экране. */
+/* shaders/spray/draw.vert */
+const PART_VS = HDR + `
+layout(location = 0) in vec4 aPos;
+layout(location = 1) in vec4 aVel;
+uniform mat4 uVP;
+uniform vec3 uCam;
+uniform float uPx, uSizeK, uMaxPt, uAspect, uVH;   /* uSizeK > 1: тот же поток частиц как облака водяной пыли */
+out float vA;
+out float vSeed;
+out float vPx;     /* размер частицы на экране, пикселей */
+out float vAge;    /* возраст 0..1 */
+out vec3 vDir;     /* xy: направление полёта на экране в осях gl_PointCoord, z: вытяжка вдоль полёта */
+void main(){
+  float seed = aVel.w;
+  float maxLife = 0.8 + 1.6 * fract(seed * 7.13);
+  vSeed = seed;
+  vA = 0.0; vPx = 0.0; vAge = 0.0; vDir = vec3(1.0, 0.0, 0.0);
+  if (aPos.w >= maxLife){
+    gl_PointSize = 0.0;
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  float k = aPos.w / maxLife;
+  float size = 0.12 + 0.6 * k + 0.15 * fract(seed * 3.7);   /* сгусток капель разлетается в водяную пыль */
+  float dist = length(uCam - aPos.xyz);
+  float px = uPx * size * uSizeK / dist;
+  float ps = clamp(px, 1.0, uMaxPt);
+  gl_PointSize = ps;
+  vPx = ps;
+  vAge = k;
+  vA = smoothstep(0.0, 0.08, k) * (1.0 - k) * (1.0 - k) * 0.55;
+
+  /* куда частица летит на экране и на сколько своих радиусов сместится за ~0,03 с */
+  vec4 c0 = uVP * vec4(aPos.xyz, 1.0);
+  vec4 c1 = uVP * vec4(aPos.xyz + aVel.xyz * 0.03, 1.0);
+  vec2 sd = (c1.xy / max(c1.w, 1e-3) - c0.xy / max(c0.w, 1e-3)) * vec2(uAspect, 1.0);
+  float sl = length(sd);
+  vec2 dir = (sl > 1e-6) ? sd / sl : vec2(1.0, 0.0);
+  vDir = vec3(dir.x, -dir.y, clamp(sl * 0.5 * uVH / max(0.5 * ps, 1.0), 0.0, 1.5));
+  gl_Position = c0;
+}`;
+
+/* Брызги: мягкое пятно вдали, отдельные капли вблизи. */
+/* shaders/spray/draw.frag */
+const PART_FS = HDR + `
+uniform float uBright, uAlphaK, uSoft, uDetail;
+in float vA;
+in float vSeed;
+in float vPx;
+in float vAge;
+in vec3 vDir;
+out vec4 frag;
+
+vec2 h22(vec2 p){
+  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+  return fract(sin(p) * 43758.5453);
+}
+/* Слой капель внутри частицы. cells — ячеек на радиус, keep — доля ячеек с каплей.
+   x: покрытие каплей, y: блик на капле. */
+vec2 drops(vec2 d, float cells, float keep, float seed){
+  vec2 g = d * cells + seed;
+  vec2 i = floor(g), f = fract(g);
+  float best = 8.0;
+  vec2 bh = vec2(0.0), br = vec2(0.0);
+  for (int y = -1; y <= 1; y++){
+    for (int x = -1; x <= 1; x++){
+      vec2 o = vec2(float(x), float(y));
+      vec2 h = h22(i + o);
+      vec2 r = o + 0.15 + 0.7 * h - f;
+      float dd = dot(r, r);
+      if (dd < best){ best = dd; bh = h; br = r; }
+    }
+  }
+  float rad = 0.10 + 0.22 * bh.x;
+  float on = step(bh.y, keep);
+  float cov = on * (1.0 - smoothstep(rad * 0.6, rad, sqrt(best)));
+  float glint = on * (1.0 - smoothstep(0.0, rad * 0.45, length(br + vec2(0.3, -0.3) * rad)));
+  return vec2(cov, glint);
+}
+
+void main(){
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float r = dot(c, c);
+  if (r > 1.0) discard;
+  float soft = pow(1.0 - r, uSoft);
+  float a = soft, glint = 0.0;
+
+  /* Вблизи частица распадается на отдельные капли: три уровня, каждый включается по размеру на экране.
+     Вдали (меньше ~10 пикселей) остаётся мягкое пятно. */
+  float wD = uDetail * smoothstep(10.0, 30.0, vPx);
+  if (wD > 0.0){
+    vec2 d = vec2(dot(c, vDir.xy), dot(c, vec2(-vDir.y, vDir.x)));
+    d.x /= 1.0 + vDir.z;                              /* капли вытянуты вдоль полёта */
+    float keep = 0.8 - 0.45 * vAge;                   /* со временем капель меньше */
+    float sd = fract(vSeed * 0.731) * 50.0;
+    vec2 dr = drops(d, 2.5, keep, sd);
+    float w2 = smoothstep(50.0, 110.0, vPx);
+    if (w2 > 0.0) dr = max(dr, drops(d, 7.0, keep * 0.8, sd + 13.0) * w2);
+    float w3 = smoothstep(120.0, 220.0, vPx);
+    if (w3 > 0.0) dr = max(dr, drops(d, 18.0, keep * 0.6, sd + 29.0) * w3);
+    float cov = dr.x * smoothstep(0.0, 0.4, 1.0 - r);  /* к краю сгустка капли редеют */
+    a = mix(soft, cov * 1.8 + 0.10 * soft, wD);
+    glint = dr.y * wD;
+  }
+
+  vec3 x = vec3(uBright * (1.0 + 1.5 * glint));
+  x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  frag = vec4(pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2)), clamp(a * vA * uAlphaK, 0.0, 1.0));
+}`;
+
+/* Зонд поверхности под лодкой: пиксель 0 — смещение, пиксель 1 — наклоны. */
+/* shaders/boat/probe.frag */
+const PROBE_FS = HDR + `
+uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2;
+uniform float uL1, uL2;
+uniform vec2 uP;
+out vec4 frag;
+void main(){
+  vec2 uv1 = uP / uL1, uv2 = uP / uL2;
+  if (int(gl_FragCoord.x) == 0){
+    /* мелкие волны сглажены mip-уровнем 3 (~3 м): лодка длиной ~6 м их не чувствует */
+    frag = vec4(textureLod(uDisp1, uv1, 0.0).xyz + textureLod(uDisp2, uv2, 3.0).xyz, 1.0);
+  } else {
+    vec4 n1 = textureLod(uNrm1, uv1, 0.0), n2 = textureLod(uNrm2, uv2, 3.0);
+    frag = vec4(n1.xy + n2.xy, 0.0, 1.0);
+  }
+}`;
+
+/* ===== js/engine/context.js ===== */
+/* Холст, сообщение об ошибке, контекст WebGL2 и нужные расширения. */
+const canvas = document.getElementById('c');
+const errBox = document.getElementById('err');
+function fail(msg){ errBox.style.display = 'flex'; errBox.textContent = msg; throw new Error(msg); }
+
+const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+if (!gl) fail('WebGL2 недоступен в этом браузере.');
+if (!gl.getExtension('EXT_color_buffer_float'))
+  fail('Нет расширения EXT_color_buffer_float: видеокарта или драйвер не рендерят во float-текстуры, FFT-океан не запустится.');
+const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+const POINT_MAX = Math.min(512, gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]);   /* предел размера точки у драйвера */
+
+/* ===== js/engine/program.js ===== */
+/* Компиляция шейдеров и сборка программ. program() кэширует адреса uniform-переменных в p.u(name). */
+function compile(type, src, name){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    fail('Ошибка шейдера «' + name + '»:\n' + gl.getShaderInfoLog(s));
+  return s;
+}
+function program(name, vs, fs, varyings){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs, name + ' (vertex)'));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs, name + ' (fragment)'));
+  if (varyings) gl.transformFeedbackVaryings(p, varyings, gl.INTERLEAVED_ATTRIBS);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail('Ошибка линковки «' + name + '»:\n' + gl.getProgramInfoLog(p));
+  p.loc = {};
+  p.u = n => (n in p.loc) ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
+  return p;
+}
+
+/* ===== js/engine/textures.js ===== */
+/* Текстуры с плавающей точкой и framebuffer с несколькими целями. */
+function makeTex(ifmt, type, filter, mips, size){
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, size || N, size || N, 0, gl.RGBA, type, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  if (mips){
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  return t;
+}
+const tex32 = () => makeTex(gl.RGBA32F, gl.FLOAT, gl.NEAREST, false);       /* FFT: точность */
+const tex16 = () => makeTex(gl.RGBA16F, gl.HALF_FLOAT, gl.LINEAR, true);    /* результат: фильтрация + mip */
+
+function makeFB(texs){
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  const bufs = texs.map((t, i) => {
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
+    return gl.COLOR_ATTACHMENT0 + i;
+  });
+  gl.drawBuffers(bufs);
+  const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (st !== gl.FRAMEBUFFER_COMPLETE) fail('Framebuffer неполный: 0x' + st.toString(16));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return fb;
+}
+
+/* ===== js/engine/math.js ===== */
+/* Векторы, матрицы 4x4 (по столбцам) и smoothstep. */
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0]/l, a[1]/l, a[2]/l]; };
+function perspective(fov, asp, n, f){
+  const t = 1 / Math.tan(fov / 2), m = new Float32Array(16);
+  m[0] = t / asp; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f);
+  return m;
+}
+function lookAt(eye, c, up){
+  const z = norm(sub(eye, c)), x = norm(cross(up, z)), y = cross(z, x);
+  return new Float32Array([x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+                           -dot(x,eye), -dot(y,eye), -dot(z,eye), 1]);
+}
+function mul(a, b){
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++){
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k*4 + r] * b[c*4 + k];
+    o[c*4 + r] = s;
+  }
+  return o;
+}
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/* ===== js/engine/draw.js ===== */
+/* Полноэкранный прямоугольник для проходов по текстурам и привязка текстуры к uniform. */
+const quadVAO = gl.createVertexArray();
+gl.bindVertexArray(quadVAO);
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+function bindTex(p, name, tex, unit){
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(p.u(name), unit);
+}
+function fullscreen(){
+  gl.bindVertexArray(quadVAO);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+/* ===== js/ocean/programs.js ===== */
+/* Все программы демо: симуляция, сцена, брызги, зонд лодки. */
+const progInit  = program('init',    FS_VS, INIT_FS);
+const progTime  = program('time',    FS_VS, TIME_FS);
+const progFFT   = program('fft',     FS_VS, FFT_FS);
+const progComb  = program('combine', FS_VS, COMB_FS);
+const progFoam  = program('foam',    FS_VS, FOAM_FS);
+const progWater = program('water',   WATER_VS, WATER_FS);
+const progFloor = program('floor',   FLOOR_VS, FLOOR_FS);
+const progSky   = program('sky',     SKY_VS, SKY_FS);
+const progTF    = program('spray-update', PART_TF_VS, PART_TF_FS, ['vPos', 'vVel']);
+const progPart  = program('spray-draw',   PART_VS, PART_FS);
+const progProbe = program('boat-probe',   FS_VS, PROBE_FS);
+
+/* ===== js/ocean/targets.js ===== */
+/* Цели рендера: текстуры двух каскадов FFT и накопленная пена. */
+const cascades = [
+  { L: L1, kmin: 0,    kmax: KCUT,  seed: 11, wLow: 0 },
+  { L: L2, kmin: KCUT, kmax: KMAX2, seed: 22, wLow: L2 / N * Math.pow(2, FOAM_LOD) },   /* ширина сглаживания в метрах */
+].map(c => {
+  c.h0 = tex32();
+  c.fbH0 = makeFB([c.h0]);
+  c.A = [tex32(), tex32()];
+  c.B = [tex32(), tex32()];
+  c.fbAB = [makeFB([c.A[0], c.B[0]]), makeFB([c.A[1], c.B[1]])];
+  c.disp = tex16();
+  c.nrm = tex16();
+  c.foam = [tex16(), tex16()];
+  c.fcur = 0;                                   /* foam[fcur] — последняя пена */
+  c.fbOut = [makeFB([c.disp, c.nrm, c.foam[1]]), makeFB([c.disp, c.nrm, c.foam[0]])];
+  c.k2sum = 0; c.k2low = 0; c.var = 0; c.sigma = 0; c.jInj = -10;
+  return c;
+});
+
+/* накопленная пена: две текстуры 1024x1024 по очереди (читаем прошлую, пишем новую) */
+const FOAM_N = 1024;
+const foamTex = [0, 1].map(() => makeTex(gl.RGBA16F, gl.HALF_FLOAT, gl.LINEAR, true, FOAM_N));
+const foamFB = foamTex.map(t => makeFB([t]));
+let foamCur = 0;
+
+/* ===== js/ocean/grid.js ===== */
+/* Сетка воды и дна. */
+/* Радиальная сетка [-1,1]^2: плотная у центра, редкая у горизонта */
+const SEGS = 250;
+const verts = new Float32Array((SEGS + 1) * (SEGS + 1) * 2);
+for (let j = 0, k = 0; j <= SEGS; j++)
+  for (let i = 0; i <= SEGS; i++){ verts[k++] = i / SEGS * 2 - 1; verts[k++] = j / SEGS * 2 - 1; }
+const idx = new Uint16Array(SEGS * SEGS * 6);
+for (let j = 0, k = 0; j < SEGS; j++)
+  for (let i = 0; i < SEGS; i++){
+    const a = j * (SEGS + 1) + i, b = a + 1, c = a + SEGS + 1, d = c + 1;
+    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+  }
+const gridVAO = gl.createVertexArray();
+gl.bindVertexArray(gridVAO);
+const gridBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const gridIdx = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gridIdx);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+
+/* Линии для режима сетки: те же вершины. На ячейку три ребра (a–b вдоль i, a–c вдоль j, диагональ b–c),
+   плюс замыкающие рёбра последней строки (j = SEGS) и последнего столбца (i = SEGS). */
+const wireIdx = new Uint16Array((SEGS * SEGS * 3 + 2 * SEGS) * 2);
+{
+  let k = 0;
+  for (let j = 0; j < SEGS; j++)
+    for (let i = 0; i < SEGS; i++){
+      const a = j * (SEGS + 1) + i, b = a + 1, c = a + SEGS + 1;
+      wireIdx[k++] = a; wireIdx[k++] = b;
+      wireIdx[k++] = a; wireIdx[k++] = c;
+      wireIdx[k++] = b; wireIdx[k++] = c;
+    }
+  for (let i = 0; i < SEGS; i++){
+    const a = SEGS * (SEGS + 1) + i;
+    wireIdx[k++] = a; wireIdx[k++] = a + 1;
+  }
+  for (let j = 0; j < SEGS; j++){
+    const a = j * (SEGS + 1) + SEGS;
+    wireIdx[k++] = a; wireIdx[k++] = a + SEGS + 1;
+  }
+}
+/* VAO создаём и привязываем ДО привязки индексного буфера: привязка элементов — состояние VAO,
+   и gridVAO должен сохранить свои индексы треугольников. */
+const gridWireVAO = gl.createVertexArray();
+gl.bindVertexArray(gridWireVAO);
+gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const gridWireIdx = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gridWireIdx);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wireIdx, gl.STATIC_DRAW);
+const gridWireCount = wireIdx.length;
+gl.bindVertexArray(gridVAO);   /* как и прежде: после сетки привязан gridVAO */
+
+/* ===== js/ocean/spectrum.js ===== */
+/* Спектр на процессоре: высота волн, разброс якобиана, обратная функция нормального распределения. */
+function omegaJS(k, h){ return Math.sqrt(G * k * Math.tanh(Math.min(k * h, 20))); }
+function dwdkJS(k, h){
+  const kh = k * h, t = Math.tanh(Math.min(kh, 20));
+  return G * (t + Math.min(kh, 1e4) * (1 - t * t)) / (2 * Math.max(omegaJS(k, h), 1e-6));
+}
+function peakOmega(U, F){ return Math.max(22 * Math.cbrt(G * G / (U * F)), 0.877 * G / U); }
+function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
+  const k = Math.hypot(kx, kz);
+  if (k < Math.max(kmin, 1e-6) || k >= kmax) return 0;
+  const w = omegaJS(k, h), wp = peakOmega(U, F);
+  const alpha = 0.076 * Math.pow(U * U / (F * G), 0.22);
+  let S = alpha * G * G / Math.pow(w, 5) * Math.exp(-1.25 * Math.pow(wp / w, 4));
+  const sg = w <= wp ? 0.07 : 0.09;
+  S *= Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
+  const c = Math.cos(Math.atan2(kz, kx) - wang);
+  const D = 0.1 / (2 * Math.PI) + 0.9 * (c > 0 ? (2 / Math.PI) * c * c : 0);
+  return S * D * dwdkJS(k, h) / k;
+}
+/* Дисперсия высоты и Σk²S для каждого каскада (зависит только от спектра) */
+function spectrumStats(U, F, wang, depth){
+  for (const c of cascades){
+    const dk = 2 * Math.PI / c.L;
+    let s0 = 0, s2 = 0, s2l = 0;
+    for (let j = 0; j < N; j++){
+      if (j === N / 2) continue;
+      const kz = (j < N / 2 ? j : j - N) * dk;
+      for (let i = 0; i < N; i++){
+        if (i === N / 2) continue;
+        const kx = (i < N / 2 ? i : i - N) * dk;
+        const S = spectrumJS(kx, kz, U, F, wang, c.kmin, c.kmax, depth);
+        if (S > 0){
+          s0 += S; s2 += (kx * kx + kz * kz) * S;
+          /* то же для сглаженного поля: прямоугольный фильтр шириной wLow по обеим осям */
+          const ax = 0.5 * kx * c.wLow, az = 0.5 * kz * c.wLow;
+          const fx = ax === 0 ? 1 : Math.sin(ax) / ax, fz = az === 0 ? 1 : Math.sin(az) / az;
+          s2l += (kx * kx + kz * kz) * S * fx * fx * fz * fz;
+        }
+      }
+    }
+    c.var = s0 * dk * dk;
+    c.k2sum = Math.sqrt(s2) * dk;
+    c.k2low = Math.sqrt(s2l) * dk;
+  }
+}
+/* Обратная функция нормального распределения (Acklam) */
+function invNorm(p){
+  const a = [-39.6968302866538, 220.946098424521, -275.928510446969, 138.357751867269, -30.6647980661472, 2.50662827745924];
+  const b = [-54.4760987982241, 161.585836858041, -155.698979859887, 66.8013118877197, -13.2806815528857];
+  const c = [-0.00778489400243029, -0.322396458041136, -2.40075827716184, -2.54973253934373, 4.37466414146497, 2.93816398269878];
+  const d = [0.00778469570904146, 0.32246712907004, 2.445134137143, 3.75440866190742];
+  const pl = 0.02425;
+  if (p < pl){ const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if (p > 1 - pl){ const q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  const q = p - 0.5, r = q * q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+
+/* ===== js/ocean/simulate.js ===== */
+/* Проходы симуляции за кадр: спектр, FFT, сборка, пороги пены и обрушения, накопление пены. */
+let hs = 0, sigma = 0, jFoam = -10, jSpray = -10, cover = 0, jBreak = -10, foamVis = 0;
+const FOAM_DECAY = 0.45;   /* таяние пены, 1/с */
+
+function simulate(time, dt, P){
+  gl.disable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+  gl.viewport(0, 0, N, N);
+
+  if (specDirty){
+    for (const c of cascades){
+      gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbH0);
+      gl.useProgram(progInit);
+      gl.uniform1f(progInit.u('uL'), c.L);
+      gl.uniform1f(progInit.u('uDepth'), P.depth);
+      gl.uniform1f(progInit.u('uU'), P.U);
+      gl.uniform1f(progInit.u('uFetch'), P.F);
+      gl.uniform1f(progInit.u('uWindAng'), P.wind);
+      gl.uniform1f(progInit.u('uKmin'), c.kmin);
+      gl.uniform1f(progInit.u('uKmax'), c.kmax);
+      gl.uniform1ui(progInit.u('uSeed'), c.seed);
+      fullscreen();
+    }
+    spectrumStats(P.U, P.F, P.wind, P.depth);
+    specDirty = false;
+  }
+
+  /* пороги: доля пены по Монахану, порог якобиана по гауссовой σ */
+  for (const c of cascades) c.sigma = P.chop * c.k2sum;
+  /* разброс сглаженного якобиана: по нему считаются пороги пены, обрушения и брызг */
+  sigma = P.chop * Math.hypot(cascades[0].k2low, cascades[1].k2low);
+  hs = 4 * Math.sqrt(cascades[0].var + cascades[1].var);
+  /* Ползунок -> доля видимой пены, линейно: от 0 до максимума для этого ветра.
+     Максимум = удвоенная норма Монахана W = 3,84e-6 * U^3,41 (середина ползунка = норма), не больше 45 %.
+     Видимая пена V и доля площади c, где якобиан ниже порога, связаны измеренной на кадрах
+     зависимостью V = 1,35 * c^1,36 (замеры при ветре 12-60 м/с); здесь она обращена. */
+  const WM = 3.84e-6 * Math.pow(P.U, 3.41);
+  const coverOf = v => Math.min(0.5, Math.pow(Math.min(v, 0.45) / 1.35, 0.735));
+  foamVis = Math.min(2 * WM, 0.45) * P.foam / 0.1;
+  cover = P.foam > 0 ? coverOf(foamVis) : 0;
+  /* порог обрушения не зависит от ползунка пены: обрушается половина нормы */
+  jBreak = 1 - invNorm(1 - 0.5 * coverOf(Math.min(WM, 0.45))) * sigma;
+  if (cover > 1e-4){
+    const zF = invNorm(1 - cover), zS = invNorm(1 - cover * 0.25);
+    jFoam = 1 - zF * sigma;
+    jSpray = 1 - zS * sigma;
+  } else {
+    jFoam = jSpray = -10;
+    for (const c of cascades) c.jInj = -10;
+  }
+
+  for (const c of cascades){
+    /* 1. спектр в момент time */
+    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbAB[0]);
+    gl.useProgram(progTime);
+    gl.uniform1f(progTime.u('uL'), c.L);
+    gl.uniform1f(progTime.u('uDepth'), P.depth);
+    gl.uniform1f(progTime.u('uTime'), time);
+    bindTex(progTime, 'uH0', c.h0, 0);
+    fullscreen();
+
+    /* 2. обратное FFT: 8 проходов по X, 8 по Z */
+    let src = 0;
+    gl.useProgram(progFFT);
+    for (const horiz of [1, 0]){
+      for (let s = 2; s <= N; s *= 2){
+        gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbAB[1 - src]);
+        gl.uniform1i(progFFT.u('uHoriz'), horiz);
+        gl.uniform1i(progFFT.u('uSub'), s);
+        bindTex(progFFT, 'uIn0', c.A[src], 0);
+        bindTex(progFFT, 'uIn1', c.B[src], 1);
+        fullscreen();
+        src = 1 - src;
+      }
+    }
+
+    /* 3. сборка смещения, нормали, якобиана и пены */
+    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbOut[c.fcur]);
+    gl.useProgram(progComb);
+    bindTex(progComb, 'uA', c.A[src], 0);
+    bindTex(progComb, 'uB', c.B[src], 1);
+    bindTex(progComb, 'uFoamPrev', c.foam[c.fcur], 2);
+    gl.uniform1f(progComb.u('uChop'), P.chop);
+    gl.uniform1f(progComb.u('uDt'), dt);
+    gl.uniform1f(progComb.u('uJInj'), c.jInj);
+    gl.uniform1f(progComb.u('uDecay'), 0.35);
+    fullscreen();
+    c.fcur = 1 - c.fcur;
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  for (const c of cascades){
+    for (const t of [c.disp, c.nrm]){
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
+  }
+
+  /* 4. пена: рождается на гребнях, тает позади них (после mip, проход читает сглаженный уровень) */
+  gl.viewport(0, 0, FOAM_N, FOAM_N);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, foamFB[1 - foamCur]);
+  gl.useProgram(progFoam);
+  bindTex(progFoam, 'uDisp1', cascades[0].disp, 0);
+  bindTex(progFoam, 'uNrm1',  cascades[0].nrm,  1);
+  bindTex(progFoam, 'uDisp2', cascades[1].disp, 2);
+  bindTex(progFoam, 'uNrm2',  cascades[1].nrm,  3);
+  bindTex(progFoam, 'uPrev',  foamTex[foamCur], 4);
+  gl.uniform1f(progFoam.u('uL1'), L1);
+  gl.uniform1f(progFoam.u('uL2'), L2);
+  gl.uniform1f(progFoam.u('uDt'), dt);
+  gl.uniform1f(progFoam.u('uJT'), jFoam);
+  gl.uniform1f(progFoam.u('uJW'), Math.max(0.8 * sigma, 1e-3));
+  gl.uniform1f(progFoam.u('uDecay'), FOAM_DECAY);
+  /* усиленная пена обрушения — самая острая треть пенной площади: её доля следует за ползунком пены */
+  gl.uniform1f(progFoam.u('uJB'), cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10);
+  gl.uniform1f(progFoam.u('uBreak'), P.brk);
+  gl.uniform2f(progFoam.u('uWd'), Math.cos(P.wind), Math.sin(P.wind));
+  fullscreen();
+  foamCur = 1 - foamCur;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindTexture(gl.TEXTURE_2D, foamTex[foamCur]);
+  gl.generateMipmap(gl.TEXTURE_2D);
+}
+
+/* ===== js/ocean/spray.js ===== */
+/* Брызги: буферы частиц и их обновление на видеокарте (transform feedback). */
+/* Частицы: два буфера (ping-pong для transform feedback), 8 float на частицу */
+const pdata = new Float32Array(NP * 8);
+for (let i = 0; i < NP; i++){ pdata[i * 8 + 3] = 1000; pdata[i * 8 + 7] = Math.random() * 1000; }
+const pbuf = [gl.createBuffer(), gl.createBuffer()];
+const pvao = pbuf.map(b => {
+  const v = gl.createVertexArray();
+  gl.bindVertexArray(v);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, pdata, gl.DYNAMIC_COPY);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+  return v;
+});
+gl.bindVertexArray(null);
+gl.bindBuffer(gl.ARRAY_BUFFER, null);
+const tfObj = gl.createTransformFeedback();
+let pcur = 0, frameNo = 0;
+
+function updateSpray(dt, P){
+  gl.useProgram(progTF);
+  bindTex(progTF, 'uDisp1', cascades[0].disp, 0);
+  bindTex(progTF, 'uNrm1',  cascades[0].nrm,  1);
+  bindTex(progTF, 'uDisp2', cascades[1].disp, 2);
+  bindTex(progTF, 'uNrm2',  cascades[1].nrm,  3);
+  gl.uniform1f(progTF.u('uL1'), L1);
+  gl.uniform1f(progTF.u('uL2'), L2);
+  gl.uniform1f(progTF.u('uDt'), dt);
+  gl.uniform1f(progTF.u('uWindSpd'), P.U);
+  gl.uniform1f(progTF.u('uWindAng'), P.wind);
+  gl.uniform1f(progTF.u('uJSpray'), jSpray);
+  gl.uniform1f(progTF.u('uSpray'), Math.min(1, P.foam * 10));
+  gl.uniform1f(progTF.u('uSpawnR'), 110);
+  gl.uniform1ui(progTF.u('uFrame'), frameNo);
+  gl.uniform1f(progTF.u('uBreak'), P.brk);
+  gl.uniform1f(progTF.u('uCp'), G / peakOmega(P.U, P.F));   /* фазовая скорость пиковой волны */
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.bindVertexArray(pvao[pcur]);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tfObj);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, pbuf[1 - pcur]);
+  gl.enable(gl.RASTERIZER_DISCARD);
+  gl.beginTransformFeedback(gl.POINTS);
+  gl.drawArrays(gl.POINTS, 0, NP);
+  gl.endTransformFeedback();
+  gl.disable(gl.RASTERIZER_DISCARD);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+  gl.bindVertexArray(null);
+  pcur = 1 - pcur;
+}
+
+/* ===== js/ocean/boat.js ===== */
+/* Лодка: зонд поверхности воды (чтение через PBO и fence) и поворот взгляда по крену. */
+/* Зонд для лодки: 2×1 RGBA32F, чтение через PBO + fence, без остановки GPU */
+const probeTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, probeTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, 1, 0, gl.RGBA, gl.FLOAT, null);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+const probeFB = makeFB([probeTex]);
+const probePBO = gl.createBuffer();
+gl.bindBuffer(gl.PIXEL_PACK_BUFFER, probePBO);
+gl.bufferData(gl.PIXEL_PACK_BUFFER, 32, gl.STREAM_READ);
+gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+const probeOut = new Float32Array(8);
+let probeFence = null, probeFresh = false;
+const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0 };
+
+/* Зонд поверхности под лодкой (точка покоя 0,0). Новый запрос — только когда прочитан прошлый. */
+function probeSurface(){
+  if (probeFence){
+    const st = gl.clientWaitSync(probeFence, 0, 0);
+    if (st === gl.TIMEOUT_EXPIRED) return;               /* GPU ещё не дошёл — ждём следующего кадра */
+    gl.deleteSync(probeFence);
+    probeFence = null;
+    if (st !== gl.WAIT_FAILED){
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, probePBO);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, probeOut);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      probeFresh = true;
+    }
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, probeFB);
+  gl.viewport(0, 0, 2, 1);
+  gl.disable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(progProbe);
+  bindTex(progProbe, 'uDisp1', cascades[0].disp, 0);
+  bindTex(progProbe, 'uNrm1',  cascades[0].nrm,  1);
+  bindTex(progProbe, 'uDisp2', cascades[1].disp, 2);
+  bindTex(progProbe, 'uNrm2',  cascades[1].nrm,  3);
+  gl.uniform1f(progProbe.u('uL1'), L1);
+  gl.uniform1f(progProbe.u('uL2'), L2);
+  gl.uniform2f(progProbe.u('uP'), 0, 0);
+  fullscreen();
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, probePBO);
+  gl.readPixels(0, 0, 2, 1, gl.RGBA, gl.FLOAT, 0);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  probeFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+/* Поворот вектора v так, как (0,1,0) поворачивается в нормаль n (формула Родрига) */
+function tiltToNormal(v, n){
+  const s = Math.hypot(n[2], n[0]);                     /* |(0,1,0) × n| = sin угла */
+  if (s < 1e-6) return v;
+  const k = [n[2] / s, 0, -n[0] / s], c = n[1];
+  const kv = cross(k, v), kd = dot(k, v);
+  return [v[0]*c + kv[0]*s + k[0]*kd*(1-c), v[1]*c + kv[1]*s + k[1]*kd*(1-c), v[2]*c + kv[2]*s + k[2]*kd*(1-c)];
+}
+
+/* ===== js/app/controls.js ===== */
+/* Камера, мышь, ползунки и подписи. */
+const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45 };
+let dragging = false, lx = 0, ly = 0;
+canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerup',   () => { dragging = false; });
+const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 2.5 };   /* на лодке: смотрим по ветру (+x) */
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lx, dy = e.clientY - ly;
+  if (ui.boat.checked){
+    boatCam.yaw  -= dx * 0.005;
+    boatCam.pitch = Math.min(1.2, Math.max(-1.2, boatCam.pitch - dy * 0.005));
+  } else {
+    cam.yaw   -= dx * 0.005;
+    cam.pitch += dy * 0.005;
+  }
+  lx = e.clientX; ly = e.clientY;
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(1, boatCam.eyeH * Math.exp(e.deltaY * 0.001)));
+  else cam.dist = Math.min(300, Math.max(1.5, cam.dist * Math.exp(e.deltaY * 0.001)));
+}, { passive: false });
+
+const ui = {};
+['amp','fetch','chop','wind','foam','ftex','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', ftex:'vFtex', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+function refreshLabels(){
+  for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
+}
+let specDirty = true;
+['amp','fetch','wind','bottom'].forEach(id => ui[id].addEventListener('input', () => { specDirty = true; }));
+Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
+refreshLabels();
+const infoEl = document.getElementById('info');
+
+/* ===== js/app/main.js ===== */
+/* Цикл кадра: симуляция, камера, небо, дно, вода, брызги. */
+let last = performance.now(), t0 = last, frames = 0, fpsT = last;
+const fpsEl = document.getElementById('fps');
+
+/* Режим сетки: сначала рисуется только глубина (дальние линии не просвечивают сквозь ближние гребни), затем линии.
+   Вызывается после установки uniform'ов программы. */
+function drawGridWire(){
+  gl.bindVertexArray(gridVAO);
+  gl.colorMask(false, false, false, false);
+  gl.enable(gl.POLYGON_OFFSET_FILL);
+  gl.polygonOffset(1, 1);
+  gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+  gl.colorMask(true, true, true, true);
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+  gl.bindVertexArray(gridWireVAO);
+  gl.drawElements(gl.LINES, gridWireCount, gl.UNSIGNED_SHORT, 0);
+}
+
+function frame(now){
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const W = Math.floor(canvas.clientWidth * dpr), H = Math.floor(canvas.clientHeight * dpr);
+  if (canvas.width !== W || canvas.height !== H){ canvas.width = W; canvas.height = H; }
+
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  if (ui.auto.checked){
+    let a = parseFloat(ui.az.value) + dt * 6;
+    if (a > 180) a -= 360;
+    ui.az.value = a; refreshLabels();
+  }
+  const time = (now - t0) / 1000;
+  frameNo++;
+
+  const bottom = ui.bottom.checked ? 1 : 0;
+  const wire = ui.wire.checked;   /* режим сетки */
+  const P = {
+    U: parseFloat(ui.amp.value),
+    F: parseFloat(ui.fetch.value) * 1000,
+    chop: parseFloat(ui.chop.value),
+    wind: ui.wind.value * Math.PI / 180,
+    foam: parseFloat(ui.foam.value),
+    brk: parseFloat(ui.brk.value),
+    depth: bottom ? 35 : 2000,
+  };
+  const storm = parseFloat(ui.cloud.value);   /* облачность — отдельно от ветра */
+  /* дно на -35 м; при волнах выше ~20 м опускается, чтобы впадины не доставали до песка (hs — с прошлого кадра) */
+  const floorDrop = Math.max(0, 1.3 * hs - 26);
+  const fog = parseFloat(ui.fog.value);
+  const mistAmt = parseFloat(ui.mist.value) * smooth(12, 30, P.U);   /* водяная пыль — только при сильном ветре */
+
+  simulate(time, dt, P);
+  probeSurface();
+  updateSpray(dt, P);
+
+  /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
+  if (probeFresh){
+    probeFresh = false;
+    boat.tx = probeOut[0]; boat.ty = probeOut[1]; boat.tz = probeOut[2];
+    boat.tsx = probeOut[4]; boat.tsz = probeOut[5];
+    if (!boat.ready){
+      boat.x = boat.tx; boat.y = boat.ty; boat.z = boat.tz; boat.sx = boat.tsx; boat.sz = boat.tsz;
+      boat.ready = true;
+    }
+  }
+  const kPos = 1 - Math.exp(-dt / 0.15), kTilt = 1 - Math.exp(-dt / 0.35);
+  boat.x += (boat.tx - boat.x) * kPos;
+  boat.y += (boat.ty - boat.y) * kPos;
+  boat.z += (boat.tz - boat.z) * kPos;
+  boat.sx += (boat.tsx - boat.sx) * kTilt;
+  boat.sz += (boat.tsz - boat.sz) * kTilt;
+
+  const fov = 60 * Math.PI / 180, asp = W / H;
+  let eye, Fw, Up;
+  if (ui.boat.checked){
+    /* глаза на высоте eyeH над водой по нормали; горизонт заваливается вместе с креном */
+    const n = norm([-boat.sx, 1, -boat.sz]);
+    eye = [boat.x + n[0] * boatCam.eyeH, boat.y + n[1] * boatCam.eyeH, boat.z + n[2] * boatCam.eyeH];
+    const look = [Math.cos(boatCam.pitch) * Math.sin(boatCam.yaw),
+                  Math.sin(boatCam.pitch),
+                  Math.cos(boatCam.pitch) * Math.cos(boatCam.yaw)];
+    Fw = norm(tiltToNormal(look, n));
+    Up = n;
+  } else {
+    /* орбита вокруг начала координат, не ниже 0,5 м над средним уровнем */
+    const hMin = 0.5;
+    cam.pitch = Math.min(1.5, Math.max(Math.asin(Math.min(0.95, hMin / cam.dist)), cam.pitch));
+    eye = [cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),
+           cam.dist * Math.sin(cam.pitch),
+           cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
+    Fw = norm(sub([0, 0, 0], eye));
+    Up = [0, 1, 0];
+  }
+  const VP = mul(perspective(fov, asp, 0.1, 4000),
+                 lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
+
+  const el = ui.el.value * Math.PI / 180, az = ui.az.value * Math.PI / 180;
+  const sun = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
+
+  const F = Fw;
+  const Rt = norm(cross(F, Up));
+  const Ut = cross(Rt, F);
+  const th = Math.tan(fov / 2);
+
+  function scene(p){
+    gl.uniform1f(p.u('uTime'), time);
+    gl.uniform1f(p.u('uWindAng'), P.wind);
+    gl.uniform1f(p.u('uStorm'), storm);
+    gl.uniform1f(p.u('uFog'), fog);
+    gl.uniform1f(p.u('uMist'), mistAmt);
+    gl.uniform1f(p.u('uBottom'), bottom);
+    gl.uniform1f(p.u('uFloorDrop'), floorDrop);
+    gl.uniform3fv(p.u('uSun'), sun);
+  }
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.depthMask(true);
+  if (wire) gl.clearColor(0.02, 0.03, 0.05, 1); else gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  /* 1. небо */
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.BLEND);
+  if (!wire){
+    gl.useProgram(progSky);
+    scene(progSky);
+    gl.uniform3fv(progSky.u('uF'), F);
+    gl.uniform3fv(progSky.u('uR'), Rt.map(v => v * th * asp));
+    gl.uniform3fv(progSky.u('uU'), Ut.map(v => v * th));
+    gl.uniform3fv(progSky.u('uCam'), eye);
+    fullscreen();
+  }
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+
+  /* 2. дно */
+  if (bottom){
+    gl.useProgram(progFloor);
+    scene(progFloor);
+    gl.uniformMatrix4fv(progFloor.u('uVP'), false, VP);
+    gl.uniform1f(progFloor.u('uRadius'), GRID_R);
+    gl.uniform3fv(progFloor.u('uCam'), eye);
+    bindTex(progFloor, 'uNrm1', cascades[0].nrm, 0);   /* наклоны волн: по ним считается свет на дне */
+    bindTex(progFloor, 'uNrm2', cascades[1].nrm, 1);
+    gl.uniform1f(progFloor.u('uL1'), L1);
+    gl.uniform1f(progFloor.u('uL2'), L2);
+    gl.uniform1f(progFloor.u('uWire'), wire ? 1 : 0);
+    if (wire) drawGridWire();
+    else {
+      gl.bindVertexArray(gridVAO);
+      gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+    }
+  }
+
+  /* 3. вода */
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(progWater);
+  scene(progWater);
+  bindTex(progWater, 'uDisp1', cascades[0].disp, 0);
+  bindTex(progWater, 'uNrm1',  cascades[0].nrm,  1);
+  bindTex(progWater, 'uFoamTex', foamTex[foamCur], 2);
+  bindTex(progWater, 'uDisp2', cascades[1].disp, 3);
+  bindTex(progWater, 'uNrm2',  cascades[1].nrm,  4);
+  gl.uniformMatrix4fv(progWater.u('uVP'), false, VP);
+  gl.uniform1f(progWater.u('uRadius'), GRID_R);
+  gl.uniform1f(progWater.u('uL1'), L1);
+  gl.uniform1f(progWater.u('uL2'), L2);
+  gl.uniform1f(progWater.u('uJFoam'), jFoam);
+  gl.uniform1f(progWater.u('uFoamK'), P.foam > 0 ? 1 : 0);   /* площадь задаёт порог, яркость не режем */
+  gl.uniform1f(progWater.u('uHs'), hs);
+  gl.uniform1f(progWater.u('uJBreak'), jBreak);
+  gl.uniform1f(progWater.u('uBreak'), P.brk);
+  gl.uniform1f(progWater.u('uTex'), parseFloat(ui.ftex.value));
+  gl.uniform3fv(progWater.u('uCam'), eye);
+  gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);
+  if (wire) drawGridWire();
+  else {
+    gl.bindVertexArray(gridVAO);
+    gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+  }
+
+  /* 4. брызги */
+  if (P.foam > 0.001){
+    gl.useProgram(progPart);
+    gl.uniformMatrix4fv(progPart.u('uVP'), false, VP);
+    gl.uniform3fv(progPart.u('uCam'), eye);
+    gl.uniform1f(progPart.u('uPx'), H / (2 * th));
+    gl.uniform1f(progPart.u('uBright'), (0.5 + 0.9 * Math.min(1, Math.max(0, sun[1] + 0.2))) * (1 - 0.55 * storm));
+    gl.uniform1f(progPart.u('uMaxPt'), POINT_MAX);
+    gl.uniform1f(progPart.u('uAspect'), asp);
+    gl.uniform1f(progPart.u('uVH'), H);
+    gl.depthMask(false);
+    gl.bindVertexArray(pvao[pcur]);
+    if (mistAmt > 0.001){
+      /* облака водяной пыли: те же частицы, в 7 раз крупнее, почти прозрачные, мягкий край */
+      gl.uniform1f(progPart.u('uSizeK'), 7.0);
+      gl.uniform1f(progPart.u('uAlphaK'), 0.10 * mistAmt);
+      gl.uniform1f(progPart.u('uSoft'), 2.0);
+      gl.uniform1f(progPart.u('uDetail'), 0.0);
+      gl.drawArrays(gl.POINTS, 0, NP);
+    }
+    gl.uniform1f(progPart.u('uSizeK'), 1.0);
+    gl.uniform1f(progPart.u('uAlphaK'), 1.0);
+    gl.uniform1f(progPart.u('uSoft'), 1.0);
+    gl.uniform1f(progPart.u('uDetail'), 1.0);   /* вблизи частица распадается на капли */
+    gl.drawArrays(gl.POINTS, 0, NP);
+    gl.depthMask(true);
+  }
+  gl.bindVertexArray(null);
+
+  frames++;
+  if (now - fpsT > 500){
+    fpsEl.textContent = Math.round(frames * 1000 / (now - fpsT)) + ' FPS';
+    frames = 0; fpsT = now;
+    const wp = peakOmega(P.U, P.F);
+    infoEl.textContent = 'Hs ≈ ' + hs.toFixed(1) + ' м · длина пика ≈ ' + Math.round(2 * Math.PI * G / (wp * wp)) +
+                         ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади';
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

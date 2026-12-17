@@ -1,0 +1,57 @@
+/* Спектр на процессоре: высота волн, разброс якобиана, обратная функция нормального распределения. */
+function omegaJS(k, h){ return Math.sqrt(G * k * Math.tanh(Math.min(k * h, 20))); }
+function dwdkJS(k, h){
+  const kh = k * h, t = Math.tanh(Math.min(kh, 20));
+  return G * (t + Math.min(kh, 1e4) * (1 - t * t)) / (2 * Math.max(omegaJS(k, h), 1e-6));
+}
+function peakOmega(U, F){ return Math.max(22 * Math.cbrt(G * G / (U * F)), 0.877 * G / U); }
+function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
+  const k = Math.hypot(kx, kz);
+  if (k < Math.max(kmin, 1e-6) || k >= kmax) return 0;
+  const w = omegaJS(k, h), wp = peakOmega(U, F);
+  const alpha = 0.076 * Math.pow(U * U / (F * G), 0.22);
+  let S = alpha * G * G / Math.pow(w, 5) * Math.exp(-1.25 * Math.pow(wp / w, 4));
+  const sg = w <= wp ? 0.07 : 0.09;
+  S *= Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
+  const c = Math.cos(Math.atan2(kz, kx) - wang);
+  const D = 0.1 / (2 * Math.PI) + 0.9 * (c > 0 ? (2 / Math.PI) * c * c : 0);
+  return S * D * dwdkJS(k, h) / k;
+}
+/* Дисперсия высоты и Σk²S для каждого каскада (зависит только от спектра) */
+function spectrumStats(U, F, wang, depth){
+  for (const c of cascades){
+    const dk = 2 * Math.PI / c.L;
+    let s0 = 0, s2 = 0, s2l = 0;
+    for (let j = 0; j < N; j++){
+      if (j === N / 2) continue;
+      const kz = (j < N / 2 ? j : j - N) * dk;
+      for (let i = 0; i < N; i++){
+        if (i === N / 2) continue;
+        const kx = (i < N / 2 ? i : i - N) * dk;
+        const S = spectrumJS(kx, kz, U, F, wang, c.kmin, c.kmax, depth);
+        if (S > 0){
+          s0 += S; s2 += (kx * kx + kz * kz) * S;
+          /* то же для сглаженного поля: прямоугольный фильтр шириной wLow по обеим осям */
+          const ax = 0.5 * kx * c.wLow, az = 0.5 * kz * c.wLow;
+          const fx = ax === 0 ? 1 : Math.sin(ax) / ax, fz = az === 0 ? 1 : Math.sin(az) / az;
+          s2l += (kx * kx + kz * kz) * S * fx * fx * fz * fz;
+        }
+      }
+    }
+    c.var = s0 * dk * dk;
+    c.k2sum = Math.sqrt(s2) * dk;
+    c.k2low = Math.sqrt(s2l) * dk;
+  }
+}
+/* Обратная функция нормального распределения (Acklam) */
+function invNorm(p){
+  const a = [-39.6968302866538, 220.946098424521, -275.928510446969, 138.357751867269, -30.6647980661472, 2.50662827745924];
+  const b = [-54.4760987982241, 161.585836858041, -155.698979859887, 66.8013118877197, -13.2806815528857];
+  const c = [-0.00778489400243029, -0.322396458041136, -2.40075827716184, -2.54973253934373, 4.37466414146497, 2.93816398269878];
+  const d = [0.00778469570904146, 0.32246712907004, 2.445134137143, 3.75440866190742];
+  const pl = 0.02425;
+  if (p < pl){ const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if (p > 1 - pl){ const q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  const q = p - 0.5, r = q * q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}

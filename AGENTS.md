@@ -1,0 +1,125 @@
+# Rules for working with this code
+
+A WebGL2 ocean demo: FFT waves, foam, spray, an optional sea floor. The deliverable is one
+self-contained page, `bin/ocean-webgl.html`. `README.md` (in Russian) explains the simulation
+approaches and names the sources.
+
+## 1. Layout
+
+```
+bin/ocean-webgl.html   build output — never edit by hand
+build.py               the build script (Python 3, standard library only)
+src/manifest.json      what is built, and in which order
+src/index.html         page template with the marks {{STYLE}} and {{SCRIPT}}
+src/css/               styles
+src/shaders/           one GLSL file per shader or shared chunk
+src/js/config.js       model constants
+src/js/engine/         WebGL plumbing: context, programs, textures, math, draw helpers
+src/js/ocean/          the model: programs, render targets, grid, spectrum, simulation, spray, boat
+src/js/app/            controls and the frame loop
+```
+
+## 2. Build
+
+```
+python3 build.py            write bin/ocean-webgl.html
+python3 build.py --check    compare bin/ with a fresh build, write nothing
+```
+
+- Edit `src/`, then build. A change that is not built is not delivered.
+- Run `build.py` as a script. Importing it from Python leaves a `__pycache__` folder in the project.
+- A new file takes effect only after it is listed in `src/manifest.json`.
+
+## 3. Hard constraints
+
+- The page opens from disk (`file://`). No web server, no network requests, no external files, no
+  libraries, no build tools other than `build.py`. Node is not installed on the machine.
+- The page needs WebGL2 and `EXT_color_buffer_float`. It reports their absence itself, in `#err`.
+- The project folder is a local git repository with no remote. Commit only when asked.
+- The parent folder holds unrelated files. Do not touch anything outside `waves-ocean/`.
+
+## 4. JavaScript
+
+- ES modules do not load from `file://`. The build concatenates every script into one `<script>`,
+  so all files share one global scope. Do not add `import` or `export`.
+- A name declared in one file is visible in all files. Check for a clash before adding a top-level
+  `const`, `let` or `function`.
+- The order of `scripts` in the manifest matters for code that runs at load time: a `const` or
+  `let` must be declared above the first statement that executes it. Code inside a function called
+  from the frame loop may use any top-level name.
+- Shader constants are generated at the `@shaders` entry of the list, after `js/config.js`. Model
+  constants that a shader needs at build time live in `js/config.js`.
+- Uniform locations come from `prog.u('name')`. Set every uniform a pass depends on in every
+  frame: a uniform keeps its last value, and a pass that skips a mode must reset it.
+
+## 5. Shaders
+
+- A shader file becomes a JavaScript template literal. It must not contain a backtick, a
+  backslash or `${`. The build stops on any of them. The one exception is
+  `shaders/common/header.glsl`, marked `"template": true`: it reads `FOAM_LOD` through `${…}`.
+- A shader is assembled from shared chunks listed in its `prepend` entry, in that order. A chunk
+  must stand above its user in the manifest.
+- GLSL ES 3.00 rejects a second declaration of the same uniform in one shader. Before declaring a
+  uniform in a shader file, check the chunks it prepends: `common/scene.glsl` declares `uTime`,
+  `uWindAng`, `uStorm`, `uBottom`, `uFog`, `uMist`, `uSun`, `uFloorDrop`; `common/lighting.glsl`
+  declares `uNrm1`, `uNrm2`, `uL1`, `uL2`; `common/spectrum.glsl` declares `uL`, `uDepth`.
+- Derivatives are undefined inside non-uniform control flow. Call `fwidth`, `dFdx`, `dFdy` and
+  `texture()` without an explicit level only at the top level of `main`, or in a function called
+  from there. Inside a branch, use `textureLod` and values computed earlier (`fpx` in
+  `scene/water.frag` is the pattern).
+- Detail is switched by pixel footprint, not by distance: each noise octave fades when its feature
+  is smaller than about three pixels. New procedural detail follows the same rule, or it shimmers
+  far away.
+- Shader text cannot be compiled on this machine outside a browser. Treat every shader edit as
+  unverified until the page has rendered (section 7).
+
+## 6. Behaviour that must hold
+
+- **A slider at zero switches its effect off completely.** This holds for foam and spray, foam
+  texture, breaking, cloud cover, fog and water mist. One deliberate exception: with fog at zero a
+  faint aerial haze (`0.0012` per metre in `common/lighting.glsl`) remains, because it hides the
+  edge of the water mesh.
+- **The checkbox `wire` off leaves the picture unchanged**, pixel for pixel.
+- **Waves travel with the wind.** The time step in `simulation/time.frag` uses `exp(-iωt)` for
+  `h0(K)`. The opposite sign sends every wave against the wind.
+- **Foam is born on crests and dies behind them.** `simulation/foam.frag` adds foam where the
+  smoothed Jacobian is below the threshold, more for a sharper crest, and lets it decay
+  (`FOAM_DECAY`). No foam appears where the accumulated density is zero: in `foamLook`
+  (`scene/water.frag`) the texture term is scaled by the density.
+- **Foam, breaking and spray follow wave crests, not ripples.** They read the Jacobian of the fine
+  cascade at mip level `LODJ` (`FOAM_LOD` in `js/config.js`). The thresholds in
+  `js/ocean/simulate.js` are computed for that smoothed field; change both together.
+- **The foam slider is linear in visible foam.** `coverOf` in `js/ocean/simulate.js` inverts a
+  relation measured on screenshots, `V = 1.35 · c^1.36`. A change to foam birth, decay or
+  appearance invalidates the constants: measure again and update them.
+- **Foam has no regular pattern.** Each of these produces one and is not used: Voronoi cell
+  borders (a net), ridged value noise (round blobs and holes), value noise on a lattice (evenly
+  spaced spots), `|noise|` creases (thin dark lines), a hard threshold on density (two-tone foam).
+
+## 7. Verification
+
+Text review does not show whether the picture is right. Render the page and look at it.
+
+- Headless Chrome renders on the real GPU with
+  `--headless=new --enable-gpu --ignore-gpu-blocklist --use-angle=vulkan --enable-features=Vulkan`,
+  a `file://` URL, `--screenshot=<png>` and a dedicated `--user-data-dir`.
+- `--virtual-time-budget` alone renders about three frames in ten seconds. Foam and spray have
+  memory, so such a frame shows neither. Work on a temporary copy of the page, outside the project,
+  with code injected into its script: set the inputs, disable `window.requestAnimationFrame`, call
+  `frame(now)` synchronously for a hundred or more timestamps 1000/30 ms apart.
+- For a pixel comparison, also replace `Math.random` with a seeded generator at the start of the
+  script: particle seeds come from it. Two runs of the same page then differ in zero pixels, and
+  any difference between two builds is real.
+- After a refactoring, or a change meant to leave the default picture alone, compare against a
+  copy of the previous `bin/ocean-webgl.html`.
+- To debug a field, output it as a colour instead of the final colour in the temporary copy.
+- Leave no browser running: the page animates and keeps the GPU busy. Stop a leftover process by
+  PID. `pkill -f` with the profile path as the pattern also kills the calling shell.
+- Report what was rendered and what was not. A still frame says nothing about motion.
+
+## 8. Language and documents
+
+- Interface text and code comments are in Russian. Write new ones in Russian.
+- `README.md` is in Russian. It describes the model; update it when the model changes.
+- This file is in English.
+- No author, tool or model names in any file.
