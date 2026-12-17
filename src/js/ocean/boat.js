@@ -14,13 +14,17 @@ gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
 const probeOut = new Float32Array(12);
 let probeFence = null, probeFresh = false;
 let camSurfY = 0;   /* высота поверхности воды над камерой, последний прочитанный замер */
+/* Время кадра, в который запрос зонда отправлен (probeReqTime), и то же время для последнего
+   прочитанного замера (probeTime): замер описывает воду в момент запроса, а читается на 1–3 кадра позже. */
+let probeReqTime = 0, probeTime = 0;
 const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
                vx: 0, vy: 0, vz: 0, vsx: 0, vsz: 0,   /* скорости целей по последним двум замерам, 1/с */
-               tRead: 0 };                            /* время последнего свежего замера, с */
+               ux: 0, uy: 0, uz: 0, usx: 0, usz: 0,   /* скорости пружин сглаживания, 1/с */
+               tRead: 0 };                            /* время запроса последнего свежего замера, с */
 
 /* Зонд поверхности под лодкой (точка покоя 0,0) и над камерой cam (массив x, y, z).
-   Новый запрос — только когда прочитан прошлый. */
-function probeSurface(cam){
+   Новый запрос — только когда прочитан прошлый. time — время кадра, запоминается как время запроса. */
+function probeSurface(cam, time){
   if (probeFence){
     const st = gl.clientWaitSync(probeFence, 0, 0);
     if (st === gl.TIMEOUT_EXPIRED) return;               /* GPU ещё не дошёл — ждём следующего кадра */
@@ -31,6 +35,7 @@ function probeSurface(cam){
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, probeOut);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       probeFresh = true;
+      probeTime = probeReqTime;
       camSurfY = probeOut[8];
     }
   }
@@ -52,6 +57,7 @@ function probeSurface(cam){
   gl.readPixels(0, 0, 3, 1, gl.RGBA, gl.FLOAT, 0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   probeFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  probeReqTime = time;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 

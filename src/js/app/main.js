@@ -63,36 +63,44 @@ function frame(now){
   const mistAmt = parseFloat(ui.mist.value) * smooth(12, 30, P.U);   /* водяная пыль — только при сильном ветре */
 
   simulate(time, dt, P);
-  probeSurface(probeEye);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
+  probeSurface(probeEye, time);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
 
   /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
   /* Замер приходит не каждый кадр: между замерами цель продолжает движение с последней скоростью,
-     не дальше чем на 0,1 с вперёд, — без ступенек на кадрах со свежим замером. */
+     не дальше чем на 0,15 с вперёд, — без ступенек на кадрах со свежим замером. Время замера — время
+     его запроса (probeTime), а не кадра, в котором он прочитан: задержка чтения 1–3 кадра и плавает. */
   if (probeFresh){
     probeFresh = false;
     const nx = probeOut[0], ny = probeOut[1], nz = probeOut[2], nsx = probeOut[4], nsz = probeOut[5];
-    const gap = time - boat.tRead;
+    const gap = probeTime - boat.tRead;
     if (boat.ready && gap > 0 && gap <= 0.5){
       boat.vx = (nx - boat.tx) / gap; boat.vy = (ny - boat.ty) / gap; boat.vz = (nz - boat.tz) / gap;
       boat.vsx = (nsx - boat.tsx) / gap; boat.vsz = (nsz - boat.tsz) / gap;
     } else {
       boat.vx = boat.vy = boat.vz = boat.vsx = boat.vsz = 0;
     }
-    boat.tRead = time;
+    boat.tRead = probeTime;
     boat.tx = nx; boat.ty = ny; boat.tz = nz;
     boat.tsx = nsx; boat.tsz = nsz;
     if (!boat.ready){
       boat.x = boat.tx; boat.y = boat.ty; boat.z = boat.tz; boat.sx = boat.tsx; boat.sz = boat.tsz;
+      boat.ux = boat.uy = boat.uz = boat.usx = boat.usz = 0;
       boat.ready = true;
     }
   }
-  const kPos = 1 - Math.exp(-dt / 0.15), kTilt = 1 - Math.exp(-dt / 0.35);
-  const ahead = Math.min(time - boat.tRead, 0.1);   /* насколько продолжить цель после замера, с */
-  boat.x += (boat.tx + boat.vx * ahead - boat.x) * kPos;
-  boat.y += (boat.ty + boat.vy * ahead - boat.y) * kPos;
-  boat.z += (boat.tz + boat.vz * ahead - boat.z) * kPos;
-  boat.sx += (boat.tsx + boat.vsx * ahead - boat.sx) * kTilt;
-  boat.sz += (boat.tsz + boat.vsz * ahead - boat.sz) * kTilt;
+  const ahead = Math.min(time - boat.tRead, 0.15);   /* насколько продолжить цель после замера, с */
+  /* Пружина с критическим затуханием на каждый канал: скачок цели превращается в плавное ускорение,
+     как у инерции корпуса; сглаживание первого порядка пропускало изломы. w — собственная частота, 1/с. */
+  const spring = (k, u, c, w) => {
+    const a = w * w * (c - boat[k]) - 2 * w * boat[u];
+    boat[u] += a * dt;
+    boat[k] += boat[u] * dt;
+  };
+  spring('x',  'ux',  boat.tx  + boat.vx  * ahead, 2.5);
+  spring('y',  'uy',  boat.ty  + boat.vy  * ahead, 4.0);   /* вертикальная качка */
+  spring('z',  'uz',  boat.tz  + boat.vz  * ahead, 2.5);
+  spring('sx', 'usx', boat.tsx + boat.vsx * ahead, 2.5);
+  spring('sz', 'usz', boat.tsz + boat.vsz * ahead, 2.5);
 
   const fov = 60 * Math.PI / 180, asp = W / H;
   let eye, Fw, Up;

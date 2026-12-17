@@ -3,7 +3,7 @@ const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45 };
 let dragging = false, lx = 0, ly = 0;
 canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointerup',   () => { dragging = false; });
-const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 2.5 };   /* на лодке: смотрим по ветру (+x) */
+const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* на лодке: смотрим по ветру (+x) */
 canvas.addEventListener('pointermove', e => {
   if (!dragging) return;
   const dx = e.clientX - lx, dy = e.clientY - ly;
@@ -18,7 +18,7 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(1, boatCam.eyeH * Math.exp(e.deltaY * 0.001)));
+  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH * Math.exp(e.deltaY * 0.001)));
   else cam.dist = Math.min(300, Math.max(1.5, cam.dist * Math.exp(e.deltaY * 0.001)));
 }, { passive: false });
 

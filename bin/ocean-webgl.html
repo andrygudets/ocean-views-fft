@@ -1203,10 +1203,10 @@ void main(){
   vec2 uv1 = uP / uL1, uv2 = uP / uL2;
   int px = int(gl_FragCoord.x);
   if (px == 0){
-    /* мелкие волны сглажены mip-уровнем 3 (~3 м): лодка длиной ~6 м их не чувствует */
-    frag = vec4(textureLod(uDisp1, uv1, 0.0).xyz + textureLod(uDisp2, uv2, 3.0).xyz, 1.0);
+    /* мелкий каскад с mip-уровня 5 (~12,5 м): корпус усредняет волны, лодка чувствует только волны длиннее корпуса */
+    frag = vec4(textureLod(uDisp1, uv1, 0.0).xyz + textureLod(uDisp2, uv2, 5.0).xyz, 1.0);
   } else if (px == 1){
-    vec4 n1 = textureLod(uNrm1, uv1, 0.0), n2 = textureLod(uNrm2, uv2, 3.0);
+    vec4 n1 = textureLod(uNrm1, uv1, 0.0), n2 = textureLod(uNrm2, uv2, 5.0);
     frag = vec4(n1.xy + n2.xy, 0.0, 1.0);
   } else {
     /* высота поверхности над камерой: текстуры заданы по точкам покоя, точка над мировой точкой P —
@@ -1776,13 +1776,17 @@ gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
 const probeOut = new Float32Array(12);
 let probeFence = null, probeFresh = false;
 let camSurfY = 0;   /* высота поверхности воды над камерой, последний прочитанный замер */
+/* Время кадра, в который запрос зонда отправлен (probeReqTime), и то же время для последнего
+   прочитанного замера (probeTime): замер описывает воду в момент запроса, а читается на 1–3 кадра позже. */
+let probeReqTime = 0, probeTime = 0;
 const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
                vx: 0, vy: 0, vz: 0, vsx: 0, vsz: 0,   /* скорости целей по последним двум замерам, 1/с */
-               tRead: 0 };                            /* время последнего свежего замера, с */
+               ux: 0, uy: 0, uz: 0, usx: 0, usz: 0,   /* скорости пружин сглаживания, 1/с */
+               tRead: 0 };                            /* время запроса последнего свежего замера, с */
 
 /* Зонд поверхности под лодкой (точка покоя 0,0) и над камерой cam (массив x, y, z).
-   Новый запрос — только когда прочитан прошлый. */
-function probeSurface(cam){
+   Новый запрос — только когда прочитан прошлый. time — время кадра, запоминается как время запроса. */
+function probeSurface(cam, time){
   if (probeFence){
     const st = gl.clientWaitSync(probeFence, 0, 0);
     if (st === gl.TIMEOUT_EXPIRED) return;               /* GPU ещё не дошёл — ждём следующего кадра */
@@ -1793,6 +1797,7 @@ function probeSurface(cam){
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, probeOut);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       probeFresh = true;
+      probeTime = probeReqTime;
       camSurfY = probeOut[8];
     }
   }
@@ -1814,6 +1819,7 @@ function probeSurface(cam){
   gl.readPixels(0, 0, 3, 1, gl.RGBA, gl.FLOAT, 0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   probeFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  probeReqTime = time;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 
@@ -1832,7 +1838,7 @@ const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45 };
 let dragging = false, lx = 0, ly = 0;
 canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointerup',   () => { dragging = false; });
-const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 2.5 };   /* на лодке: смотрим по ветру (+x) */
+const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* на лодке: смотрим по ветру (+x) */
 canvas.addEventListener('pointermove', e => {
   if (!dragging) return;
   const dx = e.clientX - lx, dy = e.clientY - ly;
@@ -1847,7 +1853,7 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(1, boatCam.eyeH * Math.exp(e.deltaY * 0.001)));
+  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH * Math.exp(e.deltaY * 0.001)));
   else cam.dist = Math.min(300, Math.max(1.5, cam.dist * Math.exp(e.deltaY * 0.001)));
 }, { passive: false });
 
@@ -1929,36 +1935,44 @@ function frame(now){
   const mistAmt = parseFloat(ui.mist.value) * smooth(12, 30, P.U);   /* водяная пыль — только при сильном ветре */
 
   simulate(time, dt, P);
-  probeSurface(probeEye);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
+  probeSurface(probeEye, time);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
 
   /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
   /* Замер приходит не каждый кадр: между замерами цель продолжает движение с последней скоростью,
-     не дальше чем на 0,1 с вперёд, — без ступенек на кадрах со свежим замером. */
+     не дальше чем на 0,15 с вперёд, — без ступенек на кадрах со свежим замером. Время замера — время
+     его запроса (probeTime), а не кадра, в котором он прочитан: задержка чтения 1–3 кадра и плавает. */
   if (probeFresh){
     probeFresh = false;
     const nx = probeOut[0], ny = probeOut[1], nz = probeOut[2], nsx = probeOut[4], nsz = probeOut[5];
-    const gap = time - boat.tRead;
+    const gap = probeTime - boat.tRead;
     if (boat.ready && gap > 0 && gap <= 0.5){
       boat.vx = (nx - boat.tx) / gap; boat.vy = (ny - boat.ty) / gap; boat.vz = (nz - boat.tz) / gap;
       boat.vsx = (nsx - boat.tsx) / gap; boat.vsz = (nsz - boat.tsz) / gap;
     } else {
       boat.vx = boat.vy = boat.vz = boat.vsx = boat.vsz = 0;
     }
-    boat.tRead = time;
+    boat.tRead = probeTime;
     boat.tx = nx; boat.ty = ny; boat.tz = nz;
     boat.tsx = nsx; boat.tsz = nsz;
     if (!boat.ready){
       boat.x = boat.tx; boat.y = boat.ty; boat.z = boat.tz; boat.sx = boat.tsx; boat.sz = boat.tsz;
+      boat.ux = boat.uy = boat.uz = boat.usx = boat.usz = 0;
       boat.ready = true;
     }
   }
-  const kPos = 1 - Math.exp(-dt / 0.15), kTilt = 1 - Math.exp(-dt / 0.35);
-  const ahead = Math.min(time - boat.tRead, 0.1);   /* насколько продолжить цель после замера, с */
-  boat.x += (boat.tx + boat.vx * ahead - boat.x) * kPos;
-  boat.y += (boat.ty + boat.vy * ahead - boat.y) * kPos;
-  boat.z += (boat.tz + boat.vz * ahead - boat.z) * kPos;
-  boat.sx += (boat.tsx + boat.vsx * ahead - boat.sx) * kTilt;
-  boat.sz += (boat.tsz + boat.vsz * ahead - boat.sz) * kTilt;
+  const ahead = Math.min(time - boat.tRead, 0.15);   /* насколько продолжить цель после замера, с */
+  /* Пружина с критическим затуханием на каждый канал: скачок цели превращается в плавное ускорение,
+     как у инерции корпуса; сглаживание первого порядка пропускало изломы. w — собственная частота, 1/с. */
+  const spring = (k, u, c, w) => {
+    const a = w * w * (c - boat[k]) - 2 * w * boat[u];
+    boat[u] += a * dt;
+    boat[k] += boat[u] * dt;
+  };
+  spring('x',  'ux',  boat.tx  + boat.vx  * ahead, 2.5);
+  spring('y',  'uy',  boat.ty  + boat.vy  * ahead, 4.0);   /* вертикальная качка */
+  spring('z',  'uz',  boat.tz  + boat.vz  * ahead, 2.5);
+  spring('sx', 'usx', boat.tsx + boat.vsx * ahead, 2.5);
+  spring('sz', 'usz', boat.tsz + boat.vsz * ahead, 2.5);
 
   const fov = 60 * Math.PI / 180, asp = W / H;
   let eye, Fw, Up;
