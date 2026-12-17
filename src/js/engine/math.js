@@ -5,7 +5,8 @@ const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1
 const norm = a => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0]/l, a[1]/l, a[2]/l]; };
 function perspective(fov, asp, n, f){
   const t = 1 / Math.tan(fov / 2), m = new Float32Array(16);
-  m[0] = t / asp; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f);
+  /* глубина WebGPU в [0, 1], а не [-1, 1] */
+  m[0] = t / asp; m[5] = t; m[10] = f / (n - f); m[11] = -1; m[14] = f * n / (n - f);
   return m;
 }
 function lookAt(eye, c, up){

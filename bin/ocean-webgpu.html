@@ -1,0 +1,2868 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Океан — WebGPU FFT демо</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #panel {
+    position: fixed; top: 12px; left: 12px; width: 260px; padding: 12px 14px;
+    background: rgba(10, 20, 30, .62); color: #e8f2f8; border-radius: 10px;
+    backdrop-filter: blur(6px); font-size: 13px; user-select: none;
+  }
+  #panel h1 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+  #panel label { display: block; margin: 7px 0 2px; }
+  #panel input[type=range] { width: 100%; }
+  #panel .row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  #panel .hint { margin-top: 10px; opacity: .65; font-size: 11.5px; line-height: 1.35; }
+  #info { margin-top: 8px; font-size: 12px; color: #bfe3f5; }
+  #fps { position: fixed; right: 12px; top: 10px; color: #fff; opacity: .6; font-size: 12px; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+         color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="fps"></div>
+<div id="err"></div>
+<div id="panel">
+  <h1>Океан (FFT, спектр JONSWAP)</h1>
+  <label>Скорость ветра, м/с <span id="vAmp"></span></label>
+  <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
+  <label>Разгон волны, км <span id="vFetch"></span></label>
+  <input type="range" id="fetch" min="10" max="800" step="10" value="100">
+  <label>Острота гребней <span id="vChop"></span></label>
+  <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
+  <label>Направление ветра <span id="vWind"></span></label>
+  <input type="range" id="wind" min="-180" max="180" step="1" value="0">
+  <label>Пена <span id="vFoam"></span></label>
+  <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
+  <div class="row"><input type="checkbox" id="spray" checked><label for="spray" style="margin:0">Брызги</label></div>
+  <label>Брызги <span id="vSprayAmt"></span></label>
+  <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
+  <label>Фактура пены <span id="vFtex"></span></label>
+  <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+  <label>Рябь <span id="vRip"></span></label>
+  <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
+  <label>Обрушение гребней (барашки) <span id="vBrk"></span></label>
+  <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
+  <label>Высота солнца <span id="vEl"></span></label>
+  <input type="range" id="el" min="3" max="85" step="1" value="30">
+  <label>Азимут солнца <span id="vAz"></span></label>
+  <input type="range" id="az" min="-180" max="180" step="1" value="25">
+  <label>Облачность <span id="vCloud"></span></label>
+  <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
+  <label>Туман <span id="vFog"></span></label>
+  <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
+  <label>Водяная пыль (при ветре от 12 м/с) <span id="vMist"></span></label>
+  <input type="range" id="mist" min="0" max="1" step="0.01" value="0.5">
+  <div class="row"><input type="checkbox" id="boat"><label for="boat" style="margin:0">Камера на лодке</label></div>
+  <div class="row"><input type="checkbox" id="bottom"><label for="bottom" style="margin:0">Дно (−35 м, прозрачная вода, свет от волн)</label></div>
+  <div class="row"><input type="checkbox" id="auto"><label for="auto" style="margin:0">Солнце движется само</label></div>
+  <div class="row"><input type="checkbox" id="wire"><label for="wire" style="margin:0">Сетка (wireframe)</label></div>
+  <div id="info"></div>
+  <div class="hint">Мышь: вращать камеру. Колесо: приблизить. На лодке: мышь — смотреть по сторонам, колесо — высота глаз над водой. Короткий разгон даёт молодое крутое штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.</div>
+</div>
+
+<script>
+'use strict';
+
+/* ===== js/config.js ===== */
+/* Константы модели: размеры сеток FFT, границы каскадов, сетка воды, частицы. */
+const N = 256, G = 9.81;
+const L1 = 1000, L2 = 100;                 /* размеры двух каскадов, м */
+const KCUT = 2 * Math.PI / L2 * 4;         /* граница волновых чисел между каскадами */
+const KMAX2 = Math.PI * N / L2 * 0.95;     /* верхняя граница второго каскада */
+/* Сетка воды и дна: радиальная, в координатах камеры (азимут и угол под горизонтом). */
+const RAD_COLS = 192;                      /* ячеек по азимуту */
+const RAD_ROWS = 240;                      /* ячеек по углу под горизонтом */
+const RAD_RMAX = 3500;                     /* дальний радиус сетки, м */
+
+/* Сглаживание якобиана для пены, обрушения и брызг: mip-уровень мелкого каскада.
+   Уровень 5 = 32 клетки = 12,5 м: решают гребни волн длиннее ~25 м, рябь не в счёт. */
+const FOAM_LOD = 5;
+
+/* ===== Шейдеры: собраны из src/shaders ===== */
+
+/* Заголовок общих констант: уровень сглаживания якобиана LODJ (из FOAM_LOD). */
+/* shaders/common/header.wgsl */
+const HEADER = `
+/* Заголовок общих констант: уровень сглаживания якобиана LODJ (из FOAM_LOD). */
+const LODJ: f32 = ${FOAM_LOD.toFixed(1)};
+`;
+
+/* Полноэкранный проход: четыре вершины полосой, без буфера вершин; vsFar ставит дальнюю глубину. */
+/* shaders/common/fullscreen.wgsl */
+const FULLSCREEN = `
+/* Полноэкранный проход: четыре вершины полосой, без буфера вершин. */
+struct FSOut {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+};
+struct FSIn {
+  @location(0) uv: vec2<f32>,
+};
+@vertex fn vs(@builtin(vertex_index) vi: u32) -> FSOut {
+  var p = array<vec2<f32>, 4>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0),
+                              vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, 1.0));
+  let q = p[vi];
+  return FSOut(vec4<f32>(q, 0.0, 1.0), q);
+}
+@vertex fn vsFar(@builtin(vertex_index) vi: u32) -> FSOut {
+  var p = array<vec2<f32>, 4>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0),
+                              vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, 1.0));
+  let q = p[vi];
+  return FSOut(vec4<f32>(q, 1.0, 1.0), q);
+}
+`;
+
+/* Общий шум: целочисленные хэши, value-шум и fbm, градиентный шум и его периодический вариант для плитки пены. */
+/* shaders/common/noise.wgsl */
+const NOISE = `
+/* Общие функции шума. Хэши на целочисленной арифметике: без sin и дешевле него. */
+fn hash21(p: vec2<f32>) -> f32 {
+  let q = vec2<u32>(vec2<i32>(p)) * vec2<u32>(1597334673u, 3812015801u);
+  let n = (q.x ^ q.y) * 1597334673u;
+  return f32(n >> 8u) / 16777216.0;
+}
+fn vnoise(p: vec2<f32>) -> f32 {
+  let i = floor(p);
+  var f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  let a = hash21(i);
+  let b = hash21(i + vec2<f32>(1.0, 0.0));
+  let c = hash21(i + vec2<f32>(0.0, 1.0));
+  let d = hash21(i + vec2<f32>(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+/* value-шум и его градиент аналитически: vec3(значение, d/dx, d/dy) */
+fn vnoiseD(p: vec2<f32>) -> vec3<f32> {
+  let i = floor(p);
+  let f = fract(p);
+  let s = f * f * (3.0 - 2.0 * f);
+  let ds = 6.0 * f * (1.0 - f);
+  let a = hash21(i);
+  let b = hash21(i + vec2<f32>(1.0, 0.0));
+  let c = hash21(i + vec2<f32>(0.0, 1.0));
+  let d = hash21(i + vec2<f32>(1.0, 1.0));
+  let k = a - b - c + d;
+  return vec3<f32>(a + (b - a) * s.x + (c - a) * s.y + k * s.x * s.y,
+                   ds.x * ((b - a) + k * s.y), ds.y * ((c - a) + k * s.x));
+}
+fn fbm(p0: vec2<f32>) -> f32 {
+  var p = p0;
+  var s = 0.0;
+  var a = 0.5;
+  for (var i: i32 = 0; i < 3; i = i + 1) {
+    s += a * vnoise(p);
+    p = p * 2.03 + 11.7;
+    a *= 0.5;
+  }
+  return s;
+}
+fn hash22(p: vec2<f32>) -> vec2<f32> {
+  let q = vec2<u32>(vec2<i32>(p)) * vec2<u32>(1597334673u, 3812015801u);
+  let n = (q.x ^ q.y) * 1597334673u;
+  return vec2<f32>(vec2<u32>(n, n * 48271u) >> vec2<u32>(8u, 8u)) / 16777216.0;
+}
+
+/* Градиентный шум с целочисленным хэшем. Диапазон примерно -0,7..0,7. */
+fn ghash(p: vec2<f32>) -> vec2<f32> {
+  let q = vec2<u32>(vec2<i32>(p)) * vec2<u32>(1597334673u, 3812015801u);
+  let n = (q.x ^ q.y) * 1597334673u;
+  return vec2<f32>(vec2<u32>(n, n * 48271u) >> vec2<u32>(8u, 8u)) / 8388608.0 - 1.0;
+}
+fn gnoise(p: vec2<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  let a = dot(ghash(i), f);
+  let b = dot(ghash(i + vec2<f32>(1.0, 0.0)), f - vec2<f32>(1.0, 0.0));
+  let c = dot(ghash(i + vec2<f32>(0.0, 1.0)), f - vec2<f32>(0.0, 1.0));
+  let d = dot(ghash(i + vec2<f32>(1.0, 1.0)), f - vec2<f32>(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+/* Градиентный шум и его градиент аналитически: vec3(значение, d/dx, d/dy); тот же хэш и сглаживание */
+fn gnoiseD(p: vec2<f32>) -> vec3<f32> {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  let du = 30.0 * f * f * (f - 1.0) * (f - 1.0);
+  let ga = ghash(i);
+  let gb = ghash(i + vec2<f32>(1.0, 0.0));
+  let gc = ghash(i + vec2<f32>(0.0, 1.0));
+  let gd = ghash(i + vec2<f32>(1.0, 1.0));
+  let a = dot(ga, f);
+  let b = dot(gb, f - vec2<f32>(1.0, 0.0));
+  let c = dot(gc, f - vec2<f32>(0.0, 1.0));
+  let d = dot(gd, f - vec2<f32>(1.0, 1.0));
+  let k = a - b - c + d;
+  let g = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd)
+        + du * vec2<f32>(u.y * k + (b - a), u.x * k + (c - a));
+  return vec3<f32>(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, g);
+}
+
+fn mod2(x: vec2<f32>, y: f32) -> vec2<f32> { return x - y * floor(x / y); }
+/* Периодический градиентный шум: решётка повторяется через period клеток, чтобы шум совпадал
+   на краях плитки пены. */
+fn ghashP(p: vec2<f32>, period: f32) -> vec2<f32> {
+  let q = vec2<u32>(vec2<i32>(mod2(p, period))) * vec2<u32>(1597334673u, 3812015801u);
+  let n = (q.x ^ q.y) * 1597334673u;
+  return vec2<f32>(vec2<u32>(n, n * 48271u) >> vec2<u32>(8u, 8u)) / 8388608.0 - 1.0;
+}
+fn gnoiseP(p: vec2<f32>, period: f32) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  let a = dot(ghashP(i, period), f);
+  let b = dot(ghashP(i + vec2<f32>(1.0, 0.0), period), f - vec2<f32>(1.0, 0.0));
+  let c = dot(ghashP(i + vec2<f32>(0.0, 1.0), period), f - vec2<f32>(0.0, 1.0));
+  let d = dot(ghashP(i + vec2<f32>(1.0, 1.0), period), f - vec2<f32>(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+/* Объёмный value-шум с целочисленным хэшем: для рваных прядей тумана брызг. Диапазон 0..1. */
+fn hash31(p: vec3<f32>) -> f32 {
+  let q = vec3<u32>(vec3<i32>(p)) * vec3<u32>(1597334673u, 3812015801u, 2798796415u);
+  let n = (q.x ^ q.y ^ q.z) * 1597334673u;
+  return f32(n >> 8u) / 16777216.0;
+}
+fn vnoise3(p: vec3<f32>) -> f32 {
+  let i = floor(p);
+  var f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  let a = hash31(i);
+  let b = hash31(i + vec3<f32>(1.0, 0.0, 0.0));
+  let c = hash31(i + vec3<f32>(0.0, 1.0, 0.0));
+  let d = hash31(i + vec3<f32>(1.0, 1.0, 0.0));
+  let e = hash31(i + vec3<f32>(0.0, 0.0, 1.0));
+  let g = hash31(i + vec3<f32>(1.0, 0.0, 1.0));
+  let h = hash31(i + vec3<f32>(0.0, 1.0, 1.0));
+  let k = hash31(i + vec3<f32>(1.0, 1.0, 1.0));
+  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
+}
+`;
+
+/* Комплексные числа как пары (Re, Im): общие для спектра и FFT. */
+/* shaders/common/complex.wgsl */
+const COMPLEX = `
+/* Комплексные числа как пары (Re, Im): общие для спектра и FFT. */
+fn cmul(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> { return vec2<f32>(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+fn imul(z: vec2<f32>) -> vec2<f32> { return vec2<f32>(-z.y, z.x); }
+`;
+
+/* Генератор pcg2d для начального спектра. */
+/* shaders/common/random.wgsl */
+const RANDOM = `
+/* Генератор случайных чисел на GPU (pcg2d) для начального спектра. */
+fn pcg2d(v0: vec2<u32>) -> vec2<u32> {
+  var v = v0 * 1664525u + vec2<u32>(1013904223u);
+  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+  v ^= v >> vec2<u32>(16u);
+  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+  v ^= v >> vec2<u32>(16u);
+  return v;
+}
+`;
+
+/* Веса кубического B-сплайна: общие для воды в кадре и в вершинах. */
+/* shaders/common/cubic.wgsl */
+const CUBIC = `
+/* Веса кубического B-сплайна (общие для бикубической выборки в воде и в вершинах). */
+fn cubicW(v: f32) -> vec4<f32> {
+  let n = vec4<f32>(1.0, 2.0, 3.0, 4.0) - v;
+  let s = n * n * n;
+  let x = s.x;
+  let y = s.y - 4.0 * s.x;
+  let z = s.z - 4.0 * s.y + 6.0 * s.x;
+  return vec4<f32>(x, y, z, 6.0 - x - y - z) / 6.0;
+}
+`;
+
+/* Общее для проходов FFT (Стокхем, радикс 4): начало отрезка входов, поворотные множители, бабочка. */
+/* shaders/common/fft.wgsl */
+const FFT_COMMON = `
+/* Общее для проходов обратного FFT Стокхема с радиксом 4 (один проход — две ступени радикса 2).
+   Выход idx на ступени длины s = сумма по m = 0..3 от w^m * in[base + m*N/4], w = e^{i*theta}. */
+fn fftBase(idx: i32, s: i32) -> i32 { let q = s / 4; return (idx / s) * q + idx % q; }
+struct Tw { w1: vec2<f32>, w2: vec2<f32>, w3: vec2<f32> }
+fn fftTw(idx: i32, s: i32) -> Tw {
+  let th = 6.283185307179586 * f32(idx % s) / f32(s);
+  let w1 = vec2<f32>(cos(th), sin(th));
+  let w2 = cmul(w1, w1);
+  let w3 = cmul(w2, w1);
+  return Tw(w1, w2, w3);
+}
+/* бабочка для vec4 = две комплексные пары */
+fn fftB(a0: vec4<f32>, a1: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, w: Tw) -> vec4<f32> {
+  return vec4<f32>(a0.xy + cmul(w.w1, a1.xy) + cmul(w.w2, a2.xy) + cmul(w.w3, a3.xy),
+                   a0.zw + cmul(w.w1, a1.zw) + cmul(w.w2, a2.zw) + cmul(w.w3, a3.zw));
+}
+`;
+
+/* Общее для спектра: волновой вектор клетки и дисперсия с учётом глубины. */
+/* shaders/common/spectrum.wgsl */
+const SPEC_COMMON = `
+/* Общее для спектра: волновой вектор клетки и дисперсия с учётом глубины. */
+const N: i32 = 256;
+const PI: f32 = 3.14159265359;
+const G: f32 = 9.81;
+/* волновой вектор клетки ij для плитки размером L, м */
+fn kvecL(ij: vec2<i32>, L: f32) -> vec2<f32> {
+  let m = vec2<i32>(select(ij.x - N, ij.x, ij.x < N / 2), select(ij.y - N, ij.y, ij.y < N / 2));
+  return vec2<f32>(m) * (2.0 * PI / L);
+}
+fn omegaK(k: f32, depth: f32) -> f32 { return sqrt(G * k * tanh(min(k * depth, 20.0))); }   /* дисперсия с учётом глубины */
+`;
+
+/* Общие uniform-параметры сцены и умножение на матрицу вида-проекции. */
+/* shaders/common/globals.wgsl */
+const GLOBALS = `
+/* Общие uniform-параметры сцены. Поля — четвёрки float, чтобы разметка буфера была простой.
+   a0 = (время, угол ветра, облачность, дно)
+   a1 = (туман, пыль, опускание дна, под водой)
+   a2 = (глубина камеры, Hs, порог обрушения, барашки)
+   b0 = (L1, L2, N, FOAM_N)
+   b1 = (uFoamK, фактура пены, рябь, сетка)
+   b2 = (номер кадра, скорость ветра, 0, 0)
+   b3 = (yaw0, phi, psiLo, psiHi) — радиальная сетка
+   b4 = (hm, ax, az, 0) — радиальная сетка
+   b5 = (RAD_COLS, RAD_ROWS, 0, 0)
+   b6 = (точка зонда x, z, камера x, z) */
+struct Globals {
+  a0: vec4<f32>,
+  a1: vec4<f32>,
+  a2: vec4<f32>,
+  sun: vec4<f32>,
+  cam: vec4<f32>,
+  vp0: vec4<f32>,
+  vp1: vec4<f32>,
+  vp2: vec4<f32>,
+  vp3: vec4<f32>,
+  f: vec4<f32>,
+  r: vec4<f32>,
+  u: vec4<f32>,
+  b0: vec4<f32>,
+  b1: vec4<f32>,
+  b2: vec4<f32>,
+  b3: vec4<f32>,
+  b4: vec4<f32>,
+  b5: vec4<f32>,
+  b6: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> G: Globals;
+
+fn mulVP(v: vec3<f32>) -> vec4<f32> {
+  return mat4x4<f32>(G.vp0, G.vp1, G.vp2, G.vp3) * vec4<f32>(v, 1.0);
+}
+`;
+
+/* Высота дна и её аналитический градиент. */
+/* shaders/common/scene.wgsl */
+const SCENE = `
+/* Высота дна. Вода в покое на y = 0. Дно целиком под водой: около -35 м, без пляжа и скал.
+   G.a1.z опускает его ещё ниже, когда волны выше ~20 м, чтобы впадины не доставали до песка. */
+fn floorH(p: vec2<f32>) -> f32 {
+  let env = vnoise(p * 0.05);
+  let basin = 3.0 * vnoise(p * 0.012) + 1.2 * env;
+  /* гряды изогнуты: направление медленно поворачивается по дну, фаза искажена шумом */
+  let w = p + 2.4 * vec2<f32>(vnoise(p * 0.07), vnoise(p * 0.07 + 17.3));
+  let ang = 0.45 + 0.9 * (vnoise(p * 0.03 + 5.0) - 0.5);
+  let dir = vec2<f32>(cos(ang), sin(ang));
+  let dunes = 0.32 * sin(dot(w, dir) * 0.45 + 2.0 * vnoise(p * 0.12)) * env
+            + 0.12 * sin(dot(w, vec2<f32>(-dir.y, dir.x)) * 1.15 + 3.0 * vnoise(p * 0.32)) * (0.5 + 0.5 * env)
+            + 0.06 * vnoise(p * 2.0);
+  return -35.0 - G.a1.z + basin + dunes;
+}
+/* Высота дна и её градиент аналитически: vec3(h, dh/dx, dh/dz) — те же формулы, что floorH,
+   производная по цепочке через искажение w, угол ang, синусы и огибающую env. Для нормали дна. */
+fn floorHD(p: vec2<f32>) -> vec3<f32> {
+  let en = vnoiseD(p * 0.05);
+  let env = en.x;
+  let genv = 0.05 * en.yz;
+  let bn = vnoiseD(p * 0.012);
+  let basin = 3.0 * bn.x + 1.2 * env;
+  let gbasin = 0.036 * bn.yz + 1.2 * genv;
+  let wa = vnoiseD(p * 0.07);
+  let wb = vnoiseD(p * 0.07 + 17.3);
+  let w = p + 2.4 * vec2<f32>(wa.x, wb.x);
+  let jwx = vec2<f32>(1.0, 0.0) + 0.168 * wa.yz;   /* градиент w.x */
+  let jwy = vec2<f32>(0.0, 1.0) + 0.168 * wb.yz;   /* градиент w.y */
+  let an = vnoiseD(p * 0.03 + 5.0);
+  let ang = 0.45 + 0.9 * (an.x - 0.5);
+  let gang = 0.027 * an.yz;
+  let ca = cos(ang);
+  let sa = sin(ang);
+  let n1 = vnoiseD(p * 0.12);
+  let n2 = vnoiseD(p * 0.32);
+  let n3 = vnoiseD(p * 2.0);
+  let d1 = w.x * ca + w.y * sa;              /* dot(w, dir) */
+  let d2 = -w.x * sa + w.y * ca;             /* dot(w, перпендикуляр к dir) */
+  let gd1 = jwx * ca + jwy * sa + d2 * gang;
+  let gd2 = -jwx * sa + jwy * ca - d1 * gang;
+  let ph1 = d1 * 0.45 + 2.0 * n1.x;
+  let ph2 = d2 * 1.15 + 3.0 * n2.x;
+  let gph1 = 0.45 * gd1 + 0.24 * n1.yz;
+  let gph2 = 1.15 * gd2 + 0.96 * n2.yz;
+  let e2 = 0.5 + 0.5 * env;
+  let dunes = 0.32 * sin(ph1) * env + 0.12 * sin(ph2) * e2 + 0.06 * n3.x;
+  let gdunes = 0.32 * (cos(ph1) * env * gph1 + sin(ph1) * genv)
+             + 0.12 * (cos(ph2) * e2 * gph2 + 0.5 * sin(ph2) * genv)
+             + 0.12 * n3.yz;
+  return vec3<f32>(-35.0 - G.a1.z + basin + dunes, gbasin + gdunes);
+}
+`;
+
+/* Освещение: поглощение в воде, небо, туман, водяная пыль, тон-маппинг, свет на дне от волн, цвет дна. */
+/* shaders/common/lighting.wgsl */
+const LIGHTING = `
+/* Освещение: поглощение в воде, небо, туман, водяная пыль, тон-маппинг, свет на дне от волн, цвет дна.
+   Привязки uNrm1, uNrm2 и samp объявляет шейдер, подключающий этот файл. */
+const ABSORB_SEA = vec3<f32>(0.17, 0.05, 0.03);
+fn absorb() -> vec3<f32> { return ABSORB_SEA * mix(1.0, 0.12, G.a0.w); }   /* с дном: очень прозрачная вода */
+/* Рассеяние в толще, 1/м: с дном (вода прозрачная) и без дна. Взгляд на дно сверху (water.frag)
+   и снизу (underFog) должны брать одно и то же значение. */
+const SCATTER_FLOOR: f32 = 0.025;
+const SCATTER_DEEP: f32 = 0.08;
+
+/* Цвет толщи воды в направлении d для камеры под водой.
+   Без дна: к поверхности светлее, в глубину темнее; чем глубже камера, тем темнее всё.
+   С дном вода прозрачная и светлая: та же бирюза рассеянного света, что видна сверху, плюс свет,
+   отражённый песком; к поверхности чуть светлее. */
+fn underColor(d: vec3<f32>, S: vec3<f32>) -> vec3<f32> {
+  let sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, G.a0.z);
+  let dim = exp(-absorb() * G.a2.x * 0.7);
+  let g = smoothstep(-1.0, 1.0, d.y);                      /* 0 — взгляд вниз, 1 — вверх */
+  let deep = vec3<f32>(0.02, 0.20, 0.24) * (0.25 + 0.75 * sunI) * dim
+           * mix(0.12, 1.5, g * g) * exp(-absorb() * max(-d.y, 0.0) * 12.0);
+  let scat = vec3<f32>(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
+  let lit = (scat * (0.7 + 0.6 * g) + vec3<f32>(0.47, 0.41, 0.29) * 0.18 * sunI) * dim;
+  return mix(deep, lit, G.a0.w);
+}
+/* Толща между камерой под водой и точкой на расстоянии dist по лучу d. Формулы те же, что при взгляде
+   на дно сверху (water.frag): ослабление exp(-absorb()*dist) и рассеянный свет, растущий с путём.
+   С дном рассеянный свет тот же бирюзовый, что сверху; без дна — цвет толщи с градиентом в глубину. */
+fn underFog(col: vec3<f32>, d: vec3<f32>, dist: f32, S: vec3<f32>) -> vec3<f32> {
+  let sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, G.a0.z);
+  let scat = vec3<f32>(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
+  let inC = mix(underColor(d, S), scat, G.a0.w);
+  let sig = mix(SCATTER_DEEP, SCATTER_FLOOR, G.a0.w);   /* рассеяние тоже ослабляет сам предмет, иначе дно видно сотни метров */
+  let w = 1.0 - exp(-sig * dist);
+  return col * exp(-(absorb() + vec3<f32>(sig)) * dist) + inC * w;
+}
+
+fn sunColor(S: vec3<f32>) -> vec3<f32> {
+  return mix(vec3<f32>(1.0, 0.45, 0.2), vec3<f32>(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * mix(1.0, 0.35, G.a0.z);
+}
+
+fn skyCol(d: vec3<f32>, S: vec3<f32>) -> vec3<f32> {
+  let y = max(d.y, 0.0);
+  let sf = 1.0 - smoothstep(0.0, 0.5, S.y);
+  var hor = mix(vec3<f32>(0.45, 0.62, 0.85), vec3<f32>(0.95, 0.5, 0.3), sf * 0.65);
+  var zen = vec3<f32>(0.05, 0.15, 0.45) * mix(1.0, 0.35, sf);
+  hor = mix(hor, vec3<f32>(0.40, 0.44, 0.48), G.a0.z * 0.8);
+  zen = mix(zen, vec3<f32>(0.16, 0.19, 0.23), G.a0.z * 0.8);
+  var col = mix(hor, zen, pow(y, 0.45));
+  let sd = max(dot(d, S), 0.0);
+  /* диск солнца: pow(sd, 8000.0) = exp2(8000·log2(sd)); при sd около 1 log2(sd) ≈ (sd − 1)/ln2, поэтому
+     одной экспоненты достаточно, и она совпадает с исходной степенью до 0,1 % на видимой яркости */
+  let disc = exp2(-11542.4 * (1.0 - sd));
+  col += sunColor(S) * (disc * 60.0 * (1.0 - 0.8 * G.a0.z) + pow(sd, 100.0) * 0.4 + pow(sd, 6.0) * 0.15);
+  if (d.y > 0.02) {
+    let uv = d.xz / (d.y + 0.15) * 0.6 + G.a0.x * (0.01 + 0.02 * G.a0.z);
+    let c = smoothstep(0.5 - 0.35 * G.a0.z, 0.85 - 0.2 * G.a0.z, fbm(uv));
+    let cc = vec3<f32>(0.9) * (0.45 + 0.7 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.5, G.a0.z);
+    /* облачность 0 = чистое небо: облака появляются только вместе с ползунком */
+    col = mix(col, cc, c * mix(0.6, 0.9, G.a0.z) * smoothstep(0.02, 0.2, d.y) * smoothstep(0.0, 0.15, G.a0.z));
+  }
+  return col;
+}
+
+/* Туман отдельно от облачности: ясный штормовой день тоже бывает */
+fn fogColor(S: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(0.62, 0.66, 0.70) * (0.3 + 0.9 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.55, G.a0.z);
+}
+fn applyFog(col: vec3<f32>, hazeCol: vec3<f32>, dist: f32, S: vec3<f32>) -> vec3<f32> {
+  let fd = 0.0012 + 0.02 * G.a1.x * G.a1.x;
+  let fc = mix(hazeCol, fogColor(S), smoothstep(0.0, 0.3, G.a1.x));
+  return mix(col, fc, 1.0 - exp(-dist * fd));
+}
+
+/* Водяная пыль у поверхности при сильном ветре: плотность rho0*exp(-y/H), интеграл вдоль луча */
+fn mistColor(S: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(0.82, 0.86, 0.90) * (0.35 + 1.1 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.6, G.a0.z);
+}
+fn mistDepth(ye0: f32, yp0: f32, d: f32) -> f32 {
+  let H = 4.0;
+  let ye = max(ye0, 0.0);
+  let yp = max(yp0, 0.0);
+  let rho0 = 0.015 * G.a1.y;
+  let dy = ye - yp;
+  let avg = select(H * (exp(-yp / H) - exp(-ye / H)) / dy, exp(-yp / H), abs(dy) < 0.01);
+  return rho0 * d * avg;
+}
+fn applyMist(col: vec3<f32>, ye: f32, yp: f32, d: f32, S: vec3<f32>) -> vec3<f32> {
+  return mix(col, mistColor(S), 1.0 - exp(-mistDepth(ye, yp, d)));
+}
+
+fn tone(x0: vec3<f32>) -> vec3<f32> {
+  let x = (x0 * (2.51 * x0 + 0.03)) / (x0 * (2.43 * x0 + 0.59) + 0.14);
+  return pow(clamp(x, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+}
+
+/* Наклон поверхности воды (dh/dx, dh/dz) в точке x, сглаженный до масштаба foot через mip-уровни */
+fn surfSlope(x: vec2<f32>, lod1: f32, lod2: f32) -> vec2<f32> {
+  return textureSampleLevel(uNrm1, samp, x / G.b0.x, lod1).xy + textureSampleLevel(uNrm2, samp, x / G.b0.y, lod2).xy;
+}
+
+/* Свет и тень на дне от настоящих волн. Луч солнца Tr (уже преломлённый, идёт вниз) входит в воду
+   в точке x и попадает на дно в y = x + D*(r0 + K*grad h): наклон волны отклоняет луч.
+   Яркость = 1/|det dy/dx|: под гребнем лучи сходятся (светлая жила), под впадиной расходятся (тень).
+   blur — размытие толщей воды, м: увеличивает шаг усреднения наклонов, и узор каустики гаснет. */
+fn waveCaustic(p: vec3<f32>, Tr: vec3<f32>, blur: f32) -> f32 {
+  let K = 0.25;                                  /* 1 - 1/1.33 */
+  let D = max(-p.y, 0.0);
+  let r0 = Tr.xz / max(-Tr.y, 0.3);
+  let foot = max(0.05 * D, 0.4) + blur;                /* мельче этого волны на такой глубине размыты */
+  let lod1 = max(log2(foot / (G.b0.x / 256.0)), 0.0);
+  let lod2 = max(log2(foot / (G.b0.y / 256.0)), 0.0);
+  var x = p.xz - D * r0;
+  x = p.xz - D * (r0 + K * surfSlope(x, lod1, lod2));    /* уточнение точки входа луча */
+  let sxp = surfSlope(x + vec2<f32>(foot, 0.0), lod1, lod2);
+  let sxm = surfSlope(x - vec2<f32>(foot, 0.0), lod1, lod2);
+  let szp = surfSlope(x + vec2<f32>(0.0, foot), lod1, lod2);
+  let szm = surfSlope(x - vec2<f32>(0.0, foot), lod1, lod2);
+  let hxx = (sxp.x - sxm.x) / (2.0 * foot);
+  let hzz = (szp.y - szm.y) / (2.0 * foot);
+  let hxz = 0.5 * ((sxp.y - sxm.y) + (szp.x - szm.x)) / (2.0 * foot);
+  let kd = K * D;
+  let det = (1.0 + kd * hxx) * (1.0 + kd * hzz) - kd * kd * hxz * hxz;
+  return clamp(1.05 / (abs(det) + 0.2), 0.0, 5.0);
+}
+
+/* Мелкий рельеф песка: гряды ~0,9 м с острыми гребнями и рябь ~0,24 м. fp — метров на пиксель,
+   деталь гаснет, когда становится мельче пикселя. */
+fn floorDetail(p: vec2<f32>, fp: f32) -> f32 {
+  let w1 = 1.0 - smoothstep(0.25, 0.7, fp);
+  let w2 = 1.0 - smoothstep(0.06, 0.18, fp);
+  let w = p + 2.0 * vec2<f32>(vnoise(p * 0.18), vnoise(p * 0.18 + 7.7));
+  let ang = 0.9 * (vnoise(p * 0.07 + 3.0) - 0.5);
+  let dir = vec2<f32>(cos(ang), sin(ang));
+  let a = dot(w, dir);
+  var r1 = 1.0 - abs(sin(a * 3.5 + 2.2 * vnoise(w * 0.5)));
+  r1 *= r1;
+  r1 *= 0.45 + 0.55 * vnoise(w * 0.35 + 4.0);
+  let r2 = 0.5 + 0.5 * sin(dot(w, vec2<f32>(cos(ang + 1.1), sin(ang + 1.1))) * 26.0
+                              + 4.0 * vnoise(p * 1.5) + 5.0 * r1);
+  return 0.07 * w1 * r1 + 0.008 * w2 * r2;
+}
+
+/* Дно вдали: его средний цвет под тем же светом, без деталей и каустики. Дёшево и без скачка тона:
+   с расстоянием пропадают только детали, а не само дно. */
+fn floorColorFar(p: vec3<f32>, S: vec3<f32>) -> vec3<f32> {
+  let depth = max(-p.y, 0.0);
+  var lit = vec3<f32>(0.0);
+  if (S.y > 0.0) {
+    let Tr = refract(-S, vec3<f32>(0.0, 1.0, 0.0), 0.75);
+    lit = sunColor(S) * max(-Tr.y, 0.0) * exp(-absorb() * depth / max(-Tr.y, 0.3)) * 0.8;
+  }
+  let amb = vec3<f32>(0.25, 0.35, 0.5) * 0.6 * exp(-absorb() * depth * 0.8) * clamp(S.y + 0.3, 0.15, 1.0);
+  return vec3<f32>(0.47, 0.41, 0.29) * (lit + amb);
+}
+
+/* Коэффициент размытия дна толщей воды, м размытия на метр пути луча под водой.
+   На пути 35 м это ~0.28 м: зерно песка и мелкая рябь гаснут, гряды песка (дюны) остаются видны,
+   каустика становится немного мягче. */
+const FLOOR_BLUR_K: f32 = 0.008;
+
+/* Цвет дна: песок с грядами и зерном, мягкие луга водорослей.
+   Освещение: преломлённое солнце с каустикой от волн + рассеянный свет.
+   fp — метров на пиксель на дне, blur — размытие толщей воды, м.
+   lite — облегчённый расчёт для вида сверху и дали: без мелкой ряби, зерна и полос листьев,
+   которые там размыты толщей воды и не видны. */
+fn floorColor(p: vec3<f32>, S: vec3<f32>, t: f32, fp: f32, blur: f32, lite: bool) -> vec3<f32> {
+  let q = p.xz;
+  let fpEff = max(fp, blur);   /* размытие рассеянием воды складывается с размером пикселя */
+
+  /* нормаль: крупный рельеф (градиент аналитически, floorHD) + мелкая рябь песка */
+  let gH = floorHD(q).yz;
+  var d0 = 0.0;
+  var Nf: vec3<f32>;
+  if (lite) {
+    Nf = normalize(vec3<f32>(-gH.x, 1.0, -gH.y));
+  } else {
+    let e2 = 0.04;
+    d0 = floorDetail(q, fpEff);
+    let dx = floorDetail(q + vec2<f32>(e2, 0.0), fpEff) - d0;
+    let dz = floorDetail(q + vec2<f32>(0.0, e2), fpEff) - d0;
+    Nf = normalize(vec3<f32>(-gH.x - dx / e2, 1.0, -gH.y - dz / e2));
+  }
+
+  /* песок: крупные пятна тона, светлые гребни гряд, зерно */
+  let wGrain = 1.0 - smoothstep(0.01, 0.04, fpEff);
+  let wMid   = 1.0 - smoothstep(0.05, 0.2, fpEff);
+  var alb = mix(vec3<f32>(0.45, 0.37, 0.26), vec3<f32>(0.65, 0.57, 0.41), fbm(q * 0.055));
+  if (!lite) {
+    alb *= 0.92 + 0.16 * clamp(d0 / 0.07, 0.0, 1.0);
+    alb *= 1.0 + wGrain * 0.16 * (vnoise(q * 60.0) - 0.5) + wMid * 0.10 * (vnoise(q * 11.0) - 0.5);
+  }
+
+  /* мягкие луга водорослей: пятна двух масштабов, полосы листьев только вблизи */
+  let wB = 1.0 - smoothstep(0.1, 0.35, fpEff);
+  let grass = smoothstep(0.30, 0.52, fbm(q * 0.055 + 2.0) + 0.30 * (vnoise(q * 0.16 + 4.0) - 0.5));
+  var blades = 0.5;
+  var gm: f32;
+  if (lite) {
+    gm = grass * 0.68;
+  } else {
+    blades = vnoise(vec2<f32>(q.x * 6.0 + 1.6 * sin(t * 0.6 + q.y * 0.3), q.y * 1.1));
+    gm = grass * mix(0.68, smoothstep(0.25, 0.65, blades + 0.35 * grass), wB);
+  }
+  alb = mix(alb, mix(vec3<f32>(0.04, 0.13, 0.05), vec3<f32>(0.09, 0.28, 0.09), blades), gm * 0.95);
+
+  /* свет: под водой солнце светит по преломлённому лучу */
+  let depth = max(-p.y, 0.0);
+  var lit = vec3<f32>(0.0);
+  if (S.y > 0.0) {
+    let Tr = refract(-S, vec3<f32>(0.0, 1.0, 0.0), 0.75);
+    let c = mix(waveCaustic(p, Tr, blur), 1.0, 0.6 * G.a0.z);    /* под облаками свет рассеянный, узор слабее */
+    lit = sunColor(S) * max(dot(Nf, -Tr), 0.0) * exp(-absorb() * depth / max(-Tr.y, 0.3)) * c * 0.8;
+  }
+  let amb = vec3<f32>(0.25, 0.35, 0.5) * 0.6 * (0.4 + 0.6 * Nf.y)
+           * exp(-absorb() * depth * 0.8) * clamp(S.y + 0.3, 0.15, 1.0);
+  return alb * (lit + amb);
+}
+`;
+
+/* Начальный спектр h0(K): JONSWAP с ограниченным разгоном и угловое распределение. */
+/* shaders/simulation/init.wgsl */
+const INIT_FS = FULLSCREEN + RANDOM + SPEC_COMMON + `
+/* Начальный спектр h0(K): JONSWAP с ограниченным разгоном и угловое распределение. */
+struct InitP {
+  a: vec4<f32>,   /* uL, uDepth, uU, uFetch */
+  b: vec4<f32>,   /* uWindAng, uKmin, uKmax, 0 */
+  seed: u32,
+};
+@group(0) @binding(0) var<uniform> P: InitP;
+
+fn gauss(ij: vec2<i32>) -> vec2<f32> {
+  let h = pcg2d(vec2<u32>(ij) + vec2<u32>(P.seed, P.seed * 7919u));
+  let u = (vec2<f32>(h) + 0.5) / 4294967296.0;
+  let r = sqrt(-2.0 * log(u.x));
+  return r * vec2<f32>(cos(2.0 * PI * u.y), sin(2.0 * PI * u.y));
+}
+fn dwdk(k: f32) -> f32 {
+  let kh = k * P.a.y;
+  let t = tanh(min(kh, 20.0));
+  return G * (t + min(kh, 1e4) * (1.0 - t * t)) / (2.0 * max(omegaK(k, P.a.y), 1e-6));
+}
+fn spectrum(K: vec2<f32>) -> f32 {
+  let k = length(K);
+  if (k < max(P.b.y, 1e-6) || k >= P.b.z) { return 0.0; }
+  let w = omegaK(k, P.a.y);
+  let wp = max(22.0 * pow(G * G / (P.a.z * P.a.w), 1.0 / 3.0), 0.877 * G / P.a.z);
+  let alpha = 0.076 * pow(P.a.z * P.a.z / (P.a.w * G), 0.22);
+  var S = alpha * G * G / pow(w, 5.0) * exp(-1.25 * pow(wp / w, 4.0));
+  let sg = select(0.09, 0.07, w <= wp);
+  S *= pow(3.3, exp(-(w - wp) * (w - wp) / (2.0 * sg * sg * wp * wp)));
+  let c = cos(atan2(K.y, K.x) - P.b.x);
+  let D = 0.1 / (2.0 * PI) + 0.9 * select(0.0, (2.0 / PI) * c * c, c > 0.0);
+  return S * D * dwdk(k) / k;
+}
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let ij = vec2<i32>(vec2<i32>(pos.xy)) % vec2<i32>(N);   /* свой индекс в половине атласа */
+  if (ij.x == N / 2 || ij.y == N / 2) { return vec4<f32>(0.0); }
+  let dk = 2.0 * PI / P.a.x;
+  let K = kvecL(ij, P.a.x);
+  let nj = (vec2<i32>(N) - ij) % vec2<i32>(N);
+  let a = gauss(ij) * sqrt(spectrum(K) * 0.25) * dk;
+  let b = gauss(nj) * sqrt(spectrum(-K) * 0.25) * dk;
+  return vec4<f32>(a, b.x, -b.y);
+}
+`;
+
+/* Первый проход FFT вдоль X по атласу обоих каскадов: сдвиг спектра по времени и упаковка 8 полей. */
+/* shaders/simulation/fft_first.wgsl */
+const FFT_FIRST_FS = FULLSCREEN + COMPLEX + SPEC_COMMON + FFT_COMMON + `
+/* Первый проход FFT вдоль X по атласу обоих каскадов: сдвиг спектра по времени и упаковка 8 полей. */
+struct FftFirstP { a: vec4<f32> };   /* Ls.x, Ls.y, uDepth, uTime */
+@group(0) @binding(0) var<uniform> P: FftFirstP;
+@group(0) @binding(1) var uH0: texture_2d<f32>;
+
+struct AB { a: vec4<f32>, b: vec4<f32> }
+struct Out { @location(0) o0: vec4<f32>, @location(1) o1: vec4<f32> }
+
+/* Сдвиг спектра по времени и упаковка 8 действительных полей в 4 комплексных — для своего входа ij
+   (индекс в половине атласа) и плитки L. */
+fn timePack(h0: vec4<f32>, ij: vec2<i32>, L: f32) -> AB {
+  let K = kvecL(ij, L);
+  let k = length(K);
+  let ph = omegaK(k, P.a.z) * P.a.w;
+  let e = vec2<f32>(cos(ph), sin(ph));
+  let h = cmul(h0.xy, vec2<f32>(e.x, -e.y)) + cmul(h0.zw, e);   /* exp(-iωt): волна бежит по K, то есть по ветру */
+  let ik = select(0.0, 1.0 / k, k > 1e-6);
+  let ih = imul(h);
+  let dx  = ih * (-K.x * ik);
+  let dz  = ih * (-K.y * ik);
+  let sx  = ih * K.x;
+  let sz  = ih * K.y;
+  let jxx = h * (K.x * K.x * ik);
+  let jzz = h * (K.y * K.y * ik);
+  let jxz = h * (K.x * K.y * ik);
+  return AB(vec4<f32>(h  + imul(dx),  dz  + imul(sx)),
+            vec4<f32>(sz + imul(jxx), jzz + imul(jxz)));
+}
+
+/* Первый проход FFT вдоль X (ступень 4) со сдвигом по времени: каждый из 4 входов бабочки
+   берётся из h0 и сдвигается по времени по своему волновому вектору. Отдельного прохода времени нет. */
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> Out {
+  let ij = vec2<i32>(vec2<i32>(pos.xy));
+  let c0 = (ij.x / N) * N;                 /* начало половины своего каскада */
+  let L = select(P.a.y, P.a.x, c0 == 0);
+  let idx = ij.x - c0;
+  let base = fftBase(idx, 4);
+  let w = fftTw(idx, 4);
+  var A: array<vec4<f32>, 4>;
+  var B: array<vec4<f32>, 4>;
+  for (var m: i32 = 0; m < 4; m = m + 1) {
+    let li = vec2<i32>(base + m * (N / 4), ij.y);   /* свой индекс входа в половине */
+    let h0 = textureLoad(uH0, vec2<i32>(c0 + li.x, li.y), 0);
+    let ab = timePack(h0, li, L);
+    A[m] = ab.a;
+    B[m] = ab.b;
+  }
+  return Out(fftB(A[0], A[1], A[2], A[3], w), fftB(B[0], B[1], B[2], B[3], w));
+}
+`;
+
+/* Средний проход обратного FFT (Стокхем, радикс 4) по атласу обоих каскадов. */
+/* shaders/simulation/fft.wgsl */
+const FFT_FS = FULLSCREEN + COMPLEX + FFT_COMMON + SPEC_COMMON + `
+/* Средний проход обратного FFT (Стокхем, радикс 4: две ступени радикса 2) по атласу обоих каскадов. */
+struct FftP { a: vec4<f32> };   /* uHoriz, uSub, 0, 0 */
+@group(0) @binding(0) var<uniform> P: FftP;
+@group(0) @binding(1) var uIn0: texture_2d<f32>;
+@group(0) @binding(2) var uIn1: texture_2d<f32>;
+struct Out { @location(0) o0: vec4<f32>, @location(1) o1: vec4<f32> }
+
+/* Средний проход FFT по атласу 2N x N: оба каскада рядом, каскад — по половине x.
+   Вдоль X индекс свой в половине (x mod N), вдоль Z — y. */
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> Out {
+  let ij = vec2<i32>(vec2<i32>(pos.xy));
+  let horiz = i32(P.a.x);
+  let sub = i32(P.a.y);
+  let c0 = (ij.x / N) * N;                 /* начало половины своего каскада */
+  let isH = horiz == 1;
+  let idx = select(ij.y, ij.x - c0, isH);
+  let base = fftBase(idx, sub);
+  let w = fftTw(idx, sub);
+  let p0 = select(vec2<i32>(ij.x, base), vec2<i32>(c0 + base, ij.y), isH);
+  let st = select(vec2<i32>(0, N / 4), vec2<i32>(N / 4, 0), isH);
+  let o0 = fftB(textureLoad(uIn0, p0, 0), textureLoad(uIn0, p0 + st, 0),
+                textureLoad(uIn0, p0 + 2 * st, 0), textureLoad(uIn0, p0 + 3 * st, 0), w);
+  let o1 = fftB(textureLoad(uIn1, p0, 0), textureLoad(uIn1, p0 + st, 0),
+                textureLoad(uIn1, p0 + 2 * st, 0), textureLoad(uIn1, p0 + 3 * st, 0), w);
+  return Out(o0, o1);
+}
+`;
+
+/* Последний проход FFT вдоль Z для обоих каскадов и сборка: смещение, наклоны, якобиан в 4 цели. */
+/* shaders/simulation/fft_last.wgsl */
+const FFT_LAST_FS = FULLSCREEN + COMPLEX + FFT_COMMON + SPEC_COMMON + `
+/* Последний проход FFT вдоль Z для обоих каскадов и сборка: смещение, наклоны, якобиан в 4 цели. */
+struct FftLastP { a: vec4<f32> };   /* uChop, 0, 0, 0 */
+@group(0) @binding(0) var<uniform> P: FftLastP;
+@group(0) @binding(1) var uIn0: texture_2d<f32>;
+@group(0) @binding(2) var uIn1: texture_2d<f32>;
+struct Out {
+  @location(0) oDisp1: vec4<f32>,   /* -λDx, h, -λDz, λJxz — крупный каскад */
+  @location(1) oNrm1: vec4<f32>,    /* sx, sz, λJxx, λJzz */
+  @location(2) oDisp2: vec4<f32>,   /* то же для мелкого каскада */
+  @location(3) oNrm2: vec4<f32>,
+}
+struct Comb { d: vec4<f32>, n: vec4<f32> }
+
+/* Сборка: смещение, наклоны, якобиан из двух комплексных пар A = (h, Dx, Dz, sx), B = (sz, Jxx, Jzz, Jxz) */
+fn comb(A: vec4<f32>, B: vec4<f32>) -> Comb {
+  let l = P.a.x;
+  return Comb(vec4<f32>(-l * A.y, A.x, -l * A.z, l * B.w),
+              vec4<f32>(A.w, B.x, l * B.y, l * B.z));
+}
+
+/* Последний проход FFT вдоль Z (ступень N) со сборкой: окно N x N, каждый фрагмент считает бабочку
+   для обоих каскадов (читает обе половины атласа) и пишет 4 цели. Отдельного прохода сборки нет. */
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> Out {
+  let ij = vec2<i32>(vec2<i32>(pos.xy));
+  let base = fftBase(ij.y, N);
+  let w = fftTw(ij.y, N);
+  let st = vec2<i32>(0, N / 4);
+  let p = vec2<i32>(ij.x, base);
+  let r = vec2<i32>(ij.x + N, base);
+  let A1 = fftB(textureLoad(uIn0, p, 0), textureLoad(uIn0, p + st, 0),
+                textureLoad(uIn0, p + 2 * st, 0), textureLoad(uIn0, p + 3 * st, 0), w);
+  let B1 = fftB(textureLoad(uIn1, p, 0), textureLoad(uIn1, p + st, 0),
+                textureLoad(uIn1, p + 2 * st, 0), textureLoad(uIn1, p + 3 * st, 0), w);
+  let A2 = fftB(textureLoad(uIn0, r, 0), textureLoad(uIn0, r + st, 0),
+                textureLoad(uIn0, r + 2 * st, 0), textureLoad(uIn0, r + 3 * st, 0), w);
+  let B2 = fftB(textureLoad(uIn1, r, 0), textureLoad(uIn1, r + st, 0),
+                textureLoad(uIn1, r + 2 * st, 0), textureLoad(uIn1, r + 3 * st, 0), w);
+  let c1 = comb(A1, B1);
+  let c2 = comb(A2, B2);
+  return Out(c1.d, c1.n, c2.d, c2.n);
+}
+`;
+
+/* Составляющие сглаженного якобиана (A, B, C) двух каскадов на плитке крупного каскада. */
+/* shaders/simulation/jac.wgsl */
+const JAC_FS = HEADER + FULLSCREEN + `
+/* Составляющие сглаженного якобиана (A, B, C) двух каскадов на плитке крупного каскада. */
+struct JacP { a: vec4<f32> };   /* uL1, uL2, 0, 0 */
+@group(0) @binding(0) var<uniform> P: JacP;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var uDisp1: texture_2d<f32>;
+@group(0) @binding(3) var uNrm1: texture_2d<f32>;
+@group(0) @binding(4) var uDisp2: texture_2d<f32>;
+@group(0) @binding(5) var uNrm2: texture_2d<f32>;
+
+/* Составляющие сглаженного якобиана J = (1 - A)(1 - B) - C^2 на плитке крупного каскада, раз за кадр:
+   A = λJxx, B = λJzz, C = λJxz, сумма двух каскадов. Центры клеток совпадают с клетками крупного каскада,
+   его часть берётся точно; мелкий каскад — с mip-уровня LODJ в той же точке мира (рябь не в счёт).
+   Хранятся составляющие, а не сам J: интерполяция J сажала бы его минимумы на сетку клеток (~3,9 м),
+   и маска вершины гребня в foam.frag привязывала бы рождение пены к правильной решётке. */
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let ij = vec2<i32>(vec2<i32>(pos.xy));
+  let sz = vec2<f32>(textureDimensions(uNrm1, 0));
+  let u2 = pos.xy / sz * (P.a.x / P.a.y);
+  let n1 = textureLoad(uNrm1, ij, 0);
+  let n2 = textureSampleLevel(uNrm2, samp, u2, LODJ);
+  let c = textureLoad(uDisp1, ij, 0).w + textureSampleLevel(uDisp2, samp, u2, LODJ).w;
+  return vec4<f32>(n1.z + n2.z, n1.w + n2.w, c, 0.0);
+}
+`;
+
+/* Шлейфы водяной пыли на плитке крупного каскада: снос по ветру, рассеяние, затухание, впрыск. */
+/* shaders/simulation/plume.wgsl */
+const PLUME_FS = FULLSCREEN + `
+/* Шлейфы водяной пыли на плитке крупного каскада: снос по ветру, рассеяние, затухание, впрыск. */
+struct PlumeP {
+  a: vec4<f32>,   /* uDt, uInj, uTexel, uDrift.x */
+  b: vec4<f32>,   /* uDrift.y, 0, 0, 0 */
+};
+@group(0) @binding(0) var<uniform> P: PlumeP;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var uPrev: texture_2d<f32>;
+@group(0) @binding(3) var uSprayTex: texture_2d<f32>;
+
+/* Шлейфы водяной пыли на плитке крупного каскада (как пена, координаты покоя uv = xz / L1).
+   Снос по ветру (полулагранжев шаг), сильное рассеяние, затухание; впрыск из поля брызг.
+   Подобрано под ветер 20–30 м/с: шлейф у гребня плотный и узкий (не уже ~2 клеток, ~3 м), за 5–10 м
+   расходится на несколько метров, к 15–20 м — лёгкая пелена, к 25–30 м почти исчезает:
+   коэффициент рассеяния K = 3 + 12*возраст, м²/с; затухание exp(-t/0,8 с); в тумане ещё 1/(1 + 1,5*возраст). */
+const K0: f32 = 3.0;
+const K1: f32 = 12.0;
+const TAU: f32 = 0.8;
+const RATE: f32 = 6.0;
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let n = vec2<f32>(textureDimensions(uPrev, 0));
+  let uv = pos.xy / n;
+  let drift = vec2<f32>(P.a.w, P.b.x);
+  let src = uv - drift * P.a.x;                              /* откуда пришёл воздух за шаг */
+  let c0 = textureSampleLevel(uPrev, samp, src, 0.0).rg;
+  /* рассеяние: 5 выборок, радиус растёт с возрастом; вес соседей задаёт коэффициент K за шаг:
+     дисперсия за шаг (w/2)*r^2 = 2*K*dt по каждой оси */
+  let a0 = c0.g;
+  let rm = P.a.z * clamp(0.75 + 1.5 * a0, 0.75, 3.0);     /* радиус, м */
+  let w = min(0.8, 4.0 * (K0 + K1 * a0) * P.a.x / (rm * rm));
+  let o = vec2<f32>(rm / P.a.z) / n;
+  let s1 = textureSampleLevel(uPrev, samp, src + vec2<f32>(o.x, 0.0), 0.0).rg;
+  let s2 = textureSampleLevel(uPrev, samp, src - vec2<f32>(o.x, 0.0), 0.0).rg;
+  let s3 = textureSampleLevel(uPrev, samp, src + vec2<f32>(0.0, o.y), 0.0).rg;
+  let s4 = textureSampleLevel(uPrev, samp, src - vec2<f32>(0.0, o.y), 0.0).rg;
+  let wn = 0.25 * w;
+  var d = (1.0 - w) * c0.r + wn * (s1.r + s2.r + s3.r + s4.r);
+  let da = (1.0 - w) * c0.r * c0.g + wn * (s1.r * s1.g + s2.r * s2.g + s3.r * s3.g + s4.r * s4.g);
+  let a = da / max(d, 1e-5);
+  d *= exp(-P.a.x / TAU);                                      /* затухание */
+  let inj = P.a.y * textureSampleLevel(uSprayTex, samp, uv, 0.0).r * RATE * P.a.x;   /* свежий впрыск, возраст 0 */
+  let dn = d + inj;
+  let an = a * d / max(dn, 1e-5) + P.a.x;
+  return vec4<f32>(min(dn, 4.0), select(0.0, min(an, 30.0), dn > 1e-5), 0.0, 1.0);
+}
+`;
+
+/* Накопление пены в координатах покоя воды и поле брызг. */
+/* shaders/simulation/foam.wgsl */
+const FOAM_FS = FULLSCREEN + NOISE + `
+/* Накопление пены в координатах покоя воды и поле брызг. */
+struct FoamP {
+  a: vec4<f32>,   /* uL1, uDt, uJT, uJW */
+  b: vec4<f32>,   /* uDecay, uJB, uBreak, uJS */
+  c: vec4<f32>,   /* uSRate, uWd.x, uWd.y, uCrest */
+  d: vec4<f32>,   /* uFoamN, 0, 0, 0 */
+};
+@group(0) @binding(0) var<uniform> P: FoamP;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var uJac: texture_2d<f32>;
+@group(0) @binding(3) var uPrev: texture_2d<f32>;
+@group(0) @binding(4) var uPrevS: texture_2d<f32>;
+struct Out { @location(0) oFoam: vec4<f32>, @location(1) oSpray: vec4<f32> }
+
+fn jac(uv: vec2<f32>) -> f32 {
+  let j = textureSampleLevel(uJac, samp, uv, 0.0).xyz;
+  return (1.0 - j.x) * (1.0 - j.y) - j.z * j.z;
+}
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> Out {
+  let uv = pos.xy / P.d.x;
+  let px = vec2<f32>(1.0 / P.d.x);
+  let wd = P.c.yz;
+  let J = jac(uv);
+  /* Пена рождается только на вершине гребня, а не на всём склоне перед ним: активная зона обрушения —
+     небольшая область на переднем склоне у самой вершины. Пена копится в координатах покоя, а гребень
+     идёт сквозь них с фазовой скоростью, поэтому след позади гребня складывается сам и тает за секунды. */
+  /* маска вершины гребня: якобиан здесь не выше, чем в ~2 м вперёд и назад по ходу волны */
+  let Jf = jac(uv + wd * px * 2.0);
+  let Jb = jac(uv - wd * px * 2.0);
+  let crest = 1.0 - smoothstep(0.0, 0.03, J - min(Jf, Jb));
+  /* острее гребень — плотнее пена: сила задаётся сразу глубиной схлопывания, без накопления по времени,
+     иначе быстрый гребень не успевает оставить след */
+  var inj = crest * pow(clamp((P.a.z - J) / P.a.w, 0.0, 1.0), 0.7);
+
+  /* Гребень выдыхается. Настоящий бурун теряет энергию, и активная стадия обрушения коротка; гребень FFT
+     энергии не теряет и обрушался бы без конца, оставляя сплошной след. Поэтому длина следа ограничена:
+     когда свежая пена от гребня лежит в tA секундах позади него (на пройденном за tA пути), он больше
+     не рождает пену и идёт чистым, пока след позади не растает. tA меняется по морю (0,6–1,4 с, пятна
+     ~20 м), чтобы следы длинного гребня не складывались в ровный пунктир. */
+  let cells = floor(P.a.x / 20.0 + 0.5);                       /* клеток шума на плитку: шаг ~20 м */
+  let tA = mix(0.6, 1.4, clamp(0.5 + 0.75 * gnoiseP(uv * cells, cells), 0.0, 1.0));
+  let back = textureSampleLevel(uPrev, samp, uv - wd * (P.c.w * tA / P.a.x), 0.0).r;
+  let spent = smoothstep(0.6, 1.0, back);
+  inj *= 1.0 - spent;
+
+  /* Обрушение: в точке обрушения пены больше — до 2 «слоёв»: выше 1 (сплошная пена) держится ~1,5 с,
+     потом пена распадается на вуаль. Обрушение тоже гаснет, когда гребень выдохся (spent). Пятно шире гребня в стороны (~2 м) и захватывает ~1 м позади гребня, но не перед ним:
+     точка получает пену, если обрушается гребень в ней, сбоку или чуть впереди неё по ходу волны. */
+  if (P.b.z > 0.0) {
+    let sd = vec2<f32>(-wd.y, wd.x);
+    var Jm = min(J, jac(uv + wd * px));
+    Jm = min(Jm, min(jac(uv + sd * px * 2.0), jac(uv - sd * px * 2.0)));
+    inj = max(inj, (1.0 - spent) * crest * P.b.z * 2.0 * sqrt(clamp((P.b.y - Jm) / P.a.w, 0.0, 1.0)));
+  }
+  let ij = vec2<i32>(vec2<i32>(pos.xy));
+  let prev = textureLoad(uPrev, ij, 0).r;
+  let oFoam = vec4<f32>(max(prev * exp(-P.a.y * P.b.x), inj), 0.0, 0.0, 1.0);
+
+  /* Поле брызг (0..1): где гребень схлопывается сильнее порога брызг. Тает линейно: в 8 битах
+     экспоненциальное таяние застревает на малых значениях, линейное доходит ровно до нуля. */
+  let sInj = clamp((P.b.w - J) / P.a.w, 0.0, 1.0);
+  let sPrev = textureLoad(uPrevS, ij, 0).r;
+  let oSpray = vec4<f32>(max(sPrev - P.a.y * P.c.x, sInj), 0.0, 0.0, 1.0);
+  return Out(oFoam, oSpray);
+}
+`;
+
+/* Вода: смещение вершин по текстурам FFT, козырёк обрушения, нормаль, Френель, отражение неба, толща и дно, пена, пыль, туман. */
+/* shaders/scene/water.wgsl */
+const WATER_FS = GLOBALS + NOISE + CUBIC + SCENE + LIGHTING + `
+/* Вода: смещение вершин по текстурам FFT, козырёк обрушения, нормаль, Френель, отражение неба,
+   толща и дно, пена, пыль, туман. */
+@group(1) @binding(0) var samp: sampler;
+@group(1) @binding(1) var uDisp1: texture_2d<f32>;
+@group(1) @binding(2) var uNrm1: texture_2d<f32>;
+@group(1) @binding(3) var uFoamTex: texture_2d<f32>;
+@group(1) @binding(4) var uDisp2: texture_2d<f32>;
+@group(1) @binding(5) var uNrm2: texture_2d<f32>;
+@group(1) @binding(6) var uJac: texture_2d<f32>;
+
+struct VIn { @location(0) aPos: vec2<f32> };
+struct VOut {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) vWorld: vec3<f32>,
+  @location(1) vRest: vec2<f32>,
+  @location(2) vBreak: f32,
+};
+
+/* Билинейная выборка уровня 0 с весами во float: 4 texelFetch, повтор плитки — по mod.
+   Аппаратный фильтр считает веса в фиксированной точке, а сетка едет вместе с камерой: ближние вершины
+   прыгают между ступенями весов (у каскада 1000 м шаг ~15 мм), и с 1 м над водой это видно как дрожь. */
+fn bilinFetchD1(uv: vec2<f32>) -> vec4<f32> {
+  let sz = vec2<f32>(G.b0.z);
+  let n = i32(G.b0.z);
+  let x = uv * sz - vec2<f32>(0.5);
+  let i = floor(x);
+  let f = x - i;
+  let a = vec2<i32>(mod2(i, sz.x)) % vec2<i32>(n);
+  let b = vec2<i32>(mod2(i + vec2<f32>(1.0), sz.x)) % vec2<i32>(n);
+  let t00 = textureLoad(uDisp1, a, 0);
+  let t10 = textureLoad(uDisp1, vec2<i32>(b.x, a.y), 0);
+  let t01 = textureLoad(uDisp1, vec2<i32>(a.x, b.y), 0);
+  let t11 = textureLoad(uDisp1, b, 0);
+  return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+}
+fn bilinFetchD2(uv: vec2<f32>) -> vec4<f32> {
+  let sz = vec2<f32>(G.b0.z);
+  let n = i32(G.b0.z);
+  let x = uv * sz - vec2<f32>(0.5);
+  let i = floor(x);
+  let f = x - i;
+  let a = vec2<i32>(mod2(i, sz.x)) % vec2<i32>(n);
+  let b = vec2<i32>(mod2(i + vec2<f32>(1.0), sz.x)) % vec2<i32>(n);
+  let t00 = textureLoad(uDisp2, a, 0);
+  let t10 = textureLoad(uDisp2, vec2<i32>(b.x, a.y), 0);
+  let t01 = textureLoad(uDisp2, vec2<i32>(a.x, b.y), 0);
+  let t11 = textureLoad(uDisp2, b, 0);
+  return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+}
+
+/* Кубический B-сплайн на mip-уровне 0 за 4 билинейные выборки. Волны мелкого каскада у предела
+   Найквиста при билинейной фильтрации пульсируют на месте вместо того, чтобы бежать; B-сплайн
+   их подавляет и даёт гладкую поверхность. */
+fn bspline2(uv0: vec2<f32>) -> vec4<f32> {
+  let size = vec2<f32>(G.b0.z);
+  var uv = uv0 * size - vec2<f32>(0.5);
+  let f = fract(uv);
+  uv -= f;
+  let xc = cubicW(f.x);
+  let yc = cubicW(f.y);
+  let c = uv.xxyy + vec4<f32>(-0.5, 1.5, -0.5, 1.5);
+  let s = vec4<f32>(xc.xz + xc.yw, yc.xz + yc.yw);
+  let o = (c + vec4<f32>(xc.yw, yc.yw) / s) / size.xxyy;
+  let s0 = bilinFetchD2(o.xz);
+  let s1 = bilinFetchD2(o.yz);
+  let s2 = bilinFetchD2(o.xw);
+  let s3 = bilinFetchD2(o.yw);
+  let sx = s.x / (s.x + s.y);
+  let sy = s.z / (s.z + s.w);
+  return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+}
+
+@vertex fn waterVS(in: VIn) -> VOut {
+  let az  = G.b3.x + (in.aPos.x - 0.5) * 2.0 * G.b3.y;
+  let psi = mix(G.b3.w, G.b3.z, in.aPos.y);                          /* v = 0 — ближний край, v = 1 — дальний */
+  let sp = sin(psi);
+  let cp = cos(psi);
+  let r = G.b4.x * cp / max(sp, 1e-4);                               /* расстояние от точки под камерой */
+  let p0 = G.b4.yz + r * vec2<f32>(cos(az), sin(az));
+  let st = r * 2.0 * G.b3.y / G.b5.x;                                /* сторона ячейки вдоль дуги */
+  let sr = G.b4.x * (G.b3.w - G.b3.z) / G.b5.y / max(sp * sp, 1e-6); /* сторона ячейки вдоль луча */
+  let s = max(st, sr);                                               /* шаг выборки — по большей стороне */
+  let lod1 = log2(max(s / (G.b0.x / 256.0), 1.0));
+  let lod2 = log2(max(s / (G.b0.y / 256.0), 1.0));
+  var d1 = textureSampleLevel(uDisp1, samp, p0 / G.b0.x, lod1);
+  var d2 = textureSampleLevel(uDisp2, samp, p0 / G.b0.y, lod2);
+  /* у камеры (lod1 < 1) крупный каскад — билинейно с весами во float, к lod1 = 1 — обычная выборка */
+  if (lod1 < 1.0) { d1 = mix(bilinFetchD1(p0 / G.b0.x), d1, smoothstep(0.5, 1.0, lod1)); }
+  /* у камеры (lod2 < 1) мелкий каскад — через B-сплайн, к lod2 = 1 плавно переходим к обычной выборке */
+  if (lod2 < 1.0) { d2 = mix(bspline2(p0 / G.b0.y), d2, smoothstep(0.5, 1.0, lod2)); }
+  let d = d1.xyz + d2.xyz;
+
+  /* Обрушение (барашек): где гребень схлопывается, верхушка уходит вперёд по ходу волны.
+     Сдвиг ~ квадрату высоты над средним уровнем: двигается только верх, склон нависает. */
+  let jc = textureSampleLevel(uJac, samp, p0 / G.b0.x, lod1).xyz;
+  let J = (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z;
+  let b = 1.0 - smoothstep(G.a2.z - 0.15, G.a2.z + 0.02, J);
+  let hp = clamp(d.y / (0.5 * G.a2.y + 0.3), 0.0, 1.5);
+  let lip = G.a2.w * b * hp * hp * (0.25 * G.a2.y + 0.2);
+  let wd = vec2<f32>(cos(G.a0.y), sin(G.a0.y));
+
+  let world = vec3<f32>(p0.x + d.x + wd.x * lip, d.y - 0.25 * lip * hp, p0.y + d.z + wd.y * lip);
+  return VOut(mulVP(world), world, p0, G.a2.w * b);
+}
+
+/* Сглаженный якобиан: крупные волны целиком, мелкий каскад — только детали крупнее ~12 м (mip-уровень LODJ,
+   уже в jacTex). Пена, обрушение и брызги идут по нему: пенятся гребни волн, а не каждая рябь.
+   Уровень выборки — неявный, как у крупного каскада (та же плитка): вызывать только вне ветвлений. */
+fn jacLow(p: vec2<f32>) -> f32 {
+  let j = textureSample(uJac, samp, p / G.b0.x).xyz;
+  return (1.0 - j.x) * (1.0 - j.y) - j.z * j.z;
+}
+fn breakAt(p: vec2<f32>) -> f32 {
+  return 1.0 - smoothstep(G.a2.z - 0.15, G.a2.z + 0.02, jacLow(p));
+}
+
+fn rot2(v: vec2<f32>) -> vec2<f32> { return vec2<f32>(0.8 * v.x - 0.6 * v.y, 0.6 * v.x + 0.8 * v.y); }
+
+/* Рябь: пять уровней градиентного шума длиной от 40 см до 1,3 см, вытянутых поперёк ветра.
+   Каждый уровень сносится по ветру со скоростью волны своей длины. fp — метров на пиксель:
+   уровень включается, когда его деталь крупнее ~3 пикселей. Возвращает градиент высоты dh/dp. */
+fn rippleG(p: vec2<f32>, wd: vec2<f32>, fp: f32, t: f32) -> vec2<f32> {
+  let Mq = mat2x2<f32>(vec2<f32>(1.6 * wd.x, -wd.y), vec2<f32>(1.6 * wd.y, wd.x));  /* q = Mq*p */
+  let Rot = mat2x2<f32>(vec2<f32>(0.8, 0.6), vec2<f32>(-0.6, 0.8));                /* поворот каждого уровня */
+  let RMt = transpose(Rot * Mq);   /* (Rot·Mq)^T: градиент повёрнутого шума в координатах p */
+  let q = Mq * p;
+  var g = vec2<f32>(0.0);
+  var s = 2.5;
+  var a = 1.0;                                       /* s — 1/длина, м⁻¹; первая длина 40 см */
+  for (var i: i32 = 0; i < 5; i = i + 1) {
+    let wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
+    if (wgt <= 0.0) { break; }
+    let c = sqrt(9.81 / (6.2831853 * s));                     /* скорость волны длиной 1/s */
+    var x = (q - vec2<f32>(c * t * 1.6, 0.0)) * s;
+    x = Rot * x + vec2<f32>(f32(i) * 11.3, f32(i) * 5.7);
+    /* высота уровня wgt*a*n(x)/s, dx/dp = s*Rot*Mq: градиент wgt*a*(Rot*Mq)^T*grad n */
+    g += wgt * a * (RMt * gnoiseD(x).yz);
+    s *= 2.35;
+    a *= 0.85;
+  }
+  return g;
+}
+
+/* Бикубическая выборка красного канала (B-сплайн за 4 выборки): без клеток при увеличении. */
+fn bicubicR(uv0: vec2<f32>, size: f32) -> f32 {
+  var uv = uv0 * size - vec2<f32>(0.5);
+  let f = fract(uv);
+  uv -= f;
+  let xc = cubicW(f.x);
+  let yc = cubicW(f.y);
+  let c = uv.xxyy + vec4<f32>(-0.5, 1.5, -0.5, 1.5);
+  let s = vec4<f32>(xc.xz + xc.yw, yc.xz + yc.yw);
+  let o = (c + vec4<f32>(xc.yw, yc.yw) / s) / size;
+  let s0 = textureSampleLevel(uFoamTex, samp, o.xz, 0.0).r;
+  let s1 = textureSampleLevel(uFoamTex, samp, o.yz, 0.0).r;
+  let s2 = textureSampleLevel(uFoamTex, samp, o.xw, 0.0).r;
+  let s3 = textureSampleLevel(uFoamTex, samp, o.yw, 0.0).r;
+  let sx = s.x / (s.x + s.y);
+  let sy = s.z / (s.z + s.w);
+  return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+}
+/* Плотность накопленной пены: вблизи бикубическая (клетки текстуры не проступают), вдали обычная с mip.
+   Вызывать только вне ветвлений. */
+fn foamDens(uv: vec2<f32>, texel: f32, fp: f32) -> f32 {
+  let mipped = textureSample(uFoamTex, samp, uv).r;
+  let wN = 1.0 - smoothstep(0.5 * texel, texel, fp);
+  if (wN > 0.0) { return mix(mipped, bicubicR(uv, G.b0.w), wN); }
+  return mipped;
+}
+
+/* Координаты фактуры пены: вдоль хода волны wd растянуты в 1,5 раза и искривлены медленными завихрениями. */
+fn foamWarp(p: vec2<f32>, wd: vec2<f32>, t: f32) -> vec2<f32> {
+  let q = vec2<f32>(dot(p, wd) / 1.5, dot(p, vec2<f32>(-wd.y, wd.x)));
+  return q + 0.9  * vec2<f32>(gnoise(q * 0.23 + vec2<f32>(t * 0.03, 0.0)), gnoise(q * 0.23 + vec2<f32>(31.7 - t * 0.03, 11.3)))
+           + 0.25 * vec2<f32>(gnoise(q * 0.9 + vec2<f32>(5.1, 0.0)), gnoise(q * 0.9 + vec2<f32>(17.9, 7.7)));
+}
+
+/* То же искажение с якобианом d(координата фактуры)/d(p) — для градиента высоты клубов (объёмность). */
+struct WarpGrad { q: vec2<f32>, jac: mat2x2<f32> }
+fn foamWarpGrad(p: vec2<f32>, wd: vec2<f32>, t: f32) -> WarpGrad {
+  let q = vec2<f32>(dot(p, wd) / 1.5, dot(p, vec2<f32>(-wd.y, wd.x)));
+  let a = gnoiseD(q * 0.23 + vec2<f32>(t * 0.03, 0.0));
+  let b = gnoiseD(q * 0.23 + vec2<f32>(31.7 - t * 0.03, 11.3));
+  let c = gnoiseD(q * 0.9 + vec2<f32>(5.1, 0.0));
+  let d = gnoiseD(q * 0.9 + vec2<f32>(17.9, 7.7));
+  let wq = q + 0.9 * vec2<f32>(a.x, b.x) + 0.25 * vec2<f32>(c.x, d.x);
+  let k1 = 0.9 * 0.23;
+  let k2 = 0.25 * 0.9;
+  let Jq = mat2x2<f32>(
+    vec2<f32>(1.0 + k1 * a.y + k2 * c.y, k1 * b.y + k2 * d.y),
+    vec2<f32>(k1 * a.z + k2 * c.z, 1.0 + k1 * b.z + k2 * d.z)
+  );
+  let M = mat2x2<f32>(vec2<f32>(wd.x / 1.5, -wd.y), vec2<f32>(wd.y / 1.5, wd.x));
+  return WarpGrad(wq, Jq * M);
+}
+
+/* Вид пены по плотности dens (0..1). x: непрозрачность, y: яркость, z: фактура волокон. */
+fn foamLook(p: vec2<f32>, dens: f32, wd: vec2<f32>, fp: f32, t: f32) -> vec3<f32> {
+  let wM = 1.0 - smoothstep(1.0, 3.0, fp);
+  let M = clamp(0.5 + wM * 1.6 * (0.6 * gnoise(p / 19.0 + vec2<f32>(3.3, -1.7))
+            + 0.4 * gnoise(vec2<f32>(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) / 7.0 + vec2<f32>(9.1, 4.2))), 0.0, 1.0);
+  let d = clamp(dens * mix(0.25 + 1.5 * M, 1.0, dens * dens), 0.0, 1.0);
+
+  let w = foamWarp(p, wd, t);
+  var s = 0.45;
+  var a = 1.0;
+  var tot = 0.0;
+  var fine = 0.0;
+  var fa = 1.0;
+  var x = w * s;
+  for (var i: i32 = 0; i < 8; i = i + 1) {
+    let wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
+    if (wgt <= 0.0) { break; }                               /* более мелкие октавы тем более не видны */
+    let nz = gnoise(x + vec2<f32>(f32(i) * 17.3, -f32(i) * 9.1));
+    if (i < 5) { tot += wgt * a * nz; }
+    else { fine += wgt * fa * nz; fa *= 0.6; }
+    x = rot2(x) * 2.2;             /* поворот каждой октавы: решётка не читается */
+    s *= 2.2;
+    a *= 0.6;
+  }
+  let T = clamp(0.5 + 1.1 * tot, 0.0, 1.0);
+  /* фактура только рвёт существующую пену: её вклад гаснет вместе с плотностью, при d = 0 пены нет */
+  let al = smoothstep(0.18, 0.80, d + (T - 0.5) * (0.15 + 0.85 * (1.0 - d)) * min(d / 0.3, 1.0));
+  return vec3<f32>(al, (0.80 + 0.20 * al) * (0.86 + 0.28 * T) * (1.0 + 0.35 * fine), T);
+}
+
+/* Клубы пены: высота 0..1, мягкие выпуклости без острых складок; grad — d(высота)/d(p).
+   Аналитический градиент через gnoiseD заменяет вторую выборку высоты со сдвигом к солнцу. */
+struct ClumpGrad { h: f32, w: f32, grad: vec2<f32> }
+fn foamClumpsGrad(p: vec2<f32>, fp: f32) -> ClumpGrad {
+  var h = 0.0;
+  var nrm = 0.0;
+  var g = vec2<f32>(0.0);
+  var s = 6.0;
+  var a = 0.5;
+  var x = p * s;
+  var Rt = mat2x2<f32>(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0));   /* (Rot^i)^T */
+  let RotT = mat2x2<f32>(vec2<f32>(0.8, -0.6), vec2<f32>(0.6, 0.8));
+  var w = 0.0;
+  for (var i: i32 = 0; i < 5; i = i + 1) {
+    let wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
+    if (i == 0) { w = wgt; }
+    if (wgt <= 0.0) { break; }
+    let nd = gnoiseD(x + vec2<f32>(f32(i) * 7.1, f32(i) * 3.3));
+    h += wgt * a * nd.x;
+    g += (wgt * a * s) * (Rt * nd.yz);
+    nrm += a;
+    x = rot2(x) * 2.2;
+    Rt = Rt * RotT;
+    s *= 2.2;
+    a *= 0.55;
+  }
+  let nrmS = max(nrm, 1e-4);
+  let hn = 0.5 + 0.9 * h / nrmS;
+  let gs = select(0.0, 0.9 / nrmS, hn > 0.0 && hn < 1.0);
+  return ClumpGrad(clamp(hn, 0.0, 1.0), w, g * gs);
+}
+
+/* Пузыри в тающей пене: круглые просветы по расстоянию до случайной точки клетки (F1).
+   Итог: x — дырка 0..1, y — светлая стенка 0..1. */
+fn bubbleLayer(p: vec2<f32>, cell: f32, fp: f32) -> vec2<f32> {
+  let fpc = fp / cell;                                     /* пиксель в долях клетки */
+  let fade = 1.0 - smoothstep(0.12, 0.35, fpc);
+  if (fade <= 0.0) { return vec2<f32>(0.0); }
+  let x = p / cell;
+  let i = floor(x);
+  let f = x - i;
+  var hole = 0.0;
+  var rim = 0.0;
+  for (var yy: i32 = -1; yy <= 1; yy = yy + 1) {
+    for (var xx: i32 = -1; xx <= 1; xx = xx + 1) {
+      let g = vec2<f32>(f32(xx), f32(yy));
+      let rk = hash22(i + g + vec2<f32>(57.0, 113.0));          /* радиус и «есть ли пузырь» */
+      if (rk.y > 0.35) { continue; }
+      let r = 0.5 * mix(0.35, 1.0, rk.x);                  /* в долях клетки */
+      let depth = mix(0.6, 1.0, hash22(i + g + vec2<f32>(31.0, 7.0)).x);   /* своя глубина */
+      let d = length(g + hash22(i + g) - f);               /* до случайной точки клетки */
+      /* профиль: глубже в центре, к краю сходит на нет; ширина края max(0.4r, 1.5 пикселя) */
+      let R = 0.6 * r + max(0.4 * r, 1.5 * fpc);
+      hole = max(hole, depth * (1.0 - smoothstep(0.0, R, d)));
+      /* светлая стенка: тонкое мягкое кольцо у d ≈ r */
+      let rw = max(0.15 * r, fpc);
+      rim = max(rim, 1.0 - smoothstep(0.0, rw, abs(d - r)));
+    }
+  }
+  return vec2<f32>(hole, rim) * fade;
+}
+/* Два слоя с некратным шагом (клетки 3,5 и 8 см), берётся наибольший. p — в метрах. */
+fn bubbles(p: vec2<f32>, fp: f32) -> vec2<f32> {
+  return max(bubbleLayer(p, 0.035, fp), bubbleLayer(p + vec2<f32>(3.7, 1.9), 0.08, fp));
+}
+
+@fragment fn waterFS(in: VOut) -> @location(0) vec4<f32> {
+  let fpx = length(fwidth(in.vRest));   /* метров на пиксель; считаем вне ветвлений */
+  /* Режим сетки: линии красятся по высоте (впадина тёмная, гребень светлый), оранжевым — зона обрушения */
+  if (G.b1.w > 0.5) {
+    let hW = clamp(in.vWorld.y / (0.5 * G.a2.y + 0.3), -1.0, 1.0) * 0.5 + 0.5;
+    var cW = mix(vec3<f32>(0.10, 0.45, 0.60), vec3<f32>(0.75, 0.95, 1.00), hW);
+    cW = mix(cW, vec3<f32>(1.0, 0.55, 0.15), clamp(in.vBreak * 1.5, 0.0, 1.0));
+    return vec4<f32>(cW, 1.0);
+  }
+  let t = G.a0.x;
+  let S = G.sun.xyz;
+
+  /* Нормаль и якобиан из двух каскадов FFT */
+  let uv1 = in.vRest / G.b0.x;
+  let uv2 = in.vRest / G.b0.y;
+  let n1 = textureSample(uNrm1, samp, uv1);
+  let n2 = textureSample(uNrm2, samp, uv2);
+  let cJ = textureSample(uDisp1, samp, uv1).w + textureSample(uDisp2, samp, uv2).w;
+  let sx = n1.x + n2.x;
+  let sz = n1.y + n2.y;
+  let aJ = n1.z + n2.z;
+  let bJ = n1.w + n2.w;
+  let J = (1.0 - aJ) * (1.0 - bJ) - cJ * cJ;
+  var N = normalize(vec3<f32>(-(cJ * sz + (1.0 - bJ) * sx), max(J, 0.15), -(cJ * sx + (1.0 - aJ) * sz)));
+
+  let Vto = G.cam.xyz - in.vWorld;
+  let dist = length(Vto);
+  let V = Vto / dist;
+
+  /* Геометрическая нормаль треугольника (не зависит от интерполяции), повёрнутая вверх. */
+  var NgUp = normalize(cross(dpdx(in.vWorld), dpdy(in.vWorld)));
+  if (NgUp.y < 0.0) { NgUp = -NgUp; }
+
+  /* Рябь: нормаль из аналитического градиента высоты ряби; без производных и текстур */
+  if (G.b1.z > 0.0) {
+    let wdR = vec2<f32>(cos(G.a0.y), sin(G.a0.y));
+    let gR = rippleG(in.vRest, wdR, fpx, t);
+    N = normalize(N + vec3<f32>(-gR.x, 0.0, -gR.y) * 0.06 * G.b1.z);
+  }
+
+  N = normalize(mix(N, vec3<f32>(0.0, 1.0, 0.0), clamp(1.0 - exp(-dist * 0.0025), 0.0, 0.6)));
+
+  /* Пена из накопленной текстуры: родилась на гребне, тает позади него. */
+  let tx1 = G.b0.x / G.b0.w;
+  let wp1 = 0.35 * tx1 * vec2<f32>(gnoise(in.vRest / (1.3 * tx1)), gnoise(in.vRest / (1.3 * tx1) + 7.7));
+  let fPers = foamDens((in.vRest + wp1) / G.b0.x, tx1, fpx);
+
+  /* Белая вода — только узкая зона обрушения на переднем склоне у самой вершины. */
+  let wd = vec2<f32>(cos(G.a0.y), sin(G.a0.y));
+  let stp = 0.6;
+  let ww = max(0.9 * breakAt(in.vRest - wd * stp),
+               max(0.65 * breakAt(in.vRest - wd * 2.0 * stp), 0.4 * breakAt(in.vRest - wd * 3.0 * stp)));
+
+  /* Поверхность видна снизу: камера под водой или часть объектива под волной. */
+  let fromBelow = G.a1.w > 0.5 || (dot(NgUp, V) < 0.0 && in.vBreak < 0.05);
+  if (fromBelow) {
+    let I = -V;                                  /* от камеры к поверхности */
+    let Nd = -N;                                 /* нормаль в сторону камеры */
+    let body = underColor(reflect(I, Nd), S);
+    let Tr = refract(I, Nd, 1.33);               /* из воды в воздух; нулевой вектор — полное отражение */
+    var cU = body;
+    if (dot(Tr, Tr) > 1e-4) {
+      let Fu = 0.02 + 0.98 * pow(1.0 - clamp(dot(Tr, N), 0.0, 1.0), 5.0);
+      cU = mix(skyCol(normalize(vec3<f32>(Tr.x, max(Tr.y, 0.01), Tr.z)), S), body, Fu);
+    }
+    cU *= 1.0 - 0.55 * clamp(textureSampleLevel(uFoamTex, samp, in.vRest / G.b0.x, 0.0).r, 0.0, 1.0);
+    return vec4<f32>(tone(underFog(cU, I, dist, S)), 1.0);
+  }
+  /* козырёк обрушения: нормаль из реальной геометрии (NgUp, к камере) */
+  let Ng = select(NgUp, -NgUp, dot(NgUp, V) < 0.0);
+  N = normalize(mix(N, Ng, clamp(in.vBreak * 1.5, 0.0, 1.0) * 0.6));
+  let nv = dot(N, V);
+  if (nv < 0.02) { N = normalize(N + V * (0.02 - nv)); }
+
+  /* Френель и отражение неба */
+  let cosv = clamp(dot(N, V), 0.0, 1.0);
+  let F = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
+  var R = reflect(-V, N);
+  R.y = max(R.y, 0.01);
+  let refl = skyCol(normalize(R), S);
+
+  /* Преломление: толща воды и дно */
+  let sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, G.a0.z);
+  let T = refract(-V, N, 0.75);
+  var under = vec3<f32>(0.0);
+  var depthHere = 1000.0;
+  /* ветвь, а не select: аргументы select вычисляются всегда, а floorH (шум дна) при выключенном дне не нужен */
+  var hFloor = 0.0;
+  if (G.a0.w > 0.5) { hFloor = in.vWorld.y - floorH(in.vWorld.xz); }
+  if (hFloor > 0.0) {
+    depthHere = hFloor;
+    let ty = max(-T.y, 0.1);
+    var len = depthHere / ty;
+    for (var i: i32 = 0; i < 3; i = i + 1) {
+      let q = in.vWorld + T * len;
+      len = (in.vWorld.y - floorH(q.xz)) / ty;
+    }
+    var p = in.vWorld + T * len;
+    p.y = floorH(p.xz);
+    len = length(p - in.vWorld);
+    var fc = floorColorFar(p, S);
+    if (dist < 400.0) {
+      fc = mix(floorColor(p, S, t, fpx * (1.0 + len / dist), FLOOR_BLUR_K * len, true), fc, smoothstep(150.0, 400.0, dist));
+    }
+    let absV = exp(-(absorb() + vec3<f32>(SCATTER_FLOOR)) * len);
+    let scat = vec3<f32>(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
+    under = fc * absV + scat * (1.0 - exp(-SCATTER_FLOOR * len));
+  } else {
+    under = vec3<f32>(0.004, 0.03, 0.06) * (0.4 + 0.6 * sunI);
+  }
+
+  /* Подповерхностное рассеяние: свет сквозь гребни, ярче против солнца. */
+  let hN = clamp(in.vWorld.y / (0.5 * G.a2.y + 0.3), -1.0, 1.0) * 0.5 + 0.5;
+  let back = pow(clamp(dot(-V.xz, normalize(S.xz + vec2<f32>(1e-4))), 0.0, 1.0), 4.0);
+  under += vec3<f32>(0.03, 0.38, 0.33) * hN * hN * (0.2 + 1.3 * back) * sunI;
+
+  var col = under * (1.0 - F) + refl * F;
+
+  /* Белая вода сползает по переднему склону */
+  let front = smoothstep(0.0, 0.25, dot(N.xz, wd));
+  let whiteWater = G.a2.w * front * ww;
+
+  /* Плотность пены -> вид */
+  let thick = clamp(fPers - 1.0, 0.0, 3.0) / 3.0;
+  let dens = max(min(fPers, 1.0), whiteWater);
+  var fl = vec3<f32>(0.0, 1.0, 0.5);
+  var foam = 0.0;
+  if (dens > 1e-3) {
+    fl = foamLook(in.vRest, dens, wd, fpx, t);
+    foam = clamp(fl.x * G.b1.x, 0.0, 1.0);
+  }
+
+  /* Фактура внутри пены */
+  var foamShade = 1.0;
+  var foamTint = vec3<f32>(1.0);
+  var foamN = N;
+  if (G.b1.y > 0.0 && foam > 0.0) {
+    let wg = foamWarpGrad(in.vRest, wd, t);
+    let fw0 = wg.q;
+    let cl0 = foamClumpsGrad(fw0, fpx);
+    let h0 = cl0.h;
+    let wC = cl0.w;
+    let grad = transpose(wg.jac) * cl0.grad;   /* d(высота)/d(vRest) */
+    let age = 1.0 - smoothstep(0.7, 1.6, max(fPers, whiteWater * 2.0));
+    let k = G.b1.y * wC * mix(0.25, 1.0, age);
+    let sunXZ = normalize(S.xz + vec2<f32>(1e-4));
+    let side = clamp(-dot(grad, sunXZ) * 0.12, -1.0, 1.0);
+    let bb = bubbles(fw0 * vec2<f32>(1.5, 1.0), fpx);
+    let kb = G.b1.y * mix(0.25, 1.0, age) * smoothstep(0.08, 0.3, foam);
+    /* Рельеф клубов: наклон нормали только для освещения пены; свежая пена слабее (age), вдали гаснет (wC) */
+    let bk = clamp(grad * (0.5 * G.b1.y * wC * mix(0.5, 1.0, age)), vec2<f32>(-0.9), vec2<f32>(0.9));
+    foamN = normalize(N + vec3<f32>(-bk.x, 0.0, -bk.y));
+    foamShade = 1.0 + k * (0.16 * side + 0.14 * (h0 - 0.5)) + 0.20 * kb * bb.y;
+    foamTint = mix(vec3<f32>(1.0), vec3<f32>(0.84, 0.92, 0.97), kb * bb.x * 0.8);
+    foam *= 1.0 - kb * bb.x;
+  }
+
+  var alpha = 1.0;
+  if (G.a0.w > 0.5) {
+    let sh = 1.0 - smoothstep(0.0, 1.0, depthHere);
+    let wv = 0.5 + 0.5 * sin(depthHere * 8.0 - t * 1.5 + vnoise(in.vRest * 0.6) * 6.0);
+    foam = max(foam, sh * (0.4 + 0.6 * wv * fl.z) * G.b1.x);
+    alpha = smoothstep(0.0, 0.3, depthHere);
+  }
+  let foamCol = vec3<f32>(0.85, 0.9, 0.95) * (0.35 + 1.3 * sunI) * mix(0.94, fl.y, G.b1.y)
+               * (0.72 + 0.4 * clamp(dot(foamN, S), 0.0, 1.0)) * (1.0 + 0.12 * thick) * foamShade * foamTint;
+  col = mix(col, foamCol, foam);
+
+  /* Водяная пыль и туман */
+  col = mix(col, mistColor(S), G.a1.y * clamp(fPers * 1.2, 0.0, 1.0) * 0.5);
+  col = applyMist(col, G.cam.y, in.vWorld.y, dist, S);
+  col = applyFog(col, skyCol(normalize(vec3<f32>(-V.x, 0.02, -V.z)), S), dist, S);
+
+  return vec4<f32>(tone(col), alpha);
+}
+`;
+
+/* Дно: сетка по высоте дна и цвет с освещением. */
+/* shaders/scene/floor.wgsl */
+const FLOOR_FS = GLOBALS + NOISE + SCENE + LIGHTING + `
+/* Дно: сетка по высоте дна и цвет с освещением. */
+@group(1) @binding(0) var samp: sampler;
+@group(1) @binding(1) var uNrm1: texture_2d<f32>;
+@group(1) @binding(2) var uNrm2: texture_2d<f32>;
+
+struct VIn { @location(0) aPos: vec2<f32> };
+struct VOut {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) vWorld: vec3<f32>,
+};
+
+@vertex fn floorVS(in: VIn) -> VOut {
+  let az  = G.b3.x + (in.aPos.x - 0.5) * 2.0 * G.b3.y;
+  let psi = mix(G.b3.w, G.b3.z, in.aPos.y);                          /* v = 0 — ближний край, v = 1 — дальний */
+  let sp = sin(psi);
+  let cp = cos(psi);
+  let r = G.b4.x * cp / max(sp, 1e-4);                               /* расстояние от точки под камерой */
+  let p0 = G.b4.yz + r * vec2<f32>(cos(az), sin(az));
+  let world = vec3<f32>(p0.x, floorH(p0), p0.y);
+  return VOut(mulVP(world), world);
+}
+
+@fragment fn floorFS(in: VOut) -> @location(0) vec4<f32> {
+  let fw = length(fwidth(in.vWorld.xz));   /* производные берём до любых ветвлений */
+  if (G.b1.w > 0.5) { return vec4<f32>(0.30, 0.25, 0.15, 1.0); }   /* режим сетки: линии дна приглушены */
+  let dist = length(G.cam.xyz - in.vWorld);
+  /* вдали под водой дно уже скрыто толщей: сначала облегчённый расчёт, дальше только средний цвет */
+  var col: vec3<f32>;
+  if (dist > 160.0) {
+    col = floorColorFar(in.vWorld, G.sun.xyz);
+  } else {
+    col = floorColor(in.vWorld, G.sun.xyz, G.a0.x, fw, FLOOR_BLUR_K * dist, dist > 90.0);
+  }
+  let dir = normalize(in.vWorld - G.cam.xyz);
+  if (G.a1.w > 0.5) {
+    col = underFog(col, dir, dist, G.sun.xyz);   /* камера под водой: вместо пыли и тумана — толща */
+  } else {
+    col = applyMist(col, G.cam.y, in.vWorld.y, dist, G.sun.xyz);
+    col = applyFog(col, skyCol(normalize(vec3<f32>(dir.x, 0.02, dir.z)), G.sun.xyz), dist, G.sun.xyz);
+  }
+  return vec4<f32>(tone(col), 1.0);
+}
+`;
+
+/* Небо: цвет по направлению луча, туман и пыль у горизонта. */
+/* shaders/scene/sky.wgsl */
+const SKY_FS = FULLSCREEN + GLOBALS + NOISE + SCENE + LIGHTING + `
+/* Небо: цвет по направлению луча, туман и пыль у горизонта. Вершинный шейдер — vsFar (fullscreen.wgsl). */
+@group(1) @binding(0) var samp: sampler;
+@group(1) @binding(1) var uNrm1: texture_2d<f32>;
+@group(1) @binding(2) var uNrm2: texture_2d<f32>;
+@fragment fn fs(in: FSIn) -> @location(0) vec4<f32> {
+  let d = normalize(G.f.xyz + G.r.xyz * in.uv.x + G.u.xyz * in.uv.y);
+  if (G.a1.w > 0.5) { return vec4<f32>(tone(underColor(d, G.sun.xyz)), 1.0); }   /* под водой: фон — толща воды */
+  var c = skyCol(vec3<f32>(d.x, max(d.y, 0.0), d.z), G.sun.xyz);
+  c = mix(c, fogColor(G.sun.xyz), G.a1.x * mix(1.0, 0.3, smoothstep(0.0, 0.4, d.y)));   /* туман закрывает горизонт */
+  let tauM = 0.015 * G.a1.y * 4.0 * exp(-max(G.cam.y, 0.0) / 4.0) / max(d.y, 0.02);   /* пыль у горизонта */
+  c = mix(c, mistColor(G.sun.xyz), 1.0 - exp(-tauM));
+  /* Луч вниз, не встретивший воду, идёт в толще (объектив частично под волной): цвет толщи вместо неба. */
+  c = mix(c, underColor(d, G.sun.xyz), smoothstep(0.03, 0.08, -d.y));
+  return vec4<f32>(tone(c), 1.0);
+}
+`;
+
+/* Туман брызг: объёмные шлейфы водяной пыли, луч из камеры в половинном разрешении. */
+/* shaders/scene/sprayfog.wgsl */
+const SPRAYFOG_FS = FULLSCREEN + GLOBALS + NOISE + SCENE + LIGHTING + `
+/* Туман брызг: объёмные шлейфы водяной пыли, луч из камеры в половинном разрешении. */
+@group(1) @binding(0) var samp: sampler;
+@group(1) @binding(1) var uDisp1: texture_2d<f32>;
+@group(1) @binding(2) var uDisp2: texture_2d<f32>;
+@group(1) @binding(3) var uPlume: texture_2d<f32>;
+@group(1) @binding(4) var uNrm1: texture_2d<f32>;
+@group(1) @binding(5) var uNrm2: texture_2d<f32>;
+
+/* Туман брызг: объёмные шлейфы водяной пыли, луч из камеры в половинном разрешении.
+   Слой y от -0,6*Hs до 1,6*Hs + 4, не дальше 300 м, 12 шагов с дрожанием по пикселю и кадру.
+   Выход — с предумноженной альфой (цвет уже после тон-маппинга, альфа = 1 - пропускание). */
+const SIGMA: f32 = 0.6;                /* ослабление на единицу плотности, 1/м */
+const G_HG: f32 = 0.6;                 /* Хеньи — Гринстейн: сильное свечение в сторону солнца */
+
+fn waterH(xz: vec2<f32>, step: f32) -> f32 {
+  let l1 = log2(max(step / (G.b0.x / 256.0), 1.0));
+  let l2 = log2(max(step / (G.b0.y / 256.0), 1.0));
+  return textureSampleLevel(uDisp1, samp, xz / G.b0.x, l1).y + textureSampleLevel(uDisp2, samp, xz / G.b0.y, l2).y;
+}
+/* плотность тумана в точке p над водой высотой h */
+fn fogDens(p: vec3<f32>, h: f32) -> f32 {
+  let pl = textureSampleLevel(uPlume, samp, p.xz / G.b0.x, 0.0).rg;
+  if (pl.r < 1e-3) { return 0.0; }
+  let z = max(p.y - h, 0.0);
+  let a = pl.g;
+  let H = 0.4 + 1.2 * a;                                   /* с возрастом шлейф поднимается */
+  let rho = pl.r * exp(-z / H) / (1.0 + 1.5 * a);           /* расходясь, редеет */
+  /* рваные пряди: объёмный шум из двух уровней, плывёт по ветру */
+  let wd = vec2<f32>(cos(G.a0.y), sin(G.a0.y));
+  let q = (p - vec3<f32>(wd.x, 0.0, wd.y) * (0.6 * G.b2.y * G.a0.x)) * 0.45;
+  let nz = 0.65 * vnoise3(q) + 0.35 * vnoise3(q * 2.3 + 7.1);
+  return rho * smoothstep(0.3, 0.7, nz);
+}
+@fragment fn fs(in: FSIn, @builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let d = normalize(G.f.xyz + G.r.xyz * in.uv.x + G.u.xyz * in.uv.y);
+  let y0 = -0.6 * G.a2.y;
+  let y1 = 1.6 * G.a2.y + 4.0;
+  var t0 = 0.0;
+  var t1 = 300.0;
+  if (abs(d.y) > 1e-4) {
+    let ta = (y0 - G.cam.y) / d.y;
+    let tb = (y1 - G.cam.y) / d.y;
+    t0 = max(t0, min(ta, tb));
+    t1 = min(t1, max(ta, tb));
+  } else if (G.cam.y < y0 || G.cam.y > y1) {
+    t1 = -1.0;
+  }
+  if (t1 <= t0) { return vec4<f32>(0.0); }
+  let fr = G.b2.x - 64.0 * floor(G.b2.x / 64.0);
+  let jit = hash21(pos.xy + vec2<f32>(fr * 37.0, fr * 11.0));
+  let dt = (t1 - t0) / 12.0;
+  let cosT = dot(d, G.sun.xyz);
+  let phase = (1.0 - G_HG * G_HG) / pow(1.0 + G_HG * G_HG - 2.0 * G_HG * cosT, 1.5);   /* 1 — изотропно */
+  let sunC = sunColor(G.sun.xyz) * smoothstep(-0.05, 0.1, G.sun.y);
+  let amb = skyCol(vec3<f32>(0.0, 1.0, 0.0), G.sun.xyz) * 0.6;       /* рассеянный свет неба сверху */
+  var T = 1.0;
+  var L = vec3<f32>(0.0);
+  for (var i: i32 = 0; i < 12; i = i + 1) {
+    let tt = t0 + (f32(i) + jit) * dt;
+    let p = G.cam.xyz + d * tt;
+    let h = waterH(p.xz, dt);
+    if (p.y < h) { break; }                                       /* луч дошёл до воды */
+    let rho = fogDens(p, h);
+    if (rho < 1e-4) { continue; }
+    /* дешёвая самотень: плотность в 1,5 м к солнцу */
+    let sh = exp(-SIGMA * fogDens(p + G.sun.xyz * 1.5, h) * 1.5);
+    let tr = exp(-SIGMA * rho * dt);
+    L += T * (1.0 - tr) * (sunC * phase * sh + amb);
+    T *= tr;
+    if (T < 0.02) { break; }
+  }
+  let al = 1.0 - T;
+  if (al > 1e-4) { return vec4<f32>(tone(L / al) * al, al); }
+  return vec4<f32>(0.0);
+}
+`;
+
+/* Наложение тумана брызг из половинного разрешения на кадр. */
+/* shaders/scene/fogcomp.wgsl */
+const FOGCOMP_FS = FULLSCREEN + `
+/* Наложение тумана брызг из половинного разрешения на кадр: билинейная выборка,
+   смешивание ONE, ONE_MINUS_SRC_ALPHA. Вершинный шейдер — vsFar (fullscreen.wgsl). */
+@group(0) @binding(0) var samp: sampler;
+@group(0) @binding(1) var uFog: texture_2d<f32>;
+@fragment fn fs(in: FSIn) -> @location(0) vec4<f32> {
+  return textureSampleLevel(uFog, samp, vec2<f32>(in.uv.x, -in.uv.y) * 0.5 + 0.5, 0.0);
+}
+`;
+
+/* Зонд поверхности под лодкой: пиксель 0 — смещение, пиксель 1 — наклоны, пиксель 2 — высота над камерой. */
+/* shaders/boat/probe.wgsl */
+const PROBE_FS = FULLSCREEN + GLOBALS + `
+/* Зонд поверхности под лодкой: пиксель 0 — смещение, пиксель 1 — наклоны, пиксель 2 — высота над камерой. */
+@group(1) @binding(0) var samp: sampler;
+@group(1) @binding(1) var uDisp1: texture_2d<f32>;
+@group(1) @binding(2) var uNrm1: texture_2d<f32>;
+@group(1) @binding(3) var uDisp2: texture_2d<f32>;
+@group(1) @binding(4) var uNrm2: texture_2d<f32>;
+
+/* Смещение поверхности (сумма двух каскадов, mip-уровень 0) в точке покоя q */
+fn dispAt(q: vec2<f32>) -> vec3<f32> {
+  return textureSampleLevel(uDisp1, samp, q / G.b0.x, 0.0).xyz + textureSampleLevel(uDisp2, samp, q / G.b0.y, 0.0).xyz;
+}
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let uv1 = G.b6.xy / G.b0.x;
+  let uv2 = G.b6.xy / G.b0.y;
+  let px = i32(pos.x);
+  if (px == 0) {
+    /* мелкий каскад с mip-уровня 5 (~12,5 м): корпус усредняет волны, лодка чувствует только волны длиннее корпуса */
+    return vec4<f32>(textureSampleLevel(uDisp1, samp, uv1, 0.0).xyz + textureSampleLevel(uDisp2, samp, uv2, 5.0).xyz, 1.0);
+  } else if (px == 1) {
+    let n1 = textureSampleLevel(uNrm1, samp, uv1, 0.0);
+    let n2 = textureSampleLevel(uNrm2, samp, uv2, 5.0);
+    return vec4<f32>(n1.xy + n2.xy, 0.0, 1.0);
+  } else {
+    /* высота поверхности над камерой: текстуры заданы по точкам покоя, точка над мировой точкой P —
+       из точки покоя q = P - D(q).xz; одно уточнение */
+    let camP = G.b6.zw;
+    let q = camP - dispAt(camP).xz;
+    return vec4<f32>(dispAt(q).y, 0.0, 0.0, 1.0);
+  }
+}
+`;
+
+/* Понижение мип-уровня в 2 раза сразу для четырёх текстур каскадов (4 цели за проход). */
+/* shaders/common/downsample_casc.wgsl */
+const DOWNSAMPLE_CASC = FULLSCREEN + `
+/* Понижение мип-уровня в 2 раза сразу для четырёх текстур каскадов (box 2x2): замена generateMipmap WebGL. */
+@group(0) @binding(0) var sDisp1: texture_2d<f32>;
+@group(0) @binding(1) var sNrm1: texture_2d<f32>;
+@group(0) @binding(2) var sDisp2: texture_2d<f32>;
+@group(0) @binding(3) var sNrm2: texture_2d<f32>;
+struct Out {
+  @location(0) d1: vec4<f32>,
+  @location(1) n1: vec4<f32>,
+  @location(2) d2: vec4<f32>,
+  @location(3) n2: vec4<f32>,
+}
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> Out {
+  let p = vec2<i32>(pos.xy) * 2;
+  let d1 = textureLoad(sDisp1, p, 0) + textureLoad(sDisp1, p + vec2<i32>(1, 0), 0)
+         + textureLoad(sDisp1, p + vec2<i32>(0, 1), 0) + textureLoad(sDisp1, p + vec2<i32>(1, 1), 0);
+  let n1 = textureLoad(sNrm1, p, 0) + textureLoad(sNrm1, p + vec2<i32>(1, 0), 0)
+         + textureLoad(sNrm1, p + vec2<i32>(0, 1), 0) + textureLoad(sNrm1, p + vec2<i32>(1, 1), 0);
+  let d2 = textureLoad(sDisp2, p, 0) + textureLoad(sDisp2, p + vec2<i32>(1, 0), 0)
+         + textureLoad(sDisp2, p + vec2<i32>(0, 1), 0) + textureLoad(sDisp2, p + vec2<i32>(1, 1), 0);
+  let n2 = textureLoad(sNrm2, p, 0) + textureLoad(sNrm2, p + vec2<i32>(1, 0), 0)
+         + textureLoad(sNrm2, p + vec2<i32>(0, 1), 0) + textureLoad(sNrm2, p + vec2<i32>(1, 1), 0);
+  return Out(d1 * 0.25, n1 * 0.25, d2 * 0.25, n2 * 0.25);
+}
+`;
+
+/* Понижение мип-уровня в 2 раза для якобиана и пены вместе (2 цели за проход). */
+/* shaders/common/downsample_misc.wgsl */
+const DOWNSAMPLE_MISC = FULLSCREEN + `
+/* Понижение мип-уровня в 2 раза для якобиана и пены вместе (box 2x2): размеры их уровней совпадают. */
+@group(0) @binding(0) var sJac: texture_2d<f32>;
+@group(0) @binding(1) var sFoam: texture_2d<f32>;
+struct Out {
+  @location(0) jac: vec4<f32>,
+  @location(1) foam: vec4<f32>,
+}
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> Out {
+  let p = vec2<i32>(pos.xy) * 2;
+  let j = textureLoad(sJac, p, 0) + textureLoad(sJac, p + vec2<i32>(1, 0), 0)
+        + textureLoad(sJac, p + vec2<i32>(0, 1), 0) + textureLoad(sJac, p + vec2<i32>(1, 1), 0);
+  let f = textureLoad(sFoam, p, 0) + textureLoad(sFoam, p + vec2<i32>(1, 0), 0)
+        + textureLoad(sFoam, p + vec2<i32>(0, 1), 0) + textureLoad(sFoam, p + vec2<i32>(1, 1), 0);
+  return Out(j * 0.25, f * 0.25);
+}
+`;
+
+/* Понижение мип-уровня в 2 раза: замена generateMipmap WebGL. */
+/* shaders/common/downsample.wgsl */
+const DOWNSAMPLE = FULLSCREEN + `
+/* Понижение мип-уровня в 2 раза (box 2x2): замена generateMipmap WebGL. */
+@group(0) @binding(0) var src: texture_2d<f32>;
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let p = vec2<i32>(pos.xy) * 2;
+  let c = textureLoad(src, p, 0)
+        + textureLoad(src, p + vec2<i32>(1, 0), 0)
+        + textureLoad(src, p + vec2<i32>(0, 1), 0)
+        + textureLoad(src, p + vec2<i32>(1, 1), 0);
+  return c * 0.25;
+}
+`;
+
+/* ===== js/engine/context.js ===== */
+/* Холст, сообщение об ошибке, устройство WebGPU и контекст холста. */
+const canvas = document.getElementById('c');
+const errBox = document.getElementById('err');
+function showError(msg){ errBox.style.display = 'flex'; errBox.textContent = msg; }
+function fail(msg){ showError(msg); throw new Error(msg); }
+
+let device = null, gpuCtx = null, canvasFormat = 'rgba8unorm';
+/* линейная фильтрация 32-битных float-текстур: без неё смещение хранится в 16 битах */
+let floatLinear = false;
+let samplerRepeat = null, samplerClamp = null;
+
+async function initGPU(){
+  if (!navigator.gpu) fail('WebGPU недоступен в этом браузере.');
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) fail('Не удалось получить GPU-адаптер WebGPU: браузер не нашёл подходящую видеокарту.');
+  const requiredFeatures = [];
+  if (adapter.features.has('float32-filterable')){
+    requiredFeatures.push('float32-filterable');
+    floatLinear = true;
+  }
+  /* сборка FFT пишет 4 цели (RGBA32F + RGBA16F + RGBA32F + RGBA16F = 48 байт на пиксель) */
+  const needCol = 48;
+  const maxCol = adapter.limits.maxColorAttachmentBytesPerSample;
+  if (maxCol < needCol)
+    fail('Видеокарта не поддерживает ' + needCol + ' байт цветовых целей на пиксель (есть ' + maxCol + ').');
+  const requiredLimits = { maxColorAttachmentBytesPerSample: maxCol };
+  device = await adapter.requestDevice({ requiredFeatures, requiredLimits });
+  device.lost.then(info => {
+    if (info.reason !== 'destroyed')
+      errBox.style.display = 'flex', errBox.textContent = 'WebGPU-устройство потеряно: ' + info.message;
+  });
+  device.addEventListener('uncapturederror', e => console.error('WebGPU:', e.error.message));
+  gpuCtx = canvas.getContext('webgpu');
+  if (!gpuCtx) fail('WebGPU-контекст холста недоступен.');
+  canvasFormat = navigator.gpu.getPreferredCanvasFormat();
+  gpuCtx.configure({ device, format: canvasFormat, alphaMode: 'opaque' });
+  samplerRepeat = device.createSampler({
+    magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
+    addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 8
+  });
+  samplerClamp = device.createSampler({
+    magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
+    addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge'
+  });
+}
+
+/* ===== js/engine/program.js ===== */
+/* Шейдерные модули, раскладки привязок и конвейеры WebGPU. */
+function entryU(b){ return { binding: b, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }; }
+function entryT(b, sampleType){ return { binding: b, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+                                         texture: { sampleType: sampleType || 'float', viewDimension: '2d' } }; }
+function entryS(b){ return { binding: b, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } }; }
+function makeLayout(entries){ return device.createBindGroupLayout({ entries }); }
+const resBuf = buf => ({ buffer: buf, offset: 0, size: buf.size });
+const resTex = view => view;
+const resSamp = s => s;
+function makeBG(layout, entries){
+  return device.createBindGroup({
+    layout,
+    entries: entries.map(([binding, resource]) => ({ binding, resource }))
+  });
+}
+function uniformBuffer(size){ return device.createBuffer({ size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); }
+
+function colorTarget(format, blend){
+  const t = { format };
+  if (blend === 'alpha'){
+    t.blend = { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                alpha: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' } };
+  } else if (blend === 'premult'){
+    t.blend = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } };
+  }
+  return t;
+}
+
+async function makeModule(name, code){
+  const mod = device.createShaderModule({ label: name, code });
+  const info = await mod.getCompilationInfo();
+  const errs = info.messages.filter(m => m.type === 'error');
+  if (errs.length)
+    fail('Ошибка шейдера «' + name + '»:\n' + errs.map(m => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n'));
+  return mod;
+}
+
+async function makePipeline(label, module, desc){
+  const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: desc.layout || [] });
+  const pdesc = {
+    label,
+    layout: pipelineLayout,
+    vertex: { module, entryPoint: desc.vs || 'vs', buffers: desc.buffers || [] },
+    primitive: desc.primitive || { topology: 'triangle-list' },
+    multisample: { count: 1 }
+  };
+  if (desc.fs !== false)
+    pdesc.fragment = { module, entryPoint: desc.fs || 'fs', targets: desc.targets || [] };
+  if (desc.depthStencil) pdesc.depthStencil = desc.depthStencil;
+  return device.createRenderPipelineAsync(pdesc);
+}
+
+/* ===== js/engine/textures.js ===== */
+/* Текстуры WebGPU: цели рендера, выборки и мип-уровни. */
+const TEX_USAGE = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
+/* format — формат пикселей; size — сторона квадрата или [ширина, высота].
+   mips — число мип-уровней (по умолчанию 1). Возвращает обёртку с текстурой и видами уровней. */
+function makeTex(format, size, opts = {}){
+  const w = Array.isArray(size) ? size[0] : size, h = Array.isArray(size) ? size[1] : size;
+  const mips = opts.mips || 1;
+  const usage = opts.usage || TEX_USAGE;
+  const tex = device.createTexture({ size: [w, h], format, mipLevelCount: mips, usage });
+  const level = [];
+  for (let i = 0; i < mips; i++) level.push(tex.createView({ baseMipLevel: i, mipLevelCount: 1 }));
+  return { tex, format, w, h, mips, level, full: tex.createView(), downBG: [] };
+}
+
+/* ===== js/engine/math.js ===== */
+/* Векторы, матрицы 4x4 (по столбцам) и smoothstep. */
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0]/l, a[1]/l, a[2]/l]; };
+function perspective(fov, asp, n, f){
+  const t = 1 / Math.tan(fov / 2), m = new Float32Array(16);
+  /* глубина WebGPU в [0, 1], а не [-1, 1] */
+  m[0] = t / asp; m[5] = t; m[10] = f / (n - f); m[11] = -1; m[14] = f * n / (n - f);
+  return m;
+}
+function lookAt(eye, c, up){
+  const z = norm(sub(eye, c)), x = norm(cross(up, z)), y = cross(z, x);
+  return new Float32Array([x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+                           -dot(x,eye), -dot(y,eye), -dot(z,eye), 1]);
+}
+function mul(a, b){
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++){
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k*4 + r] * b[c*4 + k];
+    o[c*4 + r] = s;
+  }
+  return o;
+}
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/* ===== js/engine/draw.js ===== */
+/* Проходы рендера WebGPU, полноэкранный прямоугольник и понижение мип-уровней. */
+function beginPass(enc, colorViews, opts = {}){
+  const colorAttachments = colorViews.map(view => ({
+    view,
+    loadOp: opts.loadOp || 'load',
+    storeOp: 'store',
+    clearValue: opts.clearValue || { r: 0, g: 0, b: 0, a: 0 }
+  }));
+  const desc = { colorAttachments };
+  if (opts.depthView){
+    desc.depthStencilAttachment = {
+      view: opts.depthView,
+      depthClearValue: opts.depthClear ?? 1.0,
+      depthLoadOp: opts.depthLoadOp || 'clear',
+      depthStoreOp: 'store'
+    };
+  }
+  return enc.beginRenderPass(desc);
+}
+function setGroups(pass, groups){
+  for (let i = 0; i < groups.length; i++) if (groups[i]) pass.setBindGroup(i, groups[i]);
+}
+function fullscreen(pass, pipeline, groups){
+  pass.setPipeline(pipeline);
+  setGroups(pass, groups || []);
+  pass.draw(4);
+}
+/* Понижение одного mip-уровня текстуры t (уровень i из уровня i-1, box 2x2): замена generateMipmap WebGL. */
+function downOne(enc, t, i){
+  const pipe = downPipes.get(t.format);
+  if (!pipe) fail('Нет прохода понижения мип-уровня для формата ' + t.format);
+  let bg = t.downBG[i];
+  if (!bg){ bg = makeBG(layoutDown, [[0, resTex(t.level[i - 1])]]); t.downBG[i] = bg; }
+  const pass = beginPass(enc, [t.level[i]]);
+  pass.setPipeline(pipe);
+  pass.setBindGroup(0, bg);
+  pass.draw(4);
+  pass.end();
+}
+/* Все mip-уровни каскадов (смещение и наклоны обоих) четырьмя целями за проход. */
+function genCascadeMips(enc){
+  for (const p of cascMipBG){
+    const pass = beginPass(enc, p.targets);
+    pass.setPipeline(progDownCasc);
+    pass.setBindGroup(0, p.bg);
+    pass.draw(4);
+    pass.end();
+  }
+}
+/* Mip-уровни якобиана (256..1) и пены (256..1): два верхних уровня пены (512, 256) отдельно, дальше вместе. */
+function genMiscMips(enc, cur){
+  downOne(enc, foamTex[cur], 1);
+  downOne(enc, foamTex[cur], 2);
+  const bgs = miscMipBG[cur];
+  for (let k = 1; k <= bgs.length; k++){
+    const pass = beginPass(enc, [jacTex.level[k], foamTex[cur].level[k + 2]]);
+    pass.setPipeline(progDownMisc);
+    pass.setBindGroup(0, bgs[k - 1]);
+    pass.draw(4);
+    pass.end();
+  }
+}
+
+/* ===== js/ocean/programs.js ===== */
+/* Все программы демо: симуляция, сцена, брызги, зонд лодки. */
+let progInit, progFFTFirst, progFFT, progFFTLast, progJac, progFoam, progPlume;
+let progWater, progWaterWire, progWaterDepth, progFloor, progFloorWire, progFloorDepth;
+let progSky, progProbe, progFog, progFogComp, progDownCasc, progDownMisc;
+let layoutG, layoutInit, layoutFftFirst, layoutFft, layoutFftLast, layoutJac, layoutFoam, layoutPlume, layoutDown;
+let layoutProbe1, layoutWater1, layoutFloor1, layoutSky1, layoutFog1, layoutFogComp, layoutDownCasc, layoutDownMisc;
+const downPipes = new Map();
+const radialBuffers = [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] }];
+
+async function initPrograms(){
+  /* Атлас симуляции всегда RGBA32F и читается только через textureLoad: без float32-filterable
+     его тип выборки — unfilterable-float. Остальные текстуры фильтруемые (при floatLinear — с
+     поддержкой float32-filterable, иначе смещение в RGBA16F). */
+  const stFFT = floatLinear ? 'float' : 'unfilterable-float';
+  layoutG = makeLayout([entryU(0)]);
+  layoutInit = makeLayout([entryU(0)]);
+  layoutFftFirst = makeLayout([entryU(0), entryT(1, stFFT)]);
+  layoutFft = makeLayout([entryU(0), entryT(1, stFFT), entryT(2, stFFT)]);
+  layoutFftLast = makeLayout([entryU(0), entryT(1, stFFT), entryT(2, stFFT)]);
+  layoutJac = makeLayout([entryU(0), entryS(1), entryT(2), entryT(3), entryT(4), entryT(5)]);
+  layoutFoam = makeLayout([entryU(0), entryS(1), entryT(2), entryT(3), entryT(4)]);
+  layoutPlume = makeLayout([entryU(0), entryS(1), entryT(2), entryT(3)]);
+  layoutDown = makeLayout([entryT(0)]);
+  layoutDownCasc = makeLayout([entryT(0), entryT(1), entryT(2), entryT(3)]);
+  layoutDownMisc = makeLayout([entryT(0), entryT(1)]);
+  layoutProbe1 = makeLayout([entryS(0), entryT(1), entryT(2), entryT(3), entryT(4)]);
+  layoutWater1 = makeLayout([entryS(0), entryT(1), entryT(2), entryT(3), entryT(4), entryT(5), entryT(6)]);
+  layoutFloor1 = makeLayout([entryS(0), entryT(1), entryT(2)]);
+  layoutSky1 = makeLayout([entryS(0), entryT(1), entryT(2)]);
+  layoutFog1 = makeLayout([entryS(0), entryT(1), entryT(2), entryT(3), entryT(4), entryT(5)]);
+  layoutFogComp = makeLayout([entryS(0), entryT(1)]);
+
+  const mInit = await makeModule('init', INIT_FS);
+  const mFFTFirst = await makeModule('fft-first', FFT_FIRST_FS);
+  const mFFT = await makeModule('fft', FFT_FS);
+  const mFFTLast = await makeModule('fft-last', FFT_LAST_FS);
+  const mJac = await makeModule('jac', JAC_FS);
+  const mFoam = await makeModule('foam', FOAM_FS);
+  const mPlume = await makeModule('plume', PLUME_FS);
+  const mWater = await makeModule('water', WATER_FS);
+  const mFloor = await makeModule('floor', FLOOR_FS);
+  const mSky = await makeModule('sky', SKY_FS);
+  const mProbe = await makeModule('boat-probe', PROBE_FS);
+  const mFog = await makeModule('sprayfog', SPRAYFOG_FS);
+  const mFogComp = await makeModule('fogcomp', FOGCOMP_FS);
+  const mDown = await makeModule('downsample', DOWNSAMPLE);
+  const mDownCasc = await makeModule('downsample-casc', DOWNSAMPLE_CASC);
+  const mDownMisc = await makeModule('downsample-misc', DOWNSAMPLE_MISC);
+
+  const strip = { topology: 'triangle-strip' };
+  const depthNormal = { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' };
+  const depthWire = { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal',
+                      depthBias: 1, depthBiasSlopeScale: 1, depthBiasClamp: 0 };
+  const dispFmt = cascades[0].disp.format;
+
+  progInit = await makePipeline('init', mInit, { vs: 'vs', fs: 'fs', layout: [layoutInit],
+    primitive: strip, targets: [{ format: 'rgba32float' }] });
+  progFFTFirst = await makePipeline('fft-first', mFFTFirst, { vs: 'vs', fs: 'fs', layout: [layoutFftFirst],
+    primitive: strip, targets: [{ format: 'rgba32float' }, { format: 'rgba32float' }] });
+  progFFT = await makePipeline('fft', mFFT, { vs: 'vs', fs: 'fs', layout: [layoutFft],
+    primitive: strip, targets: [{ format: 'rgba32float' }, { format: 'rgba32float' }] });
+  progFFTLast = await makePipeline('fft-last', mFFTLast, { vs: 'vs', fs: 'fs', layout: [layoutFftLast],
+    primitive: strip, targets: [{ format: dispFmt }, { format: 'rgba16float' }, { format: dispFmt }, { format: 'rgba16float' }] });
+  progJac = await makePipeline('jac', mJac, { vs: 'vs', fs: 'fs', layout: [layoutJac],
+    primitive: strip, targets: [{ format: 'rgba16float' }] });
+  progFoam = await makePipeline('foam', mFoam, { vs: 'vs', fs: 'fs', layout: [layoutFoam],
+    primitive: strip, targets: [{ format: 'r16float' }, { format: 'r8unorm' }] });
+  progPlume = await makePipeline('plume', mPlume, { vs: 'vs', fs: 'fs', layout: [layoutPlume],
+    primitive: strip, targets: [{ format: 'rg16float' }] });
+  for (const fmt of new Set([dispFmt, 'rgba16float', 'r16float'])){
+    downPipes.set(fmt, await makePipeline('down-' + fmt, mDown, {
+      vs: 'vs', fs: 'fs', layout: [layoutDown], primitive: strip, targets: [{ format: fmt }] }));
+  }
+  progDownCasc = await makePipeline('down-casc', mDownCasc, {
+    vs: 'vs', fs: 'fs', layout: [layoutDownCasc], primitive: strip,
+    targets: [{ format: dispFmt }, { format: 'rgba16float' }, { format: dispFmt }, { format: 'rgba16float' }] });
+  progDownMisc = await makePipeline('down-misc', mDownMisc, {
+    vs: 'vs', fs: 'fs', layout: [layoutDownMisc], primitive: strip,
+    targets: [{ format: 'rgba16float' }, { format: 'r16float' }] });
+
+  progProbe = await makePipeline('boat-probe', mProbe, { vs: 'vs', fs: 'fs', layout: [layoutG, layoutProbe1],
+    primitive: strip, targets: [{ format: 'rgba32float' }] });
+
+  progWater = await makePipeline('water', mWater, { vs: 'waterVS', fs: 'waterFS', layout: [layoutG, layoutWater1],
+    buffers: radialBuffers, targets: [colorTarget(canvasFormat, 'alpha')], depthStencil: depthNormal });
+  progWaterWire = await makePipeline('water-wire', mWater, { vs: 'waterVS', fs: 'waterFS', layout: [layoutG, layoutWater1],
+    buffers: radialBuffers, targets: [colorTarget(canvasFormat, 'alpha')], depthStencil: depthNormal,
+    primitive: { topology: 'line-list' } });
+  /* предпроход сетки: пишет только глубину (маска цвета 0), цвет линий даёт линиям waterFS */
+  progWaterDepth = await makePipeline('water-depth', mWater, { vs: 'waterVS', fs: 'waterFS', layout: [layoutG, layoutWater1],
+    buffers: radialBuffers, targets: [{ format: canvasFormat, writeMask: 0 }], depthStencil: depthWire });
+
+  progFloor = await makePipeline('floor', mFloor, { vs: 'floorVS', fs: 'floorFS', layout: [layoutG, layoutFloor1],
+    buffers: radialBuffers, targets: [{ format: canvasFormat }], depthStencil: depthNormal });
+  progFloorWire = await makePipeline('floor-wire', mFloor, { vs: 'floorVS', fs: 'floorFS', layout: [layoutG, layoutFloor1],
+    buffers: radialBuffers, targets: [{ format: canvasFormat }], depthStencil: depthNormal,
+    primitive: { topology: 'line-list' } });
+  progFloorDepth = await makePipeline('floor-depth', mFloor, { vs: 'floorVS', fs: 'floorFS', layout: [layoutG, layoutFloor1],
+    buffers: radialBuffers, targets: [{ format: canvasFormat, writeMask: 0 }], depthStencil: depthWire });
+
+  progSky = await makePipeline('sky', mSky, { vs: 'vsFar', fs: 'fs', layout: [layoutG, layoutSky1],
+    primitive: strip, targets: [{ format: canvasFormat }],
+    depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' } });
+  progFog = await makePipeline('sprayfog', mFog, { vs: 'vsFar', fs: 'fs', layout: [layoutG, layoutFog1],
+    primitive: strip, targets: [{ format: 'rgba8unorm' }] });
+  progFogComp = await makePipeline('fogcomp', mFogComp, { vs: 'vsFar', fs: 'fs', layout: [layoutFogComp],
+    primitive: strip, targets: [colorTarget(canvasFormat, 'premult')] });
+}
+
+/* ===== js/ocean/targets.js ===== */
+/* Цели рендера: текстуры двух каскадов FFT, накопленная пена и поле брызг. */
+let dispFormat = 'rgba16float';
+const cascades = [
+  { L: L1, kmin: 0,    kmax: KCUT,  seed: 11, wLow: 0 },
+  { L: L2, kmin: KCUT, kmax: KMAX2, seed: 22, wLow: L2 / N * Math.pow(2, FOAM_LOD) },   /* ширина сглаживания в метрах */
+];
+const FOAM_N = 1024, PLUME_N = 512;
+let simH0, simA, simB, jacTex, foamTex, sprayTex, plumeTex;
+let foamCur = 0, plumeCur = 0, plumeLive = false;
+
+function mipCount(n){ let c = 1; while (n > 1){ n >>= 1; c++; } return c; }
+
+function initTargets(){
+  /* смещение — в 32 битах, если их можно фильтровать: у 16 бит шаг 1–4 мм при смещении 1–8 м, а с 1 м
+     над водой 1 мм — уже доля пикселя; без float32-filterable — как прежде, 16 бит */
+  dispFormat = floatLinear ? 'rgba32float' : 'rgba16float';
+  for (const c of cascades){
+    c.disp = makeTex(dispFormat, N, { mips: mipCount(N) });
+    c.nrm = makeTex('rgba16float', N, { mips: mipCount(N) });
+    c.k2sum = 0; c.k2low = 0; c.var = 0; c.sigma = 0;
+  }
+  /* Атлас симуляции 2N x N: оба каскада рядом (крупный — x < N, мелкий — x >= N), чтобы каждый проход FFT
+     считал оба сразу. Начальный спектр h0 и два буфера пинг-понга (по две текстуры: 8 полей в 4 комплексных). */
+  simH0 = makeTex('rgba32float', [2 * N, N]);
+  simA = [makeTex('rgba32float', [2 * N, N]), makeTex('rgba32float', [2 * N, N])];
+  simB = [makeTex('rgba32float', [2 * N, N]), makeTex('rgba32float', [2 * N, N])];
+  /* Составляющие сглаженного якобиана (A, B, C, 0) на плитке крупного каскада, N x N, с mip-уровнями:
+     их читают пена (foam.wgsl), обрушение (water.wgsl) и козырёк (water.wgsl) — одна выборка вместо четырёх. */
+  jacTex = makeTex('rgba16float', N, { mips: mipCount(N) });
+  /* Накопленная пена (R16F) и поле брызг (R8): по две текстуры 1024x1024 по очереди (читаем прошлую, пишем новую).
+     Один канал: видеокарта встроенная, каждая текстура лежит в общей памяти. Обе пары меняет один индекс foamCur.
+     У пены есть mip-уровни (дальняя вода читает сглаженный уровень), у поля брызг их нет: оно читается только
+     с уровня 0 (foam.wgsl, plume.wgsl), поэтому mip-уровни были бы лишними памятью и проходом. */
+  foamTex = [makeTex('r16float', FOAM_N, { mips: mipCount(FOAM_N) }),
+             makeTex('r16float', FOAM_N, { mips: mipCount(FOAM_N) })];
+  sprayTex = [makeTex('r8unorm', FOAM_N), makeTex('r8unorm', FOAM_N)];
+  /* Шлейфы водяной пыли: две текстуры RG16F 512x512 по очереди (R — плотность, G — возраст, с) на плитке
+     крупного каскада, линейная фильтрация, повтор, без mip-уровней: 2 x 1 МиБ. */
+  plumeTex = [makeTex('rg16float', PLUME_N), makeTex('rg16float', PLUME_N)];
+  foamCur = 0; plumeCur = 0; plumeLive = false;
+}
+
+/* Равномерные буферы и группы привязок всех проходов (после initPrograms и initTargets). */
+let initBuf, initBG, fftFirstBuf, fftFirstBG, fftPasses, fftLastBuf, fftLastBG;
+let jacBuf, jacBG, foamBuf, foamBG, plumeBuf, plumeBG;
+let waterBuf, waterData, waterG0, waterG1, floorBuf, floorData, floorG0, floorG1;
+let skyBuf, skyData, skyG0, skyG1, fogBuf, fogData, fogG0, fogG1;
+let probeBuf, probeData, probeG0, probeG1;
+let cascMipBG, miscMipBG;
+
+function initBindings(){
+  initBuf = cascades.map(() => uniformBuffer(48));
+  initBG = initBuf.map(b => makeBG(layoutInit, [[0, resBuf(b)]]));
+
+  fftFirstBuf = uniformBuffer(16);
+  fftFirstBG = makeBG(layoutFftFirst, [[0, resBuf(fftFirstBuf)], [1, resTex(simH0.full)]]);
+  /* средние проходы: X ступени 16, 64, 256; Z ступени 4, 16, 64 */
+  const seq = [
+    { horiz: 1, s: 16,  src: 0, dst: 1 },
+    { horiz: 1, s: 64,  src: 1, dst: 0 },
+    { horiz: 1, s: 256, src: 0, dst: 1 },
+    { horiz: 0, s: 4,   src: 1, dst: 0 },
+    { horiz: 0, s: 16,  src: 0, dst: 1 },
+    { horiz: 0, s: 64,  src: 1, dst: 0 }
+  ];
+  fftPasses = seq.map(p => {
+    const buf = uniformBuffer(16);
+    device.queue.writeBuffer(buf, 0, new Float32Array([p.horiz, p.s, 0, 0]));
+    const bg = makeBG(layoutFft, [[0, resBuf(buf)],
+      [1, resTex(simA[p.src].full)], [2, resTex(simB[p.src].full)]]);
+    return { ...p, buf, bg };
+  });
+  fftLastBuf = uniformBuffer(16);
+  fftLastBG = makeBG(layoutFftLast, [[0, resBuf(fftLastBuf)],
+    [1, resTex(simA[0].full)], [2, resTex(simB[0].full)]]);
+
+  jacBuf = uniformBuffer(16);
+  jacBG = makeBG(layoutJac, [[0, resBuf(jacBuf)], [1, resSamp(samplerRepeat)],
+    [2, resTex(cascades[0].disp.full)], [3, resTex(cascades[0].nrm.full)],
+    [4, resTex(cascades[1].disp.full)], [5, resTex(cascades[1].nrm.full)]]);
+
+  foamBuf = uniformBuffer(64);
+  foamBG = [0, 1].map(cur => makeBG(layoutFoam, [[0, resBuf(foamBuf)], [1, resSamp(samplerRepeat)],
+    [2, resTex(jacTex.full)], [3, resTex(foamTex[cur].full)], [4, resTex(sprayTex[cur].full)]]));
+
+  plumeBuf = uniformBuffer(32);
+  plumeBG = [0, 1].map(pcur => [0, 1].map(scur => makeBG(layoutPlume, [[0, resBuf(plumeBuf)],
+    [1, resSamp(samplerRepeat)], [2, resTex(plumeTex[pcur].full)], [3, resTex(sprayTex[scur].full)]])));
+
+  waterBuf = uniformBuffer(304); waterData = new Float32Array(76);
+  waterG0 = makeBG(layoutG, [[0, resBuf(waterBuf)]]);
+  waterG1 = [0, 1].map(cur => makeBG(layoutWater1, [[0, resSamp(samplerRepeat)],
+    [1, resTex(cascades[0].disp.full)], [2, resTex(cascades[0].nrm.full)],
+    [3, resTex(foamTex[cur].full)], [4, resTex(cascades[1].disp.full)],
+    [5, resTex(cascades[1].nrm.full)], [6, resTex(jacTex.full)]]));
+
+  floorBuf = uniformBuffer(304); floorData = new Float32Array(76);
+  floorG0 = makeBG(layoutG, [[0, resBuf(floorBuf)]]);
+  floorG1 = makeBG(layoutFloor1, [[0, resSamp(samplerRepeat)],
+    [1, resTex(cascades[0].nrm.full)], [2, resTex(cascades[1].nrm.full)]]);
+
+  skyBuf = uniformBuffer(304); skyData = new Float32Array(76);
+  skyG0 = makeBG(layoutG, [[0, resBuf(skyBuf)]]);
+  skyG1 = makeBG(layoutSky1, [[0, resSamp(samplerRepeat)],
+    [1, resTex(cascades[0].nrm.full)], [2, resTex(cascades[1].nrm.full)]]);
+
+  fogBuf = uniformBuffer(304); fogData = new Float32Array(76);
+  fogG0 = makeBG(layoutG, [[0, resBuf(fogBuf)]]);
+  fogG1 = [0, 1].map(pcur => makeBG(layoutFog1, [[0, resSamp(samplerRepeat)],
+    [1, resTex(cascades[0].disp.full)], [2, resTex(cascades[1].disp.full)],
+    [3, resTex(plumeTex[pcur].full)], [4, resTex(cascades[0].nrm.full)],
+    [5, resTex(cascades[1].nrm.full)]]));
+
+  probeBuf = uniformBuffer(304); probeData = new Float32Array(76);
+  probeG0 = makeBG(layoutG, [[0, resBuf(probeBuf)]]);
+  probeG1 = makeBG(layoutProbe1, [[0, resSamp(samplerRepeat)],
+    [1, resTex(cascades[0].disp.full)], [2, resTex(cascades[0].nrm.full)],
+    [3, resTex(cascades[1].disp.full)], [4, resTex(cascades[1].nrm.full)]]);
+
+  /* Понижение mip-уровней: каскады четырьмя целями за проход, якобиан и пена двумя.
+     У пены 11 уровней (1024..1), у якобиана и каскадов 9 (256..1); уровни одного размера идут вместе. */
+  const mipN = mipCount(N);
+  cascMipBG = [];
+  for (let k = 1; k < mipN; k++){
+    cascMipBG.push({
+      bg: makeBG(layoutDownCasc, [[0, resTex(cascades[0].disp.level[k - 1])],
+        [1, resTex(cascades[0].nrm.level[k - 1])], [2, resTex(cascades[1].disp.level[k - 1])],
+        [3, resTex(cascades[1].nrm.level[k - 1])]]),
+      targets: [cascades[0].disp.level[k], cascades[0].nrm.level[k],
+                cascades[1].disp.level[k], cascades[1].nrm.level[k]]
+    });
+  }
+  miscMipBG = [0, 1].map(cur => {
+    const arr = [];
+    for (let k = 1; k < mipN; k++)
+      arr.push(makeBG(layoutDownMisc, [[0, resTex(jacTex.level[k - 1])],
+        [1, resTex(foamTex[cur].level[k + 1])]]));
+    return arr;
+  });
+}
+
+/* ===== js/ocean/radial.js ===== */
+/* Сетка воды и дна: радиальная, в координатах камеры.
+   Вершина задана двумя углами от камеры: азимутом относительно горизонтального направления взгляда
+   и углом под горизонтом. Луч с этими углами встречает средний уровень воды (y = 0), там и стоит вершина:
+   кольца вокруг точки под камерой и лучи из неё. Диапазоны углов каждый кадр подгоняются под пирамиду
+   видимости с запасом (radFootprint), поэтому сетка покрывает видимое и ничего больше. */
+
+let radBuf = null, radTriBuf = null, radWireBuf = null, radTriCount = 0, radWireCount = 0;
+
+function initRadial(){
+  /* Вершины: (u, v) = (i / RAD_COLS, j / RAD_ROWS) — доли диапазонов азимута и угла под горизонтом. */
+  const v = new Float32Array((RAD_COLS + 1) * (RAD_ROWS + 1) * 2);
+  for (let j = 0, k = 0; j <= RAD_ROWS; j++)
+    for (let i = 0; i <= RAD_COLS; i++){ v[k++] = i / RAD_COLS; v[k++] = j / RAD_ROWS; }
+  radBuf = device.createBuffer({ size: v.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(radBuf, 0, v);
+
+  /* Треугольники ячейки: (a, c, b) и (b, c, d). Линии для режима сетки: у каждой ячейки рёбра a–b, a–c, b–c,
+     плюс замыкающие рёбра последнего столбца (b–d) и последней строки (c–d). */
+  radTriCount = RAD_COLS * RAD_ROWS * 6;
+  radWireCount = (RAD_COLS * RAD_ROWS * 3 + RAD_COLS + RAD_ROWS) * 2;
+  const row = RAD_COLS + 1;
+  const tri = new Uint32Array(radTriCount), line = new Uint32Array(radWireCount);
+  let t = 0, l = 0;
+  for (let j = 0; j < RAD_ROWS; j++)
+    for (let i = 0; i < RAD_COLS; i++){
+      const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+      tri[t++] = a; tri[t++] = c; tri[t++] = b; tri[t++] = b; tri[t++] = c; tri[t++] = d;
+      line[l++] = a; line[l++] = b;
+      line[l++] = a; line[l++] = c;
+      line[l++] = b; line[l++] = c;
+      if (i === RAD_COLS - 1){ line[l++] = b; line[l++] = d; }
+      if (j === RAD_ROWS - 1){ line[l++] = c; line[l++] = d; }
+    }
+  radTriBuf = device.createBuffer({ size: tri.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+  radWireBuf = device.createBuffer({ size: line.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(radTriBuf, 0, tri);
+  device.queue.writeBuffer(radWireBuf, 0, line);
+}
+
+/* Подгонка диапазонов углов под пирамиду видимости, раз в кадр.
+   Fw, Rt, Ut — единичные векторы камеры вперёд, вправо, вверх; amp — наибольшее ожидаемое смещение
+   поверхности от y = 0. Итог: yaw0 — азимут оси сектора, phi — полуширина по азимуту, psiLo и psiHi —
+   углы под горизонтом дальнего и ближнего края, hm — высота, по которой ставятся кольца. */
+function radFootprint(eye, Fw, Rt, Ut, fov, asp, amp){
+  const th = Math.tan(fov / 2), m = 1.15;   /* запас 15 % */
+  const PI = Math.PI;
+  const wrap = x => { while (x > PI) x -= 2 * PI; while (x <= -PI) x += 2 * PI; return x; };
+
+  /* азимут горизонтальной части взгляда; при взгляде прямо вверх или вниз — горизонтальной части «верха» */
+  const yaw0 = Math.hypot(Fw[0], Fw[2]) >= 1e-3 ? Math.atan2(Fw[2], Fw[0]) : Math.atan2(Ut[2], Ut[0]);
+
+  /* высота для колец: камера может быть низко или под средним уровнем во впадине */
+  const hm = Math.max(eye[1], 0.6 * amp);
+
+  /* восемь направлений пирамиды: четыре угла и четыре середины сторон */
+  let psiMax = -PI, psiMin = PI, azMax = 0;
+  for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]){
+    const kx = sx * th * asp * m, ky = sy * th * m;
+    const d = norm([Fw[0] + Rt[0] * kx + Ut[0] * ky, Fw[1] + Rt[1] * kx + Ut[1] * ky, Fw[2] + Rt[2] * kx + Ut[2] * ky]);
+    const psi = Math.asin(Math.max(-1, Math.min(1, -d[1])));   /* угол под горизонтом */
+    const az = wrap(Math.atan2(d[2], d[0]) - yaw0);
+    psiMax = Math.max(psiMax, psi); psiMin = Math.min(psiMin, psi);
+    azMax = Math.max(azMax, Math.abs(az));
+  }
+
+  /* точка прямо под камерой внутри расширенной пирамиды? (вектор вниз в осях камеры) */
+  const kz = -Fw[1], kx = -Rt[1], ky = -Ut[1];
+  const nadirIn = kz > 0 && Math.abs(kx / kz) <= th * asp * m && Math.abs(ky / kz) <= th * m;
+
+  /* ближний край */
+  let psiHi, phi;
+  if (nadirIn){ psiHi = PI / 2; phi = PI; }   /* полный круг */
+  else { psiHi = psiMax; phi = Math.max(0.2, Math.min(PI, azMax + 0.08)); }
+
+  /* Волны у ближнего края: гребень высотой amp луч встречает ближе к камере, чем плоскость.
+     Если гребень сравним с высотой камеры, луч может встретить его прямо у её ног: ближний край
+     доводится до точки под камерой. Диапазон азимута при этом не расширяется: гребень укорачивает
+     луч, но не меняет его азимута, и сетка позади камеры не нужна. */
+  if (amp >= 0.8 * hm) psiHi = PI / 2;
+  else if (psiHi < PI / 2 - 1e-3) psiHi = Math.atan(Math.tan(psiHi) * hm / (hm - amp));
+
+  /* Запас по азимуту на горизонтальный сдвиг вершин волнами. Диапазон азимута взят по лучам к плоскости
+     y = 0, а волны сдвигают вершины и вбок, на метр-два. Вдали такой сдвиг — ничтожный угол, но в нижних
+     углах кадра вода в нескольких метрах от камеры, и тот же сдвиг втягивает край сетки в кадр.
+     Поэтому запас — угол, под которым сдвиг dispH виден с расстояния rNear до ближней видимой воды:
+     чем ближе ближний край, тем запас больше. rNear учитывает, что гребень укорачивает луч. */
+  if (!nadirIn){
+    const psiRaw = psiMax;                    /* наибольший угол под горизонтом до поправки на волны */
+    const dispH = 0.2 * amp + 0.2;            /* горизонтальный сдвиг вершины волнами, м */
+    let margin = 0;
+    if (psiRaw > 0.05){
+      const rNear = psiRaw >= PI / 2 - 1e-3 ? 0 : (hm - Math.min(amp, 0.5 * hm)) / Math.tan(psiRaw);
+      margin = Math.min(0.5, Math.atan(dispH / Math.max(rNear, 0.3)));
+    }
+    phi = Math.min(PI, phi + margin);
+  }
+
+  /* дальний край: не дальше RAD_RMAX; если горизонт или небо в кадре — до RAD_RMAX */
+  const psiFloor = Math.atan(hm / RAD_RMAX);
+  const psiLo = psiMin <= psiFloor ? psiFloor
+              : Math.max(psiFloor, 0.95 * Math.atan(Math.tan(psiMin) * hm / (hm + amp)));
+
+  /* камера смотрит выше горизонта: остаётся тонкая дальняя полоса */
+  if (psiHi < psiLo + 0.02) psiHi = psiLo + 0.02;
+
+  /* Вершина веера — позади камеры на наибольший горизонтальный сдвиг вершин волнами: волны сдвигают
+     все ближние вершины в одну сторону, и веер с вершиной прямо под камерой отъехал бы от неё, оставив
+     перед камерой непокрытую воду. Диапазоны углов считаются от камеры: для сдвинутой вершины они
+     чуть шире нужного, так и задумано. */
+  const back = 0.35 * amp + 0.5;   /* м */
+  return { yaw0, phi, psiLo, psiHi, hm, back,
+           ax: eye[0] - Math.cos(yaw0) * back, az: eye[2] - Math.sin(yaw0) * back };
+}
+
+/* ===== js/ocean/spectrum.js ===== */
+/* Спектр на процессоре: высота волн, разброс якобиана, обратная функция нормального распределения. */
+function omegaJS(k, h){ return Math.sqrt(G * k * Math.tanh(Math.min(k * h, 20))); }
+function dwdkJS(k, h){
+  const kh = k * h, t = Math.tanh(Math.min(kh, 20));
+  return G * (t + Math.min(kh, 1e4) * (1 - t * t)) / (2 * Math.max(omegaJS(k, h), 1e-6));
+}
+function peakOmega(U, F){ return Math.max(22 * Math.cbrt(G * G / (U * F)), 0.877 * G / U); }
+function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
+  const k = Math.hypot(kx, kz);
+  if (k < Math.max(kmin, 1e-6) || k >= kmax) return 0;
+  const w = omegaJS(k, h), wp = peakOmega(U, F);
+  const alpha = 0.076 * Math.pow(U * U / (F * G), 0.22);
+  let S = alpha * G * G / Math.pow(w, 5) * Math.exp(-1.25 * Math.pow(wp / w, 4));
+  const sg = w <= wp ? 0.07 : 0.09;
+  S *= Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
+  const c = Math.cos(Math.atan2(kz, kx) - wang);
+  const D = 0.1 / (2 * Math.PI) + 0.9 * (c > 0 ? (2 / Math.PI) * c * c : 0);
+  return S * D * dwdkJS(k, h) / k;
+}
+/* Дисперсия высоты и Σk²S для каждого каскада (зависит только от спектра) */
+function spectrumStats(U, F, wang, depth){
+  for (const c of cascades){
+    const dk = 2 * Math.PI / c.L;
+    let s0 = 0, s2 = 0, s2l = 0;
+    for (let j = 0; j < N; j++){
+      if (j === N / 2) continue;
+      const kz = (j < N / 2 ? j : j - N) * dk;
+      for (let i = 0; i < N; i++){
+        if (i === N / 2) continue;
+        const kx = (i < N / 2 ? i : i - N) * dk;
+        const S = spectrumJS(kx, kz, U, F, wang, c.kmin, c.kmax, depth);
+        if (S > 0){
+          s0 += S; s2 += (kx * kx + kz * kz) * S;
+          /* то же для сглаженного поля: прямоугольный фильтр шириной wLow по обеим осям */
+          const ax = 0.5 * kx * c.wLow, az = 0.5 * kz * c.wLow;
+          const fx = ax === 0 ? 1 : Math.sin(ax) / ax, fz = az === 0 ? 1 : Math.sin(az) / az;
+          s2l += (kx * kx + kz * kz) * S * fx * fx * fz * fz;
+        }
+      }
+    }
+    c.var = s0 * dk * dk;
+    c.k2sum = Math.sqrt(s2) * dk;
+    c.k2low = Math.sqrt(s2l) * dk;
+  }
+}
+/* Обратная функция нормального распределения (Acklam) */
+function invNorm(p){
+  const a = [-39.6968302866538, 220.946098424521, -275.928510446969, 138.357751867269, -30.6647980661472, 2.50662827745924];
+  const b = [-54.4760987982241, 161.585836858041, -155.698979859887, 66.8013118877197, -13.2806815528857];
+  const c = [-0.00778489400243029, -0.322396458041136, -2.40075827716184, -2.54973253934373, 4.37466414146497, 2.93816398269878];
+  const d = [0.00778469570904146, 0.32246712907004, 2.445134137143, 3.75440866190742];
+  const pl = 0.02425;
+  if (p < pl){ const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if (p > 1 - pl){ const q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  const q = p - 0.5, r = q * q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+
+/* ===== js/ocean/simulate.js ===== */
+/* Проходы симуляции за кадр: спектр, FFT, сборка, пороги пены и обрушения, накопление пены. */
+let hs = 0, sigma = 0, jFoam = -10, jSpray = -10, cover = 0, jBreak = -10, foamVis = 0;
+const FOAM_DECAY = 0.45;   /* таяние пены, 1/с */
+const SPRAY_FADE = 2.5;   /* таяние поля брызг, 1/с */
+
+/* FFT идёт проходами радикса 4: N должно быть степенью четвёрки (и совпадать с const N в spectrum.wgsl,
+   откуда его берут fft_first.wgsl, fft.wgsl и fft_last.wgsl) */
+{
+  let n = N;
+  while (n > 1 && n % 4 === 0) n /= 4;
+  if (n !== 1) fail('Размер сетки FFT N = ' + N + ' не степень четвёрки: обратное FFT с радиксом 4 работать не будет.');
+}
+
+function simulate(enc, time, dt, P){
+  if (specDirty){
+    /* начальный спектр: каждый каскад в свою половину атласа (окно сдвинуто на N) */
+    for (let k = 0; k < cascades.length; k++){
+      const c = cascades[k];
+      const ab = new ArrayBuffer(48);
+      const f = new Float32Array(ab), u = new Uint32Array(ab);
+      f[0] = c.L; f[1] = P.depth; f[2] = P.U; f[3] = P.F;
+      f[4] = P.wind; f[5] = c.kmin; f[6] = c.kmax; f[7] = 0;
+      u[8] = c.seed;
+      device.queue.writeBuffer(initBuf[k], 0, new Uint8Array(ab));
+    }
+    spectrumStats(P.U, P.F, P.wind, P.depth);
+    specDirty = false;
+    const pass = beginPass(enc, [simH0.level[0]]);
+    pass.setPipeline(progInit);
+    for (let k = 0; k < cascades.length; k++){
+      pass.setBindGroup(0, initBG[k]);
+      pass.setViewport(k * N, 0, N, N, 0, 1);
+      pass.setScissorRect(k * N, 0, N, N);
+      pass.draw(4);
+    }
+    pass.end();
+  }
+
+  /* пороги: доля пены по Монахану, порог якобиана по гауссовой σ */
+  for (const c of cascades) c.sigma = P.chop * c.k2sum;
+  /* разброс сглаженного якобиана: по нему считаются пороги пены, обрушения и брызг */
+  sigma = P.chop * Math.hypot(cascades[0].k2low, cascades[1].k2low);
+  hs = 4 * Math.sqrt(cascades[0].var + cascades[1].var);
+  /* Ползунок -> доля видимой пены, линейно: от 0 до максимума для этого ветра.
+     Максимум = удвоенная норма Монахана W = 3,84e-6 * U^3,41 (середина ползунка = норма), не больше 45 %.
+     Видимая пена V и доля площади c, где якобиан ниже порога, связаны измеренной на кадрах
+     зависимостью V = 1,35 * c^1,36 (замеры при ветре 12-60 м/с); здесь она обращена. */
+  const WM = 3.84e-6 * Math.pow(P.U, 3.41);
+  const coverOf = v => Math.min(0.5, Math.pow(Math.min(v, 0.45) / 1.35, 0.735));
+  foamVis = Math.min(2 * WM, 0.45) * P.foam / 0.1;
+  cover = P.foam > 0 ? coverOf(foamVis) : 0;
+  /* порог обрушения не зависит от ползунка пены: обрушается половина нормы */
+  const coverW = coverOf(Math.min(WM, 0.45));
+  jBreak = 1 - invNorm(1 - 0.5 * coverW) * sigma;
+  /* порог брызг тоже от нормы пены для этого ветра, а не от ползунка пены: брызги есть и без пены;
+     их количество задаёт свой ползунок «Брызги» (впрыск в шлейфы, plume.wgsl) */
+  jSpray = coverW > 1e-4 ? 1 - invNorm(1 - coverW * 0.25) * sigma : -10;
+  jFoam = cover > 1e-4 ? 1 - invNorm(1 - cover) * sigma : -10;
+
+  /* Обратное FFT обоих каскадов сразу, по атласу 2N x N, радикс 4: 4 прохода по X и 4 по Z
+     (ступени 4, 16, 64, 256) — 8 проходов на кадр вместо 20. Сдвиг по времени влит в первый проход по X,
+     сборка смещения, наклонов и якобиана — в последний по Z. */
+  device.queue.writeBuffer(fftFirstBuf, 0, new Float32Array([cascades[0].L, cascades[1].L, P.depth, time]));
+  {
+    const pass = beginPass(enc, [simA[0].level[0], simB[0].level[0]]);
+    pass.setPipeline(progFFTFirst);
+    pass.setBindGroup(0, fftFirstBG);
+    pass.draw(4);
+    pass.end();
+  }
+  for (const p of fftPasses){
+    const pass = beginPass(enc, [simA[p.dst].level[0], simB[p.dst].level[0]]);
+    pass.setPipeline(progFFT);
+    pass.setBindGroup(0, p.bg);
+    pass.draw(4);
+    pass.end();
+  }
+  /* Z, ступень N, и сборка: окно N x N, читает обе половины атласа, пишет disp и nrm обоих каскадов */
+  device.queue.writeBuffer(fftLastBuf, 0, new Float32Array([P.chop, 0, 0, 0]));
+  {
+    const pass = beginPass(enc, [cascades[0].disp.level[0], cascades[0].nrm.level[0],
+                                  cascades[1].disp.level[0], cascades[1].nrm.level[0]]);
+    pass.setPipeline(progFFTLast);
+    pass.setBindGroup(0, fftLastBG);
+    pass.draw(4);
+    pass.end();
+  }
+  genCascadeMips(enc);
+
+  /* составляющие сглаженного якобиана на плитке крупного каскада (после mip: мелкий каскад — с LODJ) */
+  device.queue.writeBuffer(jacBuf, 0, new Float32Array([L1, L2, 0, 0]));
+  {
+    const pass = beginPass(enc, [jacTex.level[0]]);
+    pass.setPipeline(progJac);
+    pass.setBindGroup(0, jacBG);
+    pass.draw(4);
+    pass.end();
+  }
+
+  /* пена и поле брызг: рождаются на гребнях, тают позади них (якобиан — из jacTex) */
+  const wdX = Math.cos(P.wind), wdY = Math.sin(P.wind);
+  const uJB = cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10;
+  const foamP = new Float32Array([
+    L1, dt, jFoam, Math.max(0.8 * sigma, 1e-3),
+    FOAM_DECAY, uJB, P.brk, jSpray,
+    SPRAY_FADE, wdX, wdY, 0.8 * G / peakOmega(P.U, P.F),
+    FOAM_N, 0, 0, 0
+  ]);
+  device.queue.writeBuffer(foamBuf, 0, foamP);
+  const fcur = foamCur, fdst = 1 - fcur;
+  {
+    const pass = beginPass(enc, [foamTex[fdst].level[0], sprayTex[fdst].level[0]]);
+    pass.setPipeline(progFoam);
+    pass.setBindGroup(0, foamBG[fcur]);
+    pass.draw(4);
+    pass.end();
+  }
+  foamCur = fdst;
+  /* у поля брызг mip-уровней нет; у пены они идут вместе с якобианом */
+  genMiscMips(enc, foamCur);
+
+  /* шлейфы водяной пыли: только при включённых брызгах и ненулевом количестве; иначе поле очищается один раз */
+  if (P.sprayOn && P.sprayAmt > 0){
+    /* 0,6 — прежнее значение по умолчанию ползунка «Капли ↔ туман» (его больше нет): туман той же густоты */
+    const vd = 0.6 * P.U / L1;                                     /* снос ~0,6 скорости ветра */
+    device.queue.writeBuffer(plumeBuf, 0, new Float32Array([
+      dt, P.sprayAmt * 0.6, L1 / PLUME_N, wdX * vd,
+      wdY * vd, 0, 0, 0
+    ]));
+    const pcur = plumeCur, pdst = 1 - pcur;
+    const pass = beginPass(enc, [plumeTex[pdst].level[0]]);
+    pass.setPipeline(progPlume);
+    pass.setBindGroup(0, plumeBG[pcur][foamCur]);
+    pass.draw(4);
+    pass.end();
+    plumeCur = pdst;
+    plumeLive = true;
+  } else if (plumeLive){
+    for (const t of plumeTex){
+      const pass = beginPass(enc, [t.level[0]], { loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 } });
+      pass.end();
+    }
+    plumeLive = false;
+  }
+}
+
+/* ===== js/ocean/boat.js ===== */
+/* Лодка: зонд поверхности воды (чтение через буфер копирования) и поворот взгляда по крену. */
+/* Зонд: 3×1 RGBA32F, чтение через буфер копирования и mapAsync, без остановки GPU.
+   Пиксель 0 — смещение под лодкой, 1 — наклоны под лодкой, 2 — высота поверхности над камерой. */
+let probeTex = null, probeReadBuf = null;
+const probeOut = new Float32Array(12);
+let probePending = false, probeFresh = false, probeIssued = false;
+let camSurfY = 0;   /* высота поверхности воды над камерой, последний прочитанный замер */
+/* Время кадра, в который запрос зонда отправлен (probeReqTime), и то же время для последнего
+   прочитанного замера (probeTime): замер описывает воду в момент запроса, а читается на 1–3 кадра позже. */
+let probeReqTime = 0, probeTime = 0;
+const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
+               vx: 0, vy: 0, vz: 0, vsx: 0, vsz: 0,   /* скорости целей по последним двум замерам, 1/с */
+               ux: 0, uy: 0, uz: 0, usx: 0, usz: 0,   /* скорости пружин сглаживания, 1/с */
+               tRead: 0 };                            /* время запроса последнего свежего замера, с */
+
+function initBoat(){
+  probeTex = makeTex('rgba32float', [3, 1], { usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+  probeReadBuf = device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  probePending = false; probeFresh = false; probeIssued = false;
+  probeOut.fill(0); camSurfY = 0; probeReqTime = 0; probeTime = 0;
+  boat.ready = false;
+}
+
+/* Зонд поверхности под лодкой (точка покоя 0,0) и над камерой cam (массив x, y, z).
+   Новый запрос — только когда прочитан прошлый. time — время кадра, запоминается как время запроса. */
+function probeSurface(enc, cam, time){
+  if (probePending) return;
+  probeData.fill(0);
+  probeData[48] = L1; probeData[49] = L2; probeData[50] = N; probeData[51] = FOAM_N;
+  probeData[72] = 0; probeData[73] = 0; probeData[74] = cam[0]; probeData[75] = cam[2];
+  device.queue.writeBuffer(probeBuf, 0, probeData);
+  const pass = beginPass(enc, [probeTex.level[0]]);
+  pass.setPipeline(progProbe);
+  pass.setBindGroup(0, probeG0);
+  pass.setBindGroup(1, probeG1);
+  pass.draw(4);
+  pass.end();
+  enc.copyTextureToBuffer(
+    { texture: probeTex.tex, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
+    { buffer: probeReadBuf, offset: 0, bytesPerRow: 256, rowsPerImage: 1 },
+    { width: 3, height: 1, depthOrArrayLayers: 1 }
+  );
+  probeReqTime = time;
+  probeIssued = true;
+  probePending = true;
+}
+
+/* Завершение чтения зонда после submit кадра. */
+function finishProbeReadback(){
+  probeIssued = false;
+  probeReadBuf.mapAsync(GPUMapMode.READ).then(() => {
+    const a = new Float32Array(probeReadBuf.getMappedRange(0, 48));
+    probeOut.set(a);
+    probeReadBuf.unmap();
+    probeFresh = true;
+    probeTime = probeReqTime;
+    camSurfY = probeOut[8];
+    probePending = false;
+  }).catch(e => { console.error('Зонд: mapAsync:', e); probePending = false; });
+}
+
+/* Поворот вектора v так, как (0,1,0) поворачивается в нормаль n (формула Родрига) */
+function tiltToNormal(v, n){
+  const s = Math.hypot(n[2], n[0]);                     /* |(0,1,0) × n| = sin угла */
+  if (s < 1e-6) return v;
+  const k = [n[2] / s, 0, -n[0] / s], c = n[1];
+  const kv = cross(k, v), kd = dot(k, v);
+  return [v[0]*c + kv[0]*s + k[0]*kd*(1-c), v[1]*c + kv[1]*s + k[1]*kd*(1-c), v[2]*c + kv[2]*s + k[2]*kd*(1-c)];
+}
+
+/* ===== js/app/controls.js ===== */
+/* Камера, мышь, ползунки и подписи. */
+const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45 };
+let dragging = false, lx = 0, ly = 0;
+canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerup',   () => { dragging = false; });
+const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* на лодке: смотрим по ветру (+x) */
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lx, dy = e.clientY - ly;
+  if (ui.boat.checked){
+    boatCam.yaw  -= dx * 0.005;
+    boatCam.pitch = Math.min(1.2, Math.max(-1.2, boatCam.pitch - dy * 0.005));
+  } else {
+    cam.yaw   -= dx * 0.005;
+    cam.pitch += dy * 0.005;
+  }
+  lx = e.clientX; ly = e.clientY;
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH * Math.exp(e.deltaY * 0.001)));
+  else cam.dist = Math.min(300, Math.max(1.5, cam.dist * Math.exp(e.deltaY * 0.001)));
+}, { passive: false });
+
+const ui = {};
+['amp','fetch','chop','wind','foam','spray','sprayAmt','ftex','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+function refreshLabels(){
+  for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
+}
+let specDirty = true;
+['amp','fetch','wind','bottom'].forEach(id => ui[id].addEventListener('input', () => { specDirty = true; }));
+Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
+refreshLabels();
+const infoEl = document.getElementById('info');
+
+/* ===== js/app/main.js ===== */
+/* Цикл кадра: симуляция, камера, небо, дно, вода, брызги. */
+let last = performance.now(), t0 = last, frames = 0, fpsT = last;
+const fpsEl = document.getElementById('fps');
+
+let frameNo = 0;
+let probeEye = [0, 100, 0];   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
+let radPhi = Math.PI;
+
+/* Цель тумана брызг: половина размера холста, RGBA8 с предумноженной альфой; пересоздаётся при смене размера.
+   Память: (W/2)*(H/2)*4 байта. */
+let fogTex = null, fogW = 0, fogH = 0, fogCompBG = null;
+function fogTarget(W, H){
+  const w = Math.max(1, W >> 1), h = Math.max(1, H >> 1);
+  if (fogTex && w === fogW && h === fogH) return;
+  if (fogTex) fogTex.tex.destroy();
+  fogTex = makeTex('rgba8unorm', [w, h]);
+  /* края кадра не заворачиваются */
+  fogCompBG = makeBG(layoutFogComp, [[0, resSamp(samplerClamp)], [1, resTex(fogTex.full)]]);
+  fogW = w; fogH = h;
+}
+
+/* Буфер глубины под размер холста. */
+let depthTex = null, depthView = null, depthW = 0, depthH = 0;
+function depthTarget(W, H){
+  if (depthTex && W === depthW && H === depthH) return;
+  if (depthTex) depthTex.destroy();
+  depthTex = device.createTexture({ size: [W, H], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+  depthView = depthTex.createView();
+  depthW = W; depthH = H;
+}
+
+/* Общие поля Globals (см. globals.wgsl) для всех проходов сцены. */
+function fillCommon(d, o){
+  d.fill(0);
+  d[0] = o.time; d[1] = o.P.wind; d[2] = o.storm; d[3] = o.bottom ? 1 : 0;
+  d[4] = o.fog; d[5] = o.mistAmt; d[6] = o.floorDrop; d[7] = o.under ? 1 : 0;
+  d[8] = o.camDepth; d[9] = o.hs; d[10] = o.jBreak; d[11] = o.P.brk;
+  d[12] = o.sun[0]; d[13] = o.sun[1]; d[14] = o.sun[2]; d[15] = 0;
+  d[16] = o.eye[0]; d[17] = o.eye[1]; d[18] = o.eye[2]; d[19] = 0;
+  d.set(o.VP, 20);
+  d[48] = L1; d[49] = L2; d[50] = N; d[51] = FOAM_N;
+  d[68] = RAD_COLS; d[69] = RAD_ROWS;
+}
+function fillRad(d, fp){
+  d[60] = fp.yaw0; d[61] = fp.phi; d[62] = fp.psiLo; d[63] = fp.psiHi;
+  d[64] = fp.hm; d[65] = fp.ax; d[66] = fp.az; d[67] = 0;
+}
+function fillView(d, F, Rt, Ut, th, asp){
+  d[36] = F[0]; d[37] = F[1]; d[38] = F[2]; d[39] = 0;
+  d[40] = Rt[0] * th * asp; d[41] = Rt[1] * th * asp; d[42] = Rt[2] * th * asp; d[43] = 0;
+  d[44] = Ut[0] * th; d[45] = Ut[1] * th; d[46] = Ut[2] * th; d[47] = 0;
+}
+
+/* Радиальная сетка: обычный треугольный проход или в режиме сетки — сначала глубина
+   (маска цвета 0, смещение глубины), затем цветные линии (дальние линии не просвечивают сквозь ближние гребни). */
+function drawMesh(pass, wire, pNorm, pWire, pDepth, g0, g1){
+  if (!wire){
+    pass.setPipeline(pNorm);
+    setGroups(pass, [g0, g1]);
+    pass.setVertexBuffer(0, radBuf);
+    pass.setIndexBuffer(radTriBuf, 'uint32');
+    pass.drawIndexed(radTriCount);
+    return;
+  }
+  pass.setPipeline(pDepth);
+  setGroups(pass, [g0, g1]);
+  pass.setVertexBuffer(0, radBuf);
+  pass.setIndexBuffer(radTriBuf, 'uint32');
+  pass.drawIndexed(radTriCount);
+  pass.setPipeline(pWire);
+  setGroups(pass, [g0, g1]);
+  pass.setIndexBuffer(radWireBuf, 'uint32');
+  pass.drawIndexed(radWireCount);
+}
+
+function frame(now){
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const W = Math.max(1, Math.floor(canvas.clientWidth * dpr)), H = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+  if (canvas.width !== W || canvas.height !== H){ canvas.width = W; canvas.height = H; }
+
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  if (ui.auto.checked){
+    let a = parseFloat(ui.az.value) + dt * 6;
+    if (a > 180) a -= 360;
+    ui.az.value = a; refreshLabels();
+  }
+  const time = (now - t0) / 1000;
+  frameNo++;   /* номер кадра: дрожание шага в тумане брызг */
+
+  const bottom = ui.bottom.checked ? 1 : 0;
+  const wire = ui.wire.checked;   /* режим сетки */
+  const P = {
+    U: parseFloat(ui.amp.value),
+    F: parseFloat(ui.fetch.value) * 1000,
+    chop: parseFloat(ui.chop.value),
+    wind: ui.wind.value * Math.PI / 180,
+    foam: parseFloat(ui.foam.value),
+    sprayOn: ui.spray.checked,                    /* выключатель брызг: ни шлейфов, ни тумана */
+    sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — брызг нет */
+    brk: parseFloat(ui.brk.value),
+    depth: bottom ? 35 : 2000,
+  };
+  const storm = parseFloat(ui.cloud.value);   /* облачность — отдельно от ветра */
+  /* дно на -35 м; при волнах выше ~20 м опускается, чтобы впадины не доставали до песка (hs — с прошлого кадра) */
+  const floorDrop = Math.max(0, 1.3 * hs - 26);
+  const fog = parseFloat(ui.fog.value);
+  const mistAmt = parseFloat(ui.mist.value) * smooth(12, 30, P.U);   /* водяная пыль — только при сильном ветре */
+
+  const enc = device.createCommandEncoder();
+  simulate(enc, time, dt, P);
+  probeSurface(enc, probeEye, time);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
+
+  /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
+  /* Замер приходит не каждый кадр: между замерами цель продолжает движение с последней скоростью,
+     не дальше чем на 0,15 с вперёд, — без ступенек на кадрах со свежим замером. Время замера — время
+     его запроса (probeTime), а не кадра, в котором он прочитан: задержка чтения 1–3 кадра и плавает. */
+  if (probeFresh){
+    probeFresh = false;
+    const nx = probeOut[0], ny = probeOut[1], nz = probeOut[2], nsx = probeOut[4], nsz = probeOut[5];
+    const gap = probeTime - boat.tRead;
+    if (boat.ready && gap > 0 && gap <= 0.5){
+      boat.vx = (nx - boat.tx) / gap; boat.vy = (ny - boat.ty) / gap; boat.vz = (nz - boat.tz) / gap;
+      boat.vsx = (nsx - boat.tsx) / gap; boat.vsz = (nsz - boat.tsz) / gap;
+    } else {
+      boat.vx = boat.vy = boat.vz = boat.vsx = boat.vsz = 0;
+    }
+    boat.tRead = probeTime;
+    boat.tx = nx; boat.ty = ny; boat.tz = nz;
+    boat.tsx = nsx; boat.tsz = nsz;
+    if (!boat.ready){
+      boat.x = boat.tx; boat.y = boat.ty; boat.z = boat.tz; boat.sx = boat.tsx; boat.sz = boat.tsz;
+      boat.ux = boat.uy = boat.uz = boat.usx = boat.usz = 0;
+      boat.ready = true;
+    }
+  }
+  const ahead = Math.min(time - boat.tRead, 0.15);   /* насколько продолжить цель после замера, с */
+  /* Пружина с критическим затуханием на каждый канал: скачок цели превращается в плавное ускорение,
+     как у инерции корпуса; сглаживание первого порядка пропускало изломы. w — собственная частота, 1/с. */
+  const spring = (k, u, c, w) => {
+    const a = w * w * (c - boat[k]) - 2 * w * boat[u];
+    boat[u] += a * dt;
+    boat[k] += boat[u] * dt;
+  };
+  spring('x',  'ux',  boat.tx  + boat.vx  * ahead, 2.5);
+  spring('y',  'uy',  boat.ty  + boat.vy  * ahead, 4.0);   /* вертикальная качка */
+  spring('z',  'uz',  boat.tz  + boat.vz  * ahead, 2.5);
+  spring('sx', 'usx', boat.tsx + boat.vsx * ahead, 2.5);
+  spring('sz', 'usz', boat.tsz + boat.vsz * ahead, 2.5);
+
+  const fov = 60 * Math.PI / 180, asp = W / H;
+  let eye, Fw, Up;
+  if (ui.boat.checked){
+    /* глаза на высоте eyeH над водой по нормали; горизонт заваливается вместе с креном */
+    const n = norm([-boat.sx, 1, -boat.sz]);
+    eye = [boat.x + n[0] * boatCam.eyeH, boat.y + n[1] * boatCam.eyeH, boat.z + n[2] * boatCam.eyeH];
+    const look = [Math.cos(boatCam.pitch) * Math.sin(boatCam.yaw),
+                  Math.sin(boatCam.pitch),
+                  Math.cos(boatCam.pitch) * Math.cos(boatCam.yaw)];
+    Fw = norm(tiltToNormal(look, n));
+    Up = n;
+  } else {
+    /* орбита вокруг начала координат, не ниже 0,5 м над средним уровнем */
+    const hMin = 0.5;
+    cam.pitch = Math.min(1.5, Math.max(Math.asin(Math.min(0.95, hMin / cam.dist)), cam.pitch));
+    eye = [cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),
+           cam.dist * Math.sin(cam.pitch),
+           cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
+    Fw = norm(sub([0, 0, 0], eye));
+    Up = [0, 1, 0];
+  }
+  const VP = mul(perspective(fov, asp, 0.1, 4000),
+                 lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
+  probeEye = eye;
+
+  /* камера под водой: волна накрыла её или она ниже поверхности (высота поверхности — из зонда) */
+  const under = eye[1] < camSurfY;
+  const camDepth = Math.max(0, camSurfY - eye[1]);
+
+  const el = ui.el.value * Math.PI / 180, az = ui.az.value * Math.PI / 180;
+  const sun = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
+
+  const F = Fw;
+  const Rt = norm(cross(F, Up));
+  const Ut = cross(Rt, F);
+  const th = Math.tan(fov / 2);
+
+  /* радиальная сетка воды и дна: диапазоны углов под пирамиду видимости; amp — запас на смещение волнами.
+     Под водой — для камеры, отражённой в плоскости y = 0: камера под плоскостью, глядящая вверх,
+     покрывает ту же площадь плоскости, что и её отражение, глядящее вниз. */
+  const amp = 1.2 * hs + 1.5;
+  const mir = v => [v[0], -v[1], v[2]];
+  const radFp = under ? radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), fov, asp, amp)
+                      : radFootprint(eye, Fw, Rt, Ut, fov, asp, amp);
+  radPhi = radFp.phi;
+
+  /* Общие параметры сцены для заполнения буферов Globals. */
+  const so = { time, P, storm, fog, mistAmt, bottom, floorDrop, under, camDepth,
+               hs, jBreak, sun, eye, VP };
+
+  depthTarget(W, H);
+  const view = gpuCtx.getCurrentTexture().createView();
+  const clearCol = wire ? { r: 0.02, g: 0.03, b: 0.05, a: 1 } : { r: 0, g: 0, b: 0, a: 1 };
+  const pass = beginPass(enc, [view], { loadOp: 'clear', clearValue: clearCol,
+                                        depthView, depthClear: 1.0 });
+
+  /* 1. дно: над водой — сетка только в режиме сетки (в обычном режиме цвет дна считает шейдер воды);
+     под водой дно видно прямо, рисуется и в обычном режиме, со своей подгонкой сетки: камера на высоте
+     над плоскостью дна (-35 - floorDrop, гряды до 5 м), не отражённая */
+  if (bottom && (wire || under)){
+    fillCommon(floorData, so);
+    floorData[55] = wire ? 1 : 0;
+    const floorFp = under ? radFootprint([eye[0], eye[1] + 35 + floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
+    fillRad(floorData, floorFp);
+    device.queue.writeBuffer(floorBuf, 0, floorData);
+    drawMesh(pass, wire, progFloor, progFloorWire, progFloorDepth, floorG0, floorG1);
+  }
+
+  /* 2. вода */
+  fillCommon(waterData, so);
+  waterData[52] = P.foam > 0 ? 1 : 0;   /* площадь задаёт порог, яркость не режем */
+  waterData[53] = parseFloat(ui.ftex.value);
+  waterData[54] = parseFloat(ui.rip.value) * smooth(1, 10, P.U);   /* в штиль ряби нет, с 10 м/с — в полную силу */
+  waterData[55] = wire ? 1 : 0;
+  fillRad(waterData, radFp);
+  device.queue.writeBuffer(waterBuf, 0, waterData);
+  drawMesh(pass, wire, progWater, progWaterWire, progWaterDepth, waterG0, waterG1[foamCur]);
+
+  /* 3. небо — после воды и дна: рисуется только там, где ничего не нарисовано (глубина после очистки 1).
+     vsFar ставит каждый фрагмент неба на дальнюю плоскость (z = w), LEQUAL пропускает его только
+     поверх очищенной глубины; запись глубины выключена. Небо больше не закрашивается водой зря. */
+  if (!wire){
+    fillCommon(skyData, so);
+    fillView(skyData, F, Rt, Ut, th, asp);
+    device.queue.writeBuffer(skyBuf, 0, skyData);
+    fullscreen(pass, progSky, [skyG0, skyG1]);
+  }
+  pass.end();
+
+  /* 4. туман брызг: объёмные шлейфы, луч в половинном разрешении, затем наложение на кадр.
+     По выключателю и ползунку «Брызги»; под водой не рисуется. */
+  if (P.sprayOn && P.sprayAmt > 0 && !under){
+    fogTarget(W, H);
+    fillCommon(fogData, so);
+    fillView(fogData, F, Rt, Ut, th, asp);
+    fogData[56] = frameNo % 4096;   /* дрожание шага по кадру */
+    fogData[57] = P.U;              /* скорость ветра: снос прядей шума */
+    device.queue.writeBuffer(fogBuf, 0, fogData);
+    const fpass = beginPass(enc, [fogTex.level[0]], { loadOp: 'load' });
+    fullscreen(fpass, progFog, [fogG0, fogG1[plumeCur]]);
+    fpass.end();
+    const cpass = beginPass(enc, [view], { loadOp: 'load' });   /* предумноженная альфа */
+    fullscreen(cpass, progFogComp, [fogCompBG]);
+    cpass.end();
+  }
+
+  device.queue.submit([enc.finish()]);
+  if (probeIssued) finishProbeReadback();
+
+  frames++;
+  if (now - fpsT > 500){
+    fpsEl.textContent = Math.round(frames * 1000 / (now - fpsT)) + ' FPS';
+    frames = 0; fpsT = now;
+    const wp = peakOmega(P.U, P.F);
+    infoEl.textContent = 'Hs ≈ ' + hs.toFixed(1) + ' м · длина пика ≈ ' + Math.round(2 * Math.PI * G / (wp * wp)) +
+                         ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади' +
+                         ' · сетка: ' + Math.round(RAD_COLS * RAD_ROWS * 2 / 1000) + ' тыс. треугольников, сектор ±' +
+                         Math.round(radPhi * 180 / Math.PI) + '°';
+  }
+  requestAnimationFrame(frame);
+}
+
+async function start(){
+  await initGPU();
+  initTargets();
+  initRadial();
+  initBoat();
+  await initPrograms();
+  initBindings();
+  last = performance.now(); t0 = last; fpsT = last;
+  requestAnimationFrame(frame);
+}
+start().catch(e => { if (!errBox.textContent) showError(String(e && e.stack || e)); });
+</script>
+</body>
+</html>

@@ -3,37 +3,37 @@ let hs = 0, sigma = 0, jFoam = -10, jSpray = -10, cover = 0, jBreak = -10, foamV
 const FOAM_DECAY = 0.45;   /* таяние пены, 1/с */
 const SPRAY_FADE = 2.5;   /* таяние поля брызг, 1/с */
 
-/* FFT идёт проходами радикса 4: N должно быть степенью четвёрки (и совпадать с const int N в fft.frag,
-   fft_last.frag и spectrum.glsl) */
+/* FFT идёт проходами радикса 4: N должно быть степенью четвёрки (и совпадать с const N в spectrum.wgsl,
+   откуда его берут fft_first.wgsl, fft.wgsl и fft_last.wgsl) */
 {
   let n = N;
   while (n > 1 && n % 4 === 0) n /= 4;
   if (n !== 1) fail('Размер сетки FFT N = ' + N + ' не степень четвёрки: обратное FFT с радиксом 4 работать не будет.');
 }
 
-function simulate(time, dt, P){
-  gl.disable(gl.BLEND);
-  gl.disable(gl.DEPTH_TEST);
-
+function simulate(enc, time, dt, P){
   if (specDirty){
     /* начальный спектр: каждый каскад в свою половину атласа (окно сдвинуто на N) */
-    gl.bindFramebuffer(gl.FRAMEBUFFER, simFBH0);
-    gl.useProgram(progInit);
     for (let k = 0; k < cascades.length; k++){
       const c = cascades[k];
-      gl.viewport(k * N, 0, N, N);
-      gl.uniform1f(progInit.u('uL'), c.L);
-      gl.uniform1f(progInit.u('uDepth'), P.depth);
-      gl.uniform1f(progInit.u('uU'), P.U);
-      gl.uniform1f(progInit.u('uFetch'), P.F);
-      gl.uniform1f(progInit.u('uWindAng'), P.wind);
-      gl.uniform1f(progInit.u('uKmin'), c.kmin);
-      gl.uniform1f(progInit.u('uKmax'), c.kmax);
-      gl.uniform1ui(progInit.u('uSeed'), c.seed);
-      fullscreen();
+      const ab = new ArrayBuffer(48);
+      const f = new Float32Array(ab), u = new Uint32Array(ab);
+      f[0] = c.L; f[1] = P.depth; f[2] = P.U; f[3] = P.F;
+      f[4] = P.wind; f[5] = c.kmin; f[6] = c.kmax; f[7] = 0;
+      u[8] = c.seed;
+      device.queue.writeBuffer(initBuf[k], 0, new Uint8Array(ab));
     }
     spectrumStats(P.U, P.F, P.wind, P.depth);
     specDirty = false;
+    const pass = beginPass(enc, [simH0.level[0]]);
+    pass.setPipeline(progInit);
+    for (let k = 0; k < cascades.length; k++){
+      pass.setBindGroup(0, initBG[k]);
+      pass.setViewport(k * N, 0, N, N, 0, 1);
+      pass.setScissorRect(k * N, 0, N, N);
+      pass.draw(4);
+    }
+    pass.end();
   }
 
   /* пороги: доля пены по Монахану, порог якобиана по гауссовой σ */
@@ -53,114 +53,93 @@ function simulate(time, dt, P){
   const coverW = coverOf(Math.min(WM, 0.45));
   jBreak = 1 - invNorm(1 - 0.5 * coverW) * sigma;
   /* порог брызг тоже от нормы пены для этого ветра, а не от ползунка пены: брызги есть и без пены;
-     их количество задаёт свой ползунок «Брызги» (впрыск в шлейфы, plume.frag) */
+     их количество задаёт свой ползунок «Брызги» (впрыск в шлейфы, plume.wgsl) */
   jSpray = coverW > 1e-4 ? 1 - invNorm(1 - coverW * 0.25) * sigma : -10;
   jFoam = cover > 1e-4 ? 1 - invNorm(1 - cover) * sigma : -10;
 
   /* Обратное FFT обоих каскадов сразу, по атласу 2N x N, радикс 4: 4 прохода по X и 4 по Z
      (ступени 4, 16, 64, 256) — 8 проходов на кадр вместо 20. Сдвиг по времени влит в первый проход по X,
      сборка смещения, наклонов и якобиана — в последний по Z. */
-  gl.viewport(0, 0, 2 * N, N);
-  /* 1. X, ступень 4, со сдвигом спектра по времени: h0 -> simA[0], simB[0] */
-  gl.bindFramebuffer(gl.FRAMEBUFFER, simFBAB[0]);
-  gl.useProgram(progFFTFirst);
-  gl.uniform2f(progFFTFirst.u('uLs'), cascades[0].L, cascades[1].L);
-  gl.uniform1f(progFFTFirst.u('uDepth'), P.depth);
-  gl.uniform1f(progFFTFirst.u('uTime'), time);
-  bindTex(progFFTFirst, 'uH0', simH0, 0);
-  fullscreen();
-  /* 2. средние проходы: X ступени 16, 64, 256; Z ступени 4, 16, 64 */
-  let src = 0;
-  gl.useProgram(progFFT);
-  const fftPass = (horiz, s) => {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, simFBAB[1 - src]);
-    gl.uniform1i(progFFT.u('uHoriz'), horiz);
-    gl.uniform1i(progFFT.u('uSub'), s);
-    bindTex(progFFT, 'uIn0', simA[src], 0);
-    bindTex(progFFT, 'uIn1', simB[src], 1);
-    fullscreen();
-    src = 1 - src;
-  };
-  for (let s = 16; s <= N; s *= 4) fftPass(1, s);
-  for (let s = 4; s < N; s *= 4) fftPass(0, s);
-  /* 3. Z, ступень N, и сборка: окно N x N, читает обе половины атласа, пишет disp и nrm обоих каскадов */
-  gl.viewport(0, 0, N, N);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, simFBOut);
-  gl.useProgram(progFFTLast);
-  bindTex(progFFTLast, 'uIn0', simA[src], 0);
-  bindTex(progFFTLast, 'uIn1', simB[src], 1);
-  gl.uniform1f(progFFTLast.u('uChop'), P.chop);
-  fullscreen();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  for (const c of cascades){
-    for (const t of [c.disp, c.nrm]){
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.generateMipmap(gl.TEXTURE_2D);
-    }
+  device.queue.writeBuffer(fftFirstBuf, 0, new Float32Array([cascades[0].L, cascades[1].L, P.depth, time]));
+  {
+    const pass = beginPass(enc, [simA[0].level[0], simB[0].level[0]]);
+    pass.setPipeline(progFFTFirst);
+    pass.setBindGroup(0, fftFirstBG);
+    pass.draw(4);
+    pass.end();
+  }
+  for (const p of fftPasses){
+    const pass = beginPass(enc, [simA[p.dst].level[0], simB[p.dst].level[0]]);
+    pass.setPipeline(progFFT);
+    pass.setBindGroup(0, p.bg);
+    pass.draw(4);
+    pass.end();
+  }
+  /* Z, ступень N, и сборка: окно N x N, читает обе половины атласа, пишет disp и nrm обоих каскадов */
+  device.queue.writeBuffer(fftLastBuf, 0, new Float32Array([P.chop, 0, 0, 0]));
+  {
+    const pass = beginPass(enc, [cascades[0].disp.level[0], cascades[0].nrm.level[0],
+                                  cascades[1].disp.level[0], cascades[1].nrm.level[0]]);
+    pass.setPipeline(progFFTLast);
+    pass.setBindGroup(0, fftLastBG);
+    pass.draw(4);
+    pass.end();
+  }
+  genCascadeMips(enc);
+
+  /* составляющие сглаженного якобиана на плитке крупного каскада (после mip: мелкий каскад — с LODJ) */
+  device.queue.writeBuffer(jacBuf, 0, new Float32Array([L1, L2, 0, 0]));
+  {
+    const pass = beginPass(enc, [jacTex.level[0]]);
+    pass.setPipeline(progJac);
+    pass.setBindGroup(0, jacBG);
+    pass.draw(4);
+    pass.end();
   }
 
-  /* 4. составляющие сглаженного якобиана на плитке крупного каскада (после mip: мелкий каскад — с LODJ) */
-  gl.viewport(0, 0, N, N);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, jacFB);
-  gl.useProgram(progJac);
-  bindTex(progJac, 'uDisp1', cascades[0].disp, 0);
-  bindTex(progJac, 'uNrm1',  cascades[0].nrm,  1);
-  bindTex(progJac, 'uDisp2', cascades[1].disp, 2);
-  bindTex(progJac, 'uNrm2',  cascades[1].nrm,  3);
-  gl.uniform1f(progJac.u('uL1'), L1);
-  gl.uniform1f(progJac.u('uL2'), L2);
-  fullscreen();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.bindTexture(gl.TEXTURE_2D, jacTex);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  /* пена и поле брызг: рождаются на гребнях, тают позади них (якобиан — из jacTex) */
+  const wdX = Math.cos(P.wind), wdY = Math.sin(P.wind);
+  const uJB = cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10;
+  const foamP = new Float32Array([
+    L1, dt, jFoam, Math.max(0.8 * sigma, 1e-3),
+    FOAM_DECAY, uJB, P.brk, jSpray,
+    SPRAY_FADE, wdX, wdY, 0.8 * G / peakOmega(P.U, P.F),
+    FOAM_N, 0, 0, 0
+  ]);
+  device.queue.writeBuffer(foamBuf, 0, foamP);
+  const fcur = foamCur, fdst = 1 - fcur;
+  {
+    const pass = beginPass(enc, [foamTex[fdst].level[0], sprayTex[fdst].level[0]]);
+    pass.setPipeline(progFoam);
+    pass.setBindGroup(0, foamBG[fcur]);
+    pass.draw(4);
+    pass.end();
+  }
+  foamCur = fdst;
+  /* у поля брызг mip-уровней нет; у пены они идут вместе с якобианом */
+  genMiscMips(enc, foamCur);
 
-  /* 5. пена и поле брызг: рождаются на гребнях, тают позади них (якобиан — из jacTex) */
-  gl.viewport(0, 0, FOAM_N, FOAM_N);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, foamFB[1 - foamCur]);
-  gl.useProgram(progFoam);
-  bindTex(progFoam, 'uJac',   jacTex, 0);
-  bindTex(progFoam, 'uPrev',  foamTex[foamCur], 4);
-  bindTex(progFoam, 'uPrevS', sprayTex[foamCur], 5);
-  gl.uniform1f(progFoam.u('uL1'), L1);
-  gl.uniform1f(progFoam.u('uDt'), dt);
-  gl.uniform1f(progFoam.u('uJT'), jFoam);
-  gl.uniform1f(progFoam.u('uJW'), Math.max(0.8 * sigma, 1e-3));
-  gl.uniform1f(progFoam.u('uDecay'), FOAM_DECAY);
-  /* усиленная пена обрушения — самая острая треть пенной площади: её доля следует за ползунком пены */
-  gl.uniform1f(progFoam.u('uJB'), cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10);
-  gl.uniform1f(progFoam.u('uBreak'), P.brk);
-  gl.uniform2f(progFoam.u('uWd'), Math.cos(P.wind), Math.sin(P.wind));
-  gl.uniform1f(progFoam.u('uJS'), jSpray);
-  gl.uniform1f(progFoam.u('uSRate'), SPRAY_FADE);
-  gl.uniform1f(progFoam.u('uCrest'), 0.8 * G / peakOmega(P.U, P.F));   /* скорость обрушающегося гребня, м/с */
-  gl.uniform1f(progFoam.u('uFoamN'), FOAM_N);
-  fullscreen();
-  foamCur = 1 - foamCur;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.bindTexture(gl.TEXTURE_2D, foamTex[foamCur]);   /* у поля брызг mip-уровней нет */
-  gl.generateMipmap(gl.TEXTURE_2D);
-
-  /* 6. шлейфы водяной пыли: только при включённых брызгах и ненулевом количестве; иначе поле очищается один раз */
+  /* шлейфы водяной пыли: только при включённых брызгах и ненулевом количестве; иначе поле очищается один раз */
   if (P.sprayOn && P.sprayAmt > 0){
-    gl.viewport(0, 0, PLUME_N, PLUME_N);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, plumeFB[1 - plumeCur]);
-    gl.useProgram(progPlume);
-    bindTex(progPlume, 'uPrev', plumeTex[plumeCur], 0);
-    bindTex(progPlume, 'uSprayTex', sprayTex[foamCur], 1);
-    gl.uniform1f(progPlume.u('uDt'), dt);
     /* 0,6 — прежнее значение по умолчанию ползунка «Капли ↔ туман» (его больше нет): туман той же густоты */
-    gl.uniform1f(progPlume.u('uInj'), P.sprayAmt * 0.6);
-    gl.uniform1f(progPlume.u('uTexel'), L1 / PLUME_N);
     const vd = 0.6 * P.U / L1;                                     /* снос ~0,6 скорости ветра */
-    gl.uniform2f(progPlume.u('uDrift'), Math.cos(P.wind) * vd, Math.sin(P.wind) * vd);
-    fullscreen();
-    plumeCur = 1 - plumeCur;
+    device.queue.writeBuffer(plumeBuf, 0, new Float32Array([
+      dt, P.sprayAmt * 0.6, L1 / PLUME_N, wdX * vd,
+      wdY * vd, 0, 0, 0
+    ]));
+    const pcur = plumeCur, pdst = 1 - pcur;
+    const pass = beginPass(enc, [plumeTex[pdst].level[0]]);
+    pass.setPipeline(progPlume);
+    pass.setBindGroup(0, plumeBG[pcur][foamCur]);
+    pass.draw(4);
+    pass.end();
+    plumeCur = pdst;
     plumeLive = true;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   } else if (plumeLive){
-    gl.clearColor(0, 0, 0, 0);
-    for (const fb of plumeFB){ gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.clear(gl.COLOR_BUFFER_BIT); }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    for (const t of plumeTex){
+      const pass = beginPass(enc, [t.level[0]], { loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 } });
+      pass.end();
+    }
     plumeLive = false;
   }
 }
