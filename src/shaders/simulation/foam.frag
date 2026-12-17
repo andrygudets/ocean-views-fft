@@ -1,36 +1,19 @@
-uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2, uPrev;
+uniform sampler2D uJac, uPrev;             /* uJac — составляющие сглаженного якобиана (A, B, C) на плитке крупного каскада */
 uniform sampler2D uPrevS;                 /* прошлое поле брызг */
-uniform float uL1, uL2, uDt, uJT, uJW, uDecay, uJB, uBreak;
+uniform float uL1, uDt, uJT, uJW, uDecay, uJB, uBreak;
 uniform float uJS, uSRate;                /* порог брызг по якобиану; таяние поля брызг, 1/с */
 uniform vec2 uWd;
 uniform float uCrest;                     /* скорость обрушающегося гребня, м/с (~0,8 фазовой скорости пика) */
+uniform float uFoamN;                     /* сторона текстуры пены (FOAM_N) */
 layout(location = 0) out vec4 oFoam;
 layout(location = 1) out vec4 oSpray;
 
-/* Гладкий градиентный шум с целочисленным хэшем (без синуса), сглаживание пятой степени.
-   Решётка повторяется через period клеток, чтобы шум совпадал на краях плитки пены. Диапазон примерно -0,7..0,7. */
-vec2 ghashP(vec2 p, float period){
-  uvec2 q = uvec2(ivec2(mod(p, period))) * uvec2(1597334673u, 3812015801u);
-  uint n = (q.x ^ q.y) * 1597334673u;
-  return vec2(uvec2(n, n * 48271u) >> 8u) / 8388608.0 - 1.0;
-}
-float gnoiseP(vec2 p, float period){
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  float a = dot(ghashP(i, period), f);
-  float b = dot(ghashP(i + vec2(1.0, 0.0), period), f - vec2(1.0, 0.0));
-  float c = dot(ghashP(i + vec2(0.0, 1.0), period), f - vec2(0.0, 1.0));
-  float d = dot(ghashP(i + vec2(1.0, 1.0), period), f - vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
 float jac(vec2 uv){
-  vec2 u2 = uv * (uL1 / uL2);
-  vec4 n1 = textureLod(uNrm1, uv, 0.0), n2 = textureLod(uNrm2, u2, LODJ);
-  float c = textureLod(uDisp1, uv, 0.0).w + textureLod(uDisp2, u2, LODJ).w;
-  return (1.0 - (n1.z + n2.z)) * (1.0 - (n1.w + n2.w)) - c * c;
+  vec3 j = textureLod(uJac, uv, 0.0).xyz;
+  return (1.0 - j.x) * (1.0 - j.y) - j.z * j.z;
 }
 void main(){
-  vec2 px = 1.0 / vec2(textureSize(uPrev, 0));
+  vec2 px = vec2(1.0 / uFoamN);
   vec2 uv = gl_FragCoord.xy * px;
   float J = jac(uv);
   /* Пена рождается только на вершине гребня, а не на всём склоне перед ним: активная зона обрушения —

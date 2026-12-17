@@ -23,8 +23,8 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','chop','wind','foam','ftex','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', ftex:'vFtex', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+['amp','fetch','chop','wind','foam','spray','sprayAmt','ftex','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
 }

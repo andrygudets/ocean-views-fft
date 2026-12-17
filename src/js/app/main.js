@@ -2,8 +2,23 @@
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
 
+let frameNo = 0;
 let probeEye = [0, 100, 0];   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
-let radPhi = Math.PI;   /* полуширина сетки по азимуту в последнем кадре, рад: для строки состояния */
+let radPhi = Math.PI;
+
+/* Цель тумана брызг: половина размера холста, RGBA8 с предумноженной альфой; пересоздаётся при смене размера.
+   Память: (W/2)*(H/2)*4 байта. */
+let fogTex = null, fogFB = null, fogW = 0, fogH = 0;
+function fogTarget(W, H){
+  const w = Math.max(1, W >> 1), h = Math.max(1, H >> 1);
+  if (fogTex && w === fogW && h === fogH) return;
+  if (fogTex){ gl.deleteFramebuffer(fogFB); gl.deleteTexture(fogTex); }
+  fogTex = makeTex(gl.RGBA8, gl.UNSIGNED_BYTE, gl.LINEAR, false, [w, h]);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);   /* края кадра не заворачиваются */
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  fogFB = makeFB([fogTex]);
+  fogW = w; fogH = h;
+}   /* полуширина сетки по азимуту в последнем кадре, рад: для строки состояния */
 
 /* uniform'ы радиальной сетки для программы p: диапазоны углов из radFootprint (fp), вершина веера, размер сетки */
 function radUniforms(p, fp){
@@ -43,7 +58,7 @@ function frame(now){
     ui.az.value = a; refreshLabels();
   }
   const time = (now - t0) / 1000;
-  frameNo++;
+  frameNo++;   /* номер кадра: дрожание шага в тумане брызг */
 
   const bottom = ui.bottom.checked ? 1 : 0;
   const wire = ui.wire.checked;   /* режим сетки */
@@ -53,6 +68,8 @@ function frame(now){
     chop: parseFloat(ui.chop.value),
     wind: ui.wind.value * Math.PI / 180,
     foam: parseFloat(ui.foam.value),
+    sprayOn: ui.spray.checked,                    /* выключатель брызг: ни шлейфов, ни тумана */
+    sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — брызг нет */
     brk: parseFloat(ui.brk.value),
     depth: bottom ? 35 : 2000,
   };
@@ -131,41 +148,6 @@ function frame(now){
   const under = eye[1] < camSurfY;
   const camDepth = Math.max(0, camSurfY - eye[1]);
 
-  /* брызги: частицы рождаются в секторе воды, который видит камера */
-  {
-    let ux = Fw[0], uz = Fw[2];
-    if (Math.hypot(ux, uz) < 0.05){ ux = Up[0]; uz = Up[2]; }   /* взгляд прямо вниз: ось сектора — верх кадра */
-    const ul = Math.hypot(ux, uz) || 1;
-    ux /= ul; uz /= ul;
-    const h = Math.max(eye[1], 0), back = Math.min(h, 40);
-    /* dTop — расстояние по горизонтали от глаза до самой дальней видимой воды вдоль оси взгляда
-       (верхний край кадра под горизонтом; бесконечность, если горизонт в кадре). Радиус сектора
-       обрезается по нему, чтобы частицы не рождались за краем кадра: при взгляде круто вниз вода
-       кончается в нескольких десятках метров. Радиус считается от вершины, она на back позади глаза;
-       запас 15 % и 5 м. */
-    const down = Math.asin(Math.max(-1, Math.min(1, -Fw[1])));   /* насколько ось взгляда ниже горизонта, рад */
-    const a = down - fov / 2;                                    /* угол верхнего края кадра под горизонтом */
-    const dTop = a > 0.02 ? h / Math.tan(a) : Infinity;
-    const rH = Math.min(180, Math.max(80, 4 * h + 80));
-    /* видимый сектор */
-    const ox = eye[0] - ux * back, oz = eye[2] - uz * back;   /* вершина позади камеры: вода под ней тоже покрыта */
-    const dir = Math.atan2(uz, ux);
-    const span = Math.min(2 * Math.atan(Math.tan(fov / 2) * asp) + 0.35, 2.6);
-    const r = Math.min(rH, (dTop + back) * 1.15 + 5);
-    /* Сектор продлён против ветра: частицы сносит ветром за время жизни (0,8–2,4 с), и брызги,
-       которые должны влететь в кадр, рождаются на гребнях с наветренной стороны, вне видимого сектора.
-       drift — снос за жизнь частицы, м: вершина уходит против ветра на половину, радиус растёт на другую
-       половину; угол немного шире, чтобы сдвиг вершины вбок не срезал край видимого сектора у вершины. */
-    const drift = Math.min(1.2 * P.U, 40);
-    const wx = Math.cos(P.wind), wz = Math.sin(P.wind);
-    updateSpray(dt, P, {
-      ox: ox - wx * drift / 2, oz: oz - wz * drift / 2,
-      dir,
-      span: Math.min(span + 0.25, 3.0),
-      r: r + drift / 2,
-    });
-  }
-
   const el = ui.el.value * Math.PI / 180, az = ui.az.value * Math.PI / 180;
   const sun = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
 
@@ -202,23 +184,11 @@ function frame(now){
   if (wire) gl.clearColor(0.02, 0.03, 0.05, 1); else gl.clearColor(0, 0, 0, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-  /* 1. небо */
-  gl.disable(gl.DEPTH_TEST);
   gl.disable(gl.BLEND);
-  if (!wire){
-    gl.useProgram(progSky);
-    scene(progSky);
-    gl.uniform3fv(progSky.u('uF'), F);
-    gl.uniform3fv(progSky.u('uR'), Rt.map(v => v * th * asp));
-    gl.uniform3fv(progSky.u('uU'), Ut.map(v => v * th));
-    gl.uniform3fv(progSky.u('uCam'), eye);
-    fullscreen();
-  }
-
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
 
-  /* 2. дно: над водой — сетка только в режиме сетки (в обычном режиме цвет дна считает шейдер воды);
+  /* 1. дно: над водой — сетка только в режиме сетки (в обычном режиме цвет дна считает шейдер воды);
      под водой дно видно прямо, рисуется и в обычном режиме, со своей подгонкой сетки: камера на высоте
      над плоскостью дна (-35 - floorDrop, гряды до 5 м), не отражённая */
   if (bottom && (wire || under)){
@@ -236,7 +206,7 @@ function frame(now){
     drawRad(wire);
   }
 
-  /* 3. вода */
+  /* 2. вода */
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   gl.useProgram(progWater);
@@ -246,10 +216,12 @@ function frame(now){
   bindTex(progWater, 'uFoamTex', foamTex[foamCur], 2);
   bindTex(progWater, 'uDisp2', cascades[1].disp, 3);
   bindTex(progWater, 'uNrm2',  cascades[1].nrm,  4);
+  bindTex(progWater, 'uJac',   jacTex, 5);   /* сглаженный якобиан: обрушение (кадр) и козырёк (вершины) */
   gl.uniformMatrix4fv(progWater.u('uVP'), false, VP);
   gl.uniform1f(progWater.u('uL1'), L1);
   gl.uniform1f(progWater.u('uL2'), L2);
-  gl.uniform1f(progWater.u('uJFoam'), jFoam);
+  gl.uniform1f(progWater.u('uTexN'), N);
+  gl.uniform1f(progWater.u('uFoamN'), FOAM_N);
   gl.uniform1f(progWater.u('uFoamK'), P.foam > 0 ? 1 : 0);   /* площадь задаёт порог, яркость не режем */
   gl.uniform1f(progWater.u('uHs'), hs);
   gl.uniform1f(progWater.u('uJBreak'), jBreak);
@@ -261,33 +233,61 @@ function frame(now){
   radUniforms(progWater, radFp);
   drawRad(wire);
 
-  /* 4. брызги (под водой не рисуются; обновление идёт всегда) */
-  if (P.foam > 0.001 && !under){
-    gl.useProgram(progPart);
-    gl.uniformMatrix4fv(progPart.u('uVP'), false, VP);
-    gl.uniform3fv(progPart.u('uCam'), eye);
-    gl.uniform1f(progPart.u('uPx'), H / (2 * th));
-    gl.uniform1f(progPart.u('uBright'), (0.5 + 0.9 * Math.min(1, Math.max(0, sun[1] + 0.2))) * (1 - 0.55 * storm));
-    gl.uniform1f(progPart.u('uMaxPt'), POINT_MAX);
-    gl.uniform1f(progPart.u('uAspect'), asp);
-    gl.uniform1f(progPart.u('uVH'), H);
+  /* 3. небо — после воды и дна: рисуется только там, где ничего не нарисовано (глубина после очистки 1).
+     Окно глубины [1, 1] ставит каждый фрагмент неба на дальнюю плоскость, LEQUAL пропускает его только
+     поверх очищенной глубины; запись глубины выключена. Небо больше не закрашивается водой зря. */
+  if (!wire){
+    gl.disable(gl.BLEND);
     gl.depthMask(false);
-    gl.bindVertexArray(pvao[pcur]);
-    if (mistAmt > 0.001){
-      /* облака водяной пыли: те же частицы, в 7 раз крупнее, почти прозрачные, мягкий край */
-      gl.uniform1f(progPart.u('uSizeK'), 7.0);
-      gl.uniform1f(progPart.u('uAlphaK'), 0.10 * mistAmt);
-      gl.uniform1f(progPart.u('uSoft'), 2.0);
-      gl.uniform1f(progPart.u('uDetail'), 0.0);
-      gl.drawArrays(gl.POINTS, 0, NP);
-    }
-    gl.uniform1f(progPart.u('uSizeK'), 1.0);
-    gl.uniform1f(progPart.u('uAlphaK'), 1.0);
-    gl.uniform1f(progPart.u('uSoft'), 1.0);
-    gl.uniform1f(progPart.u('uDetail'), 1.0);   /* вблизи частица распадается на капли */
-    gl.drawArrays(gl.POINTS, 0, NP);
+    gl.depthRange(1, 1);
+    gl.useProgram(progSky);
+    scene(progSky);
+    gl.uniform3fv(progSky.u('uF'), F);
+    gl.uniform3fv(progSky.u('uR'), Rt.map(v => v * th * asp));
+    gl.uniform3fv(progSky.u('uU'), Ut.map(v => v * th));
+    gl.uniform3fv(progSky.u('uCam'), eye);
+    fullscreen();
+    gl.depthRange(0, 1);
+    gl.depthMask(true);
+    gl.enable(gl.BLEND);   /* брызги смешиваются, как и прежде после воды (blendFunc не менялся) */
+  }
+
+  /* 4. туман брызг: объёмные шлейфы, луч в половинном разрешении, затем наложение на кадр.
+     По выключателю и ползунку «Брызги»; под водой не рисуется. */
+  if (P.sprayOn && P.sprayAmt > 0 && !under){
+    fogTarget(W, H);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fogFB);
+    gl.viewport(0, 0, fogW, fogH);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.depthMask(false);
+    gl.useProgram(progFog);
+    scene(progFog);
+    gl.uniform3fv(progFog.u('uF'), F);
+    gl.uniform3fv(progFog.u('uR'), Rt.map(v => v * th * asp));
+    gl.uniform3fv(progFog.u('uU'), Ut.map(v => v * th));
+    gl.uniform3fv(progFog.u('uCam'), eye);
+    bindTex(progFog, 'uDisp1', cascades[0].disp, 0);
+    bindTex(progFog, 'uDisp2', cascades[1].disp, 1);
+    bindTex(progFog, 'uPlume', plumeTex[plumeCur], 2);
+    gl.uniform1f(progFog.u('uL1'), L1);
+    gl.uniform1f(progFog.u('uL2'), L2);
+    gl.uniform1f(progFog.u('uHs'), hs);
+    gl.uniform1f(progFog.u('uJit'), frameNo % 4096);
+    gl.uniform1f(progFog.u('uWindSpd'), P.U);
+    fullscreen();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);              /* предумноженная альфа */
+    gl.useProgram(progFogComp);
+    bindTex(progFogComp, 'uFog', fogTex, 0);
+    fullscreen();
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);        /* как прежде */
+    gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
   }
+
   gl.bindVertexArray(null);
 
   frames++;

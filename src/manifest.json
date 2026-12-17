@@ -17,7 +17,6 @@
     "js/ocean/radial.js",
     "js/ocean/spectrum.js",
     "js/ocean/simulate.js",
-    "js/ocean/spray.js",
     "js/ocean/boat.js",
     "js/app/controls.js",
     "js/app/main.js"
@@ -37,9 +36,39 @@
       "leadingNewline": false
     },
     {
+      "name": "NOISE",
+      "file": "shaders/common/noise.glsl",
+      "about": "Общий шум: целочисленные хэши, value-шум и fbm, градиентный шум и его периодический вариант для плитки пены.",
+      "trailingNewline": false
+    },
+    {
+      "name": "COMPLEX",
+      "file": "shaders/common/complex.glsl",
+      "about": "Комплексные числа как пары (Re, Im): общие для спектра и FFT.",
+      "trailingNewline": false
+    },
+    {
+      "name": "RANDOM",
+      "file": "shaders/common/random.glsl",
+      "about": "Генератор pcg2d для начального спектра.",
+      "trailingNewline": false
+    },
+    {
+      "name": "CUBIC",
+      "file": "shaders/common/cubic.glsl",
+      "about": "Веса кубического B-сплайна: общие для воды в кадре и в вершинах.",
+      "trailingNewline": false
+    },
+    {
+      "name": "FFT_COMMON",
+      "file": "shaders/common/fft.glsl",
+      "about": "Общее для проходов FFT (Стокхем, радикс 4): начало отрезка входов, поворотные множители, бабочка.",
+      "trailingNewline": false
+    },
+    {
       "name": "SPEC_COMMON",
       "file": "shaders/common/spectrum.glsl",
-      "about": "Общее для спектра: комплексные числа, волновой вектор клетки, дисперсия с учётом глубины."
+      "about": "Общее для спектра: волновой вектор клетки и дисперсия с учётом глубины."
     },
     {
       "name": "INIT_FS",
@@ -47,33 +76,58 @@
       "about": "Начальный спектр h0(K): JONSWAP с ограниченным разгоном и угловое распределение.",
       "prepend": [
         "HDR",
+        "RANDOM",
         "SPEC_COMMON"
       ],
       "trailingNewline": false
     },
     {
-      "name": "TIME_FS",
-      "file": "shaders/simulation/time.frag",
-      "about": "Сдвиг спектра по времени и упаковка 8 действительных полей в 4 комплексных.",
+      "name": "FFT_FIRST_FS",
+      "file": "shaders/simulation/fft_first.frag",
+      "about": "Первый проход FFT вдоль X по атласу обоих каскадов: сдвиг спектра по времени и упаковка 8 полей на каждом входе бабочки.",
       "prepend": [
         "HDR",
-        "SPEC_COMMON"
+        "COMPLEX",
+        "SPEC_COMMON",
+        "FFT_COMMON"
       ],
       "trailingNewline": false
     },
     {
       "name": "FFT_FS",
       "file": "shaders/simulation/fft.frag",
-      "about": "Один проход обратного FFT (Стокхем, радикс 2), сразу для двух текстур.",
+      "about": "Средний проход обратного FFT (Стокхем, радикс 4: две ступени радикса 2) по атласу обоих каскадов, сразу для двух текстур.",
+      "prepend": [
+        "HDR",
+        "COMPLEX",
+        "FFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FFT_LAST_FS",
+      "file": "shaders/simulation/fft_last.frag",
+      "about": "Последний проход FFT вдоль Z для обоих каскадов и сборка: смещение, наклоны, якобиан в 4 цели.",
+      "prepend": [
+        "HDR",
+        "COMPLEX",
+        "FFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "JAC_FS",
+      "file": "shaders/simulation/jac.frag",
+      "about": "Составляющие сглаженного якобиана (A, B, C) двух каскадов на плитке крупного каскада: один раз за кадр для пены, обрушения и козырька.",
       "prepend": [
         "HDR"
       ],
       "trailingNewline": false
     },
     {
-      "name": "COMB_FS",
-      "file": "shaders/simulation/combine.frag",
-      "about": "Сборка: смещение, наклоны, якобиан.",
+      "name": "PLUME_FS",
+      "file": "shaders/simulation/plume.frag",
+      "about": "Шлейфы водяной пыли на плитке крупного каскада: снос по ветру, сильное рассеяние и затухание, впрыск из поля брызг.",
       "prepend": [
         "HDR"
       ],
@@ -84,14 +138,15 @@
       "file": "shaders/simulation/foam.frag",
       "about": "Накопление пены в координатах покоя воды: рождается на гребне тем сильнее, чем глубже якобиан под порогом uJT, тает по экспоненте. Якобиан сглажен: мелкий каскад берётся с mip-уровня LODJ, рябь пену не рождает.",
       "prepend": [
-        "HDR"
+        "HDR",
+        "NOISE"
       ],
       "trailingNewline": false
     },
     {
       "name": "SCENE",
       "file": "shaders/common/scene.glsl",
-      "about": "Общее для сцены: общие uniform-переменные, шум, высота дна."
+      "about": "Общее для сцены: общие uniform-переменные и высота дна."
     },
     {
       "name": "LIGHTING",
@@ -103,7 +158,8 @@
       "file": "shaders/scene/water.vert",
       "about": "Вода: смещение вершин по текстурам FFT и козырёк обрушения.",
       "prepend": [
-        "HDR"
+        "HDR",
+        "CUBIC"
       ],
       "trailingNewline": false
     },
@@ -113,8 +169,10 @@
       "about": "Вода: нормаль, Френель, отражение неба, толща и дно, пена, пыль, туман.",
       "prepend": [
         "HDR",
+        "NOISE",
         "SCENE",
-        "LIGHTING"
+        "LIGHTING",
+        "CUBIC"
       ],
       "trailingNewline": false
     },
@@ -124,6 +182,7 @@
       "about": "Дно: сетка по высоте дна.",
       "prepend": [
         "HDR",
+        "NOISE",
         "SCENE"
       ],
       "trailingNewline": false
@@ -134,6 +193,7 @@
       "about": "Дно: цвет и свет.",
       "prepend": [
         "HDR",
+        "NOISE",
         "SCENE",
         "LIGHTING"
       ],
@@ -154,42 +214,28 @@
       "about": "Небо: цвет по направлению луча, туман и пыль у горизонта.",
       "prepend": [
         "HDR",
+        "NOISE",
         "SCENE",
         "LIGHTING"
       ],
       "trailingNewline": false
     },
     {
-      "name": "PART_TF_VS",
-      "file": "shaders/spray/update.vert",
-      "about": "Брызги: обновление частиц (transform feedback) — рождение на гребне, полёт, гибель.",
+      "name": "SPRAYFOG_FS",
+      "file": "shaders/scene/sprayfog.frag",
+      "about": "Туман брызг: объёмные шлейфы водяной пыли, луч из камеры в половинном разрешении, рассеяние света солнца и неба.",
       "prepend": [
-        "HDR"
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "LIGHTING"
       ],
       "trailingNewline": false
     },
     {
-      "name": "PART_TF_FS",
-      "file": "shaders/spray/update.frag",
-      "about": "Брызги: пустой фрагментный шейдер прохода обновления.",
-      "prepend": [
-        "HDR"
-      ],
-      "leadingNewline": false
-    },
-    {
-      "name": "PART_VS",
-      "file": "shaders/spray/draw.vert",
-      "about": "Брызги: размер точки, возраст и направление полёта на экране.",
-      "prepend": [
-        "HDR"
-      ],
-      "trailingNewline": false
-    },
-    {
-      "name": "PART_FS",
-      "file": "shaders/spray/draw.frag",
-      "about": "Брызги: мягкое пятно вдали, отдельные капли вблизи.",
+      "name": "FOGCOMP_FS",
+      "file": "shaders/scene/fogcomp.frag",
+      "about": "Наложение тумана брызг из половинного разрешения на кадр.",
       "prepend": [
         "HDR"
       ],

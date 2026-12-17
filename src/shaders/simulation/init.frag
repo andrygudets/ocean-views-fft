@@ -2,14 +2,6 @@ uniform float uU, uFetch, uWindAng, uKmin, uKmax;
 uniform uint uSeed;
 out vec4 frag;
 
-uvec2 pcg2d(uvec2 v){
-  v = v * 1664525u + 1013904223u;
-  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
-  v ^= v >> 16u;
-  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
-  v ^= v >> 16u;
-  return v;
-}
 vec2 gauss(ivec2 ij){
   uvec2 h = pcg2d(uvec2(ij) + uvec2(uSeed, uSeed * 7919u));
   vec2 u = (vec2(h) + 0.5) / 4294967296.0;
@@ -35,7 +27,7 @@ float spectrum(vec2 K){
   return S * D * dwdk(k) / k;
 }
 void main(){
-  ivec2 ij = ivec2(gl_FragCoord.xy);
+  ivec2 ij = ivec2(gl_FragCoord.xy) % N;   /* свой индекс в половине атласа (окно сдвинуто на N для второго каскада) */
   if (ij.x == N / 2 || ij.y == N / 2){ frag = vec4(0.0); return; }
   float dk = 2.0 * PI / uL;
   vec2 K = kvec(ij);

@@ -3,6 +3,10 @@ uniform float uL1, uL2;
 const vec3 ABSORB_SEA = vec3(0.17, 0.05, 0.03);
 vec3 absorbK(){ return ABSORB_SEA * mix(1.0, 0.12, uBottom); }   /* с дном: очень прозрачная вода */
 #define ABSORB absorbK()
+/* Рассеяние в толще, 1/м: с дном (вода прозрачная) и без дна. Взгляд на дно сверху (water.frag)
+   и снизу (underFog) должны брать одно и то же значение. */
+const float SCATTER_FLOOR = 0.025;
+const float SCATTER_DEEP = 0.08;
 
 uniform float uUnder, uCamDepth;   /* 1 — камера под водой; глубина камеры под поверхностью, м */
 
@@ -27,8 +31,9 @@ vec3 underFog(vec3 col, vec3 d, float dist, vec3 S){
   float sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, uStorm);
   vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
   vec3 inC = mix(underColor(d, S), scat, uBottom);
-  float w = 1.0 - exp(-mix(0.08, 0.025, uBottom) * dist);
-  return col * exp(-ABSORB * dist) + inC * w;
+  float sig = mix(SCATTER_DEEP, SCATTER_FLOOR, uBottom);   /* рассеяние тоже ослабляет сам предмет, иначе дно видно сотни метров */
+  float w = 1.0 - exp(-sig * dist);
+  return col * exp(-(ABSORB + sig) * dist) + inC * w;
 }
 
 vec3 sunColor(vec3 S){
@@ -44,7 +49,10 @@ vec3 skyCol(vec3 d, vec3 S){
   zen = mix(zen, vec3(0.16, 0.19, 0.23), uStorm * 0.8);
   vec3 col = mix(hor, zen, pow(y, 0.45));
   float sd = max(dot(d, S), 0.0);
-  col += sunColor(S) * (pow(sd, 8000.0) * 60.0 * (1.0 - 0.8 * uStorm) + pow(sd, 100.0) * 0.4 + pow(sd, 6.0) * 0.15);
+  /* диск солнца: pow(sd, 8000.0) = exp2(8000·log2(sd)); при sd около 1 log2(sd) ≈ (sd − 1)/ln2, поэтому
+     одной экспоненты достаточно, и она совпадает с исходной степенью до 0,1 % на видимой яркости */
+  float disc = exp2(-11542.4 * (1.0 - sd));
+  col += sunColor(S) * (disc * 60.0 * (1.0 - 0.8 * uStorm) + pow(sd, 100.0) * 0.4 + pow(sd, 6.0) * 0.15);
   if (d.y > 0.02){
     vec2 uv = d.xz / (d.y + 0.15) * 0.6 + uTime * (0.01 + 0.02 * uStorm);
     float c = smoothstep(0.5 - 0.35 * uStorm, 0.85 - 0.2 * uStorm, fbm(uv));
@@ -94,12 +102,13 @@ vec2 surfSlope(vec2 x, float lod1, float lod2){
 
 /* Свет и тень на дне от настоящих волн. Луч солнца Tr (уже преломлённый, идёт вниз) входит в воду
    в точке x и попадает на дно в y = x + D*(r0 + K*grad h): наклон волны отклоняет луч.
-   Яркость = 1/|det dy/dx|: под гребнем лучи сходятся (светлая жила), под впадиной расходятся (тень). */
-float waveCaustic(vec3 p, vec3 Tr){
+   Яркость = 1/|det dy/dx|: под гребнем лучи сходятся (светлая жила), под впадиной расходятся (тень).
+   blur — размытие толщей воды, м: увеличивает шаг усреднения наклонов, и узор каустики гаснет. */
+float waveCaustic(vec3 p, vec3 Tr, float blur){
   const float K = 0.25;                                  /* 1 - 1/1.33 */
   float D = max(-p.y, 0.0);
   vec2 r0 = Tr.xz / max(-Tr.y, 0.3);
-  float foot = max(0.05 * D, 0.4);                       /* мельче этого волны на такой глубине размыты */
+  float foot = max(0.05 * D, 0.4) + blur;                /* мельче этого волны на такой глубине размыты */
   float lod1 = max(log2(foot / (uL1 / 256.0)), 0.0);
   float lod2 = max(log2(foot / (uL2 / 256.0)), 0.0);
   vec2 x = p.xz - D * r0;
@@ -114,31 +123,20 @@ float waveCaustic(vec3 p, vec3 Tr){
   return clamp(1.05 / (abs(det) + 0.2), 0.0, 5.0);
 }
 
-/* Ближайшая ячейка Вороного: x — расстояние до её центра, yz — случайные числа ячейки */
-vec3 voroCell(vec2 p){
-  vec2 i = floor(p), f = fract(p);
-  vec3 best = vec3(8.0, 0.0, 0.0);
-  for (int y = -1; y <= 1; y++){
-    for (int x = -1; x <= 1; x++){
-      vec2 g = vec2(float(x), float(y));
-      vec2 h = hash22(i + g);
-      vec2 r = g + h - f;
-      float d = dot(r, r);
-      if (d < best.x) best = vec3(d, h);
-    }
-  }
-  best.x = sqrt(best.x);
-  return best;
-}
-
 /* Мелкий рельеф песка: гряды ~0,9 м с острыми гребнями и рябь ~0,24 м. fp — метров на пиксель,
    деталь гаснет, когда становится мельче пикселя. */
 float floorDetail(vec2 p, float fp){
   float w1 = 1.0 - smoothstep(0.25, 0.7, fp);
   float w2 = 1.0 - smoothstep(0.06, 0.18, fp);
-  float r1 = 1.0 - abs(sin(p.x * 3.5 + 3.0 * fbm(p * 0.35)));
+  vec2 w = p + 2.0 * vec2(vnoise(p * 0.18), vnoise(p * 0.18 + 7.7));
+  float ang = 0.9 * (vnoise(p * 0.07 + 3.0) - 0.5);
+  vec2 dir = vec2(cos(ang), sin(ang));
+  float a = dot(w, dir);
+  float r1 = 1.0 - abs(sin(a * 3.5 + 2.2 * vnoise(w * 0.5)));
   r1 *= r1;
-  float r2 = 0.5 + 0.5 * sin(p.x * 26.0 + 4.0 * vnoise(p * 1.5) + 5.0 * r1);
+  r1 *= 0.45 + 0.55 * vnoise(w * 0.35 + 4.0);
+  float r2 = 0.5 + 0.5 * sin(dot(w, vec2(cos(ang + 1.1), sin(ang + 1.1))) * 26.0
+                              + 4.0 * vnoise(p * 1.5) + 5.0 * r1);
   return 0.07 * w1 * r1 + 0.008 * w2 * r2;
 }
 
@@ -155,55 +153,62 @@ vec3 floorColorFar(vec3 p, vec3 S){
   return vec3(0.47, 0.41, 0.29) * (lit + amb);
 }
 
-/* Цвет дна: песок с грядами и зерном, россыпи камней, луга водорослей, ракушки.
-   Освещение: преломлённое солнце с каустикой от волн + рассеянный свет. */
-vec3 floorColor(vec3 p, vec3 S, float t, float fp){
-  vec2 q = p.xz;
+/* Коэффициент размытия дна толщей воды, м размытия на метр пути луча под водой.
+   На пути 35 м это ~0.28 м: зерно песка и мелкая рябь гаснут, гряды песка (дюны) остаются видны,
+   каустика становится немного мягче. */
+const float FLOOR_BLUR_K = 0.008;
 
-  /* нормаль: крупный рельеф + мелкая рябь песка */
-  float e = 0.15, e2 = 0.04;
-  float hx = floorH(q + vec2(e, 0.0)) - p.y;
-  float hz = floorH(q + vec2(0.0, e)) - p.y;
-  float d0 = floorDetail(q, fp);
-  float dx = floorDetail(q + vec2(e2, 0.0), fp) - d0;
-  float dz = floorDetail(q + vec2(0.0, e2), fp) - d0;
-  vec3 Nf = normalize(vec3(-hx / e - dx / e2, 1.0, -hz / e - dz / e2));
+/* Цвет дна: песок с грядами и зерном, мягкие луга водорослей.
+   Освещение: преломлённое солнце с каустикой от волн + рассеянный свет.
+   fp — метров на пиксель на дне, blur — размытие толщей воды, м.
+   lite — облегчённый расчёт для вида сверху и дали: без мелкой ряби, зерна и полос листьев,
+   которые там размыты толщей воды и не видны. */
+vec3 floorColor(vec3 p, vec3 S, float t, float fp, float blur, bool lite){
+  vec2 q = p.xz;
+  float fpEff = max(fp, blur);   /* размытие рассеянием воды складывается с размером пикселя */
+
+  /* нормаль: крупный рельеф (градиент аналитически, floorHD) + мелкая рябь песка */
+  vec2 gH = floorHD(q).yz;
+  float d0 = 0.0;
+  vec3 Nf;
+  if (lite){
+    Nf = normalize(vec3(-gH.x, 1.0, -gH.y));
+  } else {
+    float e2 = 0.04;
+    d0 = floorDetail(q, fpEff);
+    float dx = floorDetail(q + vec2(e2, 0.0), fpEff) - d0;
+    float dz = floorDetail(q + vec2(0.0, e2), fpEff) - d0;
+    Nf = normalize(vec3(-gH.x - dx / e2, 1.0, -gH.y - dz / e2));
+  }
 
   /* песок: крупные пятна тона, светлые гребни гряд, зерно */
-  float wGrain = 1.0 - smoothstep(0.01, 0.04, fp);
-  float wMid   = 1.0 - smoothstep(0.05, 0.2, fp);
-  vec3 alb = mix(vec3(0.44, 0.36, 0.25), vec3(0.64, 0.56, 0.41), fbm(q * 0.06));
-  alb *= 0.9 + 0.2 * clamp(d0 / 0.07, 0.0, 1.0);
-  alb *= 1.0 + wGrain * 0.25 * (vnoise(q * 60.0) - 0.5) + wMid * 0.15 * (vnoise(q * 11.0) - 0.5);
+  float wGrain = 1.0 - smoothstep(0.01, 0.04, fpEff);
+  float wMid   = 1.0 - smoothstep(0.05, 0.2, fpEff);
+  vec3 alb = mix(vec3(0.45, 0.37, 0.26), vec3(0.65, 0.57, 0.41), fbm(q * 0.055));
+  if (!lite){
+    alb *= 0.92 + 0.16 * clamp(d0 / 0.07, 0.0, 1.0);
+    alb *= 1.0 + wGrain * 0.16 * (vnoise(q * 60.0) - 0.5) + wMid * 0.10 * (vnoise(q * 11.0) - 0.5);
+  }
 
-  /* россыпи камней */
-  float wS = 1.0 - smoothstep(0.15, 0.5, fp);
-  float field = smoothstep(0.45, 0.70, fbm(q * 0.045 + 5.0));
-  vec3 vc = voroCell(q * 1.6);
-  float rad = 0.16 + 0.22 * vc.z;
-  float stone = step(vc.y, 0.35 * field) * (1.0 - smoothstep(rad - 0.06, rad, vc.x));
-  vec3 stCol = mix(vec3(0.10, 0.10, 0.11), vec3(0.30, 0.27, 0.23), vc.z) * (0.75 + 0.5 * vnoise(q * 9.0));
-  stCol *= 0.6 + 0.6 * (1.0 - vc.x / rad);               /* выпуклость камня */
-  alb = mix(alb, stCol, stone * wS);
-  alb *= 1.0 - 0.1 * field * (1.0 - wS);                 /* вдали россыпь просто темнее */
-
-  /* луга водорослей: вблизи видны полосы листьев, они колышутся */
-  float wB = 1.0 - smoothstep(0.1, 0.35, fp);
-  float grass = smoothstep(0.52, 0.70, fbm(q * 0.035 + 9.0));
-  float blades = vnoise(vec2(q.x * 7.0 + 2.0 * sin(t * 0.6 + q.y * 0.3), q.y * 1.3));
-  float gm = grass * mix(0.75, smoothstep(0.2, 0.6, blades + 0.4 * grass), wB);
-  alb = mix(alb, mix(vec3(0.03, 0.10, 0.05), vec3(0.09, 0.24, 0.09), blades), gm);
-
-  /* ракушки */
-  float shell = step(0.985, hash21(floor(q * 25.0))) * wGrain;
-  alb = mix(alb, vec3(0.80, 0.78, 0.70), shell * 0.7 * (1.0 - gm));
+  /* мягкие луга водорослей: пятна двух масштабов, полосы листьев только вблизи */
+  float wB = 1.0 - smoothstep(0.1, 0.35, fpEff);
+  float grass = smoothstep(0.30, 0.52, fbm(q * 0.055 + 2.0) + 0.30 * (vnoise(q * 0.16 + 4.0) - 0.5));
+  float blades = 0.5;
+  float gm;
+  if (lite){
+    gm = grass * 0.68;
+  } else {
+    blades = vnoise(vec2(q.x * 6.0 + 1.6 * sin(t * 0.6 + q.y * 0.3), q.y * 1.1));
+    gm = grass * mix(0.68, smoothstep(0.25, 0.65, blades + 0.35 * grass), wB);
+  }
+  alb = mix(alb, mix(vec3(0.04, 0.13, 0.05), vec3(0.09, 0.28, 0.09), blades), gm * 0.95);
 
   /* свет: под водой солнце светит по преломлённому лучу */
   float depth = max(-p.y, 0.0);
   vec3 lit = vec3(0.0);
   if (S.y > 0.0){
     vec3 Tr = refract(-S, vec3(0.0, 1.0, 0.0), 0.75);
-    float c = mix(waveCaustic(p, Tr), 1.0, 0.6 * uStorm);    /* под облаками свет рассеянный, узор слабее */
+    float c = mix(waveCaustic(p, Tr, blur), 1.0, 0.6 * uStorm);    /* под облаками свет рассеянный, узор слабее */
     lit = sunColor(S) * max(dot(Nf, -Tr), 0.0) * exp(-ABSORB * depth / max(-Tr.y, 0.3)) * c * 0.8;
   }
   vec3 amb = vec3(0.25, 0.35, 0.5) * 0.6 * (0.4 + 0.6 * Nf.y)

@@ -1,9 +1,11 @@
 /* Текстуры с плавающей точкой и framebuffer с несколькими целями. */
-/* fmt — формат пикселей для texImage2D (по умолчанию gl.RGBA; для одноканальных R16F и R8 — gl.RED) */
+/* fmt — формат пикселей для texImage2D (по умолчанию gl.RGBA; для одноканальных R16F и R8 — gl.RED).
+   size — сторона квадрата (по умолчанию N) или [ширина, высота]. */
 function makeTex(ifmt, type, filter, mips, size, fmt){
   const t = gl.createTexture();
+  const w = Array.isArray(size) ? size[0] : (size || N), h = Array.isArray(size) ? size[1] : (size || N);
   gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, size || N, size || N, 0, fmt || gl.RGBA, type, null);
+  gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt || gl.RGBA, type, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
@@ -14,7 +16,6 @@ function makeTex(ifmt, type, filter, mips, size, fmt){
   }
   return t;
 }
-const tex32 = () => makeTex(gl.RGBA32F, gl.FLOAT, gl.NEAREST, false);       /* FFT: точность */
 const tex16 = () => makeTex(gl.RGBA16F, gl.HALF_FLOAT, gl.LINEAR, true);    /* результат: фильтрация + mip */
 
 function makeFB(texs){

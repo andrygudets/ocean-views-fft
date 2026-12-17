@@ -1,21 +1,21 @@
 const int N = 256;
 uniform sampler2D uIn0, uIn1;
-uniform int uHoriz, uSub;
+uniform int uHoriz, uSub;                  /* направление прохода; uSub — длина ступени s */
 layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
-vec2 cmul(vec2 a, vec2 b){ return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+/* Средний проход FFT по атласу 2N x N: оба каскада рядом, каскад — по половине x.
+   Вдоль X индекс свой в половине (x mod N), вдоль Z — y. */
 void main(){
   ivec2 ij = ivec2(gl_FragCoord.xy);
-  int idx = (uHoriz == 1) ? ij.x : ij.y;
-  int hs = uSub / 2;
-  int ev = (idx / uSub) * hs + idx % hs;
-  int od = ev + N / 2;
-  ivec2 ie = (uHoriz == 1) ? ivec2(ev, ij.y) : ivec2(ij.x, ev);
-  ivec2 io = (uHoriz == 1) ? ivec2(od, ij.y) : ivec2(ij.x, od);
-  float arg = 6.283185307179586 * float(idx % uSub) / float(uSub);
-  vec2 tw = vec2(cos(arg), sin(arg));
-  vec4 a = texelFetch(uIn0, ie, 0), b = texelFetch(uIn0, io, 0);
-  o0 = vec4(a.xy + cmul(tw, b.xy), a.zw + cmul(tw, b.zw));
-  a = texelFetch(uIn1, ie, 0); b = texelFetch(uIn1, io, 0);
-  o1 = vec4(a.xy + cmul(tw, b.xy), a.zw + cmul(tw, b.zw));
+  int c0 = (ij.x / N) * N;                 /* начало половины своего каскада */
+  int idx = (uHoriz == 1) ? ij.x - c0 : ij.y;
+  int base = fftBase(idx, uSub);
+  vec2 w1, w2, w3;
+  fftTw(idx, uSub, w1, w2, w3);
+  ivec2 p0 = (uHoriz == 1) ? ivec2(c0 + base, ij.y) : ivec2(ij.x, base);
+  ivec2 st = (uHoriz == 1) ? ivec2(N / 4, 0) : ivec2(0, N / 4);
+  o0 = fftB(texelFetch(uIn0, p0, 0), texelFetch(uIn0, p0 + st, 0),
+            texelFetch(uIn0, p0 + 2 * st, 0), texelFetch(uIn0, p0 + 3 * st, 0), w1, w2, w3);
+  o1 = fftB(texelFetch(uIn1, p0, 0), texelFetch(uIn1, p0 + st, 0),
+            texelFetch(uIn1, p0 + 2 * st, 0), texelFetch(uIn1, p0 + 3 * st, 0), w1, w2, w3);
 }

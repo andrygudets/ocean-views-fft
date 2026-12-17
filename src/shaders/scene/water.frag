@@ -1,5 +1,7 @@
 uniform sampler2D uDisp1, uFoamTex, uDisp2;   /* uNrm1, uNrm2, uL1, uL2 объявлены в LIGHTING */
-uniform float uJFoam, uFoamK, uHs, uJBreak, uBreak, uTex;   /* uTex: ползунок «Фактура пены» */
+uniform sampler2D uJac;   /* составляющие сглаженного якобиана (A, B, C) на плитке крупного каскада */
+uniform float uFoamK, uHs, uJBreak, uBreak, uTex;   /* uTex: ползунок «Фактура пены» */
+uniform float uFoamN;   /* сторона текстуры пены (FOAM_N) */
 uniform float uWire;   /* 1 — режим сетки */
 uniform float uRipple;   /* сила ряби: ползунок × зависимость от ветра; 0 — ряби нет */
 uniform vec3 uCam;
@@ -9,61 +11,44 @@ in float vBreak;
 out vec4 frag;
 
 /* Обрушается ли гребень в точке p (якобиан двух каскадов ниже порога обрушения) */
-/* Сглаженный якобиан: крупные волны целиком, мелкий каскад — только детали крупнее ~3 м (mip-уровень 3
-   или грубее). Пена, обрушение и брызги идут по нему: пенятся гребни волн, а не каждая рябь. */
-float gLodJ;
+/* Сглаженный якобиан: крупные волны целиком, мелкий каскад — только детали крупнее ~12 м (mip-уровень LODJ,
+   уже в jacTex). Пена, обрушение и брызги идут по нему: пенятся гребни волн, а не каждая рябь.
+   Уровень выборки — неявный, как у крупного каскада (та же плитка): вызывать только вне ветвлений. */
 float jacLow(vec2 p){
-  vec2 u1 = p / uL1, u2 = p / uL2;
-  vec4 a1 = texture(uNrm1, u1), a2 = textureLod(uNrm2, u2, gLodJ);
-  float cc = texture(uDisp1, u1).w + textureLod(uDisp2, u2, gLodJ).w;
-  return (1.0 - (a1.z + a2.z)) * (1.0 - (a1.w + a2.w)) - cc * cc;
+  vec3 j = texture(uJac, p / uL1).xyz;
+  return (1.0 - j.x) * (1.0 - j.y) - j.z * j.z;
 }
 float breakAt(vec2 p){
   return 1.0 - smoothstep(uJBreak - 0.15, uJBreak + 0.02, jacLow(p));
 }
 
-/* Градиентный шум с целочисленным хэшем: без синуса и без видимой решётки. Диапазон примерно -0,7..0,7. */
-vec2 ghash(vec2 p){
-  uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u);
-  uint n = (q.x ^ q.y) * 1597334673u;
-  return vec2(uvec2(n, n * 48271u) >> 8u) / 8388608.0 - 1.0;
-}
-float gnoise(vec2 p){
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  float a = dot(ghash(i), f);
-  float b = dot(ghash(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
-  float c = dot(ghash(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
-  float d = dot(ghash(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
 /* Рябь: пять уровней градиентного шума длиной от 40 см до 1,3 см, вытянутых поперёк ветра.
    Каждый уровень сносится по ветру со скоростью волны своей длины. fp — метров на пиксель:
-   уровень включается, когда его деталь крупнее ~3 пикселей. Высота в условных единицах. */
-float rippleH(vec2 p, vec2 wd, float fp, float t){
-  vec2 q = vec2(dot(p, wd) * 1.6, dot(p, vec2(-wd.y, wd.x)));   /* вдоль ветра короче: гребешки поперёк ветра */
-  float h = 0.0, s = 2.5, a = 1.0;                              /* s — 1/длина, м⁻¹; первая длина 40 см */
+   уровень включается, когда его деталь крупнее ~3 пикселей. Высота в условных единицах.
+   Возвращает градиент высоты dh/dp сразу, за один проход: градиентный шум с производной (gnoiseD)
+   и цепочка через поворот уровня, растяжение 1,6 вдоль ветра и амплитуду 1/s. */
+vec2 rippleG(vec2 p, vec2 wd, float fp, float t){
+  mat2 Mq = mat2(1.6 * wd.x, -wd.y, 1.6 * wd.y, wd.x);         /* q = Mq*p: вдоль ветра короче — гребешки поперёк ветра */
+  mat2 Rot = mat2(0.8, 0.6, -0.6, 0.8);                         /* поворот каждого уровня */
+  mat2 RM = Rot * Mq;
+  vec2 q = Mq * p;
+  vec2 g = vec2(0.0);
+  float s = 2.5, a = 1.0;                                       /* s — 1/длина, м⁻¹; первая длина 40 см */
   for (int i = 0; i < 5; i++){
     float wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
     if (wgt <= 0.0) break;
     float c = sqrt(9.81 / (6.2831853 * s));                     /* скорость волны длиной 1/s */
     vec2 x = (q - vec2(c * t * 1.6, 0.0)) * s;
-    x = mat2(0.8, 0.6, -0.6, 0.8) * x + vec2(float(i) * 11.3, float(i) * 5.7);
-    h += wgt * a * gnoise(x) / s;                               /* амплитуда ~ длине: наклон у уровней одинаковый */
+    x = Rot * x + vec2(float(i) * 11.3, float(i) * 5.7);
+    /* высота уровня wgt*a*n(x)/s, dx/dp = s*Rot*Mq: градиент wgt*a*(Rot*Mq)^T*grad n — наклон у уровней одинаковый */
+    g += wgt * a * (gnoiseD(x).yz * RM);
     s *= 2.35;
     a *= 0.85;
   }
-  return h;
+  return g;
 }
 
 /* Бикубическая выборка красного канала (B-сплайн за 4 выборки): без клеток при увеличении. size — размер текстуры */
-vec4 cubicW(float v){
-  vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
-  vec4 s = n * n * n;
-  float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x;
-  return vec4(x, y, z, 6.0 - x - y - z) / 6.0;
-}
 float bicubicR(sampler2D tex, vec2 uv, float size){
   uv = uv * size - 0.5;
   vec2 f = fract(uv);
@@ -82,7 +67,15 @@ float bicubicR(sampler2D tex, vec2 uv, float size){
 float foamDens(sampler2D tex, vec2 uv, float texel, float fp){
   float mipped = texture(tex, uv).r;
   float wN = 1.0 - smoothstep(0.5 * texel, texel, fp);
-  return (wN > 0.0) ? mix(mipped, bicubicR(tex, uv, float(textureSize(tex, 0).x)), wN) : mipped;
+  return (wN > 0.0) ? mix(mipped, bicubicR(tex, uv, uFoamN), wN) : mipped;
+}
+
+/* Координаты фактуры пены: вдоль хода волны wd растянуты в 1,5 раза и искривлены медленными завихрениями
+   (дрейф по времени t). Общие для волокон (foamLook) и клубов (foamClumps): они лежат одинаково. */
+vec2 foamWarp(vec2 p, vec2 wd, float t){
+  vec2 q = vec2(dot(p, wd) / 1.5, dot(p, vec2(-wd.y, wd.x)));
+  return q + 0.9  * vec2(gnoise(q * 0.23 + vec2(t * 0.03, 0.0)), gnoise(q * 0.23 + vec2(31.7 - t * 0.03, 11.3)))
+           + 0.25 * vec2(gnoise(q * 0.9 + vec2(5.1, 0.0)), gnoise(q * 0.9 + vec2(17.9, 7.7)));
 }
 
 /* Вид пены по плотности dens (0..1). Формула проверена на картинках в numpy до переноса сюда.
@@ -98,9 +91,7 @@ vec3 foamLook(vec2 p, float dens, vec2 wd, float fp, float t){
             + 0.4 * gnoise(vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) / 7.0 + vec2(9.1, 4.2))), 0.0, 1.0);
   float d = clamp(dens * mix(0.25 + 1.5 * M, 1.0, dens * dens), 0.0, 1.0);
 
-  vec2 q = vec2(dot(p, wd) / 1.5, dot(p, vec2(-wd.y, wd.x)));
-  vec2 w = q + 0.9  * vec2(gnoise(q * 0.23 + vec2(t * 0.03, 0.0)), gnoise(q * 0.23 + vec2(31.7 - t * 0.03, 11.3)))
-             + 0.25 * vec2(gnoise(q * 0.9 + vec2(5.1, 0.0)), gnoise(q * 0.9 + vec2(17.9, 7.7)));
+  vec2 w = foamWarp(p, wd, t);
   float s = 0.45, a = 1.0, tot = 0.0, fine = 0.0, fa = 1.0;
   vec2 x = w * s;
   for (int i = 0; i < 8; i++){
@@ -120,10 +111,11 @@ vec3 foamLook(vec2 p, float dens, vec2 wd, float fp, float t){
 }
 
 /* Клубы пены: высота 0..1, мягкие выпуклости без острых складок (острые давали «червячков»).
-   5 уровней от 60 см до 2,5 см, каждый повёрнут. fp — метров на пиксель (мелкое гаснет вдали).
-   w — вес фактуры: 0, когда даже крупные комки мельче пикселя. */
+   p — уже в координатах foamWarp (вытянуты вдоль хода волны, как волокна). 5 уровней от ~17 см до ~7 мм,
+   каждый повёрнут; мелкие и слабые: крупные круглые клубы с ярким и тёмным боком выглядели как пузыри.
+   fp — метров на пиксель (мелкое гаснет вдали). w — вес фактуры: 0, когда даже крупные комки мельче пикселя. */
 float foamClumps(vec2 p, float fp, out float w){
-  float h = 0.0, nrm = 0.0, s = 1.6, a = 0.5;
+  float h = 0.0, nrm = 0.0, s = 6.0, a = 0.5;
   vec2 x = p * s;
   w = 0.0;
   for (int i = 0; i < 5; i++){
@@ -136,7 +128,44 @@ float foamClumps(vec2 p, float fp, out float w){
     s *= 2.2;
     a *= 0.55;
   }
-  return clamp(0.5 + 1.8 * h / max(nrm, 1e-4), 0.0, 1.0);
+  return clamp(0.5 + 0.9 * h / max(nrm, 1e-4), 0.0, 1.0);
+}
+
+/* Пузыри в тающей пене: пузыри лопаются и оставляют круглые просветы разного размера с тонкой
+   светлой стенкой вокруг. Мягкие круглые дырки по расстоянию до случайной точки клетки (F1),
+   а не по границам клеток: сетки-«сеточки» нет. В клетке — случайная точка, случайный радиус
+   (0,35–1 половины клетки), своя глубина 0,6–1 и пузырь примерно в 35 % клеток; соседи 3x3 — пузырь
+   может выходить за клетку. Дырка глубже всего в центре и сходит на нет к краю, без плоской серой заливки
+   и без жёсткого порога; край не уже ~1,5 пикселя. Слой гаснет, когда клетка мельче ~3 пикселей.
+   p — координаты в метрах; cell — сторона клетки, м. Итог: x — дырка 0..1, y — светлая стенка 0..1. */
+vec2 bubbleLayer(vec2 p, float cell, float fp){
+  float fpc = fp / cell;                                     /* пиксель в долях клетки */
+  float fade = 1.0 - smoothstep(0.12, 0.35, fpc);
+  if (fade <= 0.0) return vec2(0.0);
+  vec2 x = p / cell;
+  vec2 i = floor(x), f = x - i;
+  float hole = 0.0, rim = 0.0;
+  for (int yy = -1; yy <= 1; yy++){
+    for (int xx = -1; xx <= 1; xx++){
+      vec2 g = vec2(float(xx), float(yy));
+      vec2 rk = hash22(i + g + vec2(57.0, 113.0));          /* радиус и «есть ли пузырь» */
+      if (rk.y > 0.35) continue;
+      float r = 0.5 * mix(0.35, 1.0, rk.x);                  /* в долях клетки */
+      float depth = mix(0.6, 1.0, hash22(i + g + vec2(31.0, 7.0)).x);   /* своя глубина: не все одного серого */
+      float d = length(g + hash22(i + g) - f);               /* до случайной точки клетки */
+      /* профиль: глубже в центре, к краю сходит на нет; ширина края max(0.4r, 1.5 пикселя) */
+      float R = 0.6 * r + max(0.4 * r, 1.5 * fpc);
+      hole = max(hole, depth * (1.0 - smoothstep(0.0, R, d)));   /* показатель 1: тёмная середина шире */
+      /* светлая стенка: тонкое мягкое кольцо у d ≈ r — по внутреннему краю дырки и чуть снаружи */
+      float rw = max(0.15 * r, fpc);
+      rim = max(rim, 1.0 - smoothstep(0.0, rw, abs(d - r)));
+    }
+  }
+  return vec2(hole, rim) * fade;
+}
+/* Два слоя с некратным шагом (клетки 3,5 и 8 см: пузыри ~1,2–3,5 и ~2,8–8 см), берётся наибольший. p — в метрах. */
+vec2 bubbles(vec2 p, float fp){
+  return max(bubbleLayer(p, 0.035, fp), bubbleLayer(p + vec2(3.7, 1.9), 0.08, fp));
 }
 
 void main(){
@@ -151,7 +180,6 @@ void main(){
   float t = uTime;
   vec3 S = uSun;
   float fpx = length(fwidth(vRest));   /* метров на пиксель; считаем вне ветвлений */
-  gLodJ = max(LODJ, log2(max(fpx / (uL2 / 256.0), 1e-3)));
 
   /* Нормаль и якобиан из двух каскадов FFT */
   vec2 uv1 = vRest / uL1, uv2 = vRest / uL2;
@@ -170,13 +198,10 @@ void main(){
   vec3 NgUp = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   if (NgUp.y < 0.0) NgUp = -NgUp;
 
-  /* Рябь: нормаль из конечных разностей высоты ряби; без производных и текстур — ветвь безопасна */
+  /* Рябь: нормаль из аналитического градиента высоты ряби; без производных и текстур — ветвь безопасна */
   if (uRipple > 0.0){
     vec2 wdR = vec2(cos(uWindAng), sin(uWindAng));
-    float eR = max(fpx, 0.004);
-    float h0 = rippleH(vRest, wdR, fpx, t);
-    vec2 gR = vec2(rippleH(vRest + vec2(eR, 0.0), wdR, fpx, t) - h0,
-                   rippleH(vRest + vec2(0.0, eR), wdR, fpx, t) - h0) / eR;
+    vec2 gR = rippleG(vRest, wdR, fpx, t);
     N = normalize(N + vec3(-gR.x, 0.0, -gR.y) * 0.06 * uRipple);
   }
 
@@ -188,7 +213,7 @@ void main(){
 
   /* Пена из накопленной текстуры: родилась на гребне, тает позади него.
      Координаты выборки слегка искривлены шумом, чтобы контур не повторял клетки текстуры. */
-  float tx1 = uL1 / float(textureSize(uFoamTex, 0).x);
+  float tx1 = uL1 / uFoamN;
   vec2 wp1 = 0.35 * tx1 * vec2(gnoise(vRest / (1.3 * tx1)), gnoise(vRest / (1.3 * tx1) + 7.7));
   float fPers = foamDens(uFoamTex, (vRest + wp1) / uL1, tx1, fpx);
 
@@ -237,9 +262,11 @@ void main(){
   vec3 T = refract(-V, N, 0.75);
   vec3 under;
   float depthHere = 1000.0;
-  if (uBottom > 0.5){
-    depthHere = vWorld.y - floorH(vWorld.xz);
-    if (depthHere <= 0.0) discard;
+  /* Дно выше поверхности (дно на -35 м и ниже, так практически не бывает): точка считается водой без
+     видимого дна. Без discard: discard в шейдере может заставить драйвер проверять глубину после шейдера. */
+  float hFloor = (uBottom > 0.5) ? vWorld.y - floorH(vWorld.xz) : 0.0;
+  if (hFloor > 0.0){
+    depthHere = hFloor;
     float ty = max(-T.y, 0.1);
     float len = depthHere / ty;
     for (int i = 0; i < 3; i++){
@@ -251,10 +278,10 @@ void main(){
     len = length(p - vWorld);
     vec3 fc = floorColorFar(p, S);
     if (dist < 400.0)
-      fc = mix(floorColor(p, S, t, fpx * (1.0 + len / dist)), fc, smoothstep(150.0, 400.0, dist));
-    vec3 absV = exp(-ABSORB * len);
+      fc = mix(floorColor(p, S, t, fpx * (1.0 + len / dist), FLOOR_BLUR_K * len, true), fc, smoothstep(150.0, 400.0, dist));
+    vec3 absV = exp(-(ABSORB + SCATTER_FLOOR) * len);   /* рассеяние тоже ослабляет дно, иначе оно видно на сотни метров */
     vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
-    under = fc * absV + scat * (1.0 - exp(-0.025 * len));
+    under = fc * absV + scat * (1.0 - exp(-SCATTER_FLOOR * len));
   } else {
     under = vec3(0.004, 0.03, 0.06) * (0.4 + 0.6 * sunI);
   }
@@ -275,25 +302,42 @@ void main(){
   /* Плотность пены -> вид: плотное белое ядро на гребне, вокруг полупрозрачная вуаль из волокон */
   float thick = clamp(fPers - 1.0, 0.0, 3.0) / 3.0;      /* запас пены в точке обрушения */
   float dens = max(min(fPers, 1.0), whiteWater);
-  vec3 fl = foamLook(vRest, dens, wd, fpx, t);
-  float foam = clamp(fl.x * uFoamK, 0.0, 1.0);
+  /* Вид пены считается только там, где она есть: при малой плотности smoothstep(0.18, 0.80, …) в foamLook
+     всё равно даёт ноль (порог недостижим при d < 0.068), а его шум — самая дорогая часть шейдера.
+     Производных foamLook не использует, поэтому ветвь безопасна; fl.y и fl.z дальше идут только в члены,
+     которые умножаются на foam (или на sh, равное нулю при глубине дна ~35 м). */
+  vec3 fl = vec3(0.0, 1.0, 0.5);
+  float foam = 0.0;
+  if (dens > 1e-3){
+    fl = foamLook(vRest, dens, wd, fpx, t);
+    foam = clamp(fl.x * uFoamK, 0.0, 1.0);
+  }
 
-  /* Фактура внутри пены (ползунок uTex, 0 = ровная пена): клубы со светлым и тёмным боком,
-     тёмные складки между ними; когда пена тает, по складкам первыми открываются просветы воды. */
+  /* Фактура внутри пены (ползунок uTex, 0 = ровная пена): мелкие клубы, вытянутые вдоль хода волны,
+     со светлым и тёмным боком. Фактура зависит от возраста пены: свежая пена на гребне почти ровная белая;
+     по мере таяния позади гребня проступают клубы, а лопнувшие пузыри оставляют круглые голубоватые
+     просветы разного размера с тонкой светлой стенкой. */
   float foamShade = 1.0;
   vec3 foamTint = vec3(1.0);
   if (uTex > 0.0 && foam > 0.0){
     float wC, wC2;
-    float h0 = foamClumps(vRest, fpx, wC);
-    float e = max(2.0 * fpx, 0.03);
-    float h1 = foamClumps(vRest + normalize(S.xz + 1e-4) * e, fpx, wC2);
-    float k = uTex * wC;
-    float side = clamp((h0 - h1) / e * 0.12, -1.0, 1.0);     /* склон выпуклости к солнцу светлее */
-    float low = 1.0 - smoothstep(0.22, 0.50, h0);            /* широкая мягкая низина */
+    vec2 fw0 = foamWarp(vRest, wd, t);
+    float h0 = foamClumps(fw0, fpx, wC);
+    float e = max(2.0 * fpx, 0.01);   /* шаг к солнцу: заметно меньше клуба ~17 см */
+    float h1 = foamClumps(foamWarp(vRest + normalize(S.xz + 1e-4) * e, wd, t), fpx, wC2);
     float age = 1.0 - smoothstep(0.7, 1.6, max(fPers, whiteWater * 2.0));   /* 0 свежая, 1 тает */
-    foamShade = 1.0 + k * (0.45 * side + 0.14 * (h0 - 0.5) - 0.10 * low);
-    foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), k * low * 0.8);
-    foam *= 1.0 - k * age * low * 0.9;                       /* тающая пена редеет в низинах: мягкие просветы */
+    float k = uTex * wC * mix(0.25, 1.0, age);               /* свежая пена — слабая фактура */
+    float side = clamp((h0 - h1) / e * 0.12, -1.0, 1.0);     /* склон выпуклости к солнцу светлее */
+    /* пузыри: те же течение и завихрения, что у волокон; вдоль ветра растяжение 1,5 снято — размеры в метрах */
+    vec2 bb = bubbles(fw0 * vec2(1.5, 1.0), fpx);
+    /* Сила пузырей — без веса клубов wC: дырки и стенки гаснут вдали вместе, по своему слою в bubbles.
+       Возраст входит один раз: у свежей пены пузыри слабее (четверть силы), у тающей — в полную силу.
+       Порог по покрытию foam (до просветов) отсекает только самую тонкую вуаль: тающая пена тонкая,
+       и как раз в ней видны лопающиеся пузыри; плотная пена почти всегда свежая. */
+    float kb = uTex * mix(0.25, 1.0, age) * smoothstep(0.08, 0.3, foam);
+    foamShade = 1.0 + k * (0.2 * side + 0.14 * (h0 - 0.5)) + 0.20 * kb * bb.y;   /* светлая стенка пузыря */
+    foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), kb * bb.x * 0.8);   /* голубоватые просветы */
+    foam *= 1.0 - kb * bb.x;                                 /* лопнувшие пузыри: мягкие круглые просветы */
   }
 
   float alpha = 1.0;
