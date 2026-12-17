@@ -18,21 +18,32 @@ gl.bindVertexArray(null);
 gl.bindBuffer(gl.ARRAY_BUFFER, null);
 const tfObj = gl.createTransformFeedback();
 let pcur = 0, frameNo = 0;
+/* Рождений на квадратный метр в секунду там, где поле брызг полное. Значение повторяет плотность
+   прежней схемы: NP = 40000 попыток за кадр при 60 кадрах в секунду на круге радиусом 110 м. */
+const SPRAY_RATE = 63;
 
-function updateSpray(dt, P){
+/* spawn = { ox, oz, dir, span, r }: сектор рождения частиц на воде — вершина, направление оси, угол, радиус.
+   Поле брызг глобальное, частицы рождаются только в той части воды, которую видит камера. */
+function updateSpray(dt, P, spawn){
+  /* Частота рождений задана на квадратный метр воды, а не на попытку: попыток за кадр всегда около NP,
+     поэтому вероятность одной попытки обратна площади сектора. Иначе узкий сектор собирал бы все попытки
+     на нескольких метрах, и количество брызг над гребнем зависело бы от камеры. */
+  const area = 0.5 * spawn.span * spawn.r * spawn.r;                /* площадь сектора, м² */
+  const pAttempt = Math.min(1, SPRAY_RATE * area * dt / NP);       /* вероятность рождения за попытку */
   gl.useProgram(progTF);
   bindTex(progTF, 'uDisp1', cascades[0].disp, 0);
-  bindTex(progTF, 'uNrm1',  cascades[0].nrm,  1);
-  bindTex(progTF, 'uDisp2', cascades[1].disp, 2);
-  bindTex(progTF, 'uNrm2',  cascades[1].nrm,  3);
+  bindTex(progTF, 'uDisp2', cascades[1].disp, 1);
+  bindTex(progTF, 'uSprayTex', sprayTex[foamCur], 2);
   gl.uniform1f(progTF.u('uL1'), L1);
   gl.uniform1f(progTF.u('uL2'), L2);
   gl.uniform1f(progTF.u('uDt'), dt);
   gl.uniform1f(progTF.u('uWindSpd'), P.U);
   gl.uniform1f(progTF.u('uWindAng'), P.wind);
-  gl.uniform1f(progTF.u('uJSpray'), jSpray);
-  gl.uniform1f(progTF.u('uSpray'), Math.min(1, P.foam * 10));
-  gl.uniform1f(progTF.u('uSpawnR'), 110);
+  gl.uniform1f(progTF.u('uSpray'), Math.min(1, P.foam * 10) * pAttempt);
+  gl.uniform2f(progTF.u('uSpawnO'), spawn.ox, spawn.oz);
+  gl.uniform1f(progTF.u('uSpawnDir'), spawn.dir);
+  gl.uniform1f(progTF.u('uSpawnSpan'), spawn.span);
+  gl.uniform1f(progTF.u('uSpawnR'), spawn.r);
   gl.uniform1ui(progTF.u('uFrame'), frameNo);
   gl.uniform1f(progTF.u('uBreak'), P.brk);
   gl.uniform1f(progTF.u('uCp'), G / peakOmega(P.U, P.F));   /* фазовая скорость пиковой волны */

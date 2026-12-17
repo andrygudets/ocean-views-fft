@@ -1,8 +1,9 @@
 /* Текстуры с плавающей точкой и framebuffer с несколькими целями. */
-function makeTex(ifmt, type, filter, mips, size){
+/* fmt — формат пикселей для texImage2D (по умолчанию gl.RGBA; для одноканальных R16F и R8 — gl.RED) */
+function makeTex(ifmt, type, filter, mips, size, fmt){
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, size || N, size || N, 0, gl.RGBA, type, null);
+  gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, size || N, size || N, 0, fmt || gl.RGBA, type, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);

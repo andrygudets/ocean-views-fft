@@ -1,13 +1,20 @@
-layout(location = 0) in vec2 aUV;
+layout(location = 0) in vec2 aPos;          /* целые координаты узла сетки уровня */
 uniform mat4 uVP;
-uniform float uRadius, uL1, uL2, uJBreak, uBreak, uHs, uWindAng;
+uniform float uL1, uL2, uJBreak, uBreak, uHs, uWindAng;
+uniform float uCell, uHalf, uMorph;          /* клетка уровня, м; полсетки в клетках; 1 — сглаживать к следующему уровню */
+uniform vec2 uCentre, uCamXZ;                /* центр уровня на решётке двойной клетки; камера в плоскости xz */
 uniform sampler2D uDisp1, uDisp2, uNrm1, uNrm2;
 out vec3 vWorld;
 out vec2 vRest;
 out float vBreak;
 void main(){
-  vec2 p0 = uRadius * aUV * abs(aUV);
-  float s = 4.0 * uRadius * max(abs(aUV.x), abs(aUV.y)) / 250.0;     /* шаг сетки в этой точке */
+  vec2 p = uCentre + aPos * uCell;                              /* узел на мировой решётке */
+  float H = uHalf * uCell;
+  float dC = max(abs(p.x - uCamXZ.x), abs(p.y - uCamXZ.y));    /* расстояние Чебышёва до камеры */
+  float al = uMorph * smoothstep(0.65 * H, H - 6.0 * uCell, dC);
+  vec2 odd = fract(aPos * 0.5) * 2.0;                           /* 1 для нечётного узла, 0 для чётного */
+  vec2 p0 = p - odd * uCell * al;                               /* нечётные узлы съезжают на решётку следующего уровня */
+  float s = uCell * (1.0 + al);                                 /* шаг выборки растёт вместе со съездом */
   float lod1 = log2(max(s / (uL1 / 256.0), 1.0));
   float lod2 = log2(max(s / (uL2 / 256.0), 1.0));
   vec4 d1 = textureLod(uDisp1, p0 / uL1, lod1), d2 = textureLod(uDisp2, p0 / uL2, lod2);

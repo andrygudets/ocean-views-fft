@@ -2,18 +2,39 @@
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
 
-/* Режим сетки: сначала рисуется только глубина (дальние линии не просвечивают сквозь ближние гребни), затем линии.
-   Вызывается после установки uniform'ов программы. */
-function drawGridWire(){
-  gl.bindVertexArray(gridVAO);
+let clipStat = { blocks: 0, tris: 0 };   /* сетка воды в последнем кадре: нарисовано блоков и треугольников */
+
+/* uniform'ы уровня сетки-клипмапа lv (из clipCull) для программы p: клетка, центр, камера, сглаживание к следующему уровню */
+function clipLevelUniforms(p, lv, eye){
+  gl.uniform1f(p.u('uCell'), lv.cell);
+  gl.uniform2f(p.u('uCentre'), lv.cx, lv.cz);
+  gl.uniform2f(p.u('uCamXZ'), eye[0], eye[2]);
+  gl.uniform1f(p.u('uHalf'), CLIP_N / 2);
+  gl.uniform1f(p.u('uMorph'), lv.morph);
+}
+
+/* Все уровни сетки программой p (uniform'ы программы уже заданы), только видимые блоки.
+   Режим сетки: сначала глубина всех уровней (дальние линии не просвечивают сквозь ближние гребни
+   и на стыках уровней), затем линии всех уровней. */
+function drawClip(p, cull, eye, wire){
+  const pass = (lines) => {
+    for (const lv of cull.lv){
+      clipLevelUniforms(p, lv, eye);
+      const runs = lines ? lv.line : lv.tri;
+      if (runs.length === 0) continue;
+      gl.bindVertexArray(lines ? lv.mesh.wireVAO : lv.mesh.vao);
+      for (let k = 0; k < runs.length; k += 2)
+        gl.drawElements(lines ? gl.LINES : gl.TRIANGLES, runs[k + 1], gl.UNSIGNED_INT, runs[k] * 4);
+    }
+  };
+  if (!wire){ pass(false); return; }
   gl.colorMask(false, false, false, false);
   gl.enable(gl.POLYGON_OFFSET_FILL);
   gl.polygonOffset(1, 1);
-  gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+  pass(false);
   gl.colorMask(true, true, true, true);
   gl.disable(gl.POLYGON_OFFSET_FILL);
-  gl.bindVertexArray(gridWireVAO);
-  gl.drawElements(gl.LINES, gridWireCount, gl.UNSIGNED_SHORT, 0);
+  pass(true);
 }
 
 function frame(now){
@@ -49,7 +70,6 @@ function frame(now){
 
   simulate(time, dt, P);
   probeSurface();
-  updateSpray(dt, P);
 
   /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
   if (probeFresh){
@@ -92,6 +112,41 @@ function frame(now){
   const VP = mul(perspective(fov, asp, 0.1, 4000),
                  lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
 
+  /* брызги: частицы рождаются в секторе воды, который видит камера */
+  {
+    let ux = Fw[0], uz = Fw[2];
+    if (Math.hypot(ux, uz) < 0.05){ ux = Up[0]; uz = Up[2]; }   /* взгляд прямо вниз: ось сектора — верх кадра */
+    const ul = Math.hypot(ux, uz) || 1;
+    ux /= ul; uz /= ul;
+    const h = Math.max(eye[1], 0), back = Math.min(h, 40);
+    /* dTop — расстояние по горизонтали от глаза до самой дальней видимой воды вдоль оси взгляда
+       (верхний край кадра под горизонтом; бесконечность, если горизонт в кадре). Радиус сектора
+       обрезается по нему, чтобы частицы не рождались за краем кадра: при взгляде круто вниз вода
+       кончается в нескольких десятках метров. Радиус считается от вершины, она на back позади глаза;
+       запас 15 % и 5 м. */
+    const down = Math.asin(Math.max(-1, Math.min(1, -Fw[1])));   /* насколько ось взгляда ниже горизонта, рад */
+    const a = down - fov / 2;                                    /* угол верхнего края кадра под горизонтом */
+    const dTop = a > 0.02 ? h / Math.tan(a) : Infinity;
+    const rH = Math.min(180, Math.max(80, 4 * h + 80));
+    /* видимый сектор */
+    const ox = eye[0] - ux * back, oz = eye[2] - uz * back;   /* вершина позади камеры: вода под ней тоже покрыта */
+    const dir = Math.atan2(uz, ux);
+    const span = Math.min(2 * Math.atan(Math.tan(fov / 2) * asp) + 0.35, 2.6);
+    const r = Math.min(rH, (dTop + back) * 1.15 + 5);
+    /* Сектор продлён против ветра: частицы сносит ветром за время жизни (0,8–2,4 с), и брызги,
+       которые должны влететь в кадр, рождаются на гребнях с наветренной стороны, вне видимого сектора.
+       drift — снос за жизнь частицы, м: вершина уходит против ветра на половину, радиус растёт на другую
+       половину; угол немного шире, чтобы сдвиг вершины вбок не срезал край видимого сектора у вершины. */
+    const drift = Math.min(1.2 * P.U, 40);
+    const wx = Math.cos(P.wind), wz = Math.sin(P.wind);
+    updateSpray(dt, P, {
+      ox: ox - wx * drift / 2, oz: oz - wz * drift / 2,
+      dir,
+      span: Math.min(span + 0.25, 3.0),
+      r: r + drift / 2,
+    });
+  }
+
   const el = ui.el.value * Math.PI / 180, az = ui.az.value * Math.PI / 180;
   const sun = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
 
@@ -133,23 +188,26 @@ function frame(now){
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
 
-  /* 2. дно */
-  if (bottom){
+  /* отсечение по полю зрения: блоки сетки, видимые в этом кадре; коробка блока с запасом на смещение волнами */
+  const planes = clipPlanes(VP);
+  const ya = 1.2 * hs + 1.5;
+  const waterCull = clipCull(planes, eye, 0.6 * hs + 1, -ya, ya);
+  clipStat = waterCull;
+
+  /* 2. дно: сетка только в режиме сетки; в обычном режиме цвет дна считает шейдер воды */
+  if (bottom && wire){
+    const fy = -35 - floorDrop;
+    const floorCull = clipCull(planes, eye, 1, fy - 2, fy + 6);
     gl.useProgram(progFloor);
     scene(progFloor);
     gl.uniformMatrix4fv(progFloor.u('uVP'), false, VP);
-    gl.uniform1f(progFloor.u('uRadius'), GRID_R);
     gl.uniform3fv(progFloor.u('uCam'), eye);
     bindTex(progFloor, 'uNrm1', cascades[0].nrm, 0);   /* наклоны волн: по ним считается свет на дне */
     bindTex(progFloor, 'uNrm2', cascades[1].nrm, 1);
     gl.uniform1f(progFloor.u('uL1'), L1);
     gl.uniform1f(progFloor.u('uL2'), L2);
-    gl.uniform1f(progFloor.u('uWire'), wire ? 1 : 0);
-    if (wire) drawGridWire();
-    else {
-      gl.bindVertexArray(gridVAO);
-      gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
-    }
+    gl.uniform1f(progFloor.u('uWire'), 1);
+    drawClip(progFloor, floorCull, eye, true);
   }
 
   /* 3. вода */
@@ -163,7 +221,6 @@ function frame(now){
   bindTex(progWater, 'uDisp2', cascades[1].disp, 3);
   bindTex(progWater, 'uNrm2',  cascades[1].nrm,  4);
   gl.uniformMatrix4fv(progWater.u('uVP'), false, VP);
-  gl.uniform1f(progWater.u('uRadius'), GRID_R);
   gl.uniform1f(progWater.u('uL1'), L1);
   gl.uniform1f(progWater.u('uL2'), L2);
   gl.uniform1f(progWater.u('uJFoam'), jFoam);
@@ -174,11 +231,7 @@ function frame(now){
   gl.uniform1f(progWater.u('uTex'), parseFloat(ui.ftex.value));
   gl.uniform3fv(progWater.u('uCam'), eye);
   gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);
-  if (wire) drawGridWire();
-  else {
-    gl.bindVertexArray(gridVAO);
-    gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
-  }
+  drawClip(progWater, waterCull, eye, wire);
 
   /* 4. брызги */
   if (P.foam > 0.001){
@@ -215,7 +268,9 @@ function frame(now){
     frames = 0; fpsT = now;
     const wp = peakOmega(P.U, P.F);
     infoEl.textContent = 'Hs ≈ ' + hs.toFixed(1) + ' м · длина пика ≈ ' + Math.round(2 * Math.PI * G / (wp * wp)) +
-                         ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади';
+                         ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади' +
+                         ' · сетка: ' + clipStat.blocks + ' из ' + clipBlocksAll + ' блоков, ' +
+                         Math.round(clipStat.tris / 1000) + ' тыс. треугольников';
   }
   requestAnimationFrame(frame);
 }

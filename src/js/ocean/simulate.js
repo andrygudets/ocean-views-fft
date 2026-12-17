@@ -1,6 +1,7 @@
 /* Проходы симуляции за кадр: спектр, FFT, сборка, пороги пены и обрушения, накопление пены. */
 let hs = 0, sigma = 0, jFoam = -10, jSpray = -10, cover = 0, jBreak = -10, foamVis = 0;
 const FOAM_DECAY = 0.45;   /* таяние пены, 1/с */
+const SPRAY_FADE = 2.5;   /* таяние поля брызг, 1/с */
 
 function simulate(time, dt, P){
   gl.disable(gl.BLEND);
@@ -46,7 +47,6 @@ function simulate(time, dt, P){
     jSpray = 1 - zS * sigma;
   } else {
     jFoam = jSpray = -10;
-    for (const c of cascades) c.jInj = -10;
   }
 
   for (const c of cascades){
@@ -74,18 +74,13 @@ function simulate(time, dt, P){
       }
     }
 
-    /* 3. сборка смещения, нормали, якобиана и пены */
-    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbOut[c.fcur]);
+    /* 3. сборка смещения, наклонов и якобиана */
+    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbOut);
     gl.useProgram(progComb);
     bindTex(progComb, 'uA', c.A[src], 0);
     bindTex(progComb, 'uB', c.B[src], 1);
-    bindTex(progComb, 'uFoamPrev', c.foam[c.fcur], 2);
     gl.uniform1f(progComb.u('uChop'), P.chop);
-    gl.uniform1f(progComb.u('uDt'), dt);
-    gl.uniform1f(progComb.u('uJInj'), c.jInj);
-    gl.uniform1f(progComb.u('uDecay'), 0.35);
     fullscreen();
-    c.fcur = 1 - c.fcur;
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   for (const c of cascades){
@@ -95,7 +90,7 @@ function simulate(time, dt, P){
     }
   }
 
-  /* 4. пена: рождается на гребнях, тает позади них (после mip, проход читает сглаженный уровень) */
+  /* 4. пена и поле брызг: рождаются на гребнях, тают позади них (после mip, проход читает сглаженный уровень) */
   gl.viewport(0, 0, FOAM_N, FOAM_N);
   gl.bindFramebuffer(gl.FRAMEBUFFER, foamFB[1 - foamCur]);
   gl.useProgram(progFoam);
@@ -104,6 +99,7 @@ function simulate(time, dt, P){
   bindTex(progFoam, 'uDisp2', cascades[1].disp, 2);
   bindTex(progFoam, 'uNrm2',  cascades[1].nrm,  3);
   bindTex(progFoam, 'uPrev',  foamTex[foamCur], 4);
+  bindTex(progFoam, 'uPrevS', sprayTex[foamCur], 5);
   gl.uniform1f(progFoam.u('uL1'), L1);
   gl.uniform1f(progFoam.u('uL2'), L2);
   gl.uniform1f(progFoam.u('uDt'), dt);
@@ -114,9 +110,13 @@ function simulate(time, dt, P){
   gl.uniform1f(progFoam.u('uJB'), cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10);
   gl.uniform1f(progFoam.u('uBreak'), P.brk);
   gl.uniform2f(progFoam.u('uWd'), Math.cos(P.wind), Math.sin(P.wind));
+  gl.uniform1f(progFoam.u('uJS'), jSpray);
+  gl.uniform1f(progFoam.u('uSRate'), SPRAY_FADE);
   fullscreen();
   foamCur = 1 - foamCur;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.bindTexture(gl.TEXTURE_2D, foamTex[foamCur]);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  for (const t of [foamTex[foamCur], sprayTex[foamCur]]){
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
 }

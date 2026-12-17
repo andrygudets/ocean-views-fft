@@ -1,7 +1,10 @@
 layout(location = 0) in vec4 aPos;   /* xyz, возраст      */
 layout(location = 1) in vec4 aVel;   /* скорость, зерно   */
-uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2;
-uniform float uL1, uL2, uDt, uWindSpd, uWindAng, uJSpray, uSpray, uSpawnR, uBreak, uCp;
+uniform sampler2D uDisp1, uDisp2;
+uniform sampler2D uSprayTex;            /* поле брызг (0..1), координаты покоя / uL1 */
+uniform float uL1, uL2, uDt, uWindSpd, uWindAng, uSpray, uSpawnR, uBreak, uCp;
+uniform vec2 uSpawnO;                   /* вершина сектора рождения на воде (x, z) */
+uniform float uSpawnDir, uSpawnSpan;    /* направление оси сектора и его угол, рад */
 uniform uint uFrame;
 out vec4 vPos;
 out vec4 vVel;
@@ -34,16 +37,15 @@ void main(){
     p.w += uDt;
     if (p.w > 0.2 && p.y < surfH(p.xz) - 0.3) p.w = 1000.0;
   } else {
-    /* мёртвая частица: пробуем родиться в случайной точке, если там гребень схлопывается */
+    /* мёртвая частица: пробуем родиться в случайной точке сектора перед камерой (равномерно по площади),
+       если там поле брызг: гребень схлопывается сильнее порога брызг */
     vec4 r = rnd4(seed);
-    vec2 q = uSpawnR * sqrt(r.x) * vec2(cos(6.2831853 * r.y), sin(6.2831853 * r.y));
+    float th = uSpawnDir + (r.y - 0.5) * uSpawnSpan;
+    vec2 q = uSpawnO + uSpawnR * sqrt(r.x) * vec2(cos(th), sin(th));
     vec4 d1 = textureLod(uDisp1, q / uL1, 0.0), d2 = textureLod(uDisp2, q / uL2, 0.0);
-    vec4 n1 = textureLod(uNrm1,  q / uL1, 0.0), n2 = textureLod(uNrm2,  q / uL2, 0.0);
-    vec4 m2 = textureLod(uNrm2, q / uL2, LODJ);         /* как пена: рябь брызг не даёт */
-    float a = n1.z + m2.z, b = n1.w + m2.w, c = d1.w + textureLod(uDisp2, q / uL2, LODJ).w;
-    float J = (1.0 - a) * (1.0 - b) - c * c;
+    float sF = textureLod(uSprayTex, q / uL1, 0.0).r;
     p.w = 1000.0;
-    if (J < uJSpray && r.z < uSpray){
+    if (r.z < uSpray * min(2.0 * sF, 1.0)){
       p = vec4(q.x + d1.x + d2.x, d1.y + d2.y + 0.1, q.y + d1.z + d2.z, 0.0);
       vec4 r2 = rnd4(seed + 17.0);
       vec3 side = vec3(-wdir.z, 0.0, wdir.x);

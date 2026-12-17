@@ -14,7 +14,7 @@
     "js/engine/draw.js",
     "js/ocean/programs.js",
     "js/ocean/targets.js",
-    "js/ocean/grid.js",
+    "js/ocean/clipmap.js",
     "js/ocean/spectrum.js",
     "js/ocean/simulate.js",
     "js/ocean/spray.js",

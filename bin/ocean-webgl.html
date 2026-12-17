@@ -71,7 +71,11 @@ const N = 256, G = 9.81;
 const L1 = 1000, L2 = 100;                 /* размеры двух каскадов, м */
 const KCUT = 2 * Math.PI / L2 * 4;         /* граница волновых чисел между каскадами */
 const KMAX2 = Math.PI * N / L2 * 0.95;     /* верхняя граница второго каскада */
-const GRID_R = 1200;                       /* радиус сетки воды и дна, м */
+/* Сетка воды и дна: вложенные квадратные кольца вокруг камеры (geometry clipmap). */
+const CLIP_N = 128;                        /* клеток на сторону уровня; кратно 8 и CLIP_BLOCK */
+const CLIP_BLOCK = 16;                     /* клеток на сторону блока отсечения по полю зрения */
+const CLIP_CELL0 = 0.05;                   /* клетка уровня 0, м */
+const CLIP_LEVELS = 11;                    /* число уровней */
 const NP = 40000;                          /* число частиц брызг */
 
 /* Сглаживание якобиана для пены, обрушения и брызг: mip-уровень мелкого каскада.
@@ -217,11 +221,10 @@ void main(){
 /* Сборка: смещение, наклоны, якобиан. */
 /* shaders/simulation/combine.frag */
 const COMB_FS = HDR + `
-uniform sampler2D uA, uB, uFoamPrev;
-uniform float uChop, uDt, uJInj, uDecay;
+uniform sampler2D uA, uB;
+uniform float uChop;
 layout(location = 0) out vec4 oDisp;   /* -λDx, h, -λDz, λJxz   */
 layout(location = 1) out vec4 oNrm;    /* sx, sz, λJxx, λJzz    */
-layout(location = 2) out vec4 oFoam;   /* накопленная пена      */
 void main(){
   ivec2 ij = ivec2(gl_FragCoord.xy);
   vec4 A = texelFetch(uA, ij, 0);      /* h, Dx, Dz, sx       */
@@ -229,19 +232,18 @@ void main(){
   float l = uChop;
   oDisp = vec4(-l * A.y, A.x, -l * A.z, l * B.w);
   oNrm  = vec4(A.w, B.x, l * B.y, l * B.z);
-  float J = (1.0 - l * B.y) * (1.0 - l * B.z) - l * l * B.w * B.w;
-  float inj = 1.0 - smoothstep(uJInj - 0.12, uJInj + 0.02, J);
-  float prev = texelFetch(uFoamPrev, ij, 0).r;
-  oFoam = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
 }`;
 
 /* Накопление пены в координатах покоя воды: рождается на гребне тем сильнее, чем глубже якобиан под порогом uJT, тает по экспоненте. Якобиан сглажен: мелкий каскад берётся с mip-уровня LODJ, рябь пену не рождает. */
 /* shaders/simulation/foam.frag */
 const FOAM_FS = HDR + `
 uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2, uPrev;
+uniform sampler2D uPrevS;                 /* прошлое поле брызг */
 uniform float uL1, uL2, uDt, uJT, uJW, uDecay, uJB, uBreak;
+uniform float uJS, uSRate;                /* порог брызг по якобиану; таяние поля брызг, 1/с */
 uniform vec2 uWd;
-out vec4 frag;
+layout(location = 0) out vec4 oFoam;
+layout(location = 1) out vec4 oSpray;
 float jac(vec2 uv){
   vec2 u2 = uv * (uL1 / uL2);
   vec4 n1 = textureLod(uNrm1, uv, 0.0), n2 = textureLod(uNrm2, u2, LODJ);
@@ -266,7 +268,13 @@ void main(){
     inj = max(inj, uBreak * 4.0 * sqrt(clamp((uJB - Jm) / uJW, 0.0, 1.0)));
   }
   float prev = texelFetch(uPrev, ivec2(gl_FragCoord.xy), 0).r;
-  frag = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
+  oFoam = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
+
+  /* Поле брызг (0..1): где гребень схлопывается сильнее порога брызг. Тает линейно: в 8 битах
+     экспоненциальное таяние застревает на малых значениях, линейное доходит ровно до нуля. */
+  float sInj = clamp((uJS - J) / uJW, 0.0, 1.0);
+  float sPrev = texelFetch(uPrevS, ivec2(gl_FragCoord.xy), 0).r;
+  oSpray = vec4(max(sPrev - uDt * uSRate, sInj), 0.0, 0.0, 1.0);
 }`;
 
 /* Общее для сцены: общие uniform-переменные, шум, высота дна. */
@@ -498,16 +506,23 @@ vec3 floorColor(vec3 p, vec3 S, float t, float fp){
 /* Вода: смещение вершин по текстурам FFT и козырёк обрушения. */
 /* shaders/scene/water.vert */
 const WATER_VS = HDR + `
-layout(location = 0) in vec2 aUV;
+layout(location = 0) in vec2 aPos;          /* целые координаты узла сетки уровня */
 uniform mat4 uVP;
-uniform float uRadius, uL1, uL2, uJBreak, uBreak, uHs, uWindAng;
+uniform float uL1, uL2, uJBreak, uBreak, uHs, uWindAng;
+uniform float uCell, uHalf, uMorph;          /* клетка уровня, м; полсетки в клетках; 1 — сглаживать к следующему уровню */
+uniform vec2 uCentre, uCamXZ;                /* центр уровня на решётке двойной клетки; камера в плоскости xz */
 uniform sampler2D uDisp1, uDisp2, uNrm1, uNrm2;
 out vec3 vWorld;
 out vec2 vRest;
 out float vBreak;
 void main(){
-  vec2 p0 = uRadius * aUV * abs(aUV);
-  float s = 4.0 * uRadius * max(abs(aUV.x), abs(aUV.y)) / 250.0;     /* шаг сетки в этой точке */
+  vec2 p = uCentre + aPos * uCell;                              /* узел на мировой решётке */
+  float H = uHalf * uCell;
+  float dC = max(abs(p.x - uCamXZ.x), abs(p.y - uCamXZ.y));    /* расстояние Чебышёва до камеры */
+  float al = uMorph * smoothstep(0.65 * H, H - 6.0 * uCell, dC);
+  vec2 odd = fract(aPos * 0.5) * 2.0;                           /* 1 для нечётного узла, 0 для чётного */
+  vec2 p0 = p - odd * uCell * al;                               /* нечётные узлы съезжают на решётку следующего уровня */
+  float s = uCell * (1.0 + al);                                 /* шаг выборки растёт вместе со съездом */
   float lod1 = log2(max(s / (uL1 / 256.0), 1.0));
   float lod2 = log2(max(s / (uL2 / 256.0), 1.0));
   vec4 d1 = textureLod(uDisp1, p0 / uL1, lod1), d2 = textureLod(uDisp2, p0 / uL2, lod2);
@@ -801,12 +816,18 @@ void main(){
 /* Дно: сетка по высоте дна. */
 /* shaders/scene/floor.vert */
 const FLOOR_VS = HDR + SCENE + `
-layout(location = 0) in vec2 aUV;
+layout(location = 0) in vec2 aPos;          /* целые координаты узла сетки уровня */
 uniform mat4 uVP;
-uniform float uRadius;
+uniform float uCell, uHalf, uMorph;          /* клетка уровня, м; полсетки в клетках; 1 — сглаживать к следующему уровню */
+uniform vec2 uCentre, uCamXZ;                /* центр уровня на решётке двойной клетки; камера в плоскости xz */
 out vec3 vWorld;
 void main(){
-  vec2 p0 = uRadius * aUV * abs(aUV);
+  vec2 p = uCentre + aPos * uCell;                              /* узел на мировой решётке */
+  float H = uHalf * uCell;
+  float dC = max(abs(p.x - uCamXZ.x), abs(p.y - uCamXZ.y));    /* расстояние Чебышёва до камеры */
+  float al = uMorph * smoothstep(0.65 * H, H - 6.0 * uCell, dC);
+  vec2 odd = fract(aPos * 0.5) * 2.0;                           /* 1 для нечётного узла, 0 для чётного */
+  vec2 p0 = p - odd * uCell * al;                               /* нечётные узлы съезжают на решётку следующего уровня */
   vWorld = vec3(p0.x, floorH(p0), p0.y);
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
@@ -855,8 +876,11 @@ void main(){
 const PART_TF_VS = HDR + `
 layout(location = 0) in vec4 aPos;   /* xyz, возраст      */
 layout(location = 1) in vec4 aVel;   /* скорость, зерно   */
-uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2;
-uniform float uL1, uL2, uDt, uWindSpd, uWindAng, uJSpray, uSpray, uSpawnR, uBreak, uCp;
+uniform sampler2D uDisp1, uDisp2;
+uniform sampler2D uSprayTex;            /* поле брызг (0..1), координаты покоя / uL1 */
+uniform float uL1, uL2, uDt, uWindSpd, uWindAng, uSpray, uSpawnR, uBreak, uCp;
+uniform vec2 uSpawnO;                   /* вершина сектора рождения на воде (x, z) */
+uniform float uSpawnDir, uSpawnSpan;    /* направление оси сектора и его угол, рад */
 uniform uint uFrame;
 out vec4 vPos;
 out vec4 vVel;
@@ -889,16 +913,15 @@ void main(){
     p.w += uDt;
     if (p.w > 0.2 && p.y < surfH(p.xz) - 0.3) p.w = 1000.0;
   } else {
-    /* мёртвая частица: пробуем родиться в случайной точке, если там гребень схлопывается */
+    /* мёртвая частица: пробуем родиться в случайной точке сектора перед камерой (равномерно по площади),
+       если там поле брызг: гребень схлопывается сильнее порога брызг */
     vec4 r = rnd4(seed);
-    vec2 q = uSpawnR * sqrt(r.x) * vec2(cos(6.2831853 * r.y), sin(6.2831853 * r.y));
+    float th = uSpawnDir + (r.y - 0.5) * uSpawnSpan;
+    vec2 q = uSpawnO + uSpawnR * sqrt(r.x) * vec2(cos(th), sin(th));
     vec4 d1 = textureLod(uDisp1, q / uL1, 0.0), d2 = textureLod(uDisp2, q / uL2, 0.0);
-    vec4 n1 = textureLod(uNrm1,  q / uL1, 0.0), n2 = textureLod(uNrm2,  q / uL2, 0.0);
-    vec4 m2 = textureLod(uNrm2, q / uL2, LODJ);         /* как пена: рябь брызг не даёт */
-    float a = n1.z + m2.z, b = n1.w + m2.w, c = d1.w + textureLod(uDisp2, q / uL2, LODJ).w;
-    float J = (1.0 - a) * (1.0 - b) - c * c;
+    float sF = textureLod(uSprayTex, q / uL1, 0.0).r;
     p.w = 1000.0;
-    if (J < uJSpray && r.z < uSpray){
+    if (r.z < uSpray * min(2.0 * sF, 1.0)){
       p = vec4(q.x + d1.x + d2.x, d1.y + d2.y + 0.1, q.y + d1.z + d2.z, 0.0);
       vec4 r2 = rnd4(seed + 17.0);
       vec3 side = vec3(-wdir.z, 0.0, wdir.x);
@@ -1086,10 +1109,11 @@ function program(name, vs, fs, varyings){
 
 /* ===== js/engine/textures.js ===== */
 /* Текстуры с плавающей точкой и framebuffer с несколькими целями. */
-function makeTex(ifmt, type, filter, mips, size){
+/* fmt — формат пикселей для texImage2D (по умолчанию gl.RGBA; для одноканальных R16F и R8 — gl.RED) */
+function makeTex(ifmt, type, filter, mips, size, fmt){
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, size || N, size || N, 0, gl.RGBA, type, null);
+  gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, size || N, size || N, 0, fmt || gl.RGBA, type, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
@@ -1178,7 +1202,7 @@ const progPart  = program('spray-draw',   PART_VS, PART_FS);
 const progProbe = program('boat-probe',   FS_VS, PROBE_FS);
 
 /* ===== js/ocean/targets.js ===== */
-/* Цели рендера: текстуры двух каскадов FFT и накопленная пена. */
+/* Цели рендера: текстуры двух каскадов FFT, накопленная пена и поле брызг. */
 const cascades = [
   { L: L1, kmin: 0,    kmax: KCUT,  seed: 11, wLow: 0 },
   { L: L2, kmin: KCUT, kmax: KMAX2, seed: 22, wLow: L2 / N * Math.pow(2, FOAM_LOD) },   /* ширина сглаживания в метрах */
@@ -1190,76 +1214,158 @@ const cascades = [
   c.fbAB = [makeFB([c.A[0], c.B[0]]), makeFB([c.A[1], c.B[1]])];
   c.disp = tex16();
   c.nrm = tex16();
-  c.foam = [tex16(), tex16()];
-  c.fcur = 0;                                   /* foam[fcur] — последняя пена */
-  c.fbOut = [makeFB([c.disp, c.nrm, c.foam[1]]), makeFB([c.disp, c.nrm, c.foam[0]])];
-  c.k2sum = 0; c.k2low = 0; c.var = 0; c.sigma = 0; c.jInj = -10;
+  c.fbOut = makeFB([c.disp, c.nrm]);
+  c.k2sum = 0; c.k2low = 0; c.var = 0; c.sigma = 0;
   return c;
 });
 
-/* накопленная пена: две текстуры 1024x1024 по очереди (читаем прошлую, пишем новую) */
+/* Накопленная пена (R16F) и поле брызг (R8): по две текстуры 1024x1024 по очереди (читаем прошлую, пишем новую).
+   Один канал: видеокарта встроенная, каждая текстура лежит в общей памяти. Обе пары меняет один индекс foamCur. */
 const FOAM_N = 1024;
-const foamTex = [0, 1].map(() => makeTex(gl.RGBA16F, gl.HALF_FLOAT, gl.LINEAR, true, FOAM_N));
-const foamFB = foamTex.map(t => makeFB([t]));
+const foamTex = [0, 1].map(() => makeTex(gl.R16F, gl.HALF_FLOAT, gl.LINEAR, true, FOAM_N, gl.RED));
+const sprayTex = [0, 1].map(() => makeTex(gl.R8, gl.UNSIGNED_BYTE, gl.LINEAR, true, FOAM_N, gl.RED));
+const foamFB = [0, 1].map(k => makeFB([foamTex[k], sprayTex[k]]));
 let foamCur = 0;
 
-/* ===== js/ocean/grid.js ===== */
-/* Сетка воды и дна. */
-/* Радиальная сетка [-1,1]^2: плотная у центра, редкая у горизонта */
-const SEGS = 250;
-const verts = new Float32Array((SEGS + 1) * (SEGS + 1) * 2);
-for (let j = 0, k = 0; j <= SEGS; j++)
-  for (let i = 0; i <= SEGS; i++){ verts[k++] = i / SEGS * 2 - 1; verts[k++] = j / SEGS * 2 - 1; }
-const idx = new Uint16Array(SEGS * SEGS * 6);
-for (let j = 0, k = 0; j < SEGS; j++)
-  for (let i = 0; i < SEGS; i++){
-    const a = j * (SEGS + 1) + i, b = a + 1, c = a + SEGS + 1, d = c + 1;
-    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
-  }
-const gridVAO = gl.createVertexArray();
-gl.bindVertexArray(gridVAO);
-const gridBuf = gl.createBuffer();
-gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
-gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
-gl.enableVertexAttribArray(0);
-gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-const gridIdx = gl.createBuffer();
-gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gridIdx);
-gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+/* ===== js/ocean/clipmap.js ===== */
+/* Сетка воды и дна: вложенные квадратные кольца вокруг камеры (geometry clipmap).
+   Один буфер вершин на все уровни: целые координаты узла (i, j), каждая от -CLIP_N/2 до +CLIP_N/2.
+   Мировое положение узла и размер клетки уровня задаёт вершинный шейдер (uCentre, uCell).
+   Два набора индексов: FULL — все клетки (уровень 0), RING — без центральной дыры (уровни 1 и выше).
+   Индексы уложены по блокам CLIP_BLOCK × CLIP_BLOCK клеток: рисуются только блоки в поле зрения. */
 
-/* Линии для режима сетки: те же вершины. На ячейку три ребра (a–b вдоль i, a–c вдоль j, диагональ b–c),
-   плюс замыкающие рёбра последней строки (j = SEGS) и последнего столбца (i = SEGS). */
-const wireIdx = new Uint16Array((SEGS * SEGS * 3 + 2 * SEGS) * 2);
-{
-  let k = 0;
-  for (let j = 0; j < SEGS; j++)
-    for (let i = 0; i < SEGS; i++){
-      const a = j * (SEGS + 1) + i, b = a + 1, c = a + SEGS + 1;
-      wireIdx[k++] = a; wireIdx[k++] = b;
-      wireIdx[k++] = a; wireIdx[k++] = c;
-      wireIdx[k++] = b; wireIdx[k++] = c;
+const CLIP_B = CLIP_N / CLIP_BLOCK;   /* блоков на сторону уровня */
+
+/* Индексы треугольников и линий для клеток, где drawn(i, j) истинно; (i, j) — нижний угол клетки.
+   Порядок — блок за блоком: внешний цикл по строкам блоков (j), внутренний по столбцам (i).
+   Треугольники клетки: (a, c, b) и (b, c, d), диагональ всегда b–c — на ней держатся стыки уровней.
+   Линии: у каждой клетки рёбра a–b, a–c, b–c; правое b–d, если клетки (i+1, j) нет в наборе,
+   верхнее c–d, если нет клетки (i, j+1) (внешний край и край дыры), иначе их рисует соседняя клетка.
+   Для каждого блока запоминаются начало и длина его отрезка в обоих буферах (в индексах). */
+function clipIndices(drawn){
+  const h = CLIP_N / 2, row = CLIP_N + 1, nb = CLIP_B * CLIP_B;
+  const has = (i, j) => i >= -h && i < h && j >= -h && j < h && drawn(i, j);   /* клетка есть в наборе */
+  const tri = [], line = [];
+  const triOff = new Int32Array(nb), triCnt = new Int32Array(nb);
+  const lineOff = new Int32Array(nb), lineCnt = new Int32Array(nb);
+  for (let bj = 0, n = 0; bj < CLIP_B; bj++)
+    for (let bi = 0; bi < CLIP_B; bi++, n++){
+      triOff[n] = tri.length; lineOff[n] = line.length;
+      const i0 = -h + bi * CLIP_BLOCK, j0 = -h + bj * CLIP_BLOCK;
+      for (let j = j0; j < j0 + CLIP_BLOCK; j++)
+        for (let i = i0; i < i0 + CLIP_BLOCK; i++){
+          if (!has(i, j)) continue;
+          const a = (j + h) * row + (i + h), b = a + 1, c = a + row, d = c + 1;
+          tri.push(a, c, b, b, c, d);
+          line.push(a, b, a, c, b, c);
+          if (!has(i + 1, j)) line.push(b, d);
+          if (!has(i, j + 1)) line.push(c, d);
+        }
+      triCnt[n] = tri.length - triOff[n]; lineCnt[n] = line.length - lineOff[n];
     }
-  for (let i = 0; i < SEGS; i++){
-    const a = SEGS * (SEGS + 1) + i;
-    wireIdx[k++] = a; wireIdx[k++] = a + 1;
-  }
-  for (let j = 0; j < SEGS; j++){
-    const a = j * (SEGS + 1) + SEGS;
-    wireIdx[k++] = a; wireIdx[k++] = a + SEGS + 1;
-  }
+  return { tri: new Uint32Array(tri), line: new Uint32Array(line), triOff, triCnt, lineOff, lineCnt };
 }
-/* VAO создаём и привязываем ДО привязки индексного буфера: привязка элементов — состояние VAO,
-   и gridVAO должен сохранить свои индексы треугольников. */
-const gridWireVAO = gl.createVertexArray();
-gl.bindVertexArray(gridWireVAO);
-gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
-gl.enableVertexAttribArray(0);
-gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-const gridWireIdx = gl.createBuffer();
-gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gridWireIdx);
-gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wireIdx, gl.STATIC_DRAW);
-const gridWireCount = wireIdx.length;
-gl.bindVertexArray(gridVAO);   /* как и прежде: после сетки привязан gridVAO */
+
+/* Сохраняем привязки, чтобы вернуть их в конце. */
+const clipPrevVAO = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
+const clipPrevBuf = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+
+const clipBuf = gl.createBuffer();
+{
+  const h = CLIP_N / 2, v = new Float32Array((CLIP_N + 1) * (CLIP_N + 1) * 2);
+  for (let j = -h, k = 0; j <= h; j++)
+    for (let i = -h; i <= h; i++){ v[k++] = i; v[k++] = j; }
+  gl.bindBuffer(gl.ARRAY_BUFFER, clipBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+}
+
+/* VAO с атрибутом 0 из общего буфера вершин и своим индексным буфером.
+   VAO привязываем ДО индексного буфера: привязка элементов — состояние VAO. */
+function clipVAO(indices){
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, clipBuf);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  return vao;
+}
+
+/* Набор сетки: VAO треугольников и VAO линий (режим сетки), отрезки блоков, число непустых блоков. */
+function clipMesh(drawn){
+  const ix = clipIndices(drawn);
+  let used = 0;
+  for (let n = 0; n < ix.triCnt.length; n++) if (ix.triCnt[n] > 0) used++;
+  return { vao: clipVAO(ix.tri), wireVAO: clipVAO(ix.line),
+           triOff: ix.triOff, triCnt: ix.triCnt, lineOff: ix.lineOff, lineCnt: ix.lineCnt, used };
+}
+
+const clipFull = clipMesh(() => true);
+const clipRing = (() => {
+  const hh = CLIP_N / 4 - 1;   /* дыра на 2 клетки этого уровня меньше области предыдущего: уровни перекрываются */
+  return clipMesh((i, j) => !(i >= -hh && i < hh && j >= -hh && j < hh));
+})();
+const clipBlocksAll = clipFull.used + (CLIP_LEVELS - 1) * clipRing.used;   /* непустых блоков на все уровни */
+
+gl.bindVertexArray(clipPrevVAO);
+gl.bindBuffer(gl.ARRAY_BUFFER, clipPrevBuf);
+
+/* Шесть плоскостей пирамиды видимости из матрицы VP (Gribb–Hartmann). VP хранится по столбцам:
+   элемент (строка r, столбец c) — VP[c*4 + r]. Плоскость (a, b, c, d): точка внутри, если a·x+b·y+c·z+d >= 0. */
+function clipPlanes(VP){
+  const pl = new Float32Array(24);
+  const row = r => [VP[r], VP[4 + r], VP[8 + r], VP[12 + r]];
+  const r3 = row(3);
+  for (let k = 0; k < 6; k++){
+    const rk = row(k >> 1), sg = (k & 1) ? -1 : 1;   /* левая, правая, нижняя, верхняя, ближняя, дальняя */
+    for (let e = 0; e < 4; e++) pl[k * 4 + e] = r3[e] + sg * rk[e];
+  }
+  return pl;
+}
+
+/* Коробка [x0,x1]×[y0,y1]×[z0,z1] вне поля зрения: дальний по нормали угол лежит снаружи хотя бы одной плоскости. */
+function clipBoxOut(pl, x0, x1, y0, y1, z0, z1){
+  for (let k = 0; k < 24; k += 4){
+    const a = pl[k], b = pl[k + 1], c = pl[k + 2];
+    if (a * (a >= 0 ? x1 : x0) + b * (b >= 0 ? y1 : y0) + c * (c >= 0 ? z1 : z0) + pl[k + 3] < 0) return true;
+  }
+  return false;
+}
+
+/* Отсечение на кадр: для каждого уровня — клетка, центр, видимые блоки, слитые в отрезки индексов.
+   pad0 — запас по смещению вершин (м), к нему добавляется малый запас 0,15 блока; y0, y1 — высоты коробки.
+   Отрезки: tri и line — пары (начало в индексах, длина). Соседние видимые блоки, чьи отрезки идут
+   в буфере подряд, сливаются в один вызов. Итог: blocks — нарисованных блоков, tris — треугольников. */
+function clipCull(pl, eye, pad0, y0, y1){
+  const lv = [];
+  let blocks = 0, tris = 0;
+  for (let l = 0; l < CLIP_LEVELS; l++){
+    const cell = CLIP_CELL0 * Math.pow(2, l), snap = 2 * cell;
+    const cx = Math.round(eye[0] / snap) * snap, cz = Math.round(eye[2] / snap) * snap;
+    const mesh = l === 0 ? clipFull : clipRing;
+    const pad = pad0 + 0.15 * CLIP_BLOCK * cell, ext = CLIP_BLOCK * cell;
+    const tri = [], line = [];
+    for (let bj = 0, n = 0; bj < CLIP_B; bj++)
+      for (let bi = 0; bi < CLIP_B; bi++, n++){
+        if (mesh.triCnt[n] === 0) continue;
+        const x0 = cx + (bi * CLIP_BLOCK - CLIP_N / 2) * cell, z0 = cz + (bj * CLIP_BLOCK - CLIP_N / 2) * cell;
+        if (clipBoxOut(pl, x0 - pad, x0 + ext + pad, y0, y1, z0 - pad, z0 + ext + pad)) continue;
+        blocks++; tris += mesh.triCnt[n] / 3;
+        clipRun(tri, mesh.triOff[n], mesh.triCnt[n]);
+        clipRun(line, mesh.lineOff[n], mesh.lineCnt[n]);
+      }
+    lv.push({ mesh, cell, cx, cz, morph: l < CLIP_LEVELS - 1 ? 1 : 0, tri, line });
+  }
+  return { lv, blocks, tris };
+}
+
+/* Добавить отрезок (off, cnt) к списку пар; если он продолжает последний — удлинить последний. */
+function clipRun(runs, off, cnt){
+  const k = runs.length;
+  if (k > 0 && runs[k - 2] + runs[k - 1] === off) runs[k - 1] += cnt;
+  else runs.push(off, cnt);
+}
 
 /* ===== js/ocean/spectrum.js ===== */
 /* Спектр на процессоре: высота волн, разброс якобиана, обратная функция нормального распределения. */
@@ -1324,6 +1430,7 @@ function invNorm(p){
 /* Проходы симуляции за кадр: спектр, FFT, сборка, пороги пены и обрушения, накопление пены. */
 let hs = 0, sigma = 0, jFoam = -10, jSpray = -10, cover = 0, jBreak = -10, foamVis = 0;
 const FOAM_DECAY = 0.45;   /* таяние пены, 1/с */
+const SPRAY_FADE = 2.5;   /* таяние поля брызг, 1/с */
 
 function simulate(time, dt, P){
   gl.disable(gl.BLEND);
@@ -1369,7 +1476,6 @@ function simulate(time, dt, P){
     jSpray = 1 - zS * sigma;
   } else {
     jFoam = jSpray = -10;
-    for (const c of cascades) c.jInj = -10;
   }
 
   for (const c of cascades){
@@ -1397,18 +1503,13 @@ function simulate(time, dt, P){
       }
     }
 
-    /* 3. сборка смещения, нормали, якобиана и пены */
-    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbOut[c.fcur]);
+    /* 3. сборка смещения, наклонов и якобиана */
+    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbOut);
     gl.useProgram(progComb);
     bindTex(progComb, 'uA', c.A[src], 0);
     bindTex(progComb, 'uB', c.B[src], 1);
-    bindTex(progComb, 'uFoamPrev', c.foam[c.fcur], 2);
     gl.uniform1f(progComb.u('uChop'), P.chop);
-    gl.uniform1f(progComb.u('uDt'), dt);
-    gl.uniform1f(progComb.u('uJInj'), c.jInj);
-    gl.uniform1f(progComb.u('uDecay'), 0.35);
     fullscreen();
-    c.fcur = 1 - c.fcur;
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   for (const c of cascades){
@@ -1418,7 +1519,7 @@ function simulate(time, dt, P){
     }
   }
 
-  /* 4. пена: рождается на гребнях, тает позади них (после mip, проход читает сглаженный уровень) */
+  /* 4. пена и поле брызг: рождаются на гребнях, тают позади них (после mip, проход читает сглаженный уровень) */
   gl.viewport(0, 0, FOAM_N, FOAM_N);
   gl.bindFramebuffer(gl.FRAMEBUFFER, foamFB[1 - foamCur]);
   gl.useProgram(progFoam);
@@ -1427,6 +1528,7 @@ function simulate(time, dt, P){
   bindTex(progFoam, 'uDisp2', cascades[1].disp, 2);
   bindTex(progFoam, 'uNrm2',  cascades[1].nrm,  3);
   bindTex(progFoam, 'uPrev',  foamTex[foamCur], 4);
+  bindTex(progFoam, 'uPrevS', sprayTex[foamCur], 5);
   gl.uniform1f(progFoam.u('uL1'), L1);
   gl.uniform1f(progFoam.u('uL2'), L2);
   gl.uniform1f(progFoam.u('uDt'), dt);
@@ -1437,11 +1539,15 @@ function simulate(time, dt, P){
   gl.uniform1f(progFoam.u('uJB'), cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10);
   gl.uniform1f(progFoam.u('uBreak'), P.brk);
   gl.uniform2f(progFoam.u('uWd'), Math.cos(P.wind), Math.sin(P.wind));
+  gl.uniform1f(progFoam.u('uJS'), jSpray);
+  gl.uniform1f(progFoam.u('uSRate'), SPRAY_FADE);
   fullscreen();
   foamCur = 1 - foamCur;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.bindTexture(gl.TEXTURE_2D, foamTex[foamCur]);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  for (const t of [foamTex[foamCur], sprayTex[foamCur]]){
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
 }
 
 /* ===== js/ocean/spray.js ===== */
@@ -1465,21 +1571,32 @@ gl.bindVertexArray(null);
 gl.bindBuffer(gl.ARRAY_BUFFER, null);
 const tfObj = gl.createTransformFeedback();
 let pcur = 0, frameNo = 0;
+/* Рождений на квадратный метр в секунду там, где поле брызг полное. Значение повторяет плотность
+   прежней схемы: NP = 40000 попыток за кадр при 60 кадрах в секунду на круге радиусом 110 м. */
+const SPRAY_RATE = 63;
 
-function updateSpray(dt, P){
+/* spawn = { ox, oz, dir, span, r }: сектор рождения частиц на воде — вершина, направление оси, угол, радиус.
+   Поле брызг глобальное, частицы рождаются только в той части воды, которую видит камера. */
+function updateSpray(dt, P, spawn){
+  /* Частота рождений задана на квадратный метр воды, а не на попытку: попыток за кадр всегда около NP,
+     поэтому вероятность одной попытки обратна площади сектора. Иначе узкий сектор собирал бы все попытки
+     на нескольких метрах, и количество брызг над гребнем зависело бы от камеры. */
+  const area = 0.5 * spawn.span * spawn.r * spawn.r;                /* площадь сектора, м² */
+  const pAttempt = Math.min(1, SPRAY_RATE * area * dt / NP);       /* вероятность рождения за попытку */
   gl.useProgram(progTF);
   bindTex(progTF, 'uDisp1', cascades[0].disp, 0);
-  bindTex(progTF, 'uNrm1',  cascades[0].nrm,  1);
-  bindTex(progTF, 'uDisp2', cascades[1].disp, 2);
-  bindTex(progTF, 'uNrm2',  cascades[1].nrm,  3);
+  bindTex(progTF, 'uDisp2', cascades[1].disp, 1);
+  bindTex(progTF, 'uSprayTex', sprayTex[foamCur], 2);
   gl.uniform1f(progTF.u('uL1'), L1);
   gl.uniform1f(progTF.u('uL2'), L2);
   gl.uniform1f(progTF.u('uDt'), dt);
   gl.uniform1f(progTF.u('uWindSpd'), P.U);
   gl.uniform1f(progTF.u('uWindAng'), P.wind);
-  gl.uniform1f(progTF.u('uJSpray'), jSpray);
-  gl.uniform1f(progTF.u('uSpray'), Math.min(1, P.foam * 10));
-  gl.uniform1f(progTF.u('uSpawnR'), 110);
+  gl.uniform1f(progTF.u('uSpray'), Math.min(1, P.foam * 10) * pAttempt);
+  gl.uniform2f(progTF.u('uSpawnO'), spawn.ox, spawn.oz);
+  gl.uniform1f(progTF.u('uSpawnDir'), spawn.dir);
+  gl.uniform1f(progTF.u('uSpawnSpan'), spawn.span);
+  gl.uniform1f(progTF.u('uSpawnR'), spawn.r);
   gl.uniform1ui(progTF.u('uFrame'), frameNo);
   gl.uniform1f(progTF.u('uBreak'), P.brk);
   gl.uniform1f(progTF.u('uCp'), G / peakOmega(P.U, P.F));   /* фазовая скорость пиковой волны */
@@ -1601,18 +1718,39 @@ const infoEl = document.getElementById('info');
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
 
-/* Режим сетки: сначала рисуется только глубина (дальние линии не просвечивают сквозь ближние гребни), затем линии.
-   Вызывается после установки uniform'ов программы. */
-function drawGridWire(){
-  gl.bindVertexArray(gridVAO);
+let clipStat = { blocks: 0, tris: 0 };   /* сетка воды в последнем кадре: нарисовано блоков и треугольников */
+
+/* uniform'ы уровня сетки-клипмапа lv (из clipCull) для программы p: клетка, центр, камера, сглаживание к следующему уровню */
+function clipLevelUniforms(p, lv, eye){
+  gl.uniform1f(p.u('uCell'), lv.cell);
+  gl.uniform2f(p.u('uCentre'), lv.cx, lv.cz);
+  gl.uniform2f(p.u('uCamXZ'), eye[0], eye[2]);
+  gl.uniform1f(p.u('uHalf'), CLIP_N / 2);
+  gl.uniform1f(p.u('uMorph'), lv.morph);
+}
+
+/* Все уровни сетки программой p (uniform'ы программы уже заданы), только видимые блоки.
+   Режим сетки: сначала глубина всех уровней (дальние линии не просвечивают сквозь ближние гребни
+   и на стыках уровней), затем линии всех уровней. */
+function drawClip(p, cull, eye, wire){
+  const pass = (lines) => {
+    for (const lv of cull.lv){
+      clipLevelUniforms(p, lv, eye);
+      const runs = lines ? lv.line : lv.tri;
+      if (runs.length === 0) continue;
+      gl.bindVertexArray(lines ? lv.mesh.wireVAO : lv.mesh.vao);
+      for (let k = 0; k < runs.length; k += 2)
+        gl.drawElements(lines ? gl.LINES : gl.TRIANGLES, runs[k + 1], gl.UNSIGNED_INT, runs[k] * 4);
+    }
+  };
+  if (!wire){ pass(false); return; }
   gl.colorMask(false, false, false, false);
   gl.enable(gl.POLYGON_OFFSET_FILL);
   gl.polygonOffset(1, 1);
-  gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+  pass(false);
   gl.colorMask(true, true, true, true);
   gl.disable(gl.POLYGON_OFFSET_FILL);
-  gl.bindVertexArray(gridWireVAO);
-  gl.drawElements(gl.LINES, gridWireCount, gl.UNSIGNED_SHORT, 0);
+  pass(true);
 }
 
 function frame(now){
@@ -1648,7 +1786,6 @@ function frame(now){
 
   simulate(time, dt, P);
   probeSurface();
-  updateSpray(dt, P);
 
   /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
   if (probeFresh){
@@ -1691,6 +1828,41 @@ function frame(now){
   const VP = mul(perspective(fov, asp, 0.1, 4000),
                  lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
 
+  /* брызги: частицы рождаются в секторе воды, который видит камера */
+  {
+    let ux = Fw[0], uz = Fw[2];
+    if (Math.hypot(ux, uz) < 0.05){ ux = Up[0]; uz = Up[2]; }   /* взгляд прямо вниз: ось сектора — верх кадра */
+    const ul = Math.hypot(ux, uz) || 1;
+    ux /= ul; uz /= ul;
+    const h = Math.max(eye[1], 0), back = Math.min(h, 40);
+    /* dTop — расстояние по горизонтали от глаза до самой дальней видимой воды вдоль оси взгляда
+       (верхний край кадра под горизонтом; бесконечность, если горизонт в кадре). Радиус сектора
+       обрезается по нему, чтобы частицы не рождались за краем кадра: при взгляде круто вниз вода
+       кончается в нескольких десятках метров. Радиус считается от вершины, она на back позади глаза;
+       запас 15 % и 5 м. */
+    const down = Math.asin(Math.max(-1, Math.min(1, -Fw[1])));   /* насколько ось взгляда ниже горизонта, рад */
+    const a = down - fov / 2;                                    /* угол верхнего края кадра под горизонтом */
+    const dTop = a > 0.02 ? h / Math.tan(a) : Infinity;
+    const rH = Math.min(180, Math.max(80, 4 * h + 80));
+    /* видимый сектор */
+    const ox = eye[0] - ux * back, oz = eye[2] - uz * back;   /* вершина позади камеры: вода под ней тоже покрыта */
+    const dir = Math.atan2(uz, ux);
+    const span = Math.min(2 * Math.atan(Math.tan(fov / 2) * asp) + 0.35, 2.6);
+    const r = Math.min(rH, (dTop + back) * 1.15 + 5);
+    /* Сектор продлён против ветра: частицы сносит ветром за время жизни (0,8–2,4 с), и брызги,
+       которые должны влететь в кадр, рождаются на гребнях с наветренной стороны, вне видимого сектора.
+       drift — снос за жизнь частицы, м: вершина уходит против ветра на половину, радиус растёт на другую
+       половину; угол немного шире, чтобы сдвиг вершины вбок не срезал край видимого сектора у вершины. */
+    const drift = Math.min(1.2 * P.U, 40);
+    const wx = Math.cos(P.wind), wz = Math.sin(P.wind);
+    updateSpray(dt, P, {
+      ox: ox - wx * drift / 2, oz: oz - wz * drift / 2,
+      dir,
+      span: Math.min(span + 0.25, 3.0),
+      r: r + drift / 2,
+    });
+  }
+
   const el = ui.el.value * Math.PI / 180, az = ui.az.value * Math.PI / 180;
   const sun = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
 
@@ -1732,23 +1904,26 @@ function frame(now){
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
 
-  /* 2. дно */
-  if (bottom){
+  /* отсечение по полю зрения: блоки сетки, видимые в этом кадре; коробка блока с запасом на смещение волнами */
+  const planes = clipPlanes(VP);
+  const ya = 1.2 * hs + 1.5;
+  const waterCull = clipCull(planes, eye, 0.6 * hs + 1, -ya, ya);
+  clipStat = waterCull;
+
+  /* 2. дно: сетка только в режиме сетки; в обычном режиме цвет дна считает шейдер воды */
+  if (bottom && wire){
+    const fy = -35 - floorDrop;
+    const floorCull = clipCull(planes, eye, 1, fy - 2, fy + 6);
     gl.useProgram(progFloor);
     scene(progFloor);
     gl.uniformMatrix4fv(progFloor.u('uVP'), false, VP);
-    gl.uniform1f(progFloor.u('uRadius'), GRID_R);
     gl.uniform3fv(progFloor.u('uCam'), eye);
     bindTex(progFloor, 'uNrm1', cascades[0].nrm, 0);   /* наклоны волн: по ним считается свет на дне */
     bindTex(progFloor, 'uNrm2', cascades[1].nrm, 1);
     gl.uniform1f(progFloor.u('uL1'), L1);
     gl.uniform1f(progFloor.u('uL2'), L2);
-    gl.uniform1f(progFloor.u('uWire'), wire ? 1 : 0);
-    if (wire) drawGridWire();
-    else {
-      gl.bindVertexArray(gridVAO);
-      gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
-    }
+    gl.uniform1f(progFloor.u('uWire'), 1);
+    drawClip(progFloor, floorCull, eye, true);
   }
 
   /* 3. вода */
@@ -1762,7 +1937,6 @@ function frame(now){
   bindTex(progWater, 'uDisp2', cascades[1].disp, 3);
   bindTex(progWater, 'uNrm2',  cascades[1].nrm,  4);
   gl.uniformMatrix4fv(progWater.u('uVP'), false, VP);
-  gl.uniform1f(progWater.u('uRadius'), GRID_R);
   gl.uniform1f(progWater.u('uL1'), L1);
   gl.uniform1f(progWater.u('uL2'), L2);
   gl.uniform1f(progWater.u('uJFoam'), jFoam);
@@ -1773,11 +1947,7 @@ function frame(now){
   gl.uniform1f(progWater.u('uTex'), parseFloat(ui.ftex.value));
   gl.uniform3fv(progWater.u('uCam'), eye);
   gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);
-  if (wire) drawGridWire();
-  else {
-    gl.bindVertexArray(gridVAO);
-    gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
-  }
+  drawClip(progWater, waterCull, eye, wire);
 
   /* 4. брызги */
   if (P.foam > 0.001){
@@ -1814,7 +1984,9 @@ function frame(now){
     frames = 0; fpsT = now;
     const wp = peakOmega(P.U, P.F);
     infoEl.textContent = 'Hs ≈ ' + hs.toFixed(1) + ' м · длина пика ≈ ' + Math.round(2 * Math.PI * G / (wp * wp)) +
-                         ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади';
+                         ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади' +
+                         ' · сетка: ' + clipStat.blocks + ' из ' + clipBlocksAll + ' блоков, ' +
+                         Math.round(clipStat.tris / 1000) + ' тыс. треугольников';
   }
   requestAnimationFrame(frame);
 }
