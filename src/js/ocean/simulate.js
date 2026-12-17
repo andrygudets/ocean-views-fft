@@ -112,6 +112,7 @@ function simulate(time, dt, P){
   gl.uniform2f(progFoam.u('uWd'), Math.cos(P.wind), Math.sin(P.wind));
   gl.uniform1f(progFoam.u('uJS'), jSpray);
   gl.uniform1f(progFoam.u('uSRate'), SPRAY_FADE);
+  gl.uniform1f(progFoam.u('uCrest'), 0.8 * G / peakOmega(P.U, P.F));   /* скорость обрушающегося гребня, м/с */
   fullscreen();
   foamCur = 1 - foamCur;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);

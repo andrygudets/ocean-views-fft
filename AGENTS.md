@@ -103,14 +103,22 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `h0(K)`. The opposite sign sends every wave against the wind.
 - **Foam is born on crests and dies behind them.** `simulation/foam.frag` adds foam where the
   smoothed Jacobian is below the threshold, more for a sharper crest, and lets it decay
-  (`FOAM_DECAY`). No foam appears where the accumulated density is zero: in `foamLook`
+  (`FOAM_DECAY`). Birth is limited to the crest top (`crest`: the Jacobian is not higher than
+  2 m ahead and behind along the wave) and stops once the crest is spent (`spent`: fresh foam
+  already lies `uCrest · tA` behind it). Without these, foam covers whole slopes and solid trails
+  tens of metres long. The white water in `scene/water.frag` is a band of at most 1.8 m below the
+  crest; do not widen it to the slope. No foam appears where the accumulated density is zero: in `foamLook`
   (`scene/water.frag`) the texture term is scaled by the density.
 - **Foam, breaking and spray follow wave crests, not ripples.** They read the Jacobian of the fine
   cascade at mip level `LODJ` (`FOAM_LOD` in `js/config.js`). The thresholds in
   `js/ocean/simulate.js` are computed for that smoothed field; change both together.
 - **The foam slider is linear in visible foam.** `coverOf` in `js/ocean/simulate.js` inverts a
   relation measured on screenshots, `V = 1.35 · c^1.36`. A change to foam birth, decay or
-  appearance invalidates the constants: measure again and update them.
+  appearance invalidates the constants: measure again and update them. The constants predate the
+  crest-top birth and the spent-crest limit and were not measured again after them.
+- **The foam slider runs from 0 to 0.03** (`src/index.html`). The mapping
+  `min(2·W, 0.45) · value / 0.1` in `simulate.js` and the spray strength `min(1, value · 10)` in
+  `spray.js` keep the meaning of a value; change the range in the input only.
 - **Foam has no regular pattern.** Each of these produces one and is not used: Voronoi cell
   borders (a net), ridged value noise (round blobs and holes), value noise on a lattice (evenly
   spaced spots), `|noise|` creases (thin dark lines), a hard threshold on density (two-tone foam).

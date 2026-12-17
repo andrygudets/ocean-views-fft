@@ -192,9 +192,11 @@ void main(){
   vec2 wp1 = 0.35 * tx1 * vec2(gnoise(vRest / (1.3 * tx1)), gnoise(vRest / (1.3 * tx1) + 7.7));
   float fPers = foamDens(uFoamTex, (vRest + wp1) / uL1, tx1, fpx);
 
-  /* Белая вода сползает по переднему склону: гребень обрушается чуть позади точки (против хода волны) */
+  /* Белая вода — только узкая зона обрушения на переднем склоне у самой вершины (едет вместе с гребнем):
+     гребень обрушается чуть позади точки (против хода волны), не дальше ~1,8 м. След позади гребня
+     даёт накопленная пена, а не эта полоса. */
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
-  float stp = 0.4 * uHs + 0.5;
+  float stp = 0.6;   /* шаг выборок, м */
   float ww = max(0.9 * breakAt(vRest - wd * stp),
              max(0.65 * breakAt(vRest - wd * 2.0 * stp), 0.4 * breakAt(vRest - wd * 3.0 * stp)));
 
