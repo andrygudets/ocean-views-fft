@@ -238,7 +238,8 @@ function frame(now){
   gl.uniform1f(progWater.u('uAgeK'), Math.pow(2, 2 * bu - 1));
   gl.uniform1f(progWater.u('uLaceK'), Math.pow(2, 1.2 * (bu - 0.5)));
   gl.uniform1f(progWater.u('uHoleOn'), smooth(0, 0.5, bu));
-  gl.uniform1f(progWater.u('uDrift'), 0.03 * P.U);   /* дрейф пены по ветру, м/с — как в проходе пены */
+  gl.uniform2f(progWater.u('uDriftPos'), driftPosX, driftPosZ);   /* накопленный дрейф D, м: узор пены и рябь */
+  gl.uniform2f(progWater.u('uWindTime'), windTimeX, windTimeZ);   /* накопленное время ветра W, с: фаза ряби */
   gl.uniform1f(progWater.u('uRipple'), parseFloat(ui.rip.value) * smooth(1, 10, P.U));   /* в штиль ряби нет, с 10 м/с — в полную силу */
   gl.uniform3fv(progWater.u('uCam'), eye);
   gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);

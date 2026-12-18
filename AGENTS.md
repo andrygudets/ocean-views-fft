@@ -121,9 +121,13 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **One surface current carries waves, ripples and foam.** `uDrift = 0.03·U` along the wind: the
   waves through the Doppler factor `exp(-i·K·u·t)` in `timePack`, the ripples (`rippleG`) on top of
   their capillary-gravity phase speed, the foam density by semi-Lagrangian advection in the foam
-  pass, the foam pattern through `pT`. If one of them misses the current, the others slide over it
-  (the water then seems to run backwards). Never offset the foam density lookup in `water.frag` by
-  time: it detaches foam from the crests.
+  pass, the foam pattern through `pT`. The foam pattern and the ripple shift use accumulated
+  integrals in `simulate.js`: `D = ∫ u dt` (metres) and `W = ∫ wd dt` (seconds), with
+  `pT = vRest − D` and ripple shift `D + c·W`; update them with the same `dt` and wind as the foam
+  pass, or the pattern slides over the density field when the wind changes. If one of them misses
+  the current, the others slide over it (the water then seems to run backwards). Never offset the
+  foam density lookup in `water.frag` by the drift: it detaches foam from the crests; only the small
+  `wp1` contour warp follows `pT` with the material.
 - **Slopes are read without bilinear kinks where magnified.** `water.frag` reads the slope maps and
   the Jacobian terms of both cascades with a cubic B-spline (`bspline4`) where a texel is larger
   than a pixel. Bilinear kinks stand still in the world and moving waves make them visible as
@@ -163,7 +167,10 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **Foam detail follows distance.** Far (`fpx` ≳ 0.6 m): coverage from the foam mip only. Middle:
   torn edges, clumps, lace holes from a static, nearly isotropic noise. Near (`fpx` ≲ 3 mm): bubble
   raft in fresh foam, burst-bubble gaps in decaying foam. The pattern is static relative to the
-  water (`pT`); `foamWarp` stretches 1.15 along the wind (1.5 made comb-like teeth).
+  water (`pT`); `foamWarp` stretches 1.15 along the wind (1.5 made comb-like teeth). The texture
+  slider `uTex` at 0 switches `foamWarp`, `foamLook` and the `wp1` contour warp off completely: the
+  look is then the coverage-only far mode at every distance; a short ramp (0–0.1) keeps the default
+  look unchanged and avoids a jump at `uTex` just above zero.
 - **Fresh foam is nearly even white; texture belongs to decaying foam.** Clumps, bluish hollows,
   lace and bubble gaps (`bubbles`: F1 distance to a jittered point, soft edge, random size and
   depth, not cell borders) grow with foam age; the slider `foamBreakup` sets how fast (0: no

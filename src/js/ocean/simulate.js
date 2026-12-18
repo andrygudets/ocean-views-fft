@@ -1,6 +1,10 @@
 /* Проходы симуляции за кадр: спектр, FFT, сборка, пороги пены и обрушения, накопление пены. */
 let hs = 0, sigma = 0, jFoam = -10, jSpray = -10, cover = 0, jBreak = -10, foamVis = 0;
 const SPRAY_FADE = 2.5;   /* таяние поля брызг, 1/с */
+/* Накопленные интегралы поверхностного течения: D = ∫ 0,03·U·ветер dt (м), W = ∫ ветер dt (с).
+   Скорость и угол ветра могут меняться, но история переноса остаётся непрерывной: узор пены и рябь
+   идут от D и W, а не от текущего U·t. */
+let driftPosX = 0, driftPosZ = 0, windTimeX = 0, windTimeZ = 0;
 
 /* FFT идёт проходами радикса 4: N должно быть степенью четвёрки (и совпадать с const int N в fft.frag,
    fft_last.frag и spectrum.glsl) */
@@ -13,6 +17,15 @@ const SPRAY_FADE = 2.5;   /* таяние поля брызг, 1/с */
 function simulate(time, dt, P){
   gl.disable(gl.BLEND);
   gl.disable(gl.DEPTH_TEST);
+
+  /* Интегралы дрейфа: тот же шаг dt и тот же ветер, что у адвекции пены (ниже) и у отрисовки воды.
+     При смене скорости или направления ветра накопленная история не перескакивает. */
+  const uDrift = 0.03 * P.U;
+  const wdx = Math.cos(P.wind), wdz = Math.sin(P.wind);
+  driftPosX += uDrift * wdx * dt;
+  driftPosZ += uDrift * wdz * dt;
+  windTimeX += wdx * dt;
+  windTimeZ += wdz * dt;
 
   if (specDirty){
     /* начальный спектр: каждый каскад в свою половину атласа (окно сдвинуто на N) */
@@ -67,7 +80,7 @@ function simulate(time, dt, P){
   gl.uniform1f(progFFTFirst.u('uDepth'), P.depth);
   gl.uniform1f(progFFTFirst.u('uTime'), time);
   gl.uniform1f(progFFTFirst.u('uWindAng'), P.wind);
-  gl.uniform1f(progFFTFirst.u('uDrift'), 0.03 * P.U);   /* течение несёт волны так же, как пену (foam.frag) */
+  gl.uniform1f(progFFTFirst.u('uDrift'), uDrift);   /* течение несёт волны так же, как пену (foam.frag) */
   bindTex(progFFTFirst, 'uH0', simH0, 0);
   fullscreen();
   /* 2. средние проходы: X ступени 16, 64, 256; Z ступени 4, 16, 64 */
@@ -132,12 +145,12 @@ function simulate(time, dt, P){
   /* усиленная пена обрушения — самая острая треть пенной площади: её доля следует за ползунком пены */
   gl.uniform1f(progFoam.u('uJB'), cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10);
   gl.uniform1f(progFoam.u('uBreak'), P.brk);
-  gl.uniform2f(progFoam.u('uWd'), Math.cos(P.wind), Math.sin(P.wind));
+  gl.uniform2f(progFoam.u('uWd'), wdx, wdz);
   gl.uniform1f(progFoam.u('uJS'), jSpray);
   gl.uniform1f(progFoam.u('uSRate'), SPRAY_FADE);
   gl.uniform1f(progFoam.u('uCrest'), 0.8 * G / peakOmega(P.U, P.F));   /* скорость обрушающегося гребня, м/с */
   gl.uniform1f(progFoam.u('uFoamN'), FOAM_N);
-  gl.uniform1f(progFoam.u('uDrift'), 0.03 * P.U);   /* дрейф пены по ветру, м/с */
+  gl.uniform1f(progFoam.u('uDrift'), uDrift);   /* дрейф пены по ветру, м/с */
   fullscreen();
   foamCur = 1 - foamCur;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
