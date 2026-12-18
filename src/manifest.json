@@ -286,6 +286,24 @@
         "NOISE"
       ],
       "trailingNewline": false
+    },
+    {
+      "name": "PROBE_MRT_FS",
+      "file": "shaders/engine/probe_mrt.frag",
+      "about": "Самопроверка видеокарты: запись линейного градиента сразу в четыре цели MRT.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_MIP_FS",
+      "file": "shaders/engine/probe_mip.frag",
+      "about": "Самопроверка видеокарты: неявная и явная выборка мип-уровней на 8×8-сетке.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
     }
   ]
 }

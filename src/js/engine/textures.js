@@ -10,7 +10,7 @@ function texCapOf(ifmt){
 /* fmt — формат пикселей для texImage2D (по умолчанию gl.RGBA; для одноканальных R16F и R8 — gl.RED).
    size — сторона квадрата (по умолчанию N) или [ширина, высота].
    Неподдерживаемые пробами операции заменяются: без линейной фильтрации — NEAREST, без mip-уровней —
-   только уровень 0, анизотропия включается лишь для формата, прошедшего её проверку. */
+   только уровень 0, анизотропия включается только для формата, прошедшего строгую проверку. */
 function makeTex(ifmt, type, filter, mips, size, fmt){
   const t = gl.createTexture();
   const w = Array.isArray(size) ? size[0] : (size || N), h = Array.isArray(size) ? size[1] : (size || N);

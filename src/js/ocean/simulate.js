@@ -120,6 +120,8 @@ function simulate(time, dt, P){
   bindTex(progJac, 'uNrm2',  cascades[1].nrm,  3);
   gl.uniform1f(progJac.u('uL1'), L1);
   gl.uniform1f(progJac.u('uL2'), L2);
+  gl.uniform1f(progJac.u('uJacNrm'), jacNrmU);
+  gl.uniform1f(progJac.u('uJacDisp'), jacDispU);
   fullscreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   genMips(jacTex);

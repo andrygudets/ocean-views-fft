@@ -87,7 +87,27 @@ let specDirty = true;
 ['amp','fetch','wind','bottom'].forEach(id => ui[id].addEventListener('input', () => { specDirty = true; }));
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
-const infoEl = document.getElementById('info');
+
+/* Короткий набор форматов и опций, выбранных видеокартой, внизу развёрнутой панели. */
+{
+  const el = document.getElementById('gpuinfo');
+  if (el){
+    const names = { rgba32f: 'RGBA32F', rgba16f: 'RGBA16F', rg16f: 'RG16F', r16f: 'R16F', rgba8: 'RGBA8', r8: 'R8' };
+    const cap = gpu.formats;
+    const noMip = k => cap[k].mip ? '' : ' (без mip)';
+    const aniso = ['rgba32f', 'rgba16f', 'r16f'].some(k => cap[k].aniso);
+    const plume = names[plumeKey] + (plumeEnc ? ' (8 бит)' : (plumeManual ? ' (вручную)' : ''));
+    el.textContent = [
+      'Смещение: ' + names[dispKey] + noMip(dispKey) +
+        ' · Нормали: ' + names[mipRGBAKey] + noMip(mipRGBAKey) +
+        ' · Пена: ' + names[foamKey] + noMip(foamKey) +
+        ' · Брызги: ' + names[sprayKey] +
+        ' · Шлейфы: ' + plume,
+      'Mip: ' + (cap[dispKey].mip && cap[mipRGBAKey].mip && cap[foamKey].mip ? 'да' : 'нет') +
+        ' · Анизотропия: ' + (aniso ? '8×' : 'нет')
+    ].join('\n');
+  }
+}
 
 const panelEl = document.getElementById('panel');
 const panelFab = document.getElementById('panelFab');

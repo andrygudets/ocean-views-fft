@@ -11,6 +11,8 @@ const plumeKey = pickFmt(['rg16f', 'rgba16f', 'rgba32f', 'rgba8'], false, true);
 const plumeEnc = plumeKey === 'rgba8';
 const plumeManual = !gpu.formats[plumeKey].linear;
 const plumeManualU = plumeManual ? 1 : 0, plumeEncU = plumeEnc ? 1 : 0;
+const jacNrmU = gpu.formats[mipRGBAKey].mip ? 1 : 0;
+const jacDispU = gpu.formats[dispKey].mip ? 1 : 0;
 const simKey = gpu.formats.rgba32f.render ? 'rgba32f' : 'rgba16f';
 gpu.usage = 'выбрано: дисп=' + dispKey + ', норм=' + mipRGBAKey + ', пена=' + foamKey +
             ', брызги=' + sprayKey + ', шлейф=' + plumeKey +

@@ -1,7 +1,7 @@
 /* Самопроверка видеокарты на старте: проверяем не строки расширений, а сами операции, от которых
-   зависит демо: полноту FBO и запись/чтение каждого формата, линейную фильтрацию, генерацию
-   mip-уровней, анизотропию, целочисленный хэш и точность float. По результату target.js выбирает
-   формат и путь фильтрации для пены, брызг и шлейфов. */
+   зависит демо: полноту FBO и запись/чтение каждого формата, линейную фильтрацию, генерацию и выборку
+   mip-уровней (в том числе после MRT и через неявный texture() с REPEAT), целочисленный хэш и точность
+   float. По результату target.js выбирает формат и путь фильтрации для пены, брызг и шлейфов. */
 const GPU_FORMAT_DEFS = {
   rgba32f: { ifmt: gl.RGBA32F, type: gl.FLOAT,         fmt: gl.RGBA, channels: 4, mips: true },
   rgba16f: { ifmt: gl.RGBA16F, type: gl.HALF_FLOAT,    fmt: gl.RGBA, channels: 4, mips: true },
@@ -77,32 +77,39 @@ function probeGPU(){
   const writeProg = pprogram(PROBE_WRITE_FS);
   const sampleProg = pprogram(PROBE_SAMPLE_FS);
   const miscProg = pprogram(PROBE_MISC_FS);
-  if (!writeProg || !sampleProg){
+  const mrtProg = pprogram(PROBE_MRT_FS);
+  const mipProg = pprogram(PROBE_MIP_FS);
+  if (!writeProg || !sampleProg || !mrtProg || !mipProg){
     res.summary = 'проба недоступна';
     return res;
   }
 
-  /* Цель-приёмник выборок: 1x1 RGBA8, из неё читаем результат в JS. */
+  /* Цель-приёмник одиночных выборок 1x1 и неявной выборки mip-уровней 8x8: обе RGBA8, читаем в JS. */
   const outTex = makeTex(GPU_FORMAT_DEFS.rgba8, 1, 1);
   const outFB = makeFB(outTex);
   gl.bindFramebuffer(gl.FRAMEBUFFER, outFB);
   const outOK = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-  if (!outOK){
+  const out8Tex = makeTex(GPU_FORMAT_DEFS.rgba8, 8, 8);
+  const out8FB = makeFB(out8Tex);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, out8FB);
+  const out8OK = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  if (!outOK || !out8OK){
     res.summary = 'проба недоступна: RGBA8 неполный';
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.deleteFramebuffer(outFB);
-    gl.deleteTexture(outTex);
-    gl.deleteProgram(writeProg); gl.deleteProgram(sampleProg);
-    if (miscProg) gl.deleteProgram(miscProg);
+    gl.deleteFramebuffer(outFB); gl.deleteTexture(outTex);
+    gl.deleteFramebuffer(out8FB); gl.deleteTexture(out8Tex);
+    gl.deleteProgram(writeProg); gl.deleteProgram(sampleProg); gl.deleteProgram(mipProg);
+    gl.deleteProgram(mrtProg); if (miscProg) gl.deleteProgram(miscProg);
     return res;
   }
 
   gl.disable(gl.BLEND);
   gl.disable(gl.DEPTH_TEST);
   gl.colorMask(true, true, true, true);
+  gl.activeTexture(gl.TEXTURE0);
 
-  function writePattern(fb, def, w, h, mode, color){
+  function writePattern(fb, w, h, mode, color){
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.viewport(0, 0, w, h);
     gl.useProgram(writeProg);
@@ -111,6 +118,7 @@ function probeGPU(){
     gl.uniform2f(writeProg.u('uSize'), w, h);
     fullscreen();
   }
+  function renderRamp(fb, w, h){ writePattern(fb, w, h, 3, null); }
   function sample(tex, uv, lod, grad, dx, dy){
     gl.bindFramebuffer(gl.FRAMEBUFFER, outFB);
     gl.viewport(0, 0, 1, 1);
@@ -129,6 +137,23 @@ function probeGPU(){
     gl.bindTexture(gl.TEXTURE_2D, null);
     return [px[0] / 255, px[1] / 255, px[2] / 255, px[3] / 255];
   }
+  function mipDraw(tex, mode, center, span, lod){
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out8FB);
+    gl.viewport(0, 0, 8, 8);
+    gl.useProgram(mipProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(mipProg.u('uTex'), 0);
+    gl.uniform2f(mipProg.u('uCenter'), center[0], center[1]);
+    gl.uniform2f(mipProg.u('uSpan'), span[0], span[1]);
+    gl.uniform1i(mipProg.u('uMode'), mode);
+    gl.uniform1f(mipProg.u('uLod'), lod || 0);
+    fullscreen();
+    const px = new Uint8Array(8 * 8 * 4);
+    gl.readPixels(0, 0, 8, 8, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return px;
+  }
   function expectFor(def, v){
     return [
       v, def.channels > 1 ? v : 0,
@@ -136,8 +161,78 @@ function probeGPU(){
       def.channels > 3 ? v : 1,
     ];
   }
+  function rampExpected(def, fx, fy){
+    return [
+      fx, def.channels > 1 ? fy : 0,
+      def.channels > 3 ? 1 - fx : 0,
+      def.channels > 3 ? 0.25 : 1,
+    ];
+  }
   function near(got, exp, tol){
     for (let i = 0; i < 4; i++) if (!(Math.abs(got[i] - exp[i]) <= tol)) return false;
+    return true;
+  }
+
+  /* Проверка mip-уровней текстуры с линейным градиентом (R=x, G=y, B=1-x, A=0.25): явная выборка
+     верхнего уровня и неявная выборка через texture() под сильным уменьшением и с REPEAT по отрицательным
+     координатам. Ошибка, NaN или мусор в mip-уровнях дают неверные каналы. */
+  function testMipTexture(tex, def){
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (gl.getError() !== gl.NO_ERROR) return false;
+
+    const expE = rampExpected(def, 0.5, 0.5);
+    for (const lod of [1, 3, 5, 6, 8]){
+      const pe = mipDraw(tex, 1, [-2.5, -1.5], [0, 0], lod);
+      for (let i = 0; i < pe.length; i += 4){
+        if (!near([pe[i] / 255, pe[i + 1] / 255, pe[i + 2] / 255, pe[i + 3] / 255], expE, 0.16)) return false;
+      }
+      if (gl.getError() !== gl.NO_ERROR) return false;
+    }
+
+    const span = [0.04, 0.5];
+    const pi = mipDraw(tex, 0, [-2.5, -1.5], span, 0);
+    for (let y = 0; y < 8; y++){
+      for (let x = 0; x < 8; x++){
+        const ux = -2.5 + ((x + 0.5) / 8 - 0.5) * span[0];
+        const uy = -1.5 + ((y + 0.5) / 8 - 0.5) * span[1];
+        const fx = ux - Math.floor(ux), fy = uy - Math.floor(uy);
+        const exp = rampExpected(def, fx, fy);
+        const o = (y * 8 + x) * 4;
+        const exp2 = (def.channels > 3) ? exp : [exp[0], exp[1], 0, 1];
+        const got = [pi[o] / 255, pi[o + 1] / 255, pi[o + 2] / 255, pi[o + 3] / 255];
+        if (!near(got, exp2, 0.2)) return false;
+      }
+    }
+    return gl.getError() === gl.NO_ERROR;
+  }
+
+  /* Строгая проверка анизотропии: синус с периодом 16 клеток вдоль y и разными фазами каналов;
+     под сильным наклоном (16 клеток на пиксель по y, доли клетки по x) и aniso=1, и aniso=8 должны
+     дать среднее 0.5 по каждому каналу. Порча выборки даёт другие значения или NaN. */
+  function testAnisoTexture(tex, def){
+    if (!aniso) return false;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (gl.getError() !== gl.NO_ERROR) return false;
+    const expA = rampExpected(def, 0.5, 0.5);
+    for (const maxA of [1, 8]){
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, maxA);
+      const p = mipDraw(tex, 0, [-2.5, -1.5], [0.02, 0.5], 0);
+      for (let i = 0; i < p.length; i += 4){
+        if (!near([p[i] / 255, p[i + 1] / 255, p[i + 2] / 255, p[i + 3] / 255], expA, 0.15)) return false;
+      }
+      if (gl.getError() !== gl.NO_ERROR) return false;
+    }
     return true;
   }
 
@@ -150,77 +245,121 @@ function probeGPU(){
     const tex = makeTex(def, 4, 4);
     const fb = makeFB(tex);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE){
-      cap.render = false; cap.linear = false; cap.mip = false; cap.aniso = false;
+      cap.render = false; cap.linear = false; cap.mip = false;
       gl.deleteFramebuffer(fb); gl.deleteTexture(tex);
       clearErrors();
       continue;
     }
-    writePattern(fb, def, 4, 4, 0, [0.25, 0.5, 0.75, 1.0]);
+    writePattern(fb, 4, 4, 0, [0.25, 0.5, 0.75, 1.0]);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     const got = sample(tex, [0.125, 0.125], 0, false);
     cap.render = near(got, [0.25, def.channels > 1 ? 0.5 : 0, def.channels > 3 ? 0.75 : 0, 1], 0.05)
               && gl.getError() === gl.NO_ERROR;
     if (!cap.render){
-      cap.linear = false; cap.mip = false; cap.aniso = false;
+      cap.linear = false; cap.mip = false;
       gl.deleteFramebuffer(fb); gl.deleteTexture(tex);
       clearErrors();
       continue;
     }
 
     /* 2. Линейная фильтрация: левая половина 0, правая 1, выборка ровно на границе — должно быть 0.5. */
-    writePattern(fb, def, 4, 4, 1, null);
+    writePattern(fb, 4, 4, 1, null);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     const lin = sample(tex, [0.5, 0.5], 0, false);
     cap.linear = near(lin, expectFor(def, 0.5), 0.12) && gl.getError() === gl.NO_ERROR;
 
-    /* 3. Mip-уровни: 8x8 из половин 0 и 1, верхний уровень (lod 3) должен быть 0.5. */
     if (def.mips){
-      const mtex = makeTex(def, 8, 8);
+      /* 3. Mip-уровни на реальной текстуре 256x256: генерация и явная/неявная выборка. */
+      const mtex = makeTex(def, 256, 256);
       const mfb = makeFB(mtex);
-      writePattern(mfb, def, 8, 8, 1, null);
+      renderRamp(mfb, 256, 256);
+      const errR = gl.getError();
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.bindTexture(gl.TEXTURE_2D, mtex);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      const errMip = gl.getError();
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      const mp = sample(mtex, [0.5, 0.5], 3.0, false);
-      cap.mip = errMip === gl.NO_ERROR && gl.getError() === gl.NO_ERROR && cap.linear &&
-                near(mp, expectFor(def, 0.5), 0.12);
-
-      /* 4. Анизотропия: полосатая текстура под сильным наклоном; результат с aniso=8 не должен
-         отличаться от среднего и от aniso=1 (на части драйверов даёт цветной мусор и полосы). */
+      cap.mip = cap.linear && errR === gl.NO_ERROR && testMipTexture(mtex, def);
       if (cap.mip && aniso){
-        const atex = makeTex(def, 32, 32);
+        const atex = makeTex(def, 256, 256);
         const afb = makeFB(atex);
-        writePattern(afb, def, 32, 32, 2, null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.bindTexture(gl.TEXTURE_2D, atex);
-        gl.generateMipmap(gl.TEXTURE_2D);
+        writePattern(afb, 256, 256, 4, null);
         const errA = gl.getError();
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 1);
-        const a1 = sample(atex, [0.5, 0.5], 0, true, [16.0 / 32.0, 0.0], [0.0, 1.0 / 32.0]);
-        gl.bindTexture(gl.TEXTURE_2D, atex);
-        gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
-        const a8 = sample(atex, [0.5, 0.5], 0, true, [16.0 / 32.0, 0.0], [0.0, 1.0 / 32.0]);
-        const expA = expectFor(def, 0.5);
-        cap.aniso = errA === gl.NO_ERROR && gl.getError() === gl.NO_ERROR
-                 && near(a1, expA, 0.25) && near(a8, expA, 0.25);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        cap.aniso = errA === gl.NO_ERROR && testAnisoTexture(atex, def);
         gl.deleteFramebuffer(afb);
         gl.deleteTexture(atex);
       }
       gl.deleteFramebuffer(mfb);
       gl.deleteTexture(mtex);
+    } else {
+      /* 3. Форматы без mip-уровней (RG16F, RGBA8, R8): линейная выборка на 256x256 с REPEAT. */
+      const btex = makeTex(def, 256, 256);
+      const bfb = makeFB(btex);
+      renderRamp(bfb, 256, 256);
+      const errR = gl.getError();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, btex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      const s = sample(btex, [-2.5, -1.5], 0, false);
+      cap.linear = cap.linear && errR === gl.NO_ERROR && gl.getError() === gl.NO_ERROR &&
+                   near(s, rampExpected(def, 0.5, 0.5), 0.15);
+      gl.deleteFramebuffer(bfb);
+      gl.deleteTexture(btex);
     }
     gl.deleteFramebuffer(fb);
     gl.deleteTexture(tex);
     clearErrors();
   }
+
+  /* MRT как в демо: 4 цели (RGBA32F и RGBA16F вперемешку, как у смещения и наклонов), затем mip-уровни
+     этих же текстур. И отдельная пара R16F + R8, как у пены и поля брызг. */
+  function testMRT(keys){
+    const defs = keys.map(k => GPU_FORMAT_DEFS[k]);
+    const texs = keys.map(k => makeTex(GPU_FORMAT_DEFS[k], 256, 256));
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    texs.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+    gl.drawBuffers(texs.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+    const okFB = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (okFB){
+      gl.viewport(0, 0, 256, 256);
+      gl.useProgram(mrtProg);
+      gl.uniform2f(mrtProg.u('uSize'), 256, 256);
+      gl.uniform1i(mrtProg.u('uMode'), 0);
+      fullscreen();
+      const errDraw = gl.getError();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (errDraw === gl.NO_ERROR){
+        texs.forEach((t, i) => {
+          if (defs[i].mips && !testMipTexture(t, defs[i])) caps[keys[i]].mip = false;
+        });
+      }
+      if (aniso){
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.viewport(0, 0, 256, 256);
+        gl.useProgram(mrtProg);
+        gl.uniform2f(mrtProg.u('uSize'), 256, 256);
+        gl.uniform1i(mrtProg.u('uMode'), 1);
+        fullscreen();
+        const errA = gl.getError();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (errA === gl.NO_ERROR){
+          texs.forEach((t, i) => {
+            if (defs[i].mips && !testAnisoTexture(t, defs[i])) caps[keys[i]].aniso = false;
+          });
+        }
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fb);
+    texs.forEach(t => gl.deleteTexture(t));
+    clearErrors();
+  }
+  testMRT(['rgba32f', 'rgba16f', 'rgba32f', 'rgba16f']);
+  testMRT(['r16f', 'r8']);
 
   /* Хэш и арифметика: целочисленный хэш должен совпасть с JS, exp/sqrt — с ожидаемыми числами. */
   if (miscProg){
@@ -246,8 +385,10 @@ function probeGPU(){
   }
   gl.deleteProgram(writeProg);
   gl.deleteProgram(sampleProg);
-  gl.deleteFramebuffer(outFB);
-  gl.deleteTexture(outTex);
+  gl.deleteProgram(mipProg);
+  gl.deleteProgram(mrtProg);
+  gl.deleteFramebuffer(outFB); gl.deleteTexture(outTex);
+  gl.deleteFramebuffer(out8FB); gl.deleteTexture(out8Tex);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, Math.max(1, canvas.width), Math.max(1, canvas.height));

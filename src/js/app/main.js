@@ -308,12 +308,6 @@ function frame(now){
   if (now - fpsT > 500){
     fpsEl.textContent = Math.round(frames * 1000 / (now - fpsT)) + ' FPS';
     frames = 0; fpsT = now;
-    const wp = peakOmega(P.U, P.F);
-    infoEl.textContent = 'Hs ≈ ' + hs.toFixed(1) + ' м · длина пика ≈ ' + Math.round(2 * Math.PI * G / (wp * wp)) +
-                         ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади' +
-                         ' · сетка: ' + Math.round(RAD_COLS * RAD_ROWS * 2 / 1000) + ' тыс. треугольников, сектор ±' +
-                         Math.round(radPhi * 180 / Math.PI) + '°' +
-                         ' · ' + gpu.usage + ' · ' + gpu.summary;
   }
   requestAnimationFrame(frame);
 }
