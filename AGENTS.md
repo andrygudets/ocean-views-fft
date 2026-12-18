@@ -83,11 +83,14 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   uniform in a shader file, check the chunks it prepends: `common/scene.glsl` declares `uTime`,
   `uWindAng`, `uStorm`, `uBottom`, `uFog`, `uMist`, `uSun`, `uFloorDrop`; `common/lighting.glsl`
   declares `uNrm1`, `uNrm2`, `uL1`, `uL2`, `uUnder`, `uCamDepth`; `common/spectrum.glsl` declares
-  `uL`, `uDepth`.
+  `uL`, `uDepth`; `common/waterheight.glsl` declares `uDisp1`, `uDisp2`, `uJac`, `uL1`, `uL2`, `uJT`,
+  `uBreak`, `uHs`; `common/waterline.glsl` declares `uWaterline`, `uCamF`, `uCamR`, `uCamU`,
+  `uNearSurf`.
 - Derivatives are undefined inside non-uniform control flow. Call `fwidth`, `dFdx`, `dFdy` and
   `texture()` without an explicit level only at the top level of `main`, or in a function called
   from there. Inside a branch, use `textureLod` and values computed earlier (`fpx` in
-  `scene/water.frag` is the pattern).
+  `scene/water.frag` is the pattern), or `textureGrad` with derivatives taken at the top level
+  (`jacLow` in `scene/water.frag`): it selects the same level as `texture()`.
 - Detail is switched by pixel footprint, not by distance: each noise octave fades when its feature
   is smaller than about three pixels. New procedural detail follows the same rule, or it shimmers
   far away.
@@ -123,7 +126,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   their capillary-gravity phase speed, the foam density by semi-Lagrangian advection in the foam
   pass, the foam pattern through `pT`. The foam pattern and the ripple shift use accumulated
   integrals in `simulate.js`: `D = ∫ u dt` (metres) and `W = ∫ wd dt` (seconds), with
-  `pT = vRest − D` (less the ripple orbit `ripOff`, below) and ripple shift `D + c·W`; update them
+  `pT = qB − D` (`qB` is the pixel's rest point under the lip, below; less the ripple orbit `ripOff`)
+  and ripple shift `D + c·W`; update them
   with the same `dt` and wind as the foam pass, or the pattern slides over the density field when
   the wind changes. If one of them misses
   the current, the others slide over it (the water then seems to run backwards). Never offset the
@@ -133,6 +137,31 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `ripOff` (centimetres, oscillating around zero, from `rippleG`), and the density is divided by the
   ripple compression `ripJ` (0.5–2). It fades with the ripple levels by pixel footprint and is off
   with the ripple slider at zero.
+- **The lip moves the surface, not the foam on it.** The lip (`scene/water.vert`) shifts vertices
+  unevenly within a cell, so the rest point `vRest` interpolated over a triangle is piecewise linear
+  on the water: textures stretch with the triangles and break at their edges. `scene/water.frag`
+  solves the pixel's exact rest point `rest` from `lam = lip(qL − wd·lam)` (`lipAtRest`, secants from
+  the interpolated shift), and every rest-frame lookup takes `rest`. The foam pattern takes
+  `qB = rest + wd·lam·vLipW`: where the lip stretches the surface (`vLipW`, from neighbouring points
+  in the vertex shader), the pattern stays where it would lie without the lip and does not stretch.
+  The lip compression is limited to 0.3 of the length (`lipK`, passed as `vLipK` to the solve):
+  beyond it rows of vertices cross, triangles turn inside out and a black jagged band appears at the
+  crest. The geometric normal `NgUp` falls back to the wave normal where the triangle is seen edge-on:
+  `normalize` of a zero cross product gives NaN, and `tone()` shows NaN as black.
+- **Which side of the water a ray starts on is decided per pixel near the surface.** A ray starts on
+  the near plane (`CAM_NEAR` in `main.js`). `scene/waterline.frag` writes, once per frame, the height
+  of the near-plane points above the drawn water on a `WL_N`² = 64² grid (`wlTex`, foam format);
+  `rayStartsUnder` (`common/waterline.glsl`) reads it with float bilinear weights in the water, sky,
+  floor and spray fog passes, so a camera crossing the surface splits the frame along one waterline
+  in all of them. Hardware filter weights (about 1/256 of a texel) made the line step. The water height
+  (`waterHeightAt`, `common/waterheight.glsl`) is the vertex formula: rest point by three fixed-point
+  steps over displacement and lip, minus the lip drop; it lacks only the `lipK` limit. The per-pixel
+  mode (`uNearSurf`) is on while `|eye.y − camSurfY| < nearY + WL_MARGIN(Hs)`: `camSurfY` is the
+  probe's height above the camera (`boat/probe.frag`, pixel 2, the same `waterHeightAt`), read 1–3
+  frames late; `WL_MARGIN = 0.3 + 0.25·Hs` is twice the measured drift (≤ 0.07·Hs over 3 frames at
+  30 fps, a jump of 0.14·Hs on a lip fold at 100 m/s). Outside it the lagging probe flag `uUnder`
+  decides. In the per-pixel mode the mesh covers the union of the normal and the mirrored footprint,
+  the floor is drawn as its own pass, and the spray fog runs.
 - **Slopes are read without bilinear kinks where magnified.** `water.frag` reads the slope maps and
   the Jacobian terms of both cascades with a cubic B-spline (`bspline4`) where a texel is larger
   than a pixel. Bilinear kinks stand still in the world and moving waves make them visible as
@@ -154,7 +183,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   the coarse cascade plus the fine one at `LODJ`), not of the full normal: ripples and short waves
   would cut it into flickering patches. Its front edge is torn into tongues running down the slope by
   gradient noise in `pT`, stretched 4× along the wave; the tongues only cut white water and never
-  widen the band.
+  widen the band. The three `breakAt` samples run only where `front > 0` and breaking is on: elsewhere
+  the white water is zero whatever they return.
 - **Foam, breaking and spray follow wave crests, not ripples.** They read the Jacobian of the fine
   cascade at mip level `LODJ` (`FOAM_LOD` in `js/config.js`), through `jacTex`: its three
   components, written once per frame by `simulation/jac.frag`. Store components, not the Jacobian
