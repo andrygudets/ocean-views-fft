@@ -224,9 +224,10 @@ function frame(now){
   gl.uniform1f(progWater.u('uL2'), L2);
   gl.uniform1f(progWater.u('uTexN'), N);
   gl.uniform1f(progWater.u('uFoamN'), FOAM_N);
-  gl.uniform1f(progWater.u('uFoamK'), P.foam > 0 ? 1 : 0);   /* площадь задаёт порог, яркость не режем */
+  gl.uniform1f(progWater.u('uFoamK'), P.foam > 0 ? 1 : 0);   /* 0 — пены нет совсем (и у берега) */
   gl.uniform1f(progWater.u('uHs'), hs);
-  gl.uniform1f(progWater.u('uJBreak'), jBreak);
+  gl.uniform1f(progWater.u('uJT'), jFoam);   /* порог обрушения — тот же, что у рождения пены */
+  gl.uniform1f(progWater.u('uFoamAmt'), foamAmt);   /* ползунок «Пена»: усиление показанной плотности */
   gl.uniform1f(progWater.u('uBreak'), P.brk);
   gl.uniform1f(progWater.u('uTex'), parseFloat(ui.ftex.value));
   /* Распад пены b (0..1), гладкие отображения; при b = 0,5 — прежние числа точно:

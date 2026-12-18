@@ -123,11 +123,16 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   their capillary-gravity phase speed, the foam density by semi-Lagrangian advection in the foam
   pass, the foam pattern through `pT`. The foam pattern and the ripple shift use accumulated
   integrals in `simulate.js`: `D = ∫ u dt` (metres) and `W = ∫ wd dt` (seconds), with
-  `pT = vRest − D` and ripple shift `D + c·W`; update them with the same `dt` and wind as the foam
-  pass, or the pattern slides over the density field when the wind changes. If one of them misses
+  `pT = vRest − D` (less the ripple orbit `ripOff`, below) and ripple shift `D + c·W`; update them
+  with the same `dt` and wind as the foam pass, or the pattern slides over the density field when
+  the wind changes. If one of them misses
   the current, the others slide over it (the water then seems to run backwards). Never offset the
   foam density lookup in `water.frag` by the drift: it detaches foam from the crests; only the small
-  `wp1` contour warp follows `pT` with the material.
+  `wp1` contour warp follows `pT` with the material. The one other shift is the ripple orbit: foam
+  rides the ripples like a Gerstner wave, so the pattern (`pT`) and the density lookup move by
+  `ripOff` (centimetres, oscillating around zero, from `rippleG`), and the density is divided by the
+  ripple compression `ripJ` (0.5–2). It fades with the ripple levels by pixel footprint and is off
+  with the ripple slider at zero.
 - **Slopes are read without bilinear kinks where magnified.** `water.frag` reads the slope maps and
   the Jacobian terms of both cascades with a cubic B-spline (`bspline4`) where a texel is larger
   than a pixel. Bilinear kinks stand still in the world and moving waves make them visible as
@@ -140,21 +145,35 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   tens of metres long. The white water in `scene/water.frag` is a band of at most 1.8 m below the
   crest; do not widen it to the slope. No foam appears where the accumulated density is zero: in `foamLook`
   (`scene/water.frag`) the texture term is scaled by the density.
+- **Foam, spray, lip and white water share one threshold.** The foam pass injects spray where foam is
+  born (`act` in `foam.frag`: crest mask and `spent` included). The breaking lip (`scene/water.vert`)
+  and the white water (`breakAt` in `scene/water.frag`) use the same threshold `uJT` (`jFoam`) on the
+  smoothed Jacobian with a soft ramp, read with a B-spline where a `jacTex` texel is larger than a
+  pixel. They do not use the crest mask or `spent`: those switch per 1 m texel and per frame, and the
+  white-water edge then jumps. The white water lies on the front slope of the large wave (`front` from
+  the coarse cascade plus the fine one at `LODJ`), not of the full normal: ripples and short waves
+  would cut it into flickering patches. Its front edge is torn into tongues running down the slope by
+  gradient noise in `pT`, stretched 4× along the wave; the tongues only cut white water and never
+  widen the band.
 - **Foam, breaking and spray follow wave crests, not ripples.** They read the Jacobian of the fine
   cascade at mip level `LODJ` (`FOAM_LOD` in `js/config.js`), through `jacTex`: its three
   components, written once per frame by `simulation/jac.frag`. Store components, not the Jacobian
   itself: interpolating the Jacobian puts its minima on the 3.9 m texel grid, and the crest mask
   then births foam on a regular grid. The thresholds in
   `js/ocean/simulate.js` are computed for that smoothed field; change both together.
-- **The foam slider is linear in visible foam.** `coverOf` in `js/ocean/simulate.js` inverts a
-  relation measured on screenshots, `V = 1.35 · c^1.36`. A change to foam birth, decay or
-  appearance invalidates the constants: measure again and update them. The constants predate the
-  crest-top birth, the spent-crest limit, the matte foam and the faster default decay, and were not
-  measured again after them.
-- **The foam slider runs from 0 to 0.03** (`src/index.html`). The mapping
-  `min(2·W, 0.45) · value / 0.1` in `simulate.js` keeps the meaning of a value; change the range in
-  the input only. Spray does not depend on the foam slider: its threshold `jSpray` comes from the
-  wind norm of foam cover.
+- **The foam slider is linear in visible foam.** The slider is a gain on the displayed foam
+  density (`foamAmt` in `js/ocean/simulate.js`, `uFoamAmt` in `scene/water.frag`); foam birth does
+  not depend on it. `foamGain` inverts a table measured on renders: `FOAM_R` is the visible foam
+  `V(k) / V(1)` at gain `FOAM_K` (top view from ~200 m, 200 frames, mean foam coverage `foam` of
+  `water.frag`, winds 12, 20, 30 and 45 m/s; the ratio hardly depends on wind). A change to foam
+  birth, decay or appearance invalidates the table: measure again and update it.
+- **The foam slider runs from 0 to 0.03** (`src/index.html`). `value / 0.015` is the visible foam
+  relative to the default 0.015: 0 is no foam, 0.03 twice the default. Change the range in the input
+  only. The foam birth threshold `jFoam` comes from the wind: the area fraction `c` of
+  `coverOf(0.15 · min(2·W, 0.45))`, where `coverOf` inverts `V = 1.35 · c^1.36`, measured on
+  screenshots before the crest-top birth and the spent-crest limit. The visible foam at the default
+  is below `0.15 · min(2·W, 0.45)`: measured 0.017 against 0.032 at 20 m/s, 0.024 against 0.068 at
+  45 m/s. Spray does not depend on the foam slider: it is injected where foam is born.
 - **Spray is a volumetric fog, with no particles and no droplets.** The operator rejected point
   sprites, noise tufts and motion streaks. The spray field (foam pass) feeds a plume field
   (`simulation/plume.frag`) that is advected downwind, widens and thins with age; it is raymarched

@@ -1,6 +1,6 @@
 layout(location = 0) in vec2 aPos;          /* (u, v) в [0,1]: азимут и угол под горизонтом в координатах камеры */
 uniform mat4 uVP;
-uniform float uL1, uL2, uJBreak, uBreak, uHs, uWindAng;
+uniform float uL1, uL2, uJT, uBreak, uHs, uWindAng;   /* uJT — порог рождения пены по якобиану (по ветру) */
 uniform float uTexN;                         /* сторона текстур FFT (N) */
 uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
 uniform vec2 uEyeXZ, uGrid;                  /* вершина веера в плоскости xz, чуть позади камеры; (RAD_COLS, RAD_ROWS) */
@@ -61,11 +61,14 @@ void main(){
   if (lod2 < 1.0) d2 = mix(bspline(uDisp2, p0 / uL2), d2, smoothstep(0.5, 1.0, lod2));
   vec3 d = d1.xyz + d2.xyz;
 
-  /* Обрушение (барашек): где гребень схлопывается, верхушка уходит вперёд по ходу волны.
-     Сдвиг ~ квадрату высоты над средним уровнем: двигается только верх, склон нависает. */
+  /* Обрушение (барашек): где гребень схлопывается сильнее порога рождения пены (тот же uJT, что в foam.frag,
+     плавный переход), верхушка уходит вперёд по ходу волны. Сдвиг ~ квадрату высоты над средним уровнем:
+     двигается только верх, склон нависает. */
   vec3 jc = textureLod(uJac, p0 / uL1, lod1).xyz;   /* мелкий каскад в jacTex — с LODJ: рябь гребень не обрушивает */
+  /* у камеры — B-сплайн составляющих: билинейные изломы на клетках jacTex (~3,9 м) сдвигали бы козырёк ступеньками */
+  if (lod1 < 1.0) jc = mix(bspline(uJac, p0 / uL1).xyz, jc, smoothstep(0.5, 1.0, lod1));
   float J = (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z;
-  float b = 1.0 - smoothstep(uJBreak - 0.15, uJBreak + 0.02, J);
+  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, J);
   float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
   float lip = uBreak * b * hp * hp * (0.25 * uHs + 0.2);
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
