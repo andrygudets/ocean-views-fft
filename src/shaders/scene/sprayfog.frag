@@ -18,7 +18,7 @@ float waterH(vec2 xz, float step){
   float l1 = log2(max(step / (uL1 / 256.0), 1.0)), l2 = log2(max(step / (uL2 / 256.0), 1.0));
   return textureLod(uDisp1, xz / uL1, l1).y + textureLod(uDisp2, xz / uL2, l2).y;
 }
-/* плотность тумана в точке p над водой высотой h */
+/* плотность тумана в точке p над водой высотой h: шлейфы водяной пыли */
 float fogDens(vec3 p, float h){
   vec2 pl = plumeSample(uPlume, p.xz / uL1);
   if (!(pl.r >= 1e-3)) return 0.0;

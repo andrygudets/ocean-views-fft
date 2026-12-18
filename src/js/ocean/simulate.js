@@ -126,6 +126,10 @@ function simulate(time, dt, P){
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   genMips(jacTex);
 
+  const jW = Math.max(0.8 * sigma, 1e-3);   /* ширина порога по якобиану для пены */
+  const jB = cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10;   /* порог обрушения */
+  const crestSpd = 0.8 * G / peakOmega(P.U, P.F);   /* скорость обрушающегося гребня, м/с */
+
   /* 5. пена и поле брызг: рождаются на гребнях, тают позади них (якобиан — из jacTex) */
   gl.viewport(0, 0, FOAM_N, FOAM_N);
   gl.bindFramebuffer(gl.FRAMEBUFFER, foamFB[1 - foamCur]);
@@ -136,17 +140,17 @@ function simulate(time, dt, P){
   gl.uniform1f(progFoam.u('uL1'), L1);
   gl.uniform1f(progFoam.u('uDt'), dt);
   gl.uniform1f(progFoam.u('uJT'), jFoam);
-  gl.uniform1f(progFoam.u('uJW'), Math.max(0.8 * sigma, 1e-3));
+  gl.uniform1f(progFoam.u('uJW'), jW);
   gl.uniform1f(progFoam.u('uDecay'), P.foamDecay);   /* ползунок «Таяние пены», 1/с (0,7 по умолчанию: постоянная ~1,4 с) */
   /* запас пены обрушения, «слоёв»: 2^(2 - 2b) от ползунка «Распад пены» — 4 / 2 / 1 при b = 0 / 0,5 / 1 */
   gl.uniform1f(progFoam.u('uReserve'), Math.pow(2, 2 - 2 * P.foamBreakup));
   /* усиленная пена обрушения — самая острая треть пенной площади: её доля следует за ползунком пены */
-  gl.uniform1f(progFoam.u('uJB'), cover > 1e-4 ? 1 - invNorm(1 - 0.35 * cover) * sigma : -10);
+  gl.uniform1f(progFoam.u('uJB'), jB);
   gl.uniform1f(progFoam.u('uBreak'), P.brk);
   gl.uniform2f(progFoam.u('uWd'), wdx, wdz);
   gl.uniform1f(progFoam.u('uJS'), jSpray);
   gl.uniform1f(progFoam.u('uSRate'), SPRAY_FADE);
-  gl.uniform1f(progFoam.u('uCrest'), 0.8 * G / peakOmega(P.U, P.F));   /* скорость обрушающегося гребня, м/с */
+  gl.uniform1f(progFoam.u('uCrest'), crestSpd);
   gl.uniform1f(progFoam.u('uFoamN'), FOAM_N);
   gl.uniform1f(progFoam.u('uDrift'), uDrift);   /* дрейф пены по ветру, м/с */
   fullscreen();
@@ -167,7 +171,7 @@ function simulate(time, dt, P){
     gl.uniform1f(progPlume.u('uTexel'), L1 / PLUME_N);
     gl.uniform1f(progPlume.u('uPlumeManual'), plumeManualU);
     gl.uniform1f(progPlume.u('uPlumeEnc'), plumeEncU);
-    const vd = 0.6 * P.U / L1;                                     /* снос ~0,6 скорости ветра */
+    const vd = 0.95 * P.U / L1;                                    /* брызги летят чуть медленнее ветра, но быстрее гребня */
     gl.uniform2f(progPlume.u('uDrift'), Math.cos(P.wind) * vd, Math.sin(P.wind) * vd);
     fullscreen();
     plumeCur = 1 - plumeCur;
