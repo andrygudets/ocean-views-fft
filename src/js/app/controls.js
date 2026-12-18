@@ -21,7 +21,8 @@ function zoomBy(factor){
 }
 
 canvas.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  /* левая и средняя кнопки мыши вращают камеру */
+  if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   if (pointers.size === 1){
@@ -29,6 +30,9 @@ canvas.addEventListener('pointerdown', e => {
   } else {
     dragging = false; pinchDist = pinchDistance();
   }
+});
+canvas.addEventListener('mousedown', e => {
+  if (e.button === 1) e.preventDefault();   /* средняя кнопка: без автопрокрутки и вставки */
 });
 canvas.addEventListener('pointermove', e => {
   const p = pointers.get(e.pointerId);
@@ -74,7 +78,7 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','chop','wind','foam','spray','sprayAmt','ftex','foamDecay','foamBreakup','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+['amp','fetch','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
 const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
@@ -86,15 +90,49 @@ refreshLabels();
 const infoEl = document.getElementById('info');
 
 const panelEl = document.getElementById('panel');
+const panelFab = document.getElementById('panelFab');
 const panelToggle = document.getElementById('panelToggle');
 const advanced = document.getElementById('advanced');
 const panelFoot = document.getElementById('panelFoot');
-function setPanelOpen(open){
-  panelEl.classList.toggle('open', open);
-  advanced.hidden = !open;
-  panelFoot.hidden = !open;
-  panelToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-  panelToggle.textContent = open ? 'Свернуть' : 'Настройки';
+let desktopExpanded = false, phoneOpen = false;
+/* Телефон: панель целиком свёрнута в одну кнопку в углу. Короткий экран ловит ландшафт,
+   узкий — портрет; крупный тач — планшет. */
+const phoneMQ = window.matchMedia('(max-width: 600px), (max-height: 500px), (pointer: coarse) and (max-width: 1024px)');
+function syncPanel(){
+  const phone = phoneMQ.matches;
+  document.body.classList.toggle('phone', phone);
+  if (phone){
+    panelEl.hidden = !phoneOpen;
+    panelFab.hidden = phoneOpen;
+    advanced.hidden = !phoneOpen;
+    panelFoot.hidden = !phoneOpen;
+    panelEl.classList.remove('open');
+    panelToggle.textContent = 'Свернуть';
+    panelToggle.setAttribute('aria-controls', 'panel');
+    panelToggle.setAttribute('aria-expanded', phoneOpen ? 'true' : 'false');
+    panelFab.setAttribute('aria-expanded', phoneOpen ? 'true' : 'false');
+  } else {
+    panelEl.hidden = false;
+    panelFab.hidden = true;
+    panelEl.classList.toggle('open', desktopExpanded);
+    advanced.hidden = !desktopExpanded;
+    panelFoot.hidden = !desktopExpanded;
+    panelToggle.textContent = desktopExpanded ? 'Свернуть' : 'Настройки';
+    panelToggle.setAttribute('aria-controls', 'advanced');
+    panelToggle.setAttribute('aria-expanded', desktopExpanded ? 'true' : 'false');
+    panelFab.setAttribute('aria-expanded', 'false');
+  }
 }
-panelToggle.addEventListener('click', () => setPanelOpen(advanced.hidden));
-setPanelOpen(false);
+panelToggle.addEventListener('click', () => {
+  if (phoneMQ.matches) phoneOpen = !phoneOpen;
+  else desktopExpanded = !desktopExpanded;
+  syncPanel();
+});
+panelFab.addEventListener('click', () => {
+  phoneOpen = true;
+  panelEl.querySelector('.panel-scroll').scrollTop = 0;
+  syncPanel();
+});
+if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', syncPanel);
+else phoneMQ.addListener(syncPanel);
+syncPanel();

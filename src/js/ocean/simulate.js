@@ -107,10 +107,7 @@ function simulate(time, dt, P){
   fullscreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   for (const c of cascades){
-    for (const t of [c.disp, c.nrm]){
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.generateMipmap(gl.TEXTURE_2D);
-    }
+    for (const t of [c.disp, c.nrm]) genMips(t);
   }
 
   /* 4. составляющие сглаженного якобиана на плитке крупного каскада (после mip: мелкий каскад — с LODJ) */
@@ -125,8 +122,7 @@ function simulate(time, dt, P){
   gl.uniform1f(progJac.u('uL2'), L2);
   fullscreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.bindTexture(gl.TEXTURE_2D, jacTex);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  genMips(jacTex);
 
   /* 5. пена и поле брызг: рождаются на гребнях, тают позади них (якобиан — из jacTex) */
   gl.viewport(0, 0, FOAM_N, FOAM_N);
@@ -154,11 +150,10 @@ function simulate(time, dt, P){
   fullscreen();
   foamCur = 1 - foamCur;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.bindTexture(gl.TEXTURE_2D, foamTex[foamCur]);   /* у поля брызг mip-уровней нет */
-  gl.generateMipmap(gl.TEXTURE_2D);
+  genMips(foamTex[foamCur]);   /* у поля брызг mip-уровней нет */
 
-  /* 6. шлейфы водяной пыли: только при включённых брызгах и ненулевом количестве; иначе поле очищается один раз */
-  if (P.sprayOn && P.sprayAmt > 0){
+  /* 6. шлейфы водяной пыли: только при ненулевом количестве брызг; иначе поле очищается один раз */
+  if (P.sprayAmt > 0){
     gl.viewport(0, 0, PLUME_N, PLUME_N);
     gl.bindFramebuffer(gl.FRAMEBUFFER, plumeFB[1 - plumeCur]);
     gl.useProgram(progPlume);
@@ -168,6 +163,8 @@ function simulate(time, dt, P){
     /* 0,6 — прежнее значение по умолчанию ползунка «Капли ↔ туман» (его больше нет): туман той же густоты */
     gl.uniform1f(progPlume.u('uInj'), P.sprayAmt * 0.6);
     gl.uniform1f(progPlume.u('uTexel'), L1 / PLUME_N);
+    gl.uniform1f(progPlume.u('uPlumeManual'), plumeManualU);
+    gl.uniform1f(progPlume.u('uPlumeEnc'), plumeEncU);
     const vd = 0.6 * P.U / L1;                                     /* снос ~0,6 скорости ветра */
     gl.uniform2f(progPlume.u('uDrift'), Math.cos(P.wind) * vd, Math.sin(P.wind) * vd);
     fullscreen();

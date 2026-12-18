@@ -71,8 +71,7 @@ function frame(now){
     /* таяние пены, 1/с; ползунок от 0,2, а не от 0: при 0 пена не таяла бы никогда и копилась бы без конца */
     foamDecay: parseFloat(ui.foamDecay.value),
     foamBreakup: parseFloat(ui.foamBreakup.value),   /* распад пены: 0 — сплошная до таяния, 0,5 — как прежде, 1 — сразу клочья */
-    sprayOn: ui.spray.checked,                    /* выключатель брызг: ни шлейфов, ни тумана */
-    sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — брызг нет */
+    sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — ни шлейфов, ни тумана */
     brk: parseFloat(ui.brk.value),
     depth: bottom ? 35 : 2000,
   };
@@ -266,8 +265,8 @@ function frame(now){
   }
 
   /* 4. туман брызг: объёмные шлейфы, луч в половинном разрешении, затем наложение на кадр.
-     По выключателю и ползунку «Брызги»; под водой не рисуется. */
-  if (P.sprayOn && P.sprayAmt > 0 && !under){
+     По ползунку «Брызги» (0 — выключено полностью); под водой не рисуется. */
+  if (P.sprayAmt > 0 && !under){
     fogTarget(W, H);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fogFB);
     gl.viewport(0, 0, fogW, fogH);
@@ -283,6 +282,8 @@ function frame(now){
     bindTex(progFog, 'uDisp1', cascades[0].disp, 0);
     bindTex(progFog, 'uDisp2', cascades[1].disp, 1);
     bindTex(progFog, 'uPlume', plumeTex[plumeCur], 2);
+    gl.uniform1f(progFog.u('uPlumeManual'), plumeManualU);
+    gl.uniform1f(progFog.u('uPlumeEnc'), plumeEncU);
     gl.uniform1f(progFog.u('uL1'), L1);
     gl.uniform1f(progFog.u('uL2'), L2);
     gl.uniform1f(progFog.u('uHs'), hs);
@@ -311,7 +312,8 @@ function frame(now){
     infoEl.textContent = 'Hs ≈ ' + hs.toFixed(1) + ' м · длина пика ≈ ' + Math.round(2 * Math.PI * G / (wp * wp)) +
                          ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади' +
                          ' · сетка: ' + Math.round(RAD_COLS * RAD_ROWS * 2 / 1000) + ' тыс. треугольников, сектор ±' +
-                         Math.round(radPhi * 180 / Math.PI) + '°';
+                         Math.round(radPhi * 180 / Math.PI) + '°' +
+                         ' · ' + gpu.usage + ' · ' + gpu.summary;
   }
   requestAnimationFrame(frame);
 }

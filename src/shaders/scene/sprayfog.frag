@@ -20,8 +20,8 @@ float waterH(vec2 xz, float step){
 }
 /* плотность тумана в точке p над водой высотой h */
 float fogDens(vec3 p, float h){
-  vec2 pl = textureLod(uPlume, p.xz / uL1, 0.0).rg;
-  if (pl.r < 1e-3) return 0.0;
+  vec2 pl = plumeSample(uPlume, p.xz / uL1);
+  if (!(pl.r >= 1e-3)) return 0.0;
   float z = max(p.y - h, 0.0);
   float a = pl.g;
   float H = 0.4 + 1.2 * a;                                   /* с возрастом шлейф поднимается */
@@ -59,7 +59,7 @@ void main(){
     if (p.y < h) break;                                       /* луч дошёл до воды */
     float fade = 1.0 - smoothstep(SPRAY_FADE0, SPRAY_FAR, t);
     float rho = fogDens(p, h) * fade;
-    if (rho < 1e-4) continue;
+    if (!(rho >= 1e-4)) continue;
     /* дешёвая самотень: плотность в 1,5 м к солнцу */
     float sh = exp(-SIGMA * fogDens(p + uSun * 1.5, h) * fade * 1.5);
     float tr = exp(-SIGMA * rho * dt);
@@ -68,5 +68,9 @@ void main(){
     if (T < 0.02) break;
   }
   float al = 1.0 - T;
-  frag = al > 1e-4 ? vec4(tone(L / al) * al, al) : vec4(0.0);
+  if (!(al > 1e-4) || !(al <= 1.0)){ frag = vec4(0.0); return; }
+  vec3 col = tone(L / al);
+  col = mix(vec3(0.0), col, greaterThanEqual(col, vec3(0.0)));
+  col = min(col, vec3(1.0));
+  frag = vec4(col * al, al);
 }

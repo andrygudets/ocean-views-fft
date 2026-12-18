@@ -12,6 +12,7 @@
     "js/engine/textures.js",
     "js/engine/math.js",
     "js/engine/draw.js",
+    "js/engine/probe.js",
     "js/ocean/programs.js",
     "js/ocean/targets.js",
     "js/ocean/radial.js",
@@ -57,6 +58,12 @@
       "name": "CUBIC",
       "file": "shaders/common/cubic.glsl",
       "about": "Веса кубического B-сплайна: общие для воды в кадре и в вершинах.",
+      "trailingNewline": false
+    },
+    {
+      "name": "PLUME_COMMON",
+      "file": "shaders/common/plume.glsl",
+      "about": "Общее для поля шлейфов: выборка плотности и возраста с ручной билинейной фильтрацией и распаковкой 8-битного запасного формата.",
       "trailingNewline": false
     },
     {
@@ -129,7 +136,8 @@
       "file": "shaders/simulation/plume.frag",
       "about": "Шлейфы водяной пыли на плитке крупного каскада: снос по ветру, сильное рассеяние и затухание, впрыск из поля брызг.",
       "prepend": [
-        "HDR"
+        "HDR",
+        "PLUME_COMMON"
       ],
       "trailingNewline": false
     },
@@ -228,7 +236,8 @@
         "HDR",
         "NOISE",
         "SCENE",
-        "LIGHTING"
+        "LIGHTING",
+        "PLUME_COMMON"
       ],
       "trailingNewline": false
     },
@@ -247,6 +256,34 @@
       "about": "Зонд поверхности под лодкой: пиксель 0 — смещение, пиксель 1 — наклоны.",
       "prepend": [
         "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_WRITE_FS",
+      "file": "shaders/engine/probe_write.frag",
+      "about": "Самопроверка видеокарты: запись тестового узора в проверяемый формат.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_SAMPLE_FS",
+      "file": "shaders/engine/probe_sample.frag",
+      "about": "Самопроверка видеокарты: выборка из проверяемой текстуры в RGBA8.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_MISC_FS",
+      "file": "shaders/engine/probe_misc.frag",
+      "about": "Самопроверка видеокарты: целочисленный хэш, экспонента и корень.",
+      "prepend": [
+        "HDR",
+        "NOISE"
       ],
       "trailingNewline": false
     }

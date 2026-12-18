@@ -20,6 +20,20 @@ canvas:active { cursor: grabbing; }
   backdrop-filter: blur(6px); font-size: 13px; user-select: none;
 }
 #panel.open { width: min(620px, calc(100vw - 24px)); }
+body.phone #panel, body.phone #panel.open {
+  top: 8px; left: 8px; width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
+  padding: 10px 12px; border-radius: 8px;
+}
+.panel-fab {
+  position: fixed; top: 8px; left: 8px; z-index: 4; padding: 8px 12px;
+  border: 1px solid rgba(190, 225, 245, .35); border-radius: 8px;
+  background: rgba(10, 20, 30, .78); color: #e8f2f8; font: inherit; font-size: 13px;
+  line-height: 1.2; cursor: pointer; touch-action: manipulation;
+  backdrop-filter: blur(6px);
+}
+.panel-fab:hover { background: rgba(10, 20, 30, .9); }
+.panel-fab:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
 .panel-head { flex: none; display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
 .panel-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 #panel h1 { flex: 1; min-width: 0; font-size: 14px; line-height: 1.25; margin: 0; font-weight: 600; }
@@ -63,19 +77,16 @@ canvas:active { cursor: grabbing; }
        color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
 
 @media (max-width: 600px) {
-  #panel, #panel.open {
-    top: 8px; left: 8px; width: calc(100vw - 16px);
-    max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
-    padding: 10px 12px; border-radius: 8px;
-  }
   #fps { top: auto; bottom: 8px; right: 8px; }
 }
+body.phone #fps { top: auto; bottom: 8px; right: 8px; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="fps"></div>
 <div id="err"></div>
+<button id="panelFab" class="panel-fab" type="button" aria-controls="panel" aria-expanded="false" hidden>Настройки</button>
 <div id="panel">
   <div class="panel-head">
     <h1>Океан <span class="title-sub">(FFT, спектр JONSWAP)</span></h1>
@@ -88,19 +99,27 @@ canvas:active { cursor: grabbing; }
       <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
     </div>
     <div class="field">
-      <label for="wind">Направление ветра <span id="vWind"></span></label>
-      <input type="range" id="wind" min="-180" max="180" step="1" value="0">
+      <label for="fetch">Разгон волны, км <span id="vFetch"></span></label>
+      <input type="range" id="fetch" min="10" max="800" step="10" value="100">
     </div>
     <div class="row"><input type="checkbox" id="boat"><label for="boat">Камера на лодке</label></div>
     <div id="advanced" hidden>
       <div class="section-title">Волны</div>
       <div class="field">
-        <label for="fetch">Разгон волны, км <span id="vFetch"></span></label>
-        <input type="range" id="fetch" min="10" max="800" step="10" value="100">
+        <label for="wind">Направление ветра <span id="vWind"></span></label>
+        <input type="range" id="wind" min="-180" max="180" step="1" value="0">
       </div>
       <div class="field">
         <label for="chop">Острота гребней <span id="vChop"></span></label>
         <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
+      </div>
+      <div class="field">
+        <label for="rip">Рябь <span id="vRip"></span></label>
+        <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
+      </div>
+      <div class="field">
+        <label for="brk">Обрушение гребней <span id="vBrk"></span></label>
+        <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
       </div>
 
       <div class="section-title">Пена и брызги</div>
@@ -108,7 +127,6 @@ canvas:active { cursor: grabbing; }
         <label for="foam">Пена <span id="vFoam"></span></label>
         <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
       </div>
-      <div class="row"><input type="checkbox" id="spray" checked><label for="spray">Брызги</label></div>
       <div class="field">
         <label for="sprayAmt">Брызги <span id="vSprayAmt"></span></label>
         <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
@@ -124,14 +142,6 @@ canvas:active { cursor: grabbing; }
       <div class="field">
         <label for="foamBreakup">Распад пены <span id="vFoamBreakup"></span></label>
         <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
-      </div>
-      <div class="field">
-        <label for="rip">Рябь <span id="vRip"></span></label>
-        <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
-      </div>
-      <div class="field">
-        <label for="brk">Обрушение гребней (барашки) <span id="vBrk"></span></label>
-        <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
       </div>
 
       <div class="section-title">Небо и туман</div>
@@ -333,6 +343,41 @@ vec4 cubicW(float v){
   vec4 s = n * n * n;
   float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x;
   return vec4(x, y, z, 6.0 - x - y - z) / 6.0;
+}`;
+
+/* Общее для поля шлейфов: выборка плотности и возраста с ручной билинейной фильтрацией и распаковкой 8-битного запасного формата. */
+/* shaders/common/plume.glsl */
+const PLUME_COMMON = `
+/* Поле шлейфов водяной пыли: R — плотность, G — возраст в секундах.
+   При исправной линейной фильтрации читается textureLod; если формат её не фильтрует, шейдер
+   берёт 4 соседних текселя сам (повтор плитки — по mod размера). Запасной 8-битный формат
+   хранит плотность / 4 и возраст / 10 в 0..1: распаковка после выборки. */
+uniform float uPlumeManual;   /* 1 — ручная билинейная выборка */
+uniform float uPlumeEnc;      /* 1 — запасной 8-битный формат: плотность / 4, возраст / 10 */
+
+vec2 plumeDecode(vec2 v){
+  return uPlumeEnc > 0.5 ? v * vec2(4.0, 10.0) : v;
+}
+vec2 plumeTexel(sampler2D tex, ivec2 ij){
+  ivec2 n = textureSize(tex, 0);
+  return texelFetch(tex, ivec2(mod(vec2(ij), vec2(n))), 0).rg;
+}
+vec2 plumeRaw(sampler2D tex, vec2 uv){
+  if (uPlumeManual > 0.5){
+    ivec2 n = textureSize(tex, 0);
+    vec2 x = uv * vec2(n) - 0.5;
+    vec2 fl = floor(x), f = x - fl;
+    ivec2 i = ivec2(fl);
+    vec2 t00 = plumeTexel(tex, i);
+    vec2 t10 = plumeTexel(tex, i + ivec2(1, 0));
+    vec2 t01 = plumeTexel(tex, i + ivec2(0, 1));
+    vec2 t11 = plumeTexel(tex, i + ivec2(1, 1));
+    return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+  }
+  return textureLod(tex, uv, 0.0).rg;
+}
+vec2 plumeSample(sampler2D tex, vec2 uv){
+  return plumeDecode(plumeRaw(tex, uv));
 }`;
 
 /* Общее для проходов FFT (Стокхем, радикс 4): начало отрезка входов, поворотные множители, бабочка. */
@@ -555,7 +600,7 @@ void main(){
 
 /* Шлейфы водяной пыли на плитке крупного каскада: снос по ветру, сильное рассеяние и затухание, впрыск из поля брызг. */
 /* shaders/simulation/plume.frag */
-const PLUME_FS = HDR + `
+const PLUME_FS = HDR + PLUME_COMMON + `
 uniform sampler2D uPrev;        /* прошлое поле шлейфов: R — плотность, G — возраст, с (взвешенный плотностью) */
 uniform sampler2D uSprayTex;    /* поле брызг (0..1): откуда ветер срывает водяную пыль */
 uniform float uDt, uInj, uTexel;   /* шаг, с; сила впрыска (ползунки «Брызги» и «Капли ↔ туман»); клетка поля, м */
@@ -572,24 +617,38 @@ void main(){
   vec2 n = vec2(textureSize(uPrev, 0));
   vec2 uv = gl_FragCoord.xy / n;
   vec2 src = uv - uDrift * uDt;                              /* откуда пришёл воздух за шаг */
-  vec2 c0 = textureLod(uPrev, src, 0.0).rg;
+  vec2 c0 = plumeSample(uPrev, src);
   /* рассеяние: 5 выборок, радиус растёт с возрастом; вес соседей задаёт коэффициент K за шаг:
      дисперсия за шаг (w/2)*r^2 = 2*K*dt по каждой оси */
   float a0 = c0.g;
   float rm = uTexel * clamp(0.75 + 1.5 * a0, 0.75, 3.0);     /* радиус, м */
   float w = min(0.8, 4.0 * (K0 + K1 * a0) * uDt / (rm * rm));
   vec2 o = vec2(rm / uTexel) / n;
-  vec2 s1 = textureLod(uPrev, src + vec2(o.x, 0.0), 0.0).rg, s2 = textureLod(uPrev, src - vec2(o.x, 0.0), 0.0).rg;
-  vec2 s3 = textureLod(uPrev, src + vec2(0.0, o.y), 0.0).rg, s4 = textureLod(uPrev, src - vec2(0.0, o.y), 0.0).rg;
+  vec2 s1 = plumeSample(uPrev, src + vec2(o.x, 0.0)), s2 = plumeSample(uPrev, src - vec2(o.x, 0.0));
+  vec2 s3 = plumeSample(uPrev, src + vec2(0.0, o.y)), s4 = plumeSample(uPrev, src - vec2(0.0, o.y));
   float wn = 0.25 * w;
   float d = (1.0 - w) * c0.r + wn * (s1.r + s2.r + s3.r + s4.r);
   float da = (1.0 - w) * c0.r * c0.g + wn * (s1.r * s1.g + s2.r * s2.g + s3.r * s3.g + s4.r * s4.g);
   float a = da / max(d, 1e-5);
   d *= exp(-uDt / TAU);                                      /* затухание */
+  /* В 8-битном запасном формате шаг плотности 4/255: без явного вычитания экспонента
+     застревает на нескольких клетках и шлейф не доходит до нуля. */
+  if (uPlumeEnc > 0.5) d = max(d - 0.6 * (4.0 / 255.0), 0.0);
   float inj = uInj * textureLod(uSprayTex, uv, 0.0).r * RATE * uDt;   /* свежий впрыск, возраст 0 */
   float dn = d + inj;
   float an = a * d / max(dn, 1e-5) + uDt;
-  frag = vec4(min(dn, 4.0), dn > 1e-5 ? min(an, 30.0) : 0.0, 0.0, 1.0);
+  if (!(dn >= 0.0) || dn > 1e3) dn = 0.0;
+  if (!(an >= 0.0) || an > 1e6) an = 0.0;
+  dn = min(dn, 4.0);
+  an = dn > 1e-5 ? min(an, 30.0) : 0.0;
+  if (uPlumeEnc > 0.5){
+    /* 8-битный запасной формат: плотность / 4, возраст / 10; ниже половины клетки — ровно ноль,
+       чтобы затухание доходило до нуля, а не застревало на 1/255 */
+    float de = dn < (0.5 / 255.0) * 4.0 ? 0.0 : dn;
+    frag = vec4(de * 0.25, de > 0.0 ? min(an, 10.0) / 10.0 : 0.0, 0.0, 1.0);
+  } else {
+    frag = vec4(dn, an, 0.0, 1.0);
+  }
 }`;
 
 /* Накопление пены в координатах покоя воды: рождается на гребне тем сильнее, чем глубже якобиан под порогом uJT, тает по экспоненте. Якобиан сглажен: мелкий каскад берётся с mip-уровня LODJ, рябь пену не рождает. */
@@ -807,6 +866,10 @@ vec3 applyMist(vec3 col, float ye, float yp, float d, vec3 S){
 }
 
 vec3 tone(vec3 x){
+  /* NaN и отрицательные значения (сравнение с NaN ложно) обнуляем, бесконечность ограничиваем:
+     иначе в RGBA8 драйвер превращает их в произвольный цвет по каналам */
+  x = mix(vec3(0.0), x, greaterThanEqual(x, vec3(0.0)));
+  x = min(x, vec3(64.0));
   x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
   return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
 }
@@ -1600,7 +1663,7 @@ void main(){
 
 /* Туман брызг: объёмные шлейфы водяной пыли, луч из камеры в половинном разрешении, рассеяние света солнца и неба. */
 /* shaders/scene/sprayfog.frag */
-const SPRAYFOG_FS = HDR + NOISE + SCENE + LIGHTING + `
+const SPRAYFOG_FS = HDR + NOISE + SCENE + LIGHTING + PLUME_COMMON + `
 uniform vec3 uF, uR, uU, uCam;
 uniform sampler2D uDisp1, uDisp2;       /* смещение поверхности: луч кончается на воде */
 uniform sampler2D uPlume;               /* шлейфы: R — плотность, G — возраст, с */
@@ -1623,8 +1686,8 @@ float waterH(vec2 xz, float step){
 }
 /* плотность тумана в точке p над водой высотой h */
 float fogDens(vec3 p, float h){
-  vec2 pl = textureLod(uPlume, p.xz / uL1, 0.0).rg;
-  if (pl.r < 1e-3) return 0.0;
+  vec2 pl = plumeSample(uPlume, p.xz / uL1);
+  if (!(pl.r >= 1e-3)) return 0.0;
   float z = max(p.y - h, 0.0);
   float a = pl.g;
   float H = 0.4 + 1.2 * a;                                   /* с возрастом шлейф поднимается */
@@ -1662,7 +1725,7 @@ void main(){
     if (p.y < h) break;                                       /* луч дошёл до воды */
     float fade = 1.0 - smoothstep(SPRAY_FADE0, SPRAY_FAR, t);
     float rho = fogDens(p, h) * fade;
-    if (rho < 1e-4) continue;
+    if (!(rho >= 1e-4)) continue;
     /* дешёвая самотень: плотность в 1,5 м к солнцу */
     float sh = exp(-SIGMA * fogDens(p + uSun * 1.5, h) * fade * 1.5);
     float tr = exp(-SIGMA * rho * dt);
@@ -1671,7 +1734,11 @@ void main(){
     if (T < 0.02) break;
   }
   float al = 1.0 - T;
-  frag = al > 1e-4 ? vec4(tone(L / al) * al, al) : vec4(0.0);
+  if (!(al > 1e-4) || !(al <= 1.0)){ frag = vec4(0.0); return; }
+  vec3 col = tone(L / al);
+  col = mix(vec3(0.0), col, greaterThanEqual(col, vec3(0.0)));
+  col = min(col, vec3(1.0));
+  frag = vec4(col * al, al);
 }`;
 
 /* Наложение тумана брызг из половинного разрешения на кадр. */
@@ -1709,6 +1776,51 @@ void main(){
        из точки покоя q = P - D(q).xz; одно уточнение */
     vec2 q = uCamP - dispAt(uCamP).xz;
     frag = vec4(dispAt(q).y, 0.0, 0.0, 1.0);
+  }
+}`;
+
+/* Самопроверка видеокарты: запись тестового узора в проверяемый формат. */
+/* shaders/engine/probe_write.frag */
+const PROBE_WRITE_FS = HDR + `
+uniform int uMode;          /* 0 — сплошной цвет, 1 — левая половина 0 / правая 1, 2 — полосы через клетку */
+uniform vec4 uColor;
+uniform vec2 uSize;
+out vec4 frag;
+void main(){
+  if (uMode == 0){
+    frag = uColor;
+  } else if (uMode == 1){
+    frag = vec4(gl_FragCoord.x < uSize.x * 0.5 ? 0.0 : 1.0);
+  } else {
+    float v = mod(floor(gl_FragCoord.x), 3.0) * 0.5;
+    frag = vec4(v);
+  }
+}`;
+
+/* Самопроверка видеокарты: выборка из проверяемой текстуры в RGBA8. */
+/* shaders/engine/probe_sample.frag */
+const PROBE_SAMPLE_FS = HDR + `
+uniform sampler2D uTex;
+uniform vec2 uUV;
+uniform float uLod;
+uniform int uGrad;          /* 1 — выборка с явными производными (для проверки анизотропии) */
+uniform vec2 uDx, uDy;
+out vec4 frag;
+void main(){
+  if (uGrad == 1) frag = textureGrad(uTex, uUV, uDx, uDy);
+  else frag = textureLod(uTex, uUV, uLod);
+}`;
+
+/* Самопроверка видеокарты: целочисленный хэш, экспонента и корень. */
+/* shaders/engine/probe_misc.frag */
+const PROBE_MISC_FS = HDR + NOISE + `
+uniform int uMode;
+out vec4 frag;
+void main(){
+  if (uMode == 0){
+    frag = vec4(hash21(vec2(1.0, 2.0)), hash21(vec2(17.0, -5.0)), 0.0, 1.0);
+  } else {
+    frag = vec4(exp(-0.1 / 0.8), 1.0 / 3.0, sqrt(2.0) * 0.5, 1.0);
   }
 }`;
 
@@ -1750,24 +1862,50 @@ function program(name, vs, fs, varyings){
 
 /* ===== js/engine/textures.js ===== */
 /* Текстуры с плавающей точкой и framebuffer с несколькими целями. */
+const texInfo = new WeakMap();   /* mips: включены ли mip-уровни у этой текстуры (по результату пробы) */
+
+function texCapOf(ifmt){
+  if (typeof GPU_FORMAT_DEFS === 'undefined' || typeof gpu === 'undefined') return null;
+  for (const k in GPU_FORMAT_DEFS) if (GPU_FORMAT_DEFS[k].ifmt === ifmt) return gpu.formats[k];
+  return null;
+}
+
 /* fmt — формат пикселей для texImage2D (по умолчанию gl.RGBA; для одноканальных R16F и R8 — gl.RED).
-   size — сторона квадрата (по умолчанию N) или [ширина, высота]. */
+   size — сторона квадрата (по умолчанию N) или [ширина, высота].
+   Неподдерживаемые пробами операции заменяются: без линейной фильтрации — NEAREST, без mip-уровней —
+   только уровень 0, анизотропия включается лишь для формата, прошедшего её проверку. */
 function makeTex(ifmt, type, filter, mips, size, fmt){
   const t = gl.createTexture();
   const w = Array.isArray(size) ? size[0] : (size || N), h = Array.isArray(size) ? size[1] : (size || N);
+  const cap = texCapOf(ifmt);
+  const linear = !cap || cap.linear;
+  const useMips = !!mips && (!cap || cap.mip);
+  const filt = (filter === gl.LINEAR && !linear) ? gl.NEAREST : filter;
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt || gl.RGBA, type, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-  if (mips){
-    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER,
+                   useMips ? (linear ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST_MIPMAP_NEAREST) : filt);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt);
+  if (useMips){
+    if (aniso && cap && cap.aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     gl.generateMipmap(gl.TEXTURE_2D);
   }
+  texInfo.set(t, { mips: useMips });
   return t;
 }
-const tex16 = () => makeTex(gl.RGBA16F, gl.HALF_FLOAT, gl.LINEAR, true);    /* результат: фильтрация + mip */
+function makeTexFmt(key, filter, mips, size){
+  const d = GPU_FORMAT_DEFS[key];
+  return makeTex(d.ifmt, d.type, filter, mips, size, d.fmt);
+}
+/* Пересчёт mip-уровней, только если они есть у этой текстуры (иначе генерация пропускается). */
+function genMips(tex){
+  const info = texInfo.get(tex);
+  if (info && !info.mips) return;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.generateMipmap(gl.TEXTURE_2D);
+}
 
 function makeFB(texs){
   const fb = gl.createFramebuffer();
@@ -1829,6 +1967,293 @@ function fullscreen(){
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
+/* ===== js/engine/probe.js ===== */
+/* Самопроверка видеокарты на старте: проверяем не строки расширений, а сами операции, от которых
+   зависит демо: полноту FBO и запись/чтение каждого формата, линейную фильтрацию, генерацию
+   mip-уровней, анизотропию, целочисленный хэш и точность float. По результату target.js выбирает
+   формат и путь фильтрации для пены, брызг и шлейфов. */
+const GPU_FORMAT_DEFS = {
+  rgba32f: { ifmt: gl.RGBA32F, type: gl.FLOAT,         fmt: gl.RGBA, channels: 4, mips: true },
+  rgba16f: { ifmt: gl.RGBA16F, type: gl.HALF_FLOAT,    fmt: gl.RGBA, channels: 4, mips: true },
+  rg16f:   { ifmt: gl.RG16F,   type: gl.HALF_FLOAT,    fmt: gl.RG,   channels: 2, mips: false },
+  r16f:    { ifmt: gl.R16F,    type: gl.HALF_FLOAT,    fmt: gl.RED,  channels: 1, mips: true },
+  rgba8:   { ifmt: gl.RGBA8,   type: gl.UNSIGNED_BYTE, fmt: gl.RGBA, channels: 4, mips: false },
+  r8:      { ifmt: gl.R8,      type: gl.UNSIGNED_BYTE, fmt: gl.RED,  channels: 1, mips: false },
+};
+
+function hash21JS(x, y){
+  const qx = Math.imul(x, 1597334673) >>> 0;
+  const qy = Math.imul(y, 3812015801) >>> 0;
+  const n = Math.imul((qx ^ qy) >>> 0, 1597334673) >>> 0;
+  return (n >>> 8) / 16777216;
+}
+
+function probeGPU(){
+  const caps = {};
+  for (const k in GPU_FORMAT_DEFS) caps[k] = { render: true, linear: true, mip: !!GPU_FORMAT_DEFS[k].mips, aniso: false };
+  const res = { formats: caps, floatLinear: false, mathOK: true, precFloat: -1, precInt: -1, summary: '' };
+
+  const pf = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+  const pi = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_INT);
+  res.precFloat = pf ? pf.precision : -1;
+  res.precInt = pi ? pi.precision : -1;
+
+  function pshader(type, src){
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)){ gl.deleteShader(s); return null; }
+    return s;
+  }
+  function pprogram(fsSrc){
+    const vs = pshader(gl.VERTEX_SHADER, FS_VS);
+    const fs = pshader(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs){
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      return null;
+    }
+    const p = gl.createProgram();
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.linkProgram(p);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)){ gl.deleteProgram(p); return null; }
+    p.loc = {};
+    p.u = n => (n in p.loc) ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
+    return p;
+  }
+  function clearErrors(){
+    for (let i = 0; i < 16; i++) if (gl.getError() === gl.NO_ERROR) return;
+  }
+  function makeTex(def, w, h){
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, def.ifmt, w, h, 0, def.fmt, def.type, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    return t;
+  }
+  function makeFB(tex){
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return fb;
+  }
+
+  const writeProg = pprogram(PROBE_WRITE_FS);
+  const sampleProg = pprogram(PROBE_SAMPLE_FS);
+  const miscProg = pprogram(PROBE_MISC_FS);
+  if (!writeProg || !sampleProg){
+    res.summary = 'проба недоступна';
+    return res;
+  }
+
+  /* Цель-приёмник выборок: 1x1 RGBA8, из неё читаем результат в JS. */
+  const outTex = makeTex(GPU_FORMAT_DEFS.rgba8, 1, 1);
+  const outFB = makeFB(outTex);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, outFB);
+  const outOK = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  if (!outOK){
+    res.summary = 'проба недоступна: RGBA8 неполный';
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.deleteFramebuffer(outFB);
+    gl.deleteTexture(outTex);
+    gl.deleteProgram(writeProg); gl.deleteProgram(sampleProg);
+    if (miscProg) gl.deleteProgram(miscProg);
+    return res;
+  }
+
+  gl.disable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+  gl.colorMask(true, true, true, true);
+
+  function writePattern(fb, def, w, h, mode, color){
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(writeProg);
+    gl.uniform1i(writeProg.u('uMode'), mode);
+    gl.uniform4fv(writeProg.u('uColor'), color || [0, 0, 0, 1]);
+    gl.uniform2f(writeProg.u('uSize'), w, h);
+    fullscreen();
+  }
+  function sample(tex, uv, lod, grad, dx, dy){
+    gl.bindFramebuffer(gl.FRAMEBUFFER, outFB);
+    gl.viewport(0, 0, 1, 1);
+    gl.useProgram(sampleProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(sampleProg.u('uTex'), 0);
+    gl.uniform2f(sampleProg.u('uUV'), uv[0], uv[1]);
+    gl.uniform1f(sampleProg.u('uLod'), lod || 0);
+    gl.uniform1i(sampleProg.u('uGrad'), grad ? 1 : 0);
+    if (grad) gl.uniform2f(sampleProg.u('uDx'), dx[0], dx[1]);
+    if (grad) gl.uniform2f(sampleProg.u('uDy'), dy[0], dy[1]);
+    fullscreen();
+    const px = new Uint8Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return [px[0] / 255, px[1] / 255, px[2] / 255, px[3] / 255];
+  }
+  function expectFor(def, v){
+    return [
+      v, def.channels > 1 ? v : 0,
+      def.channels > 3 ? v : 0,
+      def.channels > 3 ? v : 1,
+    ];
+  }
+  function near(got, exp, tol){
+    for (let i = 0; i < 4; i++) if (!(Math.abs(got[i] - exp[i]) <= tol)) return false;
+    return true;
+  }
+
+  for (const key in GPU_FORMAT_DEFS){
+    const def = GPU_FORMAT_DEFS[key];
+    const cap = caps[key];
+    clearErrors();
+
+    /* 1. Полнота FBO, запись сплошного цвета с разными каналами и чтение обратно. */
+    const tex = makeTex(def, 4, 4);
+    const fb = makeFB(tex);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE){
+      cap.render = false; cap.linear = false; cap.mip = false; cap.aniso = false;
+      gl.deleteFramebuffer(fb); gl.deleteTexture(tex);
+      clearErrors();
+      continue;
+    }
+    writePattern(fb, def, 4, 4, 0, [0.25, 0.5, 0.75, 1.0]);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    const got = sample(tex, [0.125, 0.125], 0, false);
+    cap.render = near(got, [0.25, def.channels > 1 ? 0.5 : 0, def.channels > 3 ? 0.75 : 0, 1], 0.05)
+              && gl.getError() === gl.NO_ERROR;
+    if (!cap.render){
+      cap.linear = false; cap.mip = false; cap.aniso = false;
+      gl.deleteFramebuffer(fb); gl.deleteTexture(tex);
+      clearErrors();
+      continue;
+    }
+
+    /* 2. Линейная фильтрация: левая половина 0, правая 1, выборка ровно на границе — должно быть 0.5. */
+    writePattern(fb, def, 4, 4, 1, null);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const lin = sample(tex, [0.5, 0.5], 0, false);
+    cap.linear = near(lin, expectFor(def, 0.5), 0.12) && gl.getError() === gl.NO_ERROR;
+
+    /* 3. Mip-уровни: 8x8 из половин 0 и 1, верхний уровень (lod 3) должен быть 0.5. */
+    if (def.mips){
+      const mtex = makeTex(def, 8, 8);
+      const mfb = makeFB(mtex);
+      writePattern(mfb, def, 8, 8, 1, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, mtex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      const errMip = gl.getError();
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      const mp = sample(mtex, [0.5, 0.5], 3.0, false);
+      cap.mip = errMip === gl.NO_ERROR && gl.getError() === gl.NO_ERROR && cap.linear &&
+                near(mp, expectFor(def, 0.5), 0.12);
+
+      /* 4. Анизотропия: полосатая текстура под сильным наклоном; результат с aniso=8 не должен
+         отличаться от среднего и от aniso=1 (на части драйверов даёт цветной мусор и полосы). */
+      if (cap.mip && aniso){
+        const atex = makeTex(def, 32, 32);
+        const afb = makeFB(atex);
+        writePattern(afb, def, 32, 32, 2, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindTexture(gl.TEXTURE_2D, atex);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        const errA = gl.getError();
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 1);
+        const a1 = sample(atex, [0.5, 0.5], 0, true, [16.0 / 32.0, 0.0], [0.0, 1.0 / 32.0]);
+        gl.bindTexture(gl.TEXTURE_2D, atex);
+        gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+        const a8 = sample(atex, [0.5, 0.5], 0, true, [16.0 / 32.0, 0.0], [0.0, 1.0 / 32.0]);
+        const expA = expectFor(def, 0.5);
+        cap.aniso = errA === gl.NO_ERROR && gl.getError() === gl.NO_ERROR
+                 && near(a1, expA, 0.25) && near(a8, expA, 0.25);
+        gl.deleteFramebuffer(afb);
+        gl.deleteTexture(atex);
+      }
+      gl.deleteFramebuffer(mfb);
+      gl.deleteTexture(mtex);
+    }
+    gl.deleteFramebuffer(fb);
+    gl.deleteTexture(tex);
+    clearErrors();
+  }
+
+  /* Хэш и арифметика: целочисленный хэш должен совпасть с JS, exp/sqrt — с ожидаемыми числами. */
+  if (miscProg){
+    gl.bindFramebuffer(gl.FRAMEBUFFER, outFB);
+    gl.viewport(0, 0, 1, 1);
+    gl.useProgram(miscProg);
+    gl.uniform1i(miscProg.u('uMode'), 0);
+    fullscreen();
+    let px = new Uint8Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const hashOK = Math.abs(px[0] / 255 - hash21JS(1, 2)) <= 0.02
+                && Math.abs(px[1] / 255 - hash21JS(17, -5)) <= 0.02;
+    gl.uniform1i(miscProg.u('uMode'), 1);
+    fullscreen();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const arithOK = Math.abs(px[0] / 255 - Math.exp(-0.125)) <= 0.02
+                 && Math.abs(px[1] / 255 - 1 / 3) <= 0.02
+                 && Math.abs(px[2] / 255 - Math.SQRT1_2) <= 0.02;
+    res.mathOK = hashOK && arithOK && gl.getError() === gl.NO_ERROR;
+    gl.deleteProgram(miscProg);
+  } else {
+    res.mathOK = false;
+  }
+  gl.deleteProgram(writeProg);
+  gl.deleteProgram(sampleProg);
+  gl.deleteFramebuffer(outFB);
+  gl.deleteTexture(outTex);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, Math.max(1, canvas.width), Math.max(1, canvas.height));
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.useProgram(null);
+  gl.bindVertexArray(null);
+
+  res.floatLinear = !!floatLinear && caps.rgba32f.render && caps.rgba32f.linear && caps.rgba32f.mip;
+  const f = c => (c.render ? 1 : 0) + '' + (c.linear ? 1 : 0) + '' + (c.mip ? 1 : 0) + '' + (c.aniso ? 1 : 0);
+  res.summary = 'проба: 32F=' + f(caps.rgba32f) + ' 16F=' + f(caps.rgba16f) +
+                ' RG16F=' + f(caps.rg16f) + ' R16F=' + f(caps.r16f) +
+                ' RGBA8=' + f(caps.rgba8) + ' R8=' + f(caps.r8) +
+                ' (r/l/m/a); 32Fлин=' + (res.floatLinear ? 1 : 0) +
+                '; мат=' + (res.mathOK ? 'ok' : 'сбой') +
+                ' (' + res.precFloat + '/' + res.precInt + ')';
+  return res;
+}
+
+const gpu = probeGPU();
+
+/* Выбор первого формата из списка, который прошёл проверку: с mip-уровнями и линейной
+   фильтрацией, затем только с линейной, затем хоть сколько-нибудь рендерящийся. */
+function pickFmt(keys, needMip, needLinear){
+  for (const k of keys){
+    const c = gpu.formats[k];
+    if (c.render && (!needMip || c.mip) && (!needLinear || c.linear)) return k;
+  }
+  for (const k of keys){
+    const c = gpu.formats[k];
+    if (c.render && (!needLinear || c.linear)) return k;
+  }
+  for (const k of keys) if (gpu.formats[k].render) return k;
+  return keys[0];
+}
+
 /* ===== js/ocean/programs.js ===== */
 /* Все программы демо: симуляция, сцена, брызги, зонд лодки. */
 const progInit  = program('init',    FS_VS, INIT_FS);
@@ -1847,21 +2272,36 @@ const progFogComp = program('fogcomp', SKY_VS, FOGCOMP_FS);           /* нал�
 
 /* ===== js/ocean/targets.js ===== */
 /* Цели рендера: текстуры двух каскадов FFT, накопленная пена и поле брызг. */
+/* Форматы целей выбираются по самопроверке видеокарты (probe.js), а не по строкам расширений:
+   смещение — RGBA32F, только если такой формат действительно рендерится, фильтруется и даёт mip-уровни;
+   иначе RGBA16F. Шлейфы — RG16F, при отказе RGBA16F/RGBA32F, в крайнем случае кодированный RGBA8
+   с ручной билинейной выборкой, если формат не фильтруется. */
+const dispKey = pickFmt(['rgba32f', 'rgba16f'], true, true);
+const mipRGBAKey = pickFmt(['rgba16f', 'rgba32f'], true, true);
+const foamKey = pickFmt(['r16f', 'rgba16f', 'rgba32f'], true, true);
+const sprayKey = pickFmt(['r8', 'rgba8'], false, true);
+const plumeKey = pickFmt(['rg16f', 'rgba16f', 'rgba32f', 'rgba8'], false, true);
+const plumeEnc = plumeKey === 'rgba8';
+const plumeManual = !gpu.formats[plumeKey].linear;
+const plumeManualU = plumeManual ? 1 : 0, plumeEncU = plumeEnc ? 1 : 0;
+const simKey = gpu.formats.rgba32f.render ? 'rgba32f' : 'rgba16f';
+gpu.usage = 'выбрано: дисп=' + dispKey + ', норм=' + mipRGBAKey + ', пена=' + foamKey +
+            ', брызги=' + sprayKey + ', шлейф=' + plumeKey +
+            (plumeManual ? '/ручн' : '/лин') + (plumeEnc ? '/8бит' : '');
+
 const cascades = [
   { L: L1, kmin: 0,    kmax: KCUT,  seed: 11, wLow: 0 },
   { L: L2, kmin: KCUT, kmax: KMAX2, seed: 22, wLow: L2 / N * Math.pow(2, FOAM_LOD) },   /* ширина сглаживания в метрах */
 ].map(c => {
-  /* смещение — в 32 битах, если их можно фильтровать: у 16 бит шаг 1–4 мм при смещении 1–8 м, а с 1 м
-     над водой 1 мм — уже доля пикселя; без OES_texture_float_linear — как прежде, 16 бит */
-  c.disp = floatLinear ? makeTex(gl.RGBA32F, gl.FLOAT, gl.LINEAR, true) : tex16();
-  c.nrm = tex16();
+  c.disp = makeTexFmt(dispKey, gl.LINEAR, true);
+  c.nrm = makeTexFmt(mipRGBAKey, gl.LINEAR, true);
   c.k2sum = 0; c.k2low = 0; c.var = 0; c.sigma = 0;
   return c;
 });
 
 /* Атлас симуляции 2N x N: оба каскада рядом (крупный — x < N, мелкий — x >= N), чтобы каждый проход FFT
    считал оба сразу. Начальный спектр и два буфера пинг-понга (по две текстуры: 8 полей в 4 комплексных). */
-const simTex32 = () => makeTex(gl.RGBA32F, gl.FLOAT, gl.NEAREST, false, [2 * N, N]);   /* FFT: точность */
+const simTex32 = () => makeTexFmt(simKey, gl.NEAREST, false, [2 * N, N]);   /* FFT: точность */
 const simH0 = simTex32();
 const simFBH0 = makeFB([simH0]);
 const simA = [simTex32(), simTex32()], simB = [simTex32(), simTex32()];
@@ -1872,7 +2312,7 @@ const simFBOut = makeFB([cascades[0].disp, cascades[0].nrm, cascades[1].disp, ca
 
 /* Составляющие сглаженного якобиана (A, B, C, 0) на плитке крупного каскада, N x N, с mip-уровнями:
    их читают пена (foam.frag), обрушение (water.frag) и козырёк (water.vert) — одна выборка вместо четырёх. */
-const jacTex = tex16();
+const jacTex = makeTexFmt(mipRGBAKey, gl.LINEAR, true);
 const jacFB = makeFB([jacTex]);
 
 /* Накопленная пена (R16F) и поле брызг (R8): по две текстуры 1024x1024 по очереди (читаем прошлую, пишем новую).
@@ -1880,15 +2320,15 @@ const jacFB = makeFB([jacTex]);
    У пены есть mip-уровни (дальняя вода читает сглаженный уровень), у поля брызг их нет: оно читается только
    с уровня 0 (foam.frag, plume.frag), поэтому mip-уровни были бы лишними памятью и проходом. */
 const FOAM_N = 1024;
-const foamTex = [0, 1].map(() => makeTex(gl.R16F, gl.HALF_FLOAT, gl.LINEAR, true, FOAM_N, gl.RED));
-const sprayTex = [0, 1].map(() => makeTex(gl.R8, gl.UNSIGNED_BYTE, gl.LINEAR, false, FOAM_N, gl.RED));
+const foamTex = [0, 1].map(() => makeTexFmt(foamKey, gl.LINEAR, true, FOAM_N));
+const sprayTex = [0, 1].map(() => makeTexFmt(sprayKey, gl.LINEAR, false, FOAM_N));
 const foamFB = [0, 1].map(k => makeFB([foamTex[k], sprayTex[k]]));
 let foamCur = 0;
 
-/* Шлейфы водяной пыли: две текстуры RG16F 512x512 по очереди (R — плотность, G — возраст, с) на плитке
-   крупного каскада, линейная фильтрация, повтор, без mip-уровней: 2 x 1 МиБ. */
+/* Шлейфы водяной пыли: две текстуры 512x512 по очереди (R — плотность, G — возраст, с) на плитке
+   крупного каскада, повтор, без mip-уровней: у RG16F 2 x 1 МиБ. */
 const PLUME_N = 512;
-const plumeTex = [0, 1].map(() => makeTex(gl.RG16F, gl.HALF_FLOAT, gl.LINEAR, false, PLUME_N, gl.RG));
+const plumeTex = [0, 1].map(() => makeTexFmt(plumeKey, plumeManual ? gl.NEAREST : gl.LINEAR, false, PLUME_N));
 const plumeFB = plumeTex.map(t => makeFB([t]));
 let plumeCur = 0, plumeLive = false;   /* plumeLive: поле не пустое (его надо очистить, когда брызги выключат) */
 
@@ -2198,10 +2638,7 @@ function simulate(time, dt, P){
   fullscreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   for (const c of cascades){
-    for (const t of [c.disp, c.nrm]){
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.generateMipmap(gl.TEXTURE_2D);
-    }
+    for (const t of [c.disp, c.nrm]) genMips(t);
   }
 
   /* 4. составляющие сглаженного якобиана на плитке крупного каскада (после mip: мелкий каскад — с LODJ) */
@@ -2216,8 +2653,7 @@ function simulate(time, dt, P){
   gl.uniform1f(progJac.u('uL2'), L2);
   fullscreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.bindTexture(gl.TEXTURE_2D, jacTex);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  genMips(jacTex);
 
   /* 5. пена и поле брызг: рождаются на гребнях, тают позади них (якобиан — из jacTex) */
   gl.viewport(0, 0, FOAM_N, FOAM_N);
@@ -2245,11 +2681,10 @@ function simulate(time, dt, P){
   fullscreen();
   foamCur = 1 - foamCur;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.bindTexture(gl.TEXTURE_2D, foamTex[foamCur]);   /* у поля брызг mip-уровней нет */
-  gl.generateMipmap(gl.TEXTURE_2D);
+  genMips(foamTex[foamCur]);   /* у поля брызг mip-уровней нет */
 
-  /* 6. шлейфы водяной пыли: только при включённых брызгах и ненулевом количестве; иначе поле очищается один раз */
-  if (P.sprayOn && P.sprayAmt > 0){
+  /* 6. шлейфы водяной пыли: только при ненулевом количестве брызг; иначе поле очищается один раз */
+  if (P.sprayAmt > 0){
     gl.viewport(0, 0, PLUME_N, PLUME_N);
     gl.bindFramebuffer(gl.FRAMEBUFFER, plumeFB[1 - plumeCur]);
     gl.useProgram(progPlume);
@@ -2259,6 +2694,8 @@ function simulate(time, dt, P){
     /* 0,6 — прежнее значение по умолчанию ползунка «Капли ↔ туман» (его больше нет): туман той же густоты */
     gl.uniform1f(progPlume.u('uInj'), P.sprayAmt * 0.6);
     gl.uniform1f(progPlume.u('uTexel'), L1 / PLUME_N);
+    gl.uniform1f(progPlume.u('uPlumeManual'), plumeManualU);
+    gl.uniform1f(progPlume.u('uPlumeEnc'), plumeEncU);
     const vd = 0.6 * P.U / L1;                                     /* снос ~0,6 скорости ветра */
     gl.uniform2f(progPlume.u('uDrift'), Math.cos(P.wind) * vd, Math.sin(P.wind) * vd);
     fullscreen();
@@ -2370,7 +2807,8 @@ function zoomBy(factor){
 }
 
 canvas.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  /* левая и средняя кнопки мыши вращают камеру */
+  if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   if (pointers.size === 1){
@@ -2378,6 +2816,9 @@ canvas.addEventListener('pointerdown', e => {
   } else {
     dragging = false; pinchDist = pinchDistance();
   }
+});
+canvas.addEventListener('mousedown', e => {
+  if (e.button === 1) e.preventDefault();   /* средняя кнопка: без автопрокрутки и вставки */
 });
 canvas.addEventListener('pointermove', e => {
   const p = pointers.get(e.pointerId);
@@ -2423,7 +2864,7 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','chop','wind','foam','spray','sprayAmt','ftex','foamDecay','foamBreakup','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+['amp','fetch','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
 const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
@@ -2435,18 +2876,52 @@ refreshLabels();
 const infoEl = document.getElementById('info');
 
 const panelEl = document.getElementById('panel');
+const panelFab = document.getElementById('panelFab');
 const panelToggle = document.getElementById('panelToggle');
 const advanced = document.getElementById('advanced');
 const panelFoot = document.getElementById('panelFoot');
-function setPanelOpen(open){
-  panelEl.classList.toggle('open', open);
-  advanced.hidden = !open;
-  panelFoot.hidden = !open;
-  panelToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-  panelToggle.textContent = open ? 'Свернуть' : 'Настройки';
+let desktopExpanded = false, phoneOpen = false;
+/* Телефон: панель целиком свёрнута в одну кнопку в углу. Короткий экран ловит ландшафт,
+   узкий — портрет; крупный тач — планшет. */
+const phoneMQ = window.matchMedia('(max-width: 600px), (max-height: 500px), (pointer: coarse) and (max-width: 1024px)');
+function syncPanel(){
+  const phone = phoneMQ.matches;
+  document.body.classList.toggle('phone', phone);
+  if (phone){
+    panelEl.hidden = !phoneOpen;
+    panelFab.hidden = phoneOpen;
+    advanced.hidden = !phoneOpen;
+    panelFoot.hidden = !phoneOpen;
+    panelEl.classList.remove('open');
+    panelToggle.textContent = 'Свернуть';
+    panelToggle.setAttribute('aria-controls', 'panel');
+    panelToggle.setAttribute('aria-expanded', phoneOpen ? 'true' : 'false');
+    panelFab.setAttribute('aria-expanded', phoneOpen ? 'true' : 'false');
+  } else {
+    panelEl.hidden = false;
+    panelFab.hidden = true;
+    panelEl.classList.toggle('open', desktopExpanded);
+    advanced.hidden = !desktopExpanded;
+    panelFoot.hidden = !desktopExpanded;
+    panelToggle.textContent = desktopExpanded ? 'Свернуть' : 'Настройки';
+    panelToggle.setAttribute('aria-controls', 'advanced');
+    panelToggle.setAttribute('aria-expanded', desktopExpanded ? 'true' : 'false');
+    panelFab.setAttribute('aria-expanded', 'false');
+  }
 }
-panelToggle.addEventListener('click', () => setPanelOpen(advanced.hidden));
-setPanelOpen(false);
+panelToggle.addEventListener('click', () => {
+  if (phoneMQ.matches) phoneOpen = !phoneOpen;
+  else desktopExpanded = !desktopExpanded;
+  syncPanel();
+});
+panelFab.addEventListener('click', () => {
+  phoneOpen = true;
+  panelEl.querySelector('.panel-scroll').scrollTop = 0;
+  syncPanel();
+});
+if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', syncPanel);
+else phoneMQ.addListener(syncPanel);
+syncPanel();
 
 /* ===== js/app/main.js ===== */
 /* Цикл кадра: симуляция, камера, небо, дно, вода, брызги. */
@@ -2522,8 +2997,7 @@ function frame(now){
     /* таяние пены, 1/с; ползунок от 0,2, а не от 0: при 0 пена не таяла бы никогда и копилась бы без конца */
     foamDecay: parseFloat(ui.foamDecay.value),
     foamBreakup: parseFloat(ui.foamBreakup.value),   /* распад пены: 0 — сплошная до таяния, 0,5 — как прежде, 1 — сразу клочья */
-    sprayOn: ui.spray.checked,                    /* выключатель брызг: ни шлейфов, ни тумана */
-    sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — брызг нет */
+    sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — ни шлейфов, ни тумана */
     brk: parseFloat(ui.brk.value),
     depth: bottom ? 35 : 2000,
   };
@@ -2717,8 +3191,8 @@ function frame(now){
   }
 
   /* 4. туман брызг: объёмные шлейфы, луч в половинном разрешении, затем наложение на кадр.
-     По выключателю и ползунку «Брызги»; под водой не рисуется. */
-  if (P.sprayOn && P.sprayAmt > 0 && !under){
+     По ползунку «Брызги» (0 — выключено полностью); под водой не рисуется. */
+  if (P.sprayAmt > 0 && !under){
     fogTarget(W, H);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fogFB);
     gl.viewport(0, 0, fogW, fogH);
@@ -2734,6 +3208,8 @@ function frame(now){
     bindTex(progFog, 'uDisp1', cascades[0].disp, 0);
     bindTex(progFog, 'uDisp2', cascades[1].disp, 1);
     bindTex(progFog, 'uPlume', plumeTex[plumeCur], 2);
+    gl.uniform1f(progFog.u('uPlumeManual'), plumeManualU);
+    gl.uniform1f(progFog.u('uPlumeEnc'), plumeEncU);
     gl.uniform1f(progFog.u('uL1'), L1);
     gl.uniform1f(progFog.u('uL2'), L2);
     gl.uniform1f(progFog.u('uHs'), hs);
@@ -2762,7 +3238,8 @@ function frame(now){
     infoEl.textContent = 'Hs ≈ ' + hs.toFixed(1) + ' м · длина пика ≈ ' + Math.round(2 * Math.PI * G / (wp * wp)) +
                          ' м · пена ≈ ' + (foamVis * 100).toFixed(1) + ' % площади' +
                          ' · сетка: ' + Math.round(RAD_COLS * RAD_ROWS * 2 / 1000) + ' тыс. треугольников, сектор ±' +
-                         Math.round(radPhi * 180 / Math.PI) + '°';
+                         Math.round(radPhi * 180 / Math.PI) + '°' +
+                         ' · ' + gpu.usage + ' · ' + gpu.summary;
   }
   requestAnimationFrame(frame);
 }

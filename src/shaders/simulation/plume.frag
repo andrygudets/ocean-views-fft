@@ -14,22 +14,36 @@ void main(){
   vec2 n = vec2(textureSize(uPrev, 0));
   vec2 uv = gl_FragCoord.xy / n;
   vec2 src = uv - uDrift * uDt;                              /* откуда пришёл воздух за шаг */
-  vec2 c0 = textureLod(uPrev, src, 0.0).rg;
+  vec2 c0 = plumeSample(uPrev, src);
   /* рассеяние: 5 выборок, радиус растёт с возрастом; вес соседей задаёт коэффициент K за шаг:
      дисперсия за шаг (w/2)*r^2 = 2*K*dt по каждой оси */
   float a0 = c0.g;
   float rm = uTexel * clamp(0.75 + 1.5 * a0, 0.75, 3.0);     /* радиус, м */
   float w = min(0.8, 4.0 * (K0 + K1 * a0) * uDt / (rm * rm));
   vec2 o = vec2(rm / uTexel) / n;
-  vec2 s1 = textureLod(uPrev, src + vec2(o.x, 0.0), 0.0).rg, s2 = textureLod(uPrev, src - vec2(o.x, 0.0), 0.0).rg;
-  vec2 s3 = textureLod(uPrev, src + vec2(0.0, o.y), 0.0).rg, s4 = textureLod(uPrev, src - vec2(0.0, o.y), 0.0).rg;
+  vec2 s1 = plumeSample(uPrev, src + vec2(o.x, 0.0)), s2 = plumeSample(uPrev, src - vec2(o.x, 0.0));
+  vec2 s3 = plumeSample(uPrev, src + vec2(0.0, o.y)), s4 = plumeSample(uPrev, src - vec2(0.0, o.y));
   float wn = 0.25 * w;
   float d = (1.0 - w) * c0.r + wn * (s1.r + s2.r + s3.r + s4.r);
   float da = (1.0 - w) * c0.r * c0.g + wn * (s1.r * s1.g + s2.r * s2.g + s3.r * s3.g + s4.r * s4.g);
   float a = da / max(d, 1e-5);
   d *= exp(-uDt / TAU);                                      /* затухание */
+  /* В 8-битном запасном формате шаг плотности 4/255: без явного вычитания экспонента
+     застревает на нескольких клетках и шлейф не доходит до нуля. */
+  if (uPlumeEnc > 0.5) d = max(d - 0.6 * (4.0 / 255.0), 0.0);
   float inj = uInj * textureLod(uSprayTex, uv, 0.0).r * RATE * uDt;   /* свежий впрыск, возраст 0 */
   float dn = d + inj;
   float an = a * d / max(dn, 1e-5) + uDt;
-  frag = vec4(min(dn, 4.0), dn > 1e-5 ? min(an, 30.0) : 0.0, 0.0, 1.0);
+  if (!(dn >= 0.0) || dn > 1e3) dn = 0.0;
+  if (!(an >= 0.0) || an > 1e6) an = 0.0;
+  dn = min(dn, 4.0);
+  an = dn > 1e-5 ? min(an, 30.0) : 0.0;
+  if (uPlumeEnc > 0.5){
+    /* 8-битный запасной формат: плотность / 4, возраст / 10; ниже половины клетки — ровно ноль,
+       чтобы затухание доходило до нуля, а не застревало на 1/255 */
+    float de = dn < (0.5 / 255.0) * 4.0 ? 0.0 : dn;
+    frag = vec4(de * 0.25, de > 0.0 ? min(an, 10.0) / 10.0 : 0.0, 0.0, 1.0);
+  } else {
+    frag = vec4(dn, an, 0.0, 1.0);
+  }
 }

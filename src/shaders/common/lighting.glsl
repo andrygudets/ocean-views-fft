@@ -91,6 +91,10 @@ vec3 applyMist(vec3 col, float ye, float yp, float d, vec3 S){
 }
 
 vec3 tone(vec3 x){
+  /* NaN и отрицательные значения (сравнение с NaN ложно) обнуляем, бесконечность ограничиваем:
+     иначе в RGBA8 драйвер превращает их в произвольный цвет по каналам */
+  x = mix(vec3(0.0), x, greaterThanEqual(x, vec3(0.0)));
+  x = min(x, vec3(64.0));
   x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
   return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
 }
