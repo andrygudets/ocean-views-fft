@@ -34,6 +34,7 @@ float fogDens(vec3 p, float h){
 }
 void main(){
   vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
+  if (rayStartsUnder(d)){ frag = vec4(0.0); return; }   /* луч начинается под водой: брызг не видно */
   float y0 = -0.6 * uHs, y1 = 1.6 * uHs + 4.0;
   float t0 = 0.0, t1 = SPRAY_FAR;
   if (abs(d.y) > 1e-4){

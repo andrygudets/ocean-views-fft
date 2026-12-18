@@ -8,6 +8,9 @@ uniform sampler2D uDisp1, uDisp2;
 uniform sampler2D uJac;                      /* составляющие сглаженного якобиана (A, B, C) на плитке крупного каскада */
 out vec3 vWorld;
 out vec2 vRest;
+out vec2 vLip;                               /* сдвиг козырька по горизонтали, м */
+out float vLipW;                             /* растяжение козырьком: 0 — нет, 1 — сильное; узор пены берётся без сдвига по этой доле */
+out float vLipK;                             /* множитель ограничения козырька (без складок), для поиска точки покоя в water.frag */
 out float vBreak;
 
 /* Билинейная выборка уровня 0 с весами во float: 4 texelFetch, повтор плитки — по mod (у текстур REPEAT).
@@ -43,6 +46,16 @@ vec4 bspline(sampler2D tex, vec2 uv){
   return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
 }
 
+/* Сдвиг козырька (x) и смещение волн вдоль хода волны (y) в точке покоя p, обычными выборками с уровней
+   lod1, lod2: для оценки растяжения козырьком по соседним точкам. */
+vec2 lipAlong(vec2 p, float lod1, float lod2, vec2 wd){
+  vec3 d = textureLod(uDisp1, p / uL1, lod1).xyz + textureLod(uDisp2, p / uL2, lod2).xyz;
+  vec3 jc = textureLod(uJac, p / uL1, lod1).xyz;
+  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+  float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
+  return vec2(uBreak * b * hp * hp * (0.25 * uHs + 0.2), dot(d.xz, wd));
+}
+
 void main(){
   float az  = uYaw0 + (aPos.x - 0.5) * 2.0 * uPhi;
   float psi = mix(uPsiHi, uPsiLo, aPos.y);                          /* v = 0 — ближний край, v = 1 — дальний */
@@ -73,8 +86,30 @@ void main(){
   float lip = uBreak * b * hp * hp * (0.25 * uHs + 0.2);
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
 
+  /* Растяжение козырьком вдоль хода волны: во сколько раз козырёк растягивает (или сжимает) поверхность
+     сверх смещения волн, по соседним точкам на шаг ячейки. Считается по вершинам и интерполируется
+     гладко: по производным во фрагменте оно было бы постоянным в треугольнике и ломалось бы на рёбрах.
+     Сжатие ограничено долей 0,3: сильнее козырёк складывал бы сетку — ряд вершин переезжал бы через
+     соседний, треугольники выворачивались изнанкой или вставали ребром, и у гребня шла бы тёмная
+     зубчатая полоса. Козырёк в этой вершине уменьшается в lipK раз; нависание становится крутой стенкой. */
+  vLipW = 0.0;
+  float lipK = 1.0;
+  if (uBreak > 0.0){
+    float e = max(s, 0.3);
+    vec2 fA = lipAlong(p0 + wd * e, lod1, lod2, wd), fB = lipAlong(p0 - wd * e, lod1, lod2, wd);
+    float base = 1.0 + (fA.y - fB.y) / (2.0 * e);
+    float dl = (fA.x - fB.x) / (2.0 * e);
+    float dmin = -0.7 * max(base, 0.05);
+    if (dl < dmin) lipK = dmin / dl;
+    float sig = (base + lipK * dl) / max(base, 0.05);
+    vLipW = smoothstep(0.1, 0.5, abs(log(max(sig, 0.05))));
+  }
+  lip *= lipK;
+
   vWorld = vec3(p0.x + d.x + wd.x * lip, d.y - 0.25 * lip * hp, p0.y + d.z + wd.y * lip);
   vRest = p0;
+  vLip = wd * lip;
+  vLipK = lipK;
   vBreak = uBreak * b;
   gl_Position = uVP * vec4(vWorld, 1.0);
 }

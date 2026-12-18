@@ -44,6 +44,12 @@ const simFBOut = makeFB([cascades[0].disp, cascades[0].nrm, cascades[1].disp, ca
 const jacTex = makeTexFmt(mipRGBAKey, gl.LINEAR, true);
 const jacFB = makeFB([jacTex]);
 
+/* Линия воды на объективе: высота точек ближней плоскости над водой на сетке WL_N x WL_N (scene/waterline.frag),
+   формат пены (R16F, 8 КиБ), без фильтрации: читается texelFetch с весами во float (common/waterline.glsl). */
+const WL_N = 64;
+const wlTex = makeTexFmt(foamKey, gl.NEAREST, false, WL_N);
+const wlFB = makeFB([wlTex]);
+
 /* Накопленная пена (R16F) и поле брызг (R8): по две текстуры 1024x1024 по очереди (читаем прошлую, пишем новую).
    Один канал: видеокарта встроенная, каждая текстура лежит в общей памяти. Обе пары меняет один индекс foamCur.
    У пены есть mip-уровни (дальняя вода читает сглаженный уровень), у поля брызг их нет: оно читается только

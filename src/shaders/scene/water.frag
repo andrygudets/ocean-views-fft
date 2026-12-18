@@ -12,6 +12,9 @@ uniform float uRipple;   /* сила ряби: ползунок × зависи�
 uniform vec3 uCam;
 in vec3 vWorld;
 in vec2 vRest;
+in vec2 vLip;   /* сдвиг козырька по горизонтали, м (water.vert) */
+in float vLipW;   /* растяжение козырьком 0..1 (water.vert) */
+in float vLipK;   /* множитель ограничения козырька (water.vert) */
 in float vBreak;
 out vec4 frag;
 
@@ -92,17 +95,29 @@ vec4 bspline4(sampler2D tex, vec2 uv){
    уже в jacTex). Пена, обрушение и брызги идут по нему: пенятся гребни волн, а не каждая рябь.
    Где клетка jacTex (~3,9 м) крупнее пикселя — кубический B-сплайн составляющих, как у наклонов: у билинейной
    выборки изломы стоят на сетке клеток, и край белой воды переступал бы по ним, пока гребень бежит.
-   Уровень обычной выборки — неявный, как у крупного каскада (та же плитка): вызывать только вне ветвлений.
+   Уровень обычной выборки — как у неявной выборки крупного каскада (та же плитка): по производным gx, gy
+   координат плитки, посчитанным в main вне ветвлений (textureGrad), поэтому функцию можно звать в ветвлении.
    fp — метров на пиксель. */
-float jacLow(vec2 p, float fp){
-  vec3 j = texture(uJac, p / uL1).xyz;
+float jacLow(vec2 p, float fp, vec2 gx, vec2 gy){
   float tJ = uL1 / uTexN;
   float wJ = 1.0 - smoothstep(0.5 * tJ, tJ, fp);
+  vec3 j = (wJ < 1.0) ? textureGrad(uJac, p / uL1, gx, gy).xyz : vec3(0.0);
   if (wJ > 0.0) j = mix(j, bspline4(uJac, p / uL1).xyz, wJ);
   return (1.0 - j.x) * (1.0 - j.y) - j.z * j.z;
 }
-float breakAt(vec2 p, float fp){
-  return 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, jacLow(p, fp));
+float breakAt(vec2 p, float fp, vec2 gx, vec2 gy){
+  return 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, jacLow(p, fp, gx, gy));
+}
+
+/* Сдвиг козырька в точке покоя p (м, по ходу волны) — та же формула, что в water.vert; выборки только
+   textureLod: функция вызывается в ветвлении. lod1, lod2 — уровни каскадов по размеру пикселя; у камеры
+   (lod1 < 0,5) якобиан — B-сплайном, как в вершинах. */
+float lipAtRest(vec2 p, float lod1, float lod2){
+  vec3 jc = (lod1 < 0.5) ? bspline4(uJac, p / uL1).xyz : textureLod(uJac, p / uL1, lod1).xyz;
+  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+  float h = textureLod(uDisp1, p / uL1, lod1).y + textureLod(uDisp2, p / uL2, lod2).y;
+  float hp = clamp(h / (0.5 * uHs + 0.3), 0.0, 1.5);
+  return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
 }
 
 /* Плотность накопленной пены: вблизи бикубическая (клетки текстуры не проступают), вдали обычная с mip.
@@ -270,10 +285,38 @@ void main(){
   }
   float t = uTime;
   vec3 S = uSun;
-  float fpx = length(fwidth(vRest));   /* метров на пиксель; считаем вне ветвлений */
+  /* Точная точка покоя пикселя. Козырёк сдвигает вершины неравномерно на масштабе ячейки, и покой vRest,
+     интерполированный по треугольнику, ложится на воду кусочно-линейно: текстуры тянутся с треугольниками,
+     ломаются на рёбрах и переползают, когда вершины сдвигаются. Козырёк известен как функция точки покоя
+     (lipAtRest) и направлен по ходу волны, поэтому точка покоя находится в пикселе: из точки без козырька
+     qL = vRest + vLip (её интерполяция почти точна: в ней осталось только смещение волн, гладкое на масштабе
+     ячейки) решается lam = lip(qL − wd·lam) (с тем же ограничением vLipK, что у вершин), два шага
+     секущих от интерполированного сдвига. При складке берётся решение, ближайшее к нему. Найденная точка
+     rest заменяет vRest во всех выборках ниже. Где козырька нет, rest = vRest. */
+  vec2 wdL = vec2(cos(uWindAng), sin(uWindAng));
+  vec2 qL = vRest + vLip;
+  float fq = length(fwidth(qL));
+  vec2 rest = vRest;
+  float lam = dot(vLip, wdL);
+  if (uBreak > 0.0 && lam > 1e-3){
+    float l1 = log2(max(fq / (uL1 / uTexN), 1.0)), l2 = log2(max(fq / (uL2 / uTexN), 1.0));
+    float la = lam, ga = la - vLipK * lipAtRest(qL - wdL * la, l1, l2);
+    float lb = la - ga, gb = lb - vLipK * lipAtRest(qL - wdL * lb, l1, l2);
+    for (int i = 0; i < 2; i++){
+      float den = gb - ga;
+      if (abs(den) < 1e-5) break;
+      float lc = clamp(lb - gb * (lb - la) / den, 0.0, 2.0 * lam + 1.0);
+      la = lb; ga = gb;
+      lb = lc; gb = lb - vLipK * lipAtRest(qL - wdL * lb, l1, l2);
+    }
+    lam = lb;
+    rest = qL - wdL * lam;
+  }
+  vec2 qB = rest + wdL * (lam * vLipW);   /* точка узора пены: см. pT ниже */
+  float fpx = length(fwidth(qB));   /* метров на пиксель (по узору пены); считаем вне ветвлений */
 
   /* Нормаль и якобиан из двух каскадов FFT */
-  vec2 uv1 = vRest / uL1, uv2 = vRest / uL2;
+  vec2 uv1 = rest / uL1, uv2 = rest / uL2;
   vec4 n1 = texture(uNrm1, uv1), n2 = texture(uNrm2, uv2);
   float c1 = texture(uDisp1, uv1).w, c2 = texture(uDisp2, uv2).w;
   /* Вблизи (клетка текстуры крупнее пикселя) — кубический B-сплайн вместо билинейной выборки: у билинейного
@@ -299,8 +342,14 @@ void main(){
   V /= dist;
 
   /* Геометрическая нормаль треугольника (не зависит от интерполяции), повёрнутая вверх.
-     Производные считаем здесь, вне ветвлений; ниже она нужна и для взгляда снизу, и для козырька. */
-  vec3 NgUp = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+     Производные считаем здесь, вне ветвлений; ниже она нужна и для взгляда снизу, и для козырька.
+     Если треугольник виден ребром, производные лежат на одной прямой и их произведение — ноль:
+     normalize дал бы NaN, весь цвет стал бы NaN, а tone() вывел бы чистый чёрный. Тогда берётся
+     нормаль волны N. */
+  vec3 dWx = dFdx(vWorld), dWy = dFdy(vWorld);
+  vec3 cG = cross(dWx, dWy);
+  float lcG = length(cG);
+  vec3 NgUp = (lcG > 1e-3 * length(dWx) * length(dWy) && lcG > 1e-12) ? cG / lcG : N;
   if (NgUp.y < 0.0) NgUp = -NgUp;
 
   /* Рябь: нормаль из аналитического градиента высоты ряби; без производных и текстур — ветвь безопасна */
@@ -309,7 +358,7 @@ void main(){
   if (uRipple > 0.0){
     vec2 wdR = vec2(cos(uWindAng), sin(uWindAng));
     vec3 orbR;
-    vec2 gR = rippleG(vRest, wdR, fpx, orbR);
+    vec2 gR = rippleG(qB, wdR, fpx, orbR);   /* рябь, как и узор пены, без растяжения козырьком */
     N = normalize(N + vec3(-gR.x, 0.0, -gR.y) * 0.06 * uRipple);
     /* Пена качается на ряби: смещение по орбите Герстнера (радиус орбиты равен высоте ряби), сжатие
        поверхности J = 1 + div смещения, в пределах 0,5–2 (крутая рябь при ползунке 1 сжимала бы сильнее).
@@ -322,7 +371,7 @@ void main(){
 
   N = normalize(mix(N, vec3(0.0, 1.0, 0.0), clamp(1.0 - exp(-dist * 0.0025), 0.0, 0.6)));
 
-  /* Выборки с неявным mip-уровнем (texture() внутри foamDens и jacLow) — здесь, до ветви взгляда снизу:
+  /* Выборки с неявным mip-уровнем (texture() внутри foamDens) и производные для jacLow — здесь, до ветви взгляда снизу:
      она завершается return по условию от varying, и после неё производные на границе не определены.
      Пиксели, которые выходят в той ветви, эти значения просто не используют. */
 
@@ -330,32 +379,44 @@ void main(){
      Координаты выборки слегка искривлены шумом, чтобы контур не повторял клетки текстуры. */
   float tx1 = uL1 / uFoamN;
   /* Накопленный снос D ведёт узор вместе с пеной (её сносит foam.frag по кадрам): плотность берётся
-     в точке покоя vRest, а узор — в pT = vRest − D. Искривление контура тоже по pT; сама выборка
-     плотности — в vRest + wp1. Скорость ветра и угол входят в D интегралом, а не текущим U·t.
+     в точке покоя rest, а узор — в pT = qB − D (qB — ниже). Искривление контура тоже по pT; сама выборка
+     плотности — в rest + wp1. Скорость ветра и угол входят в D интегралом, а не текущим U·t.
      Рябь качает пену: и узор, и выборка плотности берутся в точке, откуда пену принесло орбитальное
      смещение ripOff (сантиметры, около нуля — не снос), плотность делится на сжатие ripJ. */
-  vec2 pT = vRest - ripOff - uDriftPos;
+  /* Плотность пены (где она лежит) берётся в точной точке покоя rest и едет с гребнем, а узор — в qB:
+     там, где козырёк растягивает поверхность (vLipW), точка узора смещается к qL, то есть туда, где она
+     лежала бы без козырька, и узор не тянется. Без растяжения qB = rest. */
+  vec2 pT = qB - ripOff - uDriftPos;
   /* Фактура нулевая (uTex = 0) полностью выключается: ни шума формы, ни искривления контура. */
   float rampU = smoothstep(0.0, 0.1, uTex);
   vec2 wp1 = vec2(0.0);
   if (rampU > 0.0)
     wp1 = 0.35 * tx1 * rampU * vec2(gnoise(pT / (1.3 * tx1)), gnoise(pT / (1.3 * tx1) + 7.7));
   /* ползунок «Пена» усиливает показанную плотность; сама пена считается без него (foam.frag) */
-  float fPers = uFoamAmt * foamDens(uFoamTex, (vRest - ripOff + wp1) / uL1, tx1, fpx) / ripJ;
+  float fPers = uFoamAmt * foamDens(uFoamTex, (rest - ripOff + wp1) / uL1, tx1, fpx) / ripJ;
 
   /* Белая вода — только узкая зона обрушения на переднем склоне у самой вершины (едет вместе с гребнем):
      гребень обрушается чуть позади точки (против хода волны), не дальше ~1,8 м. След позади гребня
      даёт накопленная пена, а не эта полоса. */
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
   float stp = 0.6;   /* шаг выборок, м */
-  float ww = max(0.9 * breakAt(vRest - wd * stp, fpx),
-             max(0.65 * breakAt(vRest - wd * 2.0 * stp, fpx), 0.4 * breakAt(vRest - wd * 3.0 * stp, fpx)));
+  /* Склон крупной волны (front, ниже) — до выборок обрушения: белая вода только на переднем склоне и при
+     ненулевом ползунке, в остальных пикселях три выборки (по 5 выборок якобиана) не нужны. Производные
+     координат плитки — здесь, вне ветвлений: у трёх точек они те же, что у rest (сдвиг постоянный). */
+  vec2 sW = n1.xy + textureLod(uNrm2, uv2, LODJ).xy;
+  float front = smoothstep(0.0, 0.25, dot(-sW, wd) * inversesqrt(1.0 + dot(sW, sW)));
+  vec2 gJx = dFdx(rest / uL1), gJy = dFdy(rest / uL1);
+  float ww = 0.0;
+  if (uBreak > 0.0 && front > 0.0)
+    ww = max(0.9 * breakAt(rest - wd * stp, fpx, gJx, gJy),
+         max(0.65 * breakAt(rest - wd * 2.0 * stp, fpx, gJx, gJy), 0.4 * breakAt(rest - wd * 3.0 * stp, fpx, gJx, gJy)));
 
-  /* Поверхность видна снизу: камера под водой или часть объектива под волной (треугольник обращён
-     от камеры). Козырёк обрушения исключён: его низ виден из воздуха.
-     В конусе над головой сквозь поверхность видно небо, вне конуса — полное внутреннее отражение толщи.
-     Пена снизу — тёмные пятна. Вместо тумана — толща. Ветвь зависит от varying: только textureLod. */
-  bool fromBelow = uUnder > 0.5 || (dot(NgUp, V) < 0.0 && vBreak < 0.05);
+  /* С какой стороны пиксель видит поверхность, решает среда, в которой начинается луч взгляда
+     (rayStartsUnder, common/waterline.glsl): под водой — снизу, в воздухе — сверху. Поворот треугольника
+     не решает: складку волны или изнанку козырька камера из воздуха видит тоже из воздуха.
+     Снизу: в конусе над головой сквозь поверхность видно небо, вне конуса — полное внутреннее отражение
+     толщи. Пена снизу — тёмные пятна. Вместо тумана — толща. Ветвь зависит от varying: только textureLod. */
+  bool fromBelow = rayStartsUnder(-V);
   if (fromBelow){
     vec3 I = -V;                                  /* от камеры к поверхности */
     vec3 Nd = -N;                                 /* нормаль в сторону камеры */
@@ -366,7 +427,7 @@ void main(){
       float Fu = 0.02 + 0.98 * pow(1.0 - clamp(dot(Tr, N), 0.0, 1.0), 5.0);
       cU = mix(skyCol(normalize(vec3(Tr.x, max(Tr.y, 0.01), Tr.z)), S), body, Fu);
     }
-    cU *= 1.0 - 0.55 * clamp(uFoamAmt * textureLod(uFoamTex, vRest / uL1, 0.0).r, 0.0, 1.0);
+    cU *= 1.0 - 0.55 * clamp(uFoamAmt * textureLod(uFoamTex, rest / uL1, 0.0).r, 0.0, 1.0);
     frag = vec4(tone(underFog(cU, I, dist, S)), 1.0);
     return;
   }
@@ -421,12 +482,10 @@ void main(){
 
   vec3 col = under * (1.0 - F) + refl * F;
 
-  /* Белая вода сползает по переднему склону (выборки обрушения ww — выше, до ветви взгляда снизу).
+  /* Белая вода сползает по переднему склону (выборки обрушения ww и склон front — выше, до ветви взгляда снизу).
      Склон — по крупной волне: крупный каскад целиком, мелкий с уровня LODJ (детали крупнее ~12 м), без ряби.
      По полной нормали мелкие волны и рябь, бегущие со своей скоростью, вырезали бы из полосы пятна,
      и её край дёргался бы. */
-  vec2 sW = n1.xy + textureLod(uNrm2, uv2, LODJ).xy;
-  float front = smoothstep(0.0, 0.25, dot(-sW, wd) * inversesqrt(1.0 + dot(sW, sW)));
   float wwF = uBreak * front * ww;                       /* полоса белой воды без рваного края */
   /* Рваный передний край: у вершины белая вода сплошная, к переднему краю полосы (где ww меньше) она рвётся
      на языки, сбегающие вниз по склону. Порог сдвигается градиентным шумом в координатах воды pT, вытянутым
@@ -513,7 +572,7 @@ void main(){
   float alpha = 1.0;
   if (uBottom > 0.5){
     float sh = 1.0 - smoothstep(0.0, 1.0, depthHere);
-    float wv = 0.5 + 0.5 * sin(depthHere * 8.0 - t * 1.5 + vnoise(vRest * 0.6) * 6.0);
+    float wv = 0.5 + 0.5 * sin(depthHere * 8.0 - t * 1.5 + vnoise(rest * 0.6) * 6.0);
     foam = max(foam, sh * (0.4 + 0.6 * wv * fl.z) * uFoamK);
     alpha = smoothstep(0.0, 0.3, depthHere);
   }

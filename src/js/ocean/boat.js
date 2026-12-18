@@ -23,8 +23,9 @@ const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0
                tRead: 0 };                            /* время запроса последнего свежего замера, с */
 
 /* Зонд поверхности под лодкой (точка покоя 0,0) и над камерой cam (массив x, y, z).
-   Новый запрос — только когда прочитан прошлый. time — время кадра, запоминается как время запроса. */
-function probeSurface(cam, time){
+   Новый запрос — только когда прочитан прошлый. time — время кадра, запоминается как время запроса.
+   wind — направление ветра, рад, brk — ползунок «Обрушение гребней»: высота над камерой — с козырьком. */
+function probeSurface(cam, time, wind, brk){
   if (probeFence){
     const st = gl.clientWaitSync(probeFence, 0, 0);
     if (st === gl.TIMEOUT_EXPIRED) return;               /* GPU ещё не дошёл — ждём следующего кадра */
@@ -48,6 +49,11 @@ function probeSurface(cam, time){
   bindTex(progProbe, 'uNrm1',  cascades[0].nrm,  1);
   bindTex(progProbe, 'uDisp2', cascades[1].disp, 2);
   bindTex(progProbe, 'uNrm2',  cascades[1].nrm,  3);
+  bindTex(progProbe, 'uJac',   jacTex, 4);
+  gl.uniform1f(progProbe.u('uJT'), jFoam);
+  gl.uniform1f(progProbe.u('uBreak'), brk);
+  gl.uniform1f(progProbe.u('uHs'), hs);
+  gl.uniform2f(progProbe.u('uWd'), Math.cos(wind), Math.sin(wind));
   gl.uniform1f(progProbe.u('uL1'), L1);
   gl.uniform1f(progProbe.u('uL2'), L2);
   gl.uniform2f(progProbe.u('uP'), 0, 0);

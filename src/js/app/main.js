@@ -3,6 +3,11 @@ let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
 
 let frameNo = 0;
+const CAM_NEAR = 0.1;   /* ближняя плоскость проекции, м: от неё начинается луч взгляда (water.frag) */
+/* Запас на запаздывание зонда высоты над камерой, м, по Hs: замер прошлого кадра и прошлой камеры, читается
+   на 1–3 кадра позже. Замер (30 кадров/с, обрушение 1, лодка и низкая камера): высота над камерой меняется
+   за 3 кадра до 0,07·Hs, на складке козырька при 100 м/с — скачком до 0,14·Hs; запас — вдвое. */
+const WL_MARGIN = h => 0.3 + 0.25 * h;
 let probeEye = [0, 100, 0];   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
 let radPhi = Math.PI;
 
@@ -82,7 +87,7 @@ function frame(now){
   const mistAmt = parseFloat(ui.mist.value) * smooth(12, 30, P.U);   /* водяная пыль — только при сильном ветре */
 
   simulate(time, dt, P);
-  probeSurface(probeEye, time);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
+  probeSurface(probeEye, time, P.wind, P.brk);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
 
   /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
   /* Замер приходит не каждый кадр: между замерами цель продолжает движение с последней скоростью,
@@ -142,7 +147,7 @@ function frame(now){
     Fw = norm(sub([0, 0, 0], eye));
     Up = [0, 1, 0];
   }
-  const VP = mul(perspective(fov, asp, 0.1, 4000),
+  const VP = mul(perspective(fov, asp, CAM_NEAR, 4000),
                  lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
   probeEye = eye;
 
@@ -163,8 +168,17 @@ function frame(now){
      покрывает ту же площадь плоскости, что и её отражение, глядящее вниз. */
   const amp = 1.2 * hs + 1.5;
   const mir = v => [v[0], -v[1], v[2]];
-  const radFp = under ? radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), fov, asp, amp)
-                      : radFootprint(eye, Fw, Rt, Ut, fov, asp, amp);
+  /* Ближняя плоскость может задеть воду: сторону воды решает каждый пиксель (common/waterline.glsl),
+     а сетка покрывает и взгляд вниз, и взгляд вверх — объединение обычной и зеркальной подгонки.
+     Высота воды над камерой — из зонда (с козырьком, как нарисовано), но прошлого кадра и прошлой камеры:
+     запас WL_MARGIN на это запаздывание; nearY — на сколько ближняя плоскость отходит от глаза по высоте. */
+  const nearY = CAM_NEAR * (Math.abs(Fw[1]) + th * asp * Math.abs(Rt[1]) + th * Math.abs(Ut[1]));
+  const nearSurf = Math.abs(eye[1] - camSurfY) < nearY + WL_MARGIN(hs);
+  const fpUp = radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), fov, asp, amp);
+  const fpDown = radFootprint(eye, Fw, Rt, Ut, fov, asp, amp);
+  const radFp = nearSurf ? { ...fpDown, phi: Math.max(fpUp.phi, fpDown.phi),
+                             psiLo: Math.min(fpUp.psiLo, fpDown.psiLo), psiHi: Math.max(fpUp.psiHi, fpDown.psiHi) }
+                         : (under ? fpUp : fpDown);
   radPhi = radFp.phi;
 
   function scene(p){
@@ -178,6 +192,40 @@ function frame(now){
     gl.uniform3fv(p.u('uSun'), sun);
     gl.uniform1f(p.u('uUnder'), under ? 1 : 0);
     gl.uniform1f(p.u('uCamDepth'), camDepth);
+    gl.uniform1f(p.u('uL1'), L1);   /* размеры каскадов (LIGHTING): задаются всем проходам */
+    gl.uniform1f(p.u('uL2'), L2);
+    camFrame(p);
+    gl.uniform1f(p.u('uNearSurf'), nearSurf ? 1 : 0);
+    bindTex(p, 'uWaterline', wlTex, 7);   /* линия воды на объективе (common/waterline.glsl) */
+  }
+  /* кадр камеры: направление взгляда и полуразмеры кадра на расстоянии 1 */
+  function camFrame(p){
+    gl.uniform3fv(p.u('uCamF'), Fw);
+    gl.uniform3fv(p.u('uCamR'), Rt.map(v => v * th * asp));
+    gl.uniform3fv(p.u('uCamU'), Ut.map(v => v * th));
+  }
+
+  /* 0. линия воды на объективе: раз за кадр, если ближняя плоскость может задеть воду */
+  if (nearSurf){
+    gl.bindFramebuffer(gl.FRAMEBUFFER, wlFB);
+    gl.viewport(0, 0, WL_N, WL_N);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(progWaterline);
+    camFrame(progWaterline);
+    gl.uniform3fv(progWaterline.u('uCam'), eye);
+    gl.uniform1f(progWaterline.u('uNear'), CAM_NEAR);
+    gl.uniform2f(progWaterline.u('uWd'), Math.cos(P.wind), Math.sin(P.wind));
+    gl.uniform1f(progWaterline.u('uGridN'), WL_N);
+    bindTex(progWaterline, 'uDisp1', cascades[0].disp, 0);
+    bindTex(progWaterline, 'uDisp2', cascades[1].disp, 1);
+    bindTex(progWaterline, 'uJac', jacTex, 2);
+    gl.uniform1f(progWaterline.u('uL1'), L1);
+    gl.uniform1f(progWaterline.u('uL2'), L2);
+    gl.uniform1f(progWaterline.u('uHs'), hs);
+    gl.uniform1f(progWaterline.u('uJT'), jFoam);
+    gl.uniform1f(progWaterline.u('uBreak'), P.brk);
+    fullscreen();
   }
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -193,7 +241,7 @@ function frame(now){
   /* 1. дно: над водой — сетка только в режиме сетки (в обычном режиме цвет дна считает шейдер воды);
      под водой дно видно прямо, рисуется и в обычном режиме, со своей подгонкой сетки: камера на высоте
      над плоскостью дна (-35 - floorDrop, гряды до 5 м), не отражённая */
-  if (bottom && (wire || under)){
+  if (bottom && (wire || under || nearSurf)){
     gl.useProgram(progFloor);
     scene(progFloor);
     gl.uniformMatrix4fv(progFloor.u('uVP'), false, VP);
@@ -203,7 +251,7 @@ function frame(now){
     gl.uniform1f(progFloor.u('uL1'), L1);
     gl.uniform1f(progFloor.u('uL2'), L2);
     gl.uniform1f(progFloor.u('uWire'), wire ? 1 : 0);
-    const floorFp = under ? radFootprint([eye[0], eye[1] + 35 + floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
+    const floorFp = (under || nearSurf) ? radFootprint([eye[0], eye[1] + 35 + floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
     radUniforms(progFloor, floorFp);
     drawRad(wire);
   }
@@ -267,7 +315,7 @@ function frame(now){
 
   /* 4. туман брызг: объёмные шлейфы, луч в половинном разрешении, затем наложение на кадр.
      По ползунку «Брызги»; под водой не рисуется. */
-  if (P.sprayAmt > 0 && !under){
+  if (P.sprayAmt > 0 && (!under || nearSurf)){
     fogTarget(W, H);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fogFB);
     gl.viewport(0, 0, fogW, fogH);

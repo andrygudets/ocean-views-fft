@@ -10,7 +10,7 @@ void main(){
   vec3 col = dist > 160.0 ? floorColorFar(vWorld, uSun)
                           : floorColor(vWorld, uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);
   vec3 dir = normalize(vWorld - uCam);
-  if (uUnder > 0.5) col = underFog(col, dir, dist, uSun);   /* камера под водой: вместо пыли и тумана — толща */
+  if (rayStartsUnder(dir)) col = underFog(col, dir, dist, uSun);   /* луч начинается под водой: вместо пыли и тумана — толща */
   else {
     col = applyMist(col, uCam.y, vWorld.y, dist, uSun);
     /* цвет дымки — как у воды (water.frag): горизонт в сторону взгляда, у надира — без азимута и без солнца */

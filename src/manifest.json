@@ -162,6 +162,28 @@
       "about": "Освещение: поглощение в воде, небо, туман, водяная пыль, тон-маппинг, свет на дне от волн, цвет дна."
     },
     {
+      "name": "WATERHEIGHT",
+      "file": "shaders/common/waterheight.glsl",
+      "about": "Высота нарисованной воды над мировой точкой: точка покоя по смещению волн и козырьку, билинейные выборки с весами во float. Для линии воды на объективе и зонда над камерой.",
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERLINE",
+      "file": "shaders/common/waterline.glsl",
+      "about": "С какой стороны воды начинается луч взгляда: выборка из линии воды на ближней плоскости объектива. Одно правило для воды, неба, дна и тумана брызг.",
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERLINE_FS",
+      "file": "shaders/scene/waterline.frag",
+      "about": "Линия воды на объективе раз за кадр: высота точек ближней плоскости над водой на сетке 64×64.",
+      "prepend": [
+        "HDR",
+        "WATERHEIGHT"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "WATER_VS",
       "file": "shaders/scene/water.vert",
       "about": "Вода: смещение вершин по текстурам FFT и козырёк обрушения.",
@@ -180,6 +202,7 @@
         "NOISE",
         "SCENE",
         "LIGHTING",
+        "WATERLINE",
         "CUBIC"
       ],
       "trailingNewline": false
@@ -203,7 +226,8 @@
         "HDR",
         "NOISE",
         "SCENE",
-        "LIGHTING"
+        "LIGHTING",
+        "WATERLINE"
       ],
       "trailingNewline": false
     },
@@ -224,7 +248,8 @@
         "HDR",
         "NOISE",
         "SCENE",
-        "LIGHTING"
+        "LIGHTING",
+        "WATERLINE"
       ],
       "trailingNewline": false
     },
@@ -237,6 +262,7 @@
         "NOISE",
         "SCENE",
         "LIGHTING",
+        "WATERLINE",
         "PLUME_COMMON"
       ],
       "trailingNewline": false
@@ -253,9 +279,10 @@
     {
       "name": "PROBE_FS",
       "file": "shaders/boat/probe.frag",
-      "about": "Зонд поверхности под лодкой: пиксель 0 — смещение, пиксель 1 — наклоны.",
+      "about": "Зонд поверхности под лодкой: пиксель 0 — смещение, пиксель 1 — наклоны; пиксель 2 — высота нарисованной воды над камерой.",
       "prepend": [
-        "HDR"
+        "HDR",
+        "WATERHEIGHT"
       ],
       "trailingNewline": false
     },
