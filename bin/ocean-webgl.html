@@ -3077,6 +3077,10 @@ refreshLabels();
     const noMip = k => cap[k].mip ? '' : ' (без mip)';
     const aniso = ['rgba32f', 'rgba16f', 'r16f'].some(k => cap[k].aniso);
     const plume = names[plumeKey] + (plumeEnc ? ' (8 бит)' : (plumeManual ? ' (вручную)' : ''));
+    const bits = k => (cap[k].render ? 1 : 0) + '' + (cap[k].linear ? 1 : 0) + '' +
+      (cap[k].mip ? 1 : 0) + '' + (cap[k].aniso ? 1 : 0);
+    const test = [['rgba32f', '32F'], ['rgba16f', '16F'], ['rg16f', 'RG16F'],
+      ['r16f', 'R16F'], ['rgba8', 'RGBA8'], ['r8', 'R8']].map(([k, n]) => n + ' ' + bits(k)).join(' · ');
     el.textContent = [
       'Смещение: ' + names[dispKey] + noMip(dispKey) +
         ' · Нормали: ' + names[mipRGBAKey] + noMip(mipRGBAKey) +
@@ -3084,7 +3088,10 @@ refreshLabels();
         ' · Брызги: ' + names[sprayKey] +
         ' · Шлейфы: ' + plume,
       'Mip: ' + (cap[dispKey].mip && cap[mipRGBAKey].mip && cap[foamKey].mip ? 'да' : 'нет') +
-        ' · Анизотропия: ' + (aniso ? '8×' : 'нет')
+        ' · Анизотропия: ' + (aniso ? '8×' : 'нет'),
+      'Тест (рендер/фильтр/mip/аниз): ' + test +
+        ' · 32F лин: ' + (gpu.floatLinear ? 'да' : 'нет') +
+        ' · мат: ' + (gpu.mathOK ? 'ok' : 'сбой') + ' (' + gpu.precFloat + '/' + gpu.precInt + ')'
     ].join('\n');
   }
 }
