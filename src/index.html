@@ -13,46 +13,96 @@
 <div id="fps"></div>
 <div id="err"></div>
 <div id="panel">
-  <h1>Океан (FFT, спектр JONSWAP)</h1>
-  <label>Скорость ветра, м/с <span id="vAmp"></span></label>
-  <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
-  <label>Разгон волны, км <span id="vFetch"></span></label>
-  <input type="range" id="fetch" min="10" max="800" step="10" value="100">
-  <label>Острота гребней <span id="vChop"></span></label>
-  <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
-  <label>Направление ветра <span id="vWind"></span></label>
-  <input type="range" id="wind" min="-180" max="180" step="1" value="0">
-  <label>Пена <span id="vFoam"></span></label>
-  <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
-  <div class="row"><input type="checkbox" id="spray" checked><label for="spray" style="margin:0">Брызги</label></div>
-  <label>Брызги <span id="vSprayAmt"></span></label>
-  <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
-  <label>Фактура пены <span id="vFtex"></span></label>
-  <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
-  <label>Таяние пены, 1/с <span id="vFoamDecay"></span></label>
-  <input type="range" id="foamDecay" min="0.2" max="2" step="0.01" value="0.7">
-  <label>Распад пены <span id="vFoamBreakup"></span></label>
-  <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
-  <label>Рябь <span id="vRip"></span></label>
-  <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
-  <label>Обрушение гребней (барашки) <span id="vBrk"></span></label>
-  <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
-  <label>Высота солнца <span id="vEl"></span></label>
-  <input type="range" id="el" min="3" max="85" step="1" value="30">
-  <label>Азимут солнца <span id="vAz"></span></label>
-  <input type="range" id="az" min="-180" max="180" step="1" value="25">
-  <label>Облачность <span id="vCloud"></span></label>
-  <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
-  <label>Туман <span id="vFog"></span></label>
-  <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
-  <label>Водяная пыль (при ветре от 12 м/с) <span id="vMist"></span></label>
-  <input type="range" id="mist" min="0" max="1" step="0.01" value="0.5">
-  <div class="row"><input type="checkbox" id="boat"><label for="boat" style="margin:0">Камера на лодке</label></div>
-  <div class="row"><input type="checkbox" id="bottom"><label for="bottom" style="margin:0">Дно (−35 м, прозрачная вода, свет от волн)</label></div>
-  <div class="row"><input type="checkbox" id="auto"><label for="auto" style="margin:0">Солнце движется само</label></div>
-  <div class="row"><input type="checkbox" id="wire"><label for="wire" style="margin:0">Сетка (wireframe)</label></div>
-  <div id="info"></div>
-  <div class="hint">Мышь: вращать камеру. Колесо: приблизить. На лодке: мышь — смотреть по сторонам, колесо — высота глаз над водой. Короткий разгон даёт молодое крутое штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.</div>
+  <div class="panel-head">
+    <h1>Океан <span class="title-sub">(FFT, спектр JONSWAP)</span></h1>
+    <button id="panelToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="advanced">Настройки</button>
+  </div>
+  <div class="panel-scroll">
+  <div class="panel-grid">
+    <div class="field">
+      <label for="amp">Скорость ветра, м/с <span id="vAmp"></span></label>
+      <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
+    </div>
+    <div class="field">
+      <label for="wind">Направление ветра <span id="vWind"></span></label>
+      <input type="range" id="wind" min="-180" max="180" step="1" value="0">
+    </div>
+    <div class="row"><input type="checkbox" id="boat"><label for="boat">Камера на лодке</label></div>
+    <div id="advanced" hidden>
+      <div class="section-title">Волны</div>
+      <div class="field">
+        <label for="fetch">Разгон волны, км <span id="vFetch"></span></label>
+        <input type="range" id="fetch" min="10" max="800" step="10" value="100">
+      </div>
+      <div class="field">
+        <label for="chop">Острота гребней <span id="vChop"></span></label>
+        <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
+      </div>
+
+      <div class="section-title">Пена и брызги</div>
+      <div class="field">
+        <label for="foam">Пена <span id="vFoam"></span></label>
+        <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
+      </div>
+      <div class="row"><input type="checkbox" id="spray" checked><label for="spray">Брызги</label></div>
+      <div class="field">
+        <label for="sprayAmt">Брызги <span id="vSprayAmt"></span></label>
+        <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
+      </div>
+      <div class="field">
+        <label for="ftex">Фактура пены <span id="vFtex"></span></label>
+        <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+      </div>
+      <div class="field">
+        <label for="foamDecay">Таяние пены, 1/с <span id="vFoamDecay"></span></label>
+        <input type="range" id="foamDecay" min="0.2" max="2" step="0.01" value="0.7">
+      </div>
+      <div class="field">
+        <label for="foamBreakup">Распад пены <span id="vFoamBreakup"></span></label>
+        <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
+      </div>
+      <div class="field">
+        <label for="rip">Рябь <span id="vRip"></span></label>
+        <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
+      </div>
+      <div class="field">
+        <label for="brk">Обрушение гребней (барашки) <span id="vBrk"></span></label>
+        <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
+      </div>
+
+      <div class="section-title">Небо и туман</div>
+      <div class="field">
+        <label for="el">Высота солнца <span id="vEl"></span></label>
+        <input type="range" id="el" min="3" max="85" step="1" value="30">
+      </div>
+      <div class="field">
+        <label for="az">Азимут солнца <span id="vAz"></span></label>
+        <input type="range" id="az" min="-180" max="180" step="1" value="25">
+      </div>
+      <div class="field">
+        <label for="cloud">Облачность <span id="vCloud"></span></label>
+        <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
+      </div>
+      <div class="field">
+        <label for="fog">Туман <span id="vFog"></span></label>
+        <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
+      </div>
+      <div class="field">
+        <label for="mist">Водяная пыль (при ветре от 12 м/с) <span id="vMist"></span></label>
+        <input type="range" id="mist" min="0" max="1" step="0.01" value="0.5">
+      </div>
+
+      <div class="section-title">Сцена</div>
+      <div class="row"><input type="checkbox" id="bottom"><label for="bottom">Дно (−35 м, прозрачная вода, свет от волн)</label></div>
+      <div class="row"><input type="checkbox" id="auto"><label for="auto">Солнце движется само</label></div>
+      <div class="row"><input type="checkbox" id="wire"><label for="wire">Сетка (wireframe)</label></div>
+    </div>
+  </div>
+  <div id="panelFoot" class="panel-foot" hidden>
+    <div id="info"></div>
+    <div class="hint">Мышь: вращать камеру, колесо — приблизить. На лодке: мышь — смотреть по сторонам, колесо — высота глаз над водой. Тач: один палец — вращать, два — приблизить или отдалить. Короткий разгон даёт молодое крутое штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.</div>
+  </div>
+  </div>
 </div>
 
 <script>

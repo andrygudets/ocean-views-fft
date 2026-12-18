@@ -5,23 +5,71 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Океан — WebGL2 FFT демо</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
-  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-  canvas:active { cursor: grabbing; }
-  #panel {
-    position: fixed; top: 12px; left: 12px; width: 260px; padding: 12px 14px;
-    background: rgba(10, 20, 30, .62); color: #e8f2f8; border-radius: 10px;
-    backdrop-filter: blur(6px); font-size: 13px; user-select: none;
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+canvas:active { cursor: grabbing; }
+[hidden] { display: none !important; }
+
+#panel {
+  display: flex; flex-direction: column; position: fixed; top: 12px; left: 12px;
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+  padding: 12px 14px; overflow: hidden;
+  background: rgba(10, 20, 30, .72); color: #e8f2f8; border-radius: 10px;
+  backdrop-filter: blur(6px); font-size: 13px; user-select: none;
+}
+#panel.open { width: min(620px, calc(100vw - 24px)); }
+.panel-head { flex: none; display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.panel-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#panel h1 { flex: 1; min-width: 0; font-size: 14px; line-height: 1.25; margin: 0; font-weight: 600; }
+.title-sub { font-weight: 400; opacity: .8; }
+.panel-toggle {
+  flex: none; padding: 4px 8px; border: 1px solid rgba(190, 225, 245, .35); border-radius: 6px;
+  background: rgba(255, 255, 255, .08); color: #e8f2f8; font: inherit; font-size: 12px;
+  line-height: 1.2; cursor: pointer;
+}
+.panel-toggle:hover { background: rgba(255, 255, 255, .16); }
+.panel-toggle:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+
+.panel-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 8px 12px; align-items: start;
+}
+#advanced { display: contents; }
+#panel .field { min-width: 0; }
+#panel .field label {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+  margin: 0 0 2px; line-height: 1.25;
+}
+#panel .field label span { color: #bfe3f5; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panel input[type=range] { display: block; width: 100%; margin: 0; accent-color: #4aa3df; }
+#panel .row {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-height: 24px;
+  margin: 0;
+}
+#panel .row label { margin: 0; line-height: 1.25; }
+#panel input[type=checkbox] { flex: none; margin: 0; accent-color: #4aa3df; }
+#panel .section-title {
+  grid-column: 1 / -1; margin: 2px 0 -2px; font-size: 11px; line-height: 1.2;
+  letter-spacing: .04em; text-transform: uppercase; opacity: .55;
+}
+.panel-foot { margin-top: 9px; padding-top: 7px; border-top: 1px solid rgba(190, 225, 245, .16); }
+#info { margin-top: 0; font-size: 12px; color: #bfe3f5; }
+#panel .hint { margin-top: 8px; opacity: .65; font-size: 11.5px; line-height: 1.35; }
+
+#fps { position: fixed; right: 12px; top: 10px; color: #fff; opacity: .6; font-size: 12px; }
+#err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+       color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
+
+@media (max-width: 600px) {
+  #panel, #panel.open {
+    top: 8px; left: 8px; width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
+    padding: 10px 12px; border-radius: 8px;
   }
-  #panel h1 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
-  #panel label { display: block; margin: 7px 0 2px; }
-  #panel input[type=range] { width: 100%; }
-  #panel .row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
-  #panel .hint { margin-top: 10px; opacity: .65; font-size: 11.5px; line-height: 1.35; }
-  #info { margin-top: 8px; font-size: 12px; color: #bfe3f5; }
-  #fps { position: fixed; right: 12px; top: 10px; color: #fff; opacity: .6; font-size: 12px; }
-  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-         color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
+  #fps { top: auto; bottom: 8px; right: 8px; }
+}
 </style>
 </head>
 <body>
@@ -29,46 +77,96 @@
 <div id="fps"></div>
 <div id="err"></div>
 <div id="panel">
-  <h1>Океан (FFT, спектр JONSWAP)</h1>
-  <label>Скорость ветра, м/с <span id="vAmp"></span></label>
-  <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
-  <label>Разгон волны, км <span id="vFetch"></span></label>
-  <input type="range" id="fetch" min="10" max="800" step="10" value="100">
-  <label>Острота гребней <span id="vChop"></span></label>
-  <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
-  <label>Направление ветра <span id="vWind"></span></label>
-  <input type="range" id="wind" min="-180" max="180" step="1" value="0">
-  <label>Пена <span id="vFoam"></span></label>
-  <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
-  <div class="row"><input type="checkbox" id="spray" checked><label for="spray" style="margin:0">Брызги</label></div>
-  <label>Брызги <span id="vSprayAmt"></span></label>
-  <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
-  <label>Фактура пены <span id="vFtex"></span></label>
-  <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
-  <label>Таяние пены, 1/с <span id="vFoamDecay"></span></label>
-  <input type="range" id="foamDecay" min="0.2" max="2" step="0.01" value="0.7">
-  <label>Распад пены <span id="vFoamBreakup"></span></label>
-  <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
-  <label>Рябь <span id="vRip"></span></label>
-  <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
-  <label>Обрушение гребней (барашки) <span id="vBrk"></span></label>
-  <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
-  <label>Высота солнца <span id="vEl"></span></label>
-  <input type="range" id="el" min="3" max="85" step="1" value="30">
-  <label>Азимут солнца <span id="vAz"></span></label>
-  <input type="range" id="az" min="-180" max="180" step="1" value="25">
-  <label>Облачность <span id="vCloud"></span></label>
-  <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
-  <label>Туман <span id="vFog"></span></label>
-  <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
-  <label>Водяная пыль (при ветре от 12 м/с) <span id="vMist"></span></label>
-  <input type="range" id="mist" min="0" max="1" step="0.01" value="0.5">
-  <div class="row"><input type="checkbox" id="boat"><label for="boat" style="margin:0">Камера на лодке</label></div>
-  <div class="row"><input type="checkbox" id="bottom"><label for="bottom" style="margin:0">Дно (−35 м, прозрачная вода, свет от волн)</label></div>
-  <div class="row"><input type="checkbox" id="auto"><label for="auto" style="margin:0">Солнце движется само</label></div>
-  <div class="row"><input type="checkbox" id="wire"><label for="wire" style="margin:0">Сетка (wireframe)</label></div>
-  <div id="info"></div>
-  <div class="hint">Мышь: вращать камеру. Колесо: приблизить. На лодке: мышь — смотреть по сторонам, колесо — высота глаз над водой. Короткий разгон даёт молодое крутое штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.</div>
+  <div class="panel-head">
+    <h1>Океан <span class="title-sub">(FFT, спектр JONSWAP)</span></h1>
+    <button id="panelToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="advanced">Настройки</button>
+  </div>
+  <div class="panel-scroll">
+  <div class="panel-grid">
+    <div class="field">
+      <label for="amp">Скорость ветра, м/с <span id="vAmp"></span></label>
+      <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
+    </div>
+    <div class="field">
+      <label for="wind">Направление ветра <span id="vWind"></span></label>
+      <input type="range" id="wind" min="-180" max="180" step="1" value="0">
+    </div>
+    <div class="row"><input type="checkbox" id="boat"><label for="boat">Камера на лодке</label></div>
+    <div id="advanced" hidden>
+      <div class="section-title">Волны</div>
+      <div class="field">
+        <label for="fetch">Разгон волны, км <span id="vFetch"></span></label>
+        <input type="range" id="fetch" min="10" max="800" step="10" value="100">
+      </div>
+      <div class="field">
+        <label for="chop">Острота гребней <span id="vChop"></span></label>
+        <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
+      </div>
+
+      <div class="section-title">Пена и брызги</div>
+      <div class="field">
+        <label for="foam">Пена <span id="vFoam"></span></label>
+        <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
+      </div>
+      <div class="row"><input type="checkbox" id="spray" checked><label for="spray">Брызги</label></div>
+      <div class="field">
+        <label for="sprayAmt">Брызги <span id="vSprayAmt"></span></label>
+        <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
+      </div>
+      <div class="field">
+        <label for="ftex">Фактура пены <span id="vFtex"></span></label>
+        <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+      </div>
+      <div class="field">
+        <label for="foamDecay">Таяние пены, 1/с <span id="vFoamDecay"></span></label>
+        <input type="range" id="foamDecay" min="0.2" max="2" step="0.01" value="0.7">
+      </div>
+      <div class="field">
+        <label for="foamBreakup">Распад пены <span id="vFoamBreakup"></span></label>
+        <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
+      </div>
+      <div class="field">
+        <label for="rip">Рябь <span id="vRip"></span></label>
+        <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
+      </div>
+      <div class="field">
+        <label for="brk">Обрушение гребней (барашки) <span id="vBrk"></span></label>
+        <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
+      </div>
+
+      <div class="section-title">Небо и туман</div>
+      <div class="field">
+        <label for="el">Высота солнца <span id="vEl"></span></label>
+        <input type="range" id="el" min="3" max="85" step="1" value="30">
+      </div>
+      <div class="field">
+        <label for="az">Азимут солнца <span id="vAz"></span></label>
+        <input type="range" id="az" min="-180" max="180" step="1" value="25">
+      </div>
+      <div class="field">
+        <label for="cloud">Облачность <span id="vCloud"></span></label>
+        <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
+      </div>
+      <div class="field">
+        <label for="fog">Туман <span id="vFog"></span></label>
+        <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
+      </div>
+      <div class="field">
+        <label for="mist">Водяная пыль (при ветре от 12 м/с) <span id="vMist"></span></label>
+        <input type="range" id="mist" min="0" max="1" step="0.01" value="0.5">
+      </div>
+
+      <div class="section-title">Сцена</div>
+      <div class="row"><input type="checkbox" id="bottom"><label for="bottom">Дно (−35 м, прозрачная вода, свет от волн)</label></div>
+      <div class="row"><input type="checkbox" id="auto"><label for="auto">Солнце движется само</label></div>
+      <div class="row"><input type="checkbox" id="wire"><label for="wire">Сетка (wireframe)</label></div>
+    </div>
+  </div>
+  <div id="panelFoot" class="panel-foot" hidden>
+    <div id="info"></div>
+    <div class="hint">Мышь: вращать камеру, колесо — приблизить. На лодке: мышь — смотреть по сторонам, колесо — высота глаз над водой. Тач: один палец — вращать, два — приблизить или отдалить. Короткий разгон даёт молодое крутое штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.</div>
+  </div>
+  </div>
 </div>
 
 <script>
@@ -2249,13 +2347,49 @@ function tiltToNormal(v, n){
 }
 
 /* ===== js/app/controls.js ===== */
-/* Камера, мышь, ползунки и подписи. */
+/* Камера, мышь, тач-жесты, ползунки и подписи. */
 const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45 };
-let dragging = false, lx = 0, ly = 0;
-canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointerup',   () => { dragging = false; });
 const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* на лодке: смотрим по ветру (+x) */
+
+const pointers = new Map();
+let dragging = false, lx = 0, ly = 0, pinchDist = 0;
+
+function twoPointers(){
+  const it = pointers.values();
+  const a = it.next().value, b = it.next().value;
+  return b ? [a, b] : null;
+}
+function pinchDistance(){
+  const p = twoPointers();
+  return p ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0;
+}
+function zoomBy(factor){
+  if (!(factor > 0) || !isFinite(factor)) return;
+  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH / factor));
+  else cam.dist = Math.min(300, Math.max(1.5, cam.dist / factor));
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  if (pointers.size === 1){
+    dragging = true; lx = e.clientX; ly = e.clientY; pinchDist = 0;
+  } else {
+    dragging = false; pinchDist = pinchDistance();
+  }
+});
 canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  p.x = e.clientX; p.y = e.clientY;
+  if (pointers.size >= 2){
+    /* два пальца: расстояние между ними масштабирует камеру */
+    const d = pinchDistance();
+    if (pinchDist > 0 && d > 0) zoomBy(d / pinchDist);
+    pinchDist = d;
+    return;
+  }
   if (!dragging) return;
   const dx = e.clientX - lx, dy = e.clientY - ly;
   if (ui.boat.checked){
@@ -2267,10 +2401,25 @@ canvas.addEventListener('pointermove', e => {
   }
   lx = e.clientX; ly = e.clientY;
 });
+function endPointer(e){
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0){
+    dragging = false; pinchDist = 0;
+  } else if (pointers.size === 1){
+    const p = pointers.values().next().value;
+    lx = p.x; ly = p.y; dragging = true; pinchDist = 0;
+  } else {
+    dragging = false; pinchDist = pinchDistance();
+  }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', endPointer);
+
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH * Math.exp(e.deltaY * 0.001)));
-  else cam.dist = Math.min(300, Math.max(1.5, cam.dist * Math.exp(e.deltaY * 0.001)));
+  zoomBy(Math.exp(-e.deltaY * 0.001));
 }, { passive: false });
 
 const ui = {};
@@ -2284,6 +2433,20 @@ let specDirty = true;
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
 const infoEl = document.getElementById('info');
+
+const panelEl = document.getElementById('panel');
+const panelToggle = document.getElementById('panelToggle');
+const advanced = document.getElementById('advanced');
+const panelFoot = document.getElementById('panelFoot');
+function setPanelOpen(open){
+  panelEl.classList.toggle('open', open);
+  advanced.hidden = !open;
+  panelFoot.hidden = !open;
+  panelToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  panelToggle.textContent = open ? 'Свернуть' : 'Настройки';
+}
+panelToggle.addEventListener('click', () => setPanelOpen(advanced.hidden));
+setPanelOpen(false);
 
 /* ===== js/app/main.js ===== */
 /* Цикл кадра: симуляция, камера, небо, дно, вода, брызги. */

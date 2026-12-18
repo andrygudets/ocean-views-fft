@@ -1,10 +1,46 @@
-/* Камера, мышь, ползунки и подписи. */
+/* Камера, мышь, тач-жесты, ползунки и подписи. */
 const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45 };
-let dragging = false, lx = 0, ly = 0;
-canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointerup',   () => { dragging = false; });
 const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* на лодке: смотрим по ветру (+x) */
+
+const pointers = new Map();
+let dragging = false, lx = 0, ly = 0, pinchDist = 0;
+
+function twoPointers(){
+  const it = pointers.values();
+  const a = it.next().value, b = it.next().value;
+  return b ? [a, b] : null;
+}
+function pinchDistance(){
+  const p = twoPointers();
+  return p ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0;
+}
+function zoomBy(factor){
+  if (!(factor > 0) || !isFinite(factor)) return;
+  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH / factor));
+  else cam.dist = Math.min(300, Math.max(1.5, cam.dist / factor));
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  if (pointers.size === 1){
+    dragging = true; lx = e.clientX; ly = e.clientY; pinchDist = 0;
+  } else {
+    dragging = false; pinchDist = pinchDistance();
+  }
+});
 canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  p.x = e.clientX; p.y = e.clientY;
+  if (pointers.size >= 2){
+    /* два пальца: расстояние между ними масштабирует камеру */
+    const d = pinchDistance();
+    if (pinchDist > 0 && d > 0) zoomBy(d / pinchDist);
+    pinchDist = d;
+    return;
+  }
   if (!dragging) return;
   const dx = e.clientX - lx, dy = e.clientY - ly;
   if (ui.boat.checked){
@@ -16,10 +52,25 @@ canvas.addEventListener('pointermove', e => {
   }
   lx = e.clientX; ly = e.clientY;
 });
+function endPointer(e){
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0){
+    dragging = false; pinchDist = 0;
+  } else if (pointers.size === 1){
+    const p = pointers.values().next().value;
+    lx = p.x; ly = p.y; dragging = true; pinchDist = 0;
+  } else {
+    dragging = false; pinchDist = pinchDistance();
+  }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', endPointer);
+
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH * Math.exp(e.deltaY * 0.001)));
-  else cam.dist = Math.min(300, Math.max(1.5, cam.dist * Math.exp(e.deltaY * 0.001)));
+  zoomBy(Math.exp(-e.deltaY * 0.001));
 }, { passive: false });
 
 const ui = {};
@@ -33,3 +84,17 @@ let specDirty = true;
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
 const infoEl = document.getElementById('info');
+
+const panelEl = document.getElementById('panel');
+const panelToggle = document.getElementById('panelToggle');
+const advanced = document.getElementById('advanced');
+const panelFoot = document.getElementById('panelFoot');
+function setPanelOpen(open){
+  panelEl.classList.toggle('open', open);
+  advanced.hidden = !open;
+  panelFoot.hidden = !open;
+  panelToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  panelToggle.textContent = open ? 'Свернуть' : 'Настройки';
+}
+panelToggle.addEventListener('click', () => setPanelOpen(advanced.hidden));
+setPanelOpen(false);
