@@ -1407,7 +1407,9 @@ vec2 rippleG(vec2 p, vec2 wd, float fp, out vec3 orb, out float vis){
   vis = 0.0;
   float s = 2.5, af = 0.76;                                     /* s — 1/длина, м⁻¹; первая длина 40 см */
   for (int i = 0; i < 8; i++){
-    float wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
+    /* уровень гаснет, когда его волна короче ~5 пикселей, и пропадает на ~2,2 (s·fp — пикселей на длину⁻¹):
+       прежнее гашение с ~8 пикселей уводило рябь в усреднение рано, и вода мутнела уже недалеко от камеры */
+    float wgt = 1.0 - smoothstep(0.2, 0.45, s * fp);
     if (wgt <= 0.0) break;
     float kw = 6.2831853 * s;                                   /* волновое число волны длиной 1/s */
     float c = sqrt(9.81 / kw + 7.4e-5 * kw);                    /* капиллярно-гравитационная фазовая скорость, м/с */
@@ -2064,7 +2066,9 @@ void main(){
           behind = skyCol(normalize(vec3(rr.x, max(rr.y, 0.01), rr.z)), S) * Ff
                  + waterLinf(refract(dOut, vec3(0.0, 1.0, 0.0), 0.75), vec3(0.0, 1.0, 0.0), S, massT, uScatK) * (1.0 - Ff);
         }
-        behind *= Tout;
+        /* выходная грань пропускает 1 − F света из-за гребня, а долю F отражает обратно в воду: на её месте — свет
+           толщи. Без этой доли луч при скользящем выходе темнел почти до чёрного — тёмные пятна и кольца в мутной воде */
+        behind = behind * Tout + Linf * (1.0 - Tout);
       }
       vec3 trW = exp(-cT * dW);
       under = behind * trW + Linf * (1.0 - trW);
@@ -2116,9 +2120,12 @@ void main(){
     float nh2 = NoH * NoH;
     float pG = exp(-(1.0 - nh2) / max(nh2, 1e-4) / alpha2) / (3.14159265 * alpha2);   /* плотность наклонов p(ζ) */
     float lamG = 2.4 * pG * sigC;
+    /* Счёт — только множитель к лепестку GGX: среднее число/λ = 1, и средняя яркость в любой точке лепестка та же,
+       что у гладкого блика. Прежняя подмена лепестка гауссовым (p(ζ)/cos⁴θh) срезала внешнюю часть лепестка GGX
+       на долю искр — в дорожке солнца по склонам волн шли тёмные пятна и кольца. */
     if (sG > 0.0 && Dg > 1e-3){
       float cntR = (lamG < 50.0) ? glintCount(pT, sideP, lamG, t) / max(lamG, 1e-7) : 1.0;
-      Dg = mix(Dg, pG / max(nh2 * nh2, 1e-4) * cntR, sG);   /* D = p(ζ)/cos⁴θh */
+      Dg *= mix(1.0, cntR, sG);
     }
     float Vg = 0.5 / (NoL * sqrt(NoVg * NoVg * (1.0 - alpha2) + alpha2) + NoVg * sqrt(NoL * NoL * (1.0 - alpha2) + alpha2));
     float Fs = 0.02 + 0.98 * pow(1.0 - VoH, 5.0);
