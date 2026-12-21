@@ -50,8 +50,7 @@ vec4 bspline(sampler2D tex, vec2 uv){
    lod1, lod2: to estimate the lip stretching from neighbouring points. */
 vec2 lipAlong(vec2 p, float lod1, float lod2, vec2 wd){
   vec3 d = textureLod(uDisp1, p / uL1, lod1).xyz + textureLod(uDisp2, p / uL2, lod2).xyz;
-  vec3 jc = textureLod(uJac, p / uL1, lod1).xyz;
-  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+  float b = lipMask(uJac, p / uL1, lod1, uJT);
   float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
   return vec2(uBreak * b * hp * hp * (0.25 * uHs + 0.2), dot(d.xz, wd));
 }
@@ -77,11 +76,9 @@ void main(){
   /* Breaking (whitecap): where the crest collapses harder than the foam birth threshold (the same uJT as in foam.frag,
      a soft ramp), the top moves forward along the wave. The shift ~ the square of the height above mean level:
      only the top moves, the slope overhangs. */
-  vec3 jc = textureLod(uJac, p0 / uL1, lod1).xyz;   /* the fine cascade in jacTex — with LODJ: ripples do not break the crest */
-  /* near the camera — a B-spline of the components: bilinear kinks on the cells of jacTex (~3.9 m) would shift the lip in steps */
-  if (lod1 < 1.0) jc = mix(bspline(uJac, p0 / uL1).xyz, jc, smoothstep(0.5, 1.0, lod1));
-  float J = (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z;
-  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, J);
+  /* the fine cascade in jacTex — with LODJ: ripples do not break the crest; one level coarser and a B-spline near the camera
+     (common/lipmask.glsl) */
+  float b = lipMask(uJac, p0 / uL1, lod1, uJT);
   float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
   float lip = uBreak * b * hp * hp * (0.25 * uHs + 0.2);
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
@@ -101,6 +98,15 @@ void main(){
     float dl = (fA.x - fB.x) / (2.0 * e);
     float dmin = -0.7 * max(base, 0.05);
     if (dl < dmin) lipK = dmin / dl;
+    /* Across the wind (along the crest) the lip may exceed the lower of its two neighbours by at most 0.5 m per metre:
+       without it the mask switched between neighbouring vertices along the crest, their lips differed by metres and the
+       lip ribbon came out as teeth and folds one triangle wide. The limit only lowers the lip at a tooth. */
+    if (lip * lipK > 0.0){
+      vec2 wp = vec2(-wd.y, wd.x);
+      float lC = lipAlong(p0 + wp * e, lod1, lod2, wd).x, lD = lipAlong(p0 - wp * e, lod1, lod2, wd).x;
+      float lipMax = min(lC, lD) + 0.5 * e;
+      if (lip * lipK > lipMax) lipK *= max(lipMax, 0.0) / (lip * lipK);
+    }
     float sig = (base + lipK * dl) / max(base, 0.05);
     vLipW = smoothstep(0.1, 0.5, abs(log(max(sig, 0.05))));
   }

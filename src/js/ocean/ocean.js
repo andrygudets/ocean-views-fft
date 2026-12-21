@@ -34,6 +34,7 @@ const ocean = {
   get drift(){ return [driftPosX, driftPosZ]; },     /* accumulated current drift D, m */
   get windTime(){ return [windTimeX, windTimeZ]; },  /* accumulated wind time W, s */
   get slopeVar(){ return slopeVarFFT; },     /* slope variance of FFT waves */
+  get rippleVar(){ return slopeVarRip; },    /* slope variance of the spectrum in the ripple band: lower bound of the ripple share */
   lostVar: lostVarTab,                        /* slope variance of waves finer than a pixel, by pixel size */
 
   /* Constants: tile sizes of the cascades, FFT and foam grids; plume filter path */

@@ -158,12 +158,14 @@ function renderScene(v, env, P, time){
      like a mirror. The residue is carried by ripples, 8 levels equally (water.frag, rippleG); what is faded by pixel
      size goes into roughness. Never above 1: more slopes than in nature widened the glint lobe and killed the path.
      Wind — not above 14 m/s: the Cox–Munk (1954) data end at 14 m/s, extending the formula further gave
-     at 100 m/s a variance of 0.5 — faces up to ±45°. */
+     at 100 m/s a variance of 0.5 — faces up to ±45°. The residue is not below the spectrum's own slope variance in the
+     ripple band (ocean.rippleVar): with the floor on and the strongest wind the FFT waves alone exceed the total, and the
+     ripples vanished with their slider. */
   const ripG = P.rip;
   rippleLevels(P.wind, ocean.drift, ocean.windTime);
   const glD = ocean.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
-  const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, 0);
+  const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
   gpuPass({ prog: progWater, target: null, viewport: screen, state: { blend: 'alpha', depth: true },
     tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uNrm2: ocean.nrm2,
            uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and lip (vertices) */
@@ -187,6 +189,7 @@ function renderScene(v, env, P, time){
       uRipAmp: ripG * Math.sqrt(ripR / (8 * 0.93)),
       uLostVar: GPU.fv(ocean.lostVar),
       uCam: eye, uWire: wire ? 1 : 0,
+      uCamAbove: Math.max(eye[1] - camSurfY, 0),   /* camera height above the water under it (probe): near end of the haze layer */
     }, radUniforms(radFp)),
     mesh: radMesh, wire });
 

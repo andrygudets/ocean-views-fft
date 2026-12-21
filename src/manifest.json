@@ -170,6 +170,12 @@
       "about": "Lighting: absorption in water, sky, fog, sea spray haze, tone mapping, light on the floor from waves, floor colour."
     },
     {
+      "name": "LIPMASK",
+      "file": "shaders/common/lipmask.glsl",
+      "about": "Breaking mask of the lip: smoothed Jacobian one mip level coarser, B-spline near the camera; shared by every copy of the lip formula.",
+      "trailingNewline": false
+    },
+    {
       "name": "WATERHEIGHT",
       "file": "shaders/common/waterheight.glsl",
       "about": "Height of the drawn water above a world point: rest point from the wave displacement and lip, bilinear fetches with weights in float. For the waterline at the lens and the probe above the camera.",
@@ -187,6 +193,8 @@
       "about": "Waterline at the lens once per frame: height of near-plane points above the water on a 64×64 grid.",
       "prepend": [
         "HDR",
+        "CUBIC",
+        "LIPMASK",
         "WATERHEIGHT"
       ],
       "trailingNewline": false
@@ -199,7 +207,8 @@
         "HDR",
         "NOISE",
         "SCENE",
-        "CUBIC"
+        "CUBIC",
+        "LIPMASK"
       ],
       "trailingNewline": false
     },
@@ -213,7 +222,8 @@
         "SCENE",
         "LIGHTING",
         "WATERLINE",
-        "CUBIC"
+        "CUBIC",
+        "LIPMASK"
       ],
       "trailingNewline": false
     },
@@ -313,6 +323,8 @@
       "about": "Surface probe under the boat: pixel 0 — displacement, pixel 1 — slopes; pixel 2 — height of the drawn water above the camera.",
       "prepend": [
         "HDR",
+        "CUBIC",
+        "LIPMASK",
         "WATERHEIGHT"
       ],
       "trailingNewline": false

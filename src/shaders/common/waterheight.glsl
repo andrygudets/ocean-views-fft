@@ -19,10 +19,9 @@ vec4 bilinF(sampler2D tex, vec2 uv){
 }
 
 /* Lip shift at rest point q at wave height h above the level — the same formula as in water.vert
-   (without the compression limit over neighbouring vertices). */
+   (without the limits over neighbouring vertices: compression along the wind, teeth along the crest). */
 float lipAtQ(vec2 q, float h){
-  vec3 jc = bilinF(uJac, q / uL1).xyz;
-  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+  float b = lipMask(uJac, q / uL1, 0.0, uJT);   /* the same mask as in water.vert (common/lipmask.glsl) */
   float hp = clamp(h / (0.5 * uHs + 0.3), 0.0, 1.5);
   return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
 }

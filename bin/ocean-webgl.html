@@ -1137,7 +1137,7 @@ float mistDepth(float ye, float yp, float d){
   const float H = 4.0;
   ye = max(ye, 0.0);
   yp = max(yp, 0.0);
-  float rho0 = 0.015 * uMist;
+  float rho0 = 0.005 * uMist;    
   float dy = ye - yp;
   float avg = (abs(dy) < 0.01) ? exp(-yp / H) : H * (exp(-yp / H) - exp(-ye / H)) / dy;
   return rho0 * d * avg;
@@ -1301,6 +1301,31 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   return alb * E * 0.31831;
 }
 `;
+const LIPMASK = `
+
+
+
+
+
+
+float lipMask(sampler2D jac, vec2 uv, float lod, float jT){
+  vec3 jc = textureLod(jac, uv, lod + 1.0).xyz;
+  if (lod < 1.0){
+    vec2 size = vec2(textureSize(jac, 1));
+    vec2 x = uv * size - 0.5;
+    vec2 f = fract(x);
+    x -= f;
+    vec4 xc = cubicW(f.x), yc = cubicW(f.y);
+    vec4 c = x.xxyy + vec2(-0.5, 1.5).xyxy;
+    vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
+    vec4 o = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
+    vec3 b0 = textureLod(jac, o.xz, 1.0).xyz, b1 = textureLod(jac, o.yz, 1.0).xyz;
+    vec3 b2 = textureLod(jac, o.xw, 1.0).xyz, b3 = textureLod(jac, o.yw, 1.0).xyz;
+    vec3 bs = mix(mix(b3, b2, s.x), mix(b1, b0, s.x), s.z);    
+    jc = mix(bs, jc, smoothstep(0.5, 1.0, lod));
+  }
+  return 1.0 - smoothstep(jT - 0.15, jT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+}`;
 const WATERHEIGHT = `
 uniform sampler2D uDisp1, uDisp2;    
 uniform sampler2D uJac;              
@@ -1325,8 +1350,7 @@ vec4 bilinF(sampler2D tex, vec2 uv){
 
 
 float lipAtQ(vec2 q, float h){
-  vec3 jc = bilinF(uJac, q / uL1).xyz;
-  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+  float b = lipMask(uJac, q / uL1, 0.0, uJT);    
   float hp = clamp(h / (0.5 * uHs + 0.3), 0.0, 1.5);
   return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
 }
@@ -1369,7 +1393,7 @@ bool rayStartsUnder(vec3 rd){
   float t01 = texelFetch(uWaterline, ivec2(a.x, b.y), 0).r, t11 = texelFetch(uWaterline, b, 0).r;
   return mix(mix(t00, t10, fr.x), mix(t01, t11, fr.x), fr.y) < 0.0;
 }`;
-const WATERLINE_FS = HDR + WATERHEIGHT + `
+const WATERLINE_FS = HDR + CUBIC + LIPMASK + WATERHEIGHT + `
 uniform vec3 uCam;           
 uniform vec3 uCamF;          
 uniform vec3 uCamR, uCamU;   
@@ -1388,7 +1412,7 @@ void main(){
   vec3 s0 = uCam + uNear * (uCamF + ndc.x * uCamR + ndc.y * uCamU);
   frag = vec4(s0.y - waterHeightAt(s0.xz, uWd), 0.0, 0.0, 1.0);
 }`;
-const WATER_VS = HDR + NOISE + SCENE + CUBIC + `
+const WATER_VS = HDR + NOISE + SCENE + CUBIC + LIPMASK + `
 layout(location = 0) in vec2 aPos;           
 uniform mat4 uVP;
 uniform float uL1, uL2, uJT, uBreak, uHs;    
@@ -1441,8 +1465,7 @@ vec4 bspline(sampler2D tex, vec2 uv){
 
 vec2 lipAlong(vec2 p, float lod1, float lod2, vec2 wd){
   vec3 d = textureLod(uDisp1, p / uL1, lod1).xyz + textureLod(uDisp2, p / uL2, lod2).xyz;
-  vec3 jc = textureLod(uJac, p / uL1, lod1).xyz;
-  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+  float b = lipMask(uJac, p / uL1, lod1, uJT);
   float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
   return vec2(uBreak * b * hp * hp * (0.25 * uHs + 0.2), dot(d.xz, wd));
 }
@@ -1468,11 +1491,9 @@ void main(){
   
 
 
-  vec3 jc = textureLod(uJac, p0 / uL1, lod1).xyz;    
-   
-  if (lod1 < 1.0) jc = mix(bspline(uJac, p0 / uL1).xyz, jc, smoothstep(0.5, 1.0, lod1));
-  float J = (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z;
-  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, J);
+  
+
+  float b = lipMask(uJac, p0 / uL1, lod1, uJT);
   float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
   float lip = uBreak * b * hp * hp * (0.25 * uHs + 0.2);
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
@@ -1492,6 +1513,15 @@ void main(){
     float dl = (fA.x - fB.x) / (2.0 * e);
     float dmin = -0.7 * max(base, 0.05);
     if (dl < dmin) lipK = dmin / dl;
+    
+
+
+    if (lip * lipK > 0.0){
+      vec2 wp = vec2(-wd.y, wd.x);
+      float lC = lipAlong(p0 + wp * e, lod1, lod2, wd).x, lD = lipAlong(p0 - wp * e, lod1, lod2, wd).x;
+      float lipMax = min(lC, lD) + 0.5 * e;
+      if (lip * lipK > lipMax) lipK *= max(lipMax, 0.0) / (lip * lipK);
+    }
     float sig = (base + lipK * dl) / max(base, 0.05);
     vLipW = smoothstep(0.1, 0.5, abs(log(max(sig, 0.05))));
   }
@@ -1507,9 +1537,10 @@ void main(){
   vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
-const WATER_FS = HDR + NOISE + SCENE + LIGHTING + WATERLINE + CUBIC + `
+const WATER_FS = HDR + NOISE + SCENE + LIGHTING + WATERLINE + CUBIC + LIPMASK + `
 uniform sampler2D uDisp1, uFoamTex, uDisp2;    
 uniform sampler2D uJac;    
+uniform float uCamAbove;    
 uniform float uMassOn;    
 uniform float uFoamK, uHs, uJT, uBreak, uTex;    
 uniform float uFoamAmt;    
@@ -1649,8 +1680,7 @@ float breakAt(vec2 p, float fp, vec2 gx, vec2 gy){
 
 
 float lipAtRest(vec2 p, float lod1, float lod2){
-  vec3 jc = (lod1 < 0.5) ? bspline4(uJac, p / uL1).xyz : textureLod(uJac, p / uL1, lod1).xyz;
-  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+  float b = lipMask(uJac, p / uL1, lod1, uJT);    
   float h = textureLod(uDisp1, p / uL1, lod1).y + textureLod(uDisp2, p / uL2, lod2).y;
   float hp = clamp(h / (0.5 * uHs + 0.3), 0.0, 1.5);
   return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
@@ -2411,7 +2441,11 @@ void main(){
    
   if (uMist > 0.0){    
     col = mix(col, mistColor(S), uMist * clamp(fPers * 1.2, 0.0, 1.0) * 0.5);    
-    col = applyMist(col, uCam.y, vWorld.y, dist, S);
+    
+
+
+
+    col = applyMist(col, uCamAbove, 0.0, dist, S);
   }
 
    
@@ -2633,7 +2667,7 @@ in vec2 vUV;
 out vec4 frag;
  
 void main(){ frag = texture(uFog, vUV * 0.5 + 0.5); }`;
-const PROBE_FS = HDR + WATERHEIGHT + `
+const PROBE_FS = HDR + CUBIC + LIPMASK + WATERHEIGHT + `
 uniform sampler2D uNrm1, uNrm2;    
 uniform vec2 uWd;    
 uniform vec2 uP;
@@ -3595,6 +3629,25 @@ function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
 const LOST_N = 16, LOST_FP0 = 0.05;
 const lostVarTab = new Float32Array(LOST_N);
 let slopeVarFFT = 0;    
+
+
+
+
+
+let slopeVarRip = 0;
+function rippleBandVar(U, F, depth){
+  const k1 = 2 * Math.PI / 0.4, k2 = 2 * Math.PI / 0.0149, n = 64, q = Math.pow(k2 / k1, 1 / n);
+  const wp = peakOmega(U, F), alpha = 0.076 * Math.pow(U * U / (F * G), 0.22);
+  let v = 0;
+  for (let i = 0; i < n; i++){
+    const k = k1 * Math.pow(q, i + 0.5), dk = k1 * Math.pow(q, i) * (q - 1);
+    const w = omegaJS(k, depth), sg = w <= wp ? 0.07 : 0.09;
+    const S = alpha * G * G / Math.pow(w, 5) * Math.exp(-1.25 * Math.pow(wp / w, 4))
+            * Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
+    v += k * k * S * dwdkJS(k, depth) * dk;
+  }
+  return v;
+}
  
 function spectrumStats(U, F, wang, depth){
   const hist = new Float64Array(LOST_N + 1);
@@ -3629,6 +3682,7 @@ function spectrumStats(U, F, wang, depth){
   }
   let acc = 0;
   for (let m = 0; m < LOST_N; m++){ acc += hist[m]; lostVarTab[m] = acc; }
+  slopeVarRip = rippleBandVar(U, F, depth);
 }
  
 function invNorm(p){
@@ -3942,6 +3996,7 @@ const ocean = {
   get drift(){ return [driftPosX, driftPosZ]; },      
   get windTime(){ return [windTimeX, windTimeZ]; },   
   get slopeVar(){ return slopeVarFFT; },      
+  get rippleVar(){ return slopeVarRip; },     
   lostVar: lostVarTab,                         
 
    
@@ -4354,11 +4409,13 @@ function renderScene(v, env, P, time){
 
 
 
+
+
   const ripG = P.rip;
   rippleLevels(P.wind, ocean.drift, ocean.windTime);
   const glD = ocean.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
-  const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, 0);
+  const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
   gpuPass({ prog: progWater, target: null, viewport: screen, state: { blend: 'alpha', depth: true },
     tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uNrm2: ocean.nrm2,
            uJac: ocean.jac,    
@@ -4382,6 +4439,7 @@ function renderScene(v, env, P, time){
       uRipAmp: ripG * Math.sqrt(ripR / (8 * 0.93)),
       uLostVar: GPU.fv(ocean.lostVar),
       uCam: eye, uWire: wire ? 1 : 0,
+      uCamAbove: Math.max(eye[1] - camSurfY, 0),    
     }, radUniforms(radFp)),
     mesh: radMesh, wire });
 

@@ -24,6 +24,25 @@ function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
 const LOST_N = 16, LOST_FP0 = 0.05;
 const lostVarTab = new Float32Array(LOST_N);
 let slopeVarFFT = 0;   /* total slope variance of both cascades */
+/* Slope variance of the same spectrum in the ripple band (water.frag, rippleG: lengths 40 cm … 1.5 cm, k from 2π/0.4
+   to 2π/0.0149 rad/m; the FFT waves end at ~0.8 m, the bands do not overlap). The lower bound of the ripple share: when
+   the FFT waves alone exceed the Cox–Munk total (floor on, strongest wind: 0.13 against 0.075), the remainder was zero and
+   the ripples vanished with their slider. JONSWAP in its gravity form (no capillary correction): ∫ k²·S(ω)·dω/dk dk,
+   the directional spreading integrates to 1. */
+let slopeVarRip = 0;
+function rippleBandVar(U, F, depth){
+  const k1 = 2 * Math.PI / 0.4, k2 = 2 * Math.PI / 0.0149, n = 64, q = Math.pow(k2 / k1, 1 / n);
+  const wp = peakOmega(U, F), alpha = 0.076 * Math.pow(U * U / (F * G), 0.22);
+  let v = 0;
+  for (let i = 0; i < n; i++){
+    const k = k1 * Math.pow(q, i + 0.5), dk = k1 * Math.pow(q, i) * (q - 1);
+    const w = omegaJS(k, depth), sg = w <= wp ? 0.07 : 0.09;
+    const S = alpha * G * G / Math.pow(w, 5) * Math.exp(-1.25 * Math.pow(wp / w, 4))
+            * Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
+    v += k * k * S * dwdkJS(k, depth) * dk;
+  }
+  return v;
+}
 /* Height variance and Σk²S for each cascade (depends on the spectrum only) */
 function spectrumStats(U, F, wang, depth){
   const hist = new Float64Array(LOST_N + 1);
@@ -58,6 +77,7 @@ function spectrumStats(U, F, wang, depth){
   }
   let acc = 0;
   for (let m = 0; m < LOST_N; m++){ acc += hist[m]; lostVarTab[m] = acc; }
+  slopeVarRip = rippleBandVar(U, F, depth);
 }
 /* Inverse normal distribution function (Acklam) */
 function invNorm(p){

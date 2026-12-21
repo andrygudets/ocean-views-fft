@@ -1,5 +1,6 @@
 uniform sampler2D uDisp1, uFoamTex, uDisp2;   /* uNrm1, uNrm2, uL1, uL2 are declared in LIGHTING */
 uniform sampler2D uJac;   /* components of the smoothed Jacobian (A, B, C) on the coarse cascade tile */
+uniform float uCamAbove;   /* camera height above the water under it, m (probe, ≥ 0): the near end of the haze layer */
 uniform float uMassOn;   /* 1 — the water has particle scattering (water mass patches change the colour), 0 — it does not */
 uniform float uFoamK, uHs, uJT, uBreak, uTex;   /* uTex: the «Foam texture» slider; uJT — foam birth Jacobian threshold (downwind) */
 uniform float uFoamAmt;   /* the «Foam» slider: gain on the displayed density, 1 — default, 0 — no foam */
@@ -139,8 +140,7 @@ float breakAt(vec2 p, float fp, vec2 gx, vec2 gy){
    the function is called in a branch. lod1, lod2 — cascade levels by pixel size; near the camera
    (lod1 < 0.5) the Jacobian is a B-spline, as in the vertices. */
 float lipAtRest(vec2 p, float lod1, float lod2){
-  vec3 jc = (lod1 < 0.5) ? bspline4(uJac, p / uL1).xyz : textureLod(uJac, p / uL1, lod1).xyz;
-  float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+  float b = lipMask(uJac, p / uL1, lod1, uJT);   /* the same mask as in water.vert (common/lipmask.glsl) */
   float h = textureLod(uDisp1, p / uL1, lod1).y + textureLod(uDisp2, p / uL2, lod2).y;
   float hp = clamp(h / (0.5 * uHs + 0.3), 0.0, 1.5);
   return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
@@ -901,7 +901,11 @@ void main(){
   /* Sea spray haze: denser above foam and crests, plus a layer near the surface along the ray */
   if (uMist > 0.0){   /* slider 0 or wind up to 12 m/s — no haze */
     col = mix(col, mistColor(S), uMist * clamp(fPers * 1.2, 0.0, 1.0) * 0.5);   /* denser haze above the breaking point */
-    col = applyMist(col, uCam.y, vWorld.y, dist, S);
+    /* the layer follows the water, not the mean level: the height above the water goes linearly from the camera's height
+       above the water under it to 0 at this point. Counted from y = 0, a trough sat in the densest haze and a high crest
+       above it (troughs whitish, crests dark blue); counted from this point alone, a wave above the camera got surface
+       density along the whole ray and turned white. */
+    col = applyMist(col, uCamAbove, 0.0, dist, S);
   }
 
   /* Clear-air haze and fog */

@@ -172,7 +172,7 @@ float mistDepth(float ye, float yp, float d){
   const float H = 4.0;
   ye = max(ye, 0.0);
   yp = max(yp, 0.0);
-  float rho0 = 0.015 * uMist;
+  float rho0 = 0.005 * uMist;   /* surface extinction, 1/m: slider 0.2 — visibility ~4 km, 1 — ~800 m (3.912 / rho0) */
   float dy = ye - yp;
   float avg = (abs(dy) < 0.01) ? exp(-yp / H) : H * (exp(-yp / H) - exp(-ye / H)) / dy;
   return rho0 * d * avg;
