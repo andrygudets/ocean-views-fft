@@ -75,11 +75,14 @@ hash `pcg2d` [11] of the cell index.
 Each wave travels at its own speed. The speed is set by the dispersion relation
 `ω² = g·k·tanh(k·h)`: long waves are faster than short ones, and in shallow water (`h` is the depth) all of them
 slow down. The first FFT pass (`simulation/fft_first.frag`, function `timePack`) rotates the phase of each wave
-by `ω·t` every frame.
+by `ω·t` every frame. The phase is computed in integers: each frequency is rounded to a multiple of 2π/4096 rad/s,
+time is counted in ticks of 1/4096 s modulo 2²⁴ (a period of 4096 s), and the phase `2π·(n·t mod 2²⁴)/2²⁴` comes from an
+unsigned integer product, exactly. A float phase `ω·t` loses precision as the session goes on; the integer one does not.
 
 The waves are also carried by the surface current `u = 0.03·U` along the wind, the same one that carries foam and ripples (sections 1.7,
 2.1). `K·u` is added to the frequency of each wave (Doppler shift); in `timePack` this is the factor
-`exp(−i·K·u·t)`, that is, the whole wave field shifts by `u·t`. Without it the foam and ripples, which travel with
+`exp(−i·K·u·t)`, that is, the whole wave field shifts by `u·t`. The drift enters the same way, as an integer: the accumulated
+drift modulo the tile, in fractions of the tile × 2²⁴ (`js/ocean/simulate.js`). Without it the foam and ripples, which travel with
 the current, would slide over the waves, and the water would seem to run backwards.
 
 ### 1.4. Sharp crests
@@ -95,30 +98,51 @@ spray are built on the Jacobian.
 
 ### 1.5. Crest breaking
 
-A height-field model cannot curl a crest over: it has one height at each point. Breaking is imitated.
-Where the smoothed Jacobian is below the foam birth threshold (section 2.4; the same threshold as for foam, with a smooth
-transition), the vertex shader shifts the top of the crest forward in the direction of wave travel (`lip`), and the front
-face overhangs. Right below the crest, white water is drawn on the front face: a narrow band of up to 1.8 m that
+A height-field model cannot curl a crest over: it has one height at each point. Breaking is imitated: where the smoothed
+Jacobian is below the foam birth threshold (section 2.4; the same threshold as for foam, with a smooth transition), the
+whole front of the wave leans forward in the direction of its travel, the top more than the slope, and the front face becomes
+steep. Right below the crest, white water is drawn on the front face: a narrow band of up to 1.8 m that
 travels with the crest. This is how the breaking zone looks in observations: a small turbulent
 region on the front face right at the crest [13]. The "Crest breaking" slider controls both
 effects.
 
-The crest-top mask and the exhaustion by which foam is born (section 2.1) are not used by the lip and the white water: they
+The crest-top mask and the exhaustion by which foam is born (section 2.1) are not used by the breaking shift and the white water: they
 switch per cell of about 1 m and from frame to frame, and the white-water edge would jump with them. Near the camera
 the Jacobian is read with a cubic B-spline, otherwise the edge steps across the `jacTex` cells of 3.9 m.
 The front face is determined from the large wave, the first cascade and the second at level `LODJ`, without ripples:
-with the full normal, ripples would cut flickering patches out of the band. The front edge of the band is torn: noise in
-water coordinates, stretched fourfold in the direction of wave travel, tears it into tongues running down the face.
+with the full normal, ripples would cut flickering patches out of the band. The front edge of the band is torn: swirl-warped noise
+in the coordinates of the foam pattern (local frames, section 2.5), stretched 1.5 times in the direction of wave travel,
+tears it into tongues running down the face. At the true surface scale a fourfold stretch without the warp lined the tongues
+up into an even comb.
 The tongues only cut away white water, they do not widen the band; far away, where they are smaller than a pixel, the edge is smooth.
 
-The lip moves the vertices, but not the foam on the water. Vertices within a cell shift unevenly, and
+The shift of the water point with rest point `p` is `λ·n` (`common/breakfield.glsl`):
+
+```
+λ = breaking · (0.25·Hs + 0.2) · 2 · m(p) · φ(q),     φ(q) = q² / (1 + q²/2.25),     q = η_large / (0.5·Hs + 0.3)
+```
+
+- `m` is the breaking mask: a pass once per frame (`simulation/breakmask.frag`) writes the soft foam birth threshold on
+  the smoothed Jacobian into an 8-bit texture with mip levels, and `m` is its level 2.6 (boxes of ~23 m, like a Gaussian of
+  ~12 m) divided by 0.35, the peak of a crest line averaged this way;
+- `n` is the direction across the crest: the eigenvector of the Jacobian components with the largest eigenvalue, the
+  direction in which the surface is compressed, turned toward the wind;
+- `η_large` is the height of the large wave: the first cascade and the second at level `LODJ`. With the exact height the short
+  waves on the front would make the shift oscillate on their own scale and turn single triangles inside out;
+- the top also drops by `0.25·λ·q`.
+
+`m`, `n` and `η_large` depend only on the water point and the time, not on the mesh or the camera, so neighbouring vertices
+along a crest get close shifts and the shape does not change as the camera turns; a shift computed per vertex and limited
+against its neighbours on a mesh that slides with the camera gives teeth and sheets. Checked in numpy on profiles of
+the first cascade sampled every 0.25 m at 40 and 100 m/s: the profile does not cross itself, and the shift changes along
+the crest by at most 0.17 m per metre.
+
+The shift moves the vertices, but not the foam on the water. Vertices within a cell shift unevenly, and
 the rest point interpolated over a triangle would lie on the water piecewise linearly: the foam pattern would stretch
 with the triangles and break at their edges. So the water shader finds the exact rest point of each
-pixel: the lip is known as a function of the rest point and points in the direction of wave travel, and the equation
-`λ = lip(q − wind·λ)` is solved by secants. The foam pattern is taken where the water would lie without stretching
-by the lip, and it does not stretch on the overhanging face. Compression of the surface by the lip is limited to a fraction of
-0.3: beyond that, rows of vertices would cross over each other, triangles would turn inside out,
-and a dark jagged band would run along the crest.
+pixel: the shift is known as a function of the rest point, and the equation `λ = λ(q − n·λ)` is solved by secants along `n`.
+The normal of the leaning front comes from the same map (§4.2), and the foam pattern keeps its scale on it through the
+local frames (section 2.5); the vertices, the rest-point solve, the waterline and the probe read the same fields.
 
 ### 1.6. The water mesh
 
@@ -129,7 +153,7 @@ level, and that is where the rest vertex stands. Cells grow with distance the sa
 centimetres, near the horizon tens of metres. The mesh ends at 3500 m (`RAD_RMAX`). In wireframe mode
 rings and rays are visible.
 
-Every frame the function `radFootprint` (`js/ocean/radial.js`) fits the angle ranges to the view
+Every frame the function `radFootprint` (`js/scene/radial.js`) fits the angle ranges to the view
 frustum with a 15 % margin:
 
 - if the point below the camera is in the frame, the mesh is a full circle;
@@ -149,10 +173,12 @@ the read is more exact:
   Fine detail remains in the normals of the fragment shader;
 - both cascades are read per texel (`texelFetch`), and the blend weights are computed in the shader. The mesh travels
   with the camera, and the code does not depend on the precision of the hardware filter weights;
-- the displacement is stored in 32-bit textures if the extension `OES_texture_float_linear` is available. In
-  16-bit ones the rounding step at a displacement of several metres is 2–4 mm.
+- the displacement of the first cascade is stored in 32-bit textures if the extension `OES_texture_float_linear` is
+  available. In 16-bit ones the rounding step at a displacement of several metres is 2–4 mm. The second cascade (displacements
+  from centimetres to a metre) is stored in 16 bits: the step is at most 0.5 mm.
 
-The vertex takes the Jacobian for breaking from the ready texture `jacTex` in one fetch (section 2.2).
+For breaking the vertex reads the direction from the ready texture `jacTex` and the strength from the breaking mask
+(section 1.5), one fetch each.
 
 The water fragment shader (`scene/water.frag`) also reads the slopes and the Jacobian of both cascades with a cubic
 B-spline where a texel is larger than a pixel (`bspline4`). With bilinear filtering the slope breaks at texel
@@ -169,7 +195,9 @@ the speed of its own wave according to the law of capillary-gravity waves: `c = 
 `W = ∫ wind dt` (s), and the shift of a level is `D + c·W`; at constant wind this is the former
 `(0.03·U + c)·t`. So a change of wind speed or direction does not shift the ripples and the foam pattern
 abruptly. For centimetre ripples, surface tension keeps the speed from falling below
-~0.23 m/s. Ripples change only
+~0.23 m/s. The lattice of each level is computed in JavaScript in double precision
+(`rippleLevels`, `js/scene/render.js`): `x = A·p + f + I`, the integer part `I` of the shift is passed as integers, so the
+pattern does not lose precision over a long session. Ripples change only
 the normal; the shape of the surface stays the same. The ripple slope is computed analytically, together with
 the noise value (`gnoiseD`): one evaluation per level instead of three for finite differences.
 
@@ -178,9 +206,16 @@ Munk `0.003 + 0.00512·U` [29] minus the slope variance of the FFT, in equal sha
 waves the slope variance per octave is constant: the saturated Phillips spectrum). The wind in this formula is not
 above 14 m/s: the measurements of Cox and Munk end at 14 m/s [32]. The "Ripples" slider is the share of the remainder: 1 is
 the Cox–Munk sea, 0 means no ripple slopes in either the normal or the glint roughness, and the water reflects
-the sky like a mirror. A level fades when its wave is shorter than ~5 pixels and vanishes at ~2.2 pixels
+the sky like a mirror. The remainder is never below the slope variance of the same JONSWAP spectrum in the ripple band
+itself (40 to 1.5 cm, `rippleBandVar` in `js/ocean/spectrum.js`): with the floor on and the strongest wind the FFT waves alone
+exceed the Cox–Munk total (0.13 against 0.075), and without this bound the ripples and their slider would vanish. A level fades when its wave is shorter than ~5 pixels and vanishes at ~2.2 pixels
 (pixel size: §4.4); the faded variance goes into the roughness of the glint and the reflection (§4.2), so
 that at any distance the total is the full Cox–Munk variance.
+
+The ripple height lives in rest coordinates, so its slope is added to the FFT slopes before the transform through the
+Jacobian of the surface (§4.2): where a wave stretches the surface (back slope, trough) the ripples are longer and flatter,
+where it compresses it (crest) they are shorter and steeper, as short waves are modulated by long ones on the sea. The
+variance they show changes by the mean squared stretch of the inverse Jacobian.
 
 Ripples rock the foam like a Gerstner wave: the displacement of a level is its slope divided by the wavenumber,
 the surface compression is `1 + div` of the displacement, for a sinusoid `1 − k·h`. The foam pattern and the lookup of its density are
@@ -255,7 +290,7 @@ mask and exhaustion as in section 2.1.
 
 The fraction of the sea under foam grows with wind by Monahan's formula [4]: `W = 3.84·10⁻⁶·U^3.41`. Where foam
 is born is set by the wind: the birth threshold is the area fraction at which the target fraction of visible foam is
-`0.15 · min(2·W, 45 %)`. The threshold does not depend on the "Foam" slider, so spray, the lip and the white water
+`0.15 · min(2·W, 45 %)`. The threshold does not depend on the "Foam" slider, so spray, the breaking shift and the white water
 (section 3, section 1.5) do not depend on it either.
 
 The "Foam" slider (0–0.03, default 0.015) amplifies the displayed foam density, linearly in visible
@@ -295,11 +330,21 @@ What is drawn depends on the pixel size `fpx` (the transitions are smooth):
   to a random point in the cell, not the border between cells, so there is no grid.
 
 The texture pattern is static relative to the water: its coordinates travel with the same current as the foam
-(`pT = qB − D`, where `qB` is the pixel's rest point under the lip, section 1.5, and `D = ∫ 0.03·U·wind dt` is
+(`pT = rest − D`, where `rest` is the pixel's rest point, section 1.5, and `D = ∫ 0.03·U·wind dt` is
 the accumulated drift of the current; the same integrals `D` and
 `W` drive the ripples, §1.7; the ripples also rock the pattern, see there), and the pattern itself does not change. Streaks and clumps go through one
 coordinate warp (`foamWarp`), stretched along the wind by a factor of 1.15: at 1.5 the decaying patches
 tore into parallel teeth.
+
+The waves stretch the surface against the rest coordinates (a back slope or a trough up to 1.5–3 times along the wave), compress
+it on a crest, and a steep breaking front adds its height. So the pattern is evaluated in local frames: the pattern
+coordinates are split into cells of 4 m, and in each cell the pattern is computed at `q = c + S·(pT − c)`, where `c` is the
+cell centre and `S = √(HᵀH + ∇z∇zᵀ)` the metric of the drawn surface there (`foamFrame`: the horizontal Jacobian of the
+waves and the breaking shift, and the height slope, from smooth fields at fixed levels, stretch limited to 0.3–4). A metre
+of the pattern is a metre of surface. The four neighbouring cells are blended with smooth weights; over 70 % of each axis
+one cell is enough. Fibres, clumps, lace, bubbles and the white-water tongues keep their size on stretched back slopes and
+steep fronts, and stay with the water. The coverage (density) stays in rest coordinates: a stretched surface stretches a foam
+patch too. On flat water `S = I`, and every cell gives the same pattern.
 
 Sliders:
 
@@ -366,8 +411,11 @@ The "Sea spray haze" slider acts at winds from 12 m/s and reaches full strength 
 consists of two parts:
 
 - a whitish haze above the foam;
-- a layer near the surface with density `ρ₀·exp(−y/4 m)`. The integral along the view ray is computed exactly,
-  so the haze is denser near the horizon.
+- a layer near the surface with density `ρ₀·exp(−y/4 m)`, `ρ₀ = 0.005·slider` per metre (at the default 0.2 a
+  visibility of ~4 km, at 1 about 800 m). The height `y` is counted from the water, not from the mean level: along the view
+  ray it goes linearly from the camera's height above the water under it (from the probe) to zero at the water point.
+  Counted from the mean level, troughs sat in the densest haze and high crests above it. The integral along the view ray is
+  computed exactly, so the haze is denser near the horizon.
 
 ## 4. Main principles of the shaders
 
@@ -383,20 +431,27 @@ consists of two parts:
      of both cascades into 4 textures.
 
    Eight fields (height, two displacements, two slopes, three derivatives for the Jacobian) are packed into
-   four complex numbers and go through one FFT into two textures. The passes are merged so that there are fewer render
+   four complex numbers and go through one FFT into two textures: displacements in 32 bits (in 16 the surface near the
+   camera would jitter by 3–13 mm), slopes and the Jacobian in 16 bits (error at most 4·10⁻⁴ and 6·10⁻⁴, numpy). The passes are merged so that there are fewer render
    target switches between small passes (there used to be 20). N must be a power of four;
    the page checks this at load.
 3. Mip levels of displacement and slopes.
-4. Components of the smoothed Jacobian (`simulation/jac.frag`) and their mip levels (section 2.2).
+4. Components of the smoothed Jacobian (`simulation/jac.frag`) and their mip levels (section 2.2); the breaking mask
+   (`simulation/breakmask.frag`) and its mip levels (section 1.5).
 5. Foam and the spray field (`simulation/foam.frag`, two outputs in one pass), the plume field
    (`simulation/plume.frag`).
 6. Probe below the boat and above the camera (`boat/probe.frag`).
 7. Waterline on the lens (`scene/waterline.frag`): only when the lens can touch the water
    (section 4.7).
-8. Scene: floor, water, sky, spray fog. The floor is drawn as a separate pass only under water, right at the
+8. Before the scene: the cloud field (`scene/clouds.frag`, 256² 8-bit, only under cloud cover, §4.5) and, once when the
+   floor is switched on or its type changes, the floor tile (`scene/floortex.frag`, §4.3).
+9. Scene: floor, water, sky, spray fog. The floor is drawn as a separate pass only under water, right at the
    water surface and in wireframe mode; from above it is drawn by the water shader along the refracted ray. The sky is drawn after
    the water, at the far depth: the early depth test discards it where there is already water. The water shader
    has no `discard`, so that the early depth test works for it too.
+
+In the first frame the waterline pass and the floor pass are also drawn once (the floor into one pixel): their GPU
+pipelines are built at load, not at the moment the camera first approaches the water or goes under it.
 
 ### 4.2. Water colour
 
@@ -410,6 +465,12 @@ colour = water_body·(1 − F) + reflection·F,     F = 0.02 + 0.98·(1 − cos 
 water reflects 2 % of the light, near the horizon almost all of it; near the camera the water body is visible, far away the sky.
 
 A procedural sky with clouds is reflected. The sun is not drawn in the mirror reflection: it comes from the glint (below).
+
+**Normal.** The slopes of the FFT waves, of the ripples and of the breaking shift are all known in rest coordinates; they reach
+the drawn surface through the horizontal Jacobian `H'` of the map "rest point → drawn point":
+`N ∝ (−adj(H')ᵀ·∇z, det H')`, `H' = I − [[a, c], [c, b]] + n·∇λᵀ`, where a, b, c are the Jacobian components of the waves and
+`n·∇λᵀ` the breaking shift (section 1.5), and `∇z` includes the drop of the leaning top. `∇λ` is taken from the smooth fields
+(the slope of the large wave and `φ'(q)`), so the normal of the leaning front is smooth and does not depend on the mesh.
 
 **Reflection by a rough surface.** Slopes that the pixel does not see as facets (the same
 variance as for the glint roughness, below) are also taken into account in the sky reflection following Bruneton, Neyret,
@@ -489,20 +550,20 @@ band of waves `E|det H| = 0.29·k²·σ²`. The brightness of a point is inverse
 slightly smaller than a pixel: `λ = 2.4·p(ζ)·σ²` per pixel, p(ζ) is the Gaussian slope density (the GGX lobe has
 heavier tails, and sparkles would be scattered over the whole water). The share s is one octave of the saturated spectrum out of
 `log2(2.2·pixel/1.7 cm)` octaves of unseen waves, multiplied by the "Sun glitter" slider (0 means no sparkles,
-a smooth lobe; default 0.5); clouds and fog (towards 0.5) suppress the sparkles. The count is computed on cells of
+a smooth lobe; default 0.5); clouds and fog (towards 0.5) suppress the sparkles. The count runs only for λ from 10⁻³ to 50:
+below that a pixel almost never has a sparkle, and the smooth lobe with the same mean is drawn instead of scattered single
+sparkles far from the sun path. The count is computed on cells of
 ~2×2 pixels in water coordinates with smooth interpolation between cells and a smooth change ~6 times per
-second: a sparkle is a soft spot of 3–4 pixels, as for a camera and the eye.
+second: a sparkle is a soft spot of 3–4 pixels, as for a camera and the eye. The cell indices and the time step are integers
+computed in JavaScript from the accumulated drift, so the pattern does not lose precision over a long session.
 
-**Light from the water body at the crest.** The refracted view ray searches for its exit from the water up to ~22 m (13 steps and 4
-bisections), with the lip included in the water height along the way. On exit it is refracted by the normal of the back face with
-exact Fresnel: the exit face transmits `1 − F` of the light from behind the crest, and in place of the fraction `F` reflected
-inwards is the light of the water body; under total internal reflection the ray stays in the water body. A ray that has gone below
-−1.6·Hs will no longer find an exit, and the search ends there. Behind the crest the sky or the distant
-sea surface is visible. Mixing with the water body: `behind_crest·exp(−c·path) + water_body·(1 − exp(−c·path))`, so the opacity
-grows gradually with the path. The floor and the water body are mixed the same way along the path to the floor. On top of that comes
+**Light from the water body at the crest.** The floor and the water body are mixed along the path to the floor as
+`floor·exp(−c·path) + water_body·(1 − exp(−c·path))`, so the opacity grows gradually with the path. The view ray is not traced
+through the crest to the sky behind it: on the rendered views that search did not change the picture and cost about 5 ms per
+frame. On top of the water body comes
 the light that entered the back face and was scattered towards the eye (following the Poseidon scheme [30]): entry by `−N·S` with exact
 Fresnel, the Henyey–Greenstein phase function (g = 0.62) by the angle between the view and the sun, a path of
-0.6–3 m from the "thickness" of the crest (height minus height averaged over 5 m; the edge of the lip is the thinnest
+0.6–3 m from the "thickness" of the crest (height minus height averaged over 5 m; a leaning front is the thinnest
 water), colour `exp(−μ·path)` with diffuse attenuation `μ = √(3a(a + b′))`. This part is a heuristic with
 fitted gains, not a scattering computation.
 
@@ -512,7 +573,15 @@ The "Sea floor" checkbox switches on the floor at the depth of the chosen sea (�
 (index 1.33) and goes down to the floor. The floor depth also sets the wave dispersion (shallow water). The floor is procedural:
 ridges, grain, and for sand with algae, soft meadows. The ridges run in one mean direction and bend
 by a smooth coordinate warp: their length (0.6–1.5 of the mean) and direction (±30°) are the same at any
-distance. With high waves the floor is lowered (a margin of 9 m below
+distance.
+
+The relief and the albedo fields are one periodic tile of 512² cells with a period of 128 m (cell 25 cm, `scene/floortex.frag`,
+`FT_N` and `FT_T` in `js/config.js`), drawn once when the floor is switched on or its type changes, with mip levels; with the
+floor off the tile is freed. A camera move costs the floor nothing. All noise lattices close over the period, and the wave
+vectors of the ridges lie on the lattice of the period: the steps (8, 4) and (−10, 20) give lengths of 14.3 and 5.7 m and a
+direction of 26.6°. The tile is read at three scales, rotated against each other (`floorRelief`, `common/scene.glsl`): ×1 the
+ridges and patches, ×8 (period 1 km) the large basins, ×1/8 (period 16 m) the fine bumps near the camera, which fade by pixel
+size. The other scales and the rotation hide the repeat. Coral heads are computed in the pixel. With high waves the floor is lowered (a margin of 9 m below
 the troughs) so that the troughs do not reach it.
 
 Floor types (`uFloorType`): sand with algae meadows, white carbonate sand, corals with sand
@@ -537,9 +606,9 @@ grows, so the floor fades into the water body and does not stretch to the horizo
 
 Where details are not visible, they are not computed. In the view from above `floorColor` gets `lite`: without
 fine ripple marks, grain and leaf stripes. Under water the same light computation runs from 90 m, and from 160 m
-only the mean floor colour is taken (`floorColorFar`). The relief normal is a forward difference of `floorH` with
-a 2 cm step: this is the exact slope at a point shifted by 1 cm (a difference of less than 0.1°), smaller than the blur of the floor
-by the water body and than the pixel; an analytic derivative is heavier in registers and slowed down the whole water pass. The floor
+only the mean floor colour is taken (`floorColorFar`). The relief slope is stored in the tile (a central difference over half
+a cell: averaged over the cell, the mip levels do not flicker) and summed over the three scales; coral heads add their
+analytic slope. The floor
 height below a water point is computed in the vertices (`scene/water.vert`): in the fragment it is only the start of the search for
 the floor point along the ray.
 
@@ -560,7 +629,9 @@ ripples and sand work this way.
 
 ### 4.5. Sky, haze, colour on screen
 
-- "Cloud cover" overcasts the sky and dims the sun; the direct beam (disc and glint) down to 0.2. "Fog" is a separate slider, it does not
+- "Cloud cover" overcasts the sky and dims the sun; the direct beam (disc and glint) down to 0.2. The cloud field is a
+  256² 8-bit texture (`scene/clouds.frag`) computed once per frame around the wind shift; the sky and the reflection read it
+  instead of computing the noise in every pixel. "Fog" is a separate slider, it does not
   depend on cloud cover.
 - The haze colour is taken as the sky colour at the horizon at the view azimuth. When looking straight down the azimuth
   is undefined, so near the point below the camera the colour smoothly turns into the horizon colour without the sun:
@@ -597,7 +668,7 @@ noisy.
 ### 4.7. Camera under water
 
 If the camera is below the water height above it (the third pixel of the probe: the height of the drawn water, with
-the lip), the underwater view is switched on:
+the breaking shift), the underwater view is switched on:
 
 - The background instead of the sky is the water body (`underColor`): radiance by direction (`waterRad`, §4.2) at the irradiance
   at the camera depth `E(0)·exp(−Kd·z)`. Near the surface it is bright, with depth darker and bluer; foam on
@@ -614,16 +685,16 @@ the lip), the underwater view is switched on:
 When a wave cuts through the lens, part of the frame sees the water from above, part from below. The side is decided by the medium
 in which the view ray starts: it starts on the near plane of the lens (0.1 m from the eye).
 Once per frame a separate pass computes the height of the near-plane points above the drawn water on a
-64×64 grid (`scene/waterline.frag`; the water height uses the same formula as the vertices, with the lip,
+64×64 grid (`scene/waterline.frag`; the water height uses the same formula as the vertices, with the breaking shift,
 `common/waterheight.glsl`). The water, sky, floor and spray fog take one value per pixel from it
 (`rayStartsUnder`, `common/waterline.glsl`), so the frame is split along one waterline in all
 passes. The bilinear sampling weights are computed in float: the hardware filter has a step of about 1/256 of a texel,
-and the line would go in steps. A wave fold or the underside of the lip seen by the camera from the air is also seen from the air.
+and the line would go in steps. A wave fold or the underside of a leaning front seen by the camera from the air is also seen from the air.
 
 The per-pixel mode is switched on when the near plane can touch the water: the camera is closer to the water height
 above it (probe) than the size of the near plane plus a margin of `0.3 + 0.25·Hs` m. The margin covers
-the probe lag: the height above the camera changes over 3 frames by no more than 0.07·Hs, on a fold of
-the lip at 100 m/s it jumps by up to 0.14·Hs. Farther from the water the side is decided by the "camera under water" flag
+the probe lag: the height above the camera changes over 3 frames by no more than 0.07·Hs, on a breaking
+crest at 100 m/s it jumps by up to 0.14·Hs. Farther from the water the side is decided by the "camera under water" flag
 from the probe. The sky below the horizon smoothly turns into the colour of the water body.
 
 ### 4.8. GPU self-test and fallback paths
@@ -676,9 +747,7 @@ description of the controls (`#gpuinfo`).
   a bright halo is possible. The plume field with a cell of ~2 m cannot hold a plume narrower than ~3 m.
 - The colour of the water body under water is taken by the camera depth from the probe measurement, which arrives one to three
   frames late, and is the same for the whole frame. The shape of the underwater radiance distribution by direction
-  is fitted, not measured. The light scattered through the crest is a heuristic, not a scattering computation. The water height for the waterline on the lens does not take into account
-  the limit on compression by the lip: on a steep wall of the lip the line may slightly miss
-  the drawn water.
+  is fitted, not measured. The light scattered through the crest is a heuristic, not a scattering computation.
 
 ## 6. Sources
 
