@@ -1,6 +1,6 @@
 layout(location = 0) in vec2 aPos;          /* (u, v) в [0,1]: азимут и угол под горизонтом в координатах камеры */
 uniform mat4 uVP;
-uniform float uL1, uL2, uJT, uBreak, uHs, uWindAng;   /* uJT — порог рождения пены по якобиану (по ветру) */
+uniform float uL1, uL2, uJT, uBreak, uHs;   /* uJT — порог рождения пены по якобиану (по ветру); uWindAng, uBottom — в SCENE */
 uniform float uTexN;                         /* сторона текстур FFT (N) */
 uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
 uniform vec2 uEyeXZ, uGrid;                  /* вершина веера в плоскости xz, чуть позади камеры; (RAD_COLS, RAD_ROWS) */
@@ -12,16 +12,17 @@ out vec2 vLip;                               /* сдвиг козырька по
 out float vLipW;                             /* растяжение козырьком: 0 — нет, 1 — сильное; узор пены берётся без сдвига по этой доле */
 out float vLipK;                             /* множитель ограничения козырька (без складок), для поиска точки покоя в water.frag */
 out float vBreak;
+out float vFloorY;                           /* высота дна под вершиной, м (если дно включено) */
 
 /* Билинейная выборка уровня 0 с весами во float: 4 texelFetch, повтор плитки — по mod (у текстур REPEAT).
    Аппаратный фильтр считает веса в фиксированной точке, а сетка едет вместе с камерой: ближние вершины
    прыгают между ступенями весов (у каскада 1000 м шаг ~15 мм), и с 1 м над водой это видно как дрожь. */
 vec4 bilinFetch(sampler2D tex, vec2 uv){
   vec2 sz = vec2(uTexN);
-  int n = int(uTexN);
+  int m = int(uTexN) - 1;   /* N — степень четвёрки (simulate.js): повтор плитки — маской */
   vec2 x = uv * sz - 0.5;
   vec2 i = floor(x), f = x - i;
-  ivec2 a = ivec2(mod(i, sz)) % n, b = ivec2(mod(i + 1.0, sz)) % n;   /* % от неотрицательных — на случай округления до n */
+  ivec2 a = ivec2(i) & m, b = (ivec2(i) + 1) & m;
   vec4 t00 = texelFetch(tex, a, 0),            t10 = texelFetch(tex, ivec2(b.x, a.y), 0);
   vec4 t01 = texelFetch(tex, ivec2(a.x, b.y), 0), t11 = texelFetch(tex, b, 0);
   return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
@@ -42,8 +43,7 @@ vec4 bspline(sampler2D tex, vec2 uv){
   vec4 o = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
   vec4 s0 = bilinFetch(tex, o.xz), s1 = bilinFetch(tex, o.yz);   /* веса фильтра во float, не аппаратные */
   vec4 s2 = bilinFetch(tex, o.xw), s3 = bilinFetch(tex, o.yw);
-  float sx = s.x / (s.x + s.y), sy = s.z / (s.z + s.w);
-  return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+  return mix(mix(s3, s2, s.x), mix(s1, s0, s.x), s.z);   /* s.x + s.y = 1, s.z + s.w = 1: веса пар B-сплайна */
 }
 
 /* Сдвиг козырька (x) и смещение волн вдоль хода волны (y) в точке покоя p, обычными выборками с уровней
@@ -111,5 +111,8 @@ void main(){
   vLip = wd * lip;
   vLipK = lipK;
   vBreak = uBreak * b;
+  /* Высота дна — в вершинах, а не в каждом пикселе: во фрагменте она только начальная оценка пути луча до дна
+     (его уточняют три шага по точной высоте) и порог прибойной пены, а дно всех морей лежит глубже 1 м под водой. */
+  vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
 }

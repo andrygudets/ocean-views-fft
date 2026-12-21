@@ -4,41 +4,15 @@
    кольца вокруг точки под камерой и лучи из неё. Диапазоны углов каждый кадр подгоняются под пирамиду
    видимости с запасом (radFootprint), поэтому сетка покрывает видимое и ничего больше. */
 
-/* Сохраняем привязки, чтобы вернуть их в конце. */
-const radPrevVAO = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
-const radPrevBuf = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
-
-/* Вершины: (u, v) = (i / RAD_COLS, j / RAD_ROWS) — доли диапазонов азимута и угла под горизонтом. */
-const radBuf = gl.createBuffer();
-{
+/* Вершины: (u, v) = (i / RAD_COLS, j / RAD_ROWS) — доли диапазонов азимута и угла под горизонтом.
+   Треугольники ячейки: (a, c, b) и (b, c, d). Линии для режима сетки: у каждой ячейки рёбра a–b, a–c, b–c,
+   плюс замыкающие рёбра последнего столбца (b–d) и последней строки (c–d). */
+const radMesh = (() => {
   const v = new Float32Array((RAD_COLS + 1) * (RAD_ROWS + 1) * 2);
   for (let j = 0, k = 0; j <= RAD_ROWS; j++)
     for (let i = 0; i <= RAD_COLS; i++){ v[k++] = i / RAD_COLS; v[k++] = j / RAD_ROWS; }
-  gl.bindBuffer(gl.ARRAY_BUFFER, radBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
-}
-
-/* VAO с атрибутом 0 из буфера вершин и своим индексным буфером.
-   VAO привязываем ДО индексного буфера: привязка элементов — состояние VAO. */
-function radVAO(indices){
-  const vao = gl.createVertexArray();
-  gl.bindVertexArray(vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, radBuf);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-  return vao;
-}
-
-/* Треугольники ячейки: (a, c, b) и (b, c, d). Линии для режима сетки: у каждой ячейки рёбра a–b, a–c, b–c,
-   плюс замыкающие рёбра последнего столбца (b–d) и последней строки (c–d). */
-const radTriCount = RAD_COLS * RAD_ROWS * 6;
-const radWireCount = (RAD_COLS * RAD_ROWS * 3 + RAD_COLS + RAD_ROWS) * 2;
-let radVAOTri, radVAOWire;
-{
   const row = RAD_COLS + 1;
-  const tri = new Uint32Array(radTriCount), line = new Uint32Array(radWireCount);
+  const tri = new Uint32Array(RAD_COLS * RAD_ROWS * 6), line = new Uint32Array((RAD_COLS * RAD_ROWS * 3 + RAD_COLS + RAD_ROWS) * 2);
   let t = 0, l = 0;
   for (let j = 0; j < RAD_ROWS; j++)
     for (let i = 0; i < RAD_COLS; i++){
@@ -50,12 +24,15 @@ let radVAOTri, radVAOWire;
       if (i === RAD_COLS - 1){ line[l++] = b; line[l++] = d; }
       if (j === RAD_ROWS - 1){ line[l++] = c; line[l++] = d; }
     }
-  radVAOTri = radVAO(tri);
-  radVAOWire = radVAO(line);
-}
+  return gpuMesh(v, 2, tri, line);
+})();
 
-gl.bindVertexArray(radPrevVAO);
-gl.bindBuffer(gl.ARRAY_BUFFER, radPrevBuf);
+/* uniform-ы радиальной сетки: диапазоны углов из radFootprint (fp), вершина веера, размер сетки */
+function radUniforms(fp){
+  return { uYaw0: fp.yaw0, uPhi: fp.phi, uPsiLo: fp.psiLo, uPsiHi: fp.psiHi, uHm: fp.hm,
+           uEyeXZ: [fp.ax, fp.az],   /* вершина веера — чуть позади камеры */
+           uGrid: [RAD_COLS, RAD_ROWS] };
+}
 
 /* Подгонка диапазонов углов под пирамиду видимости, раз в кадр.
    Fw, Rt, Ut — единичные векторы камеры вперёд, вправо, вверх; amp — наибольшее ожидаемое смещение

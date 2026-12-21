@@ -1,8 +1,8 @@
 # Rules for working with this code
 
 A WebGL2 ocean demo: FFT waves, foam, spray, an optional sea floor. The deliverable is one
-self-contained page, `bin/ocean-webgl.html`. `README.md` (in Russian) explains the simulation
-approaches and names the sources.
+self-contained page, `bin/ocean-webgl.html`. `README.md` (in English, the same text in Russian in
+`README.ru.md`) explains the simulation approaches and names the sources.
 
 ## 1. Layout
 
@@ -16,8 +16,8 @@ src/shaders/           one GLSL file per shader or shared chunk
 src/js/config.js       model constants
 src/js/engine/         WebGL plumbing: context, programs, textures, math, draw helpers
 src/js/ocean/          the model: programs, render targets, radial water mesh, spectrum, simulation
-                       (FFT, Jacobian, foam, spray plumes), boat
-src/js/app/            controls and the frame loop
+                       (FFT, Jacobian, foam, spray plumes), boat, seas (water types, floor, slider defaults)
+src/js/app/            interface language (i18n.js, the first script), controls and the frame loop
 ```
 
 ## 2. Build
@@ -81,8 +81,9 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   then by rendering the page and judging the overall picture (section 7).
 - GLSL ES 3.00 rejects a second declaration of the same uniform in one shader. Before declaring a
   uniform in a shader file, check the chunks it prepends: `common/scene.glsl` declares `uTime`,
-  `uWindAng`, `uStorm`, `uBottom`, `uFog`, `uMist`, `uSun`, `uFloorDrop`; `common/lighting.glsl`
-  declares `uNrm1`, `uNrm2`, `uL1`, `uL2`, `uUnder`, `uCamDepth`; `common/spectrum.glsl` declares
+  `uWindAng`, `uStorm`, `uBottom`, `uFog`, `uMist`, `uSun`, `uFloorDrop`, `uFloorDepth`, `uFloorType`;
+  `common/lighting.glsl` declares `uNrm1`, `uNrm2`, `uL1`, `uL2`, `uUnder`, `uCamDepth`, `uWaterA`,
+  `uWaterBp`, `uWaterBw`, `uScatK`, `uSurfLoss`; `common/spectrum.glsl` declares
   `uL`, `uDepth`; `common/waterheight.glsl` declares `uDisp1`, `uDisp2`, `uJac`, `uL1`, `uL2`, `uJT`,
   `uBreak`, `uHs`; `common/waterline.glsl` declares `uWaterline`, `uCamF`, `uCamR`, `uCamU`,
   `uNearSurf`.
@@ -110,13 +111,74 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   (about two texels long) do not pulse in place. From 1 m, 1 mm of surface movement is about one
   pixel.
 - **The underwater view is the same water seen from the other side.** `underFog` uses the same
-  attenuation and scattering as the view of the floor from above (`scene/water.frag`); keep them
-  equal, or the floor looks darker from below than from above.
+  attenuation (`waterCt`) and the same water radiance (`waterRad`) as the view of the floor from above
+  (`scene/water.frag`); keep them equal, or the floor looks darker from below than from above.
+- **Water optics come from measured inherent optical properties, one model for every view.** The sea
+  (`js/ocean/seas.js`) picks a Jerlov type: absorption a and scattering b at 600/550/450 nm from
+  Solonenko and Mobley 2015 (tables 4–6); b of type I is the scattering of sea water itself (b_w), the
+  rest is particle scattering b_p; backscatter fraction 0.5 for water, 0.0183 for particles, particle
+  mean cosine 0.924 (Petzold). `common/lighting.glsl` derives everything from these: image attenuation
+  `waterCt = a + b_w + b_p·(1 − 0.924)`, `waterKd` by Lee et al. 2005/2013 (it already contains the sun
+  angle: do not divide the path by the refracted sun direction again), below-surface reflectance
+  `waterRrs = 0.089·u + 0.125·u²` (QAA), one radiance by view direction `waterRad` (down `r_rs·E`,
+  up `E/π`, shape `((1 + v.y)/2)^2.5`, fitted, not measured), the water seen from above `waterLinf`
+  divided by n² = 1.7689 and by `1 − 1.7·r_rs` on the way out (`R_rs = 0.52·r_rs/(1 − 1.7·r_rs)`).
+  Every radiance is in the same unit: water `waterRad`, floor `albedo·E/π` (measured albedos of
+  Maritorena, Morel, Gentili 1994; mud and living coral are estimates). Image and in-scattered light
+  mix as `L·exp(−c·d) + L_water·(1 − exp(−c·d))` for the floor path, the crest see-through and
+  `underFog`, so water turns opaque gradually with the path. The body is lit by the irradiance of a
+  horizontal plane, not by the facet's `N·S`: `r_rs` is defined against horizontal irradiance, and `N·S`
+  shades the water like a matte object. The slider «Прозрачность» is the Secchi depth (Lee et al. 2015,
+  at 30° sun): pure water (absorption of Pope and Fry 1997, scattering b_w) stays fixed, and
+  `clarityK` in `seas.js` scales only the impurities of the type (`a − a_w` and b_p) until the Secchi
+  depth matches; do not scale the water itself, or the colour never changes. «Свет в толще» multiplies the
+  sun light entering the water. Surface foam (Monahan coverage × albedo 0.5, `uSurfLoss`) reduces the
+  light entering. A change to these numbers is checked against the cited tables, not by eye.
+- **Two sun quantities, each used everywhere it applies.** `sunDir` (`common/lighting.glsl`) is the
+  direct beam: the sun disc in the sky and the GGX glint, dimmed by clouds (`1 − 0.8·cloud`) and, for the
+  glint, by fog (`sunFogK`, the same fog mix the sky gets at the sun's elevation). `sunColor` (with the
+  part clouds scatter) lights the water body, foam and floor. The sun disc is removed from the sky
+  reflection (`skyNoSun`), or it would be counted twice.
+- **One slope budget: Cox–Munk.** The total slope variance is `0.003 + 0.00512·U` with U capped at
+  14 m/s (the end of the Cox–Munk data). FFT waves carry their share; the ripple carries the rest
+  (`uRipR`, equal per level; the ripple slider is the share, 1 = Cox–Munk, 0 = none anywhere). What the
+  pixel does not resolve — FFT waves shorter than the pixel (`lostVarTab`, `spectrum.js`), ripple levels
+  faded by footprint, and the in-pixel normal spread `(|∂N/∂x|² + |∂N/∂y|²)/12` — is `varU`: it is the
+  GGX roughness α² and the rough-surface sky reflection (Bruneton et al. 2010: mean Fresnel of their
+  eq. 26 with σ = √(varU/2), sky averaged over four facet directions at ±√2·σ). Ripple levels fade by
+  the major axis of the pixel footprint (`fpR`), from ~5 to ~2.2 pixels per wavelength. One normal
+  serves glint and sky: a separate weak normal for the sky leaves sparkles only in the sun path and the
+  rest of the water satin-matte. A reflected ray below the horizon hits the water again (sky by Fresnel
+  plus the water body, `reflSky`); clamping it to the horizon lays a bright veil over the water. Do not
+  flatten the normal toward vertical with distance: the roughness does that job.
+- **Sun glints are counted, with the smooth mean kept.** The glint lobe is multiplied by
+  `1 − s + s·count/λ` (`glintCount`, Poisson count, Deliot and Belcour 2023): the mean equals the smooth
+  GGX lobe at every point, so the sun path never darkens. λ is the Kac–Rice density of specular points of
+  the waves just below the pixel, `2.4·p(ζ)·σ²` with a Gaussian slope density p (GGX tails scatter
+  sparkles over the whole sea). Never replace the GGX lobe by another lobe inside the mix: where they
+  differ, the path gets dark rings that follow the wave slopes. The share s is one octave of unresolved
+  waves times the slider «Искры на воде», zero under full cloud and from fog 0.5. Counts live on cells of
+  ~2×2 pixels in water coordinates, interpolated between cells and over time (~6 changes per second), so
+  a glint is a soft spot of 3–4 pixels.
+- **Crest light is computed, partly by a heuristic.** The refracted view ray searches for its exit
+  from the water up to ~22 m (13 steps, 4 bisections), with the lip in the water height
+  (`waterRayGap`), refracts out by the back face normal with exact Fresnel and total internal
+  reflection, and sees the sky or the far sea. The exit face transmits `1 − F` of the light behind the
+  crest; the reflected share `F` is the water body (`behind·Tout + Linf·(1 − Tout)`): without it a grazing
+  exit turns nearly black and bright turbid water shows dark rings. A ray below `−1.6·Hs` cannot exit
+  (the sum of the cascade minima stays above −1.44·Hs) and the search stops there. The light that entered the back face and scattered to
+  the eye follows Poseidon's scheme (entry by `−N·S`, Henyey–Greenstein g = 0.62, path from the crest
+  thickness, colour by `waterMuD`) with fitted gains: it is a heuristic, not a scattering integral.
 - **A slider at zero switches its effect off completely.** This holds for foam, spray (also its
-  checkbox), foam texture, foam breakup, ripples, breaking, cloud cover, fog and water mist. The foam
-  decay slider stops at 0.2, not 0: at 0 foam would never decay. One deliberate exception: with fog at zero a
-  faint aerial haze (`0.0012` per metre in `common/lighting.glsl`) remains, because it hides the
-  edge of the water mesh.
+  checkbox), foam texture, foam breakup, ripples (their slopes leave the roughness too), sun glints,
+  breaking, light in water, cloud cover, fog and water mist. The transparency slider (Secchi depth) starts
+  at 1 m, not 0: zero visibility has no meaning. The foam decay slider stops at 0.2, not 0: at 0 foam would
+  never decay. One deliberate exception: with fog at zero the clear-air haze remains (`1.7e-4` per metre in
+  `applyFog`, `common/lighting.glsl`: visibility ~23 km by Koschmieder, MODTRAN Rural-VIS-23km).
+- **The sea selector sits under the wind slider and resets the scene.** Choosing a sea returns every other
+  setting to its default from `index.html` (`applySea`, `js/app/controls.js`), except wind speed, wind
+  direction and the view toggles (boat camera, moving sun, wire); it sets the sea's Secchi depth and
+  leaves the floor off until its checkbox is ticked.
 - **The checkbox `wire` off leaves the picture unchanged**: the wire mode only adds its own branches.
 - **Waves travel with the wind.** The time step (`timePack` in `simulation/fft_first.frag`) uses
   `exp(-iωt)` for `h0(K)`. The opposite sign sends every wave against the wind. The directional
@@ -260,7 +322,14 @@ Text review does not show whether the picture is right. Render the page and look
 
 ## 8. Language and documents
 
-- Interface text and code comments are in Russian. Write new ones in Russian.
-- `README.md` is in Russian. It describes the model; update it when the model changes.
+- The interface is bilingual: English (the default) and Russian, switched by the flag buttons at the
+  bottom of the panel; the choice is kept in `localStorage`. Every visible string lives in both languages
+  in the dictionary `I18N` of `js/app/i18n.js`. The markup is written in English and carries the key in
+  `data-i18n` (text) or `data-i18n-aria` (`aria-label`); text built in code, including the `fail`
+  messages at load, uses `L(en, ru)`. `i18n.js` is the first script for that reason. A new interface
+  string gets both languages.
+- Code comments are in Russian. Write new ones in Russian.
+- `README.md` is in English, `README.ru.md` holds the same text in Russian; each starts with a link to
+  the other. They describe the model; update both when the model changes.
 - This file is in English.
 - No author, tool or model names in any file.

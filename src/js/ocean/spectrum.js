@@ -19,8 +19,15 @@ function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
   const D = c > 0 ? 0.1 / Math.PI + 0.9 * (2 / Math.PI) * c * c : 0;
   return S * D * dwdkJS(k, h) / k;
 }
+/* Дисперсия наклонов волн FFT, которые пиксель размера fp не показывает (усреднены mip-уровнями):
+   волны с k > π/fp. Таблица по fp = LOST_FP0·2^m, m = 0..LOST_N−1; шероховатость блика солнца (water.frag). */
+const LOST_N = 16, LOST_FP0 = 0.05;
+const lostVarTab = new Float32Array(LOST_N);
+let slopeVarFFT = 0;   /* полная дисперсия наклонов обоих каскадов */
 /* Дисперсия высоты и Σk²S для каждого каскада (зависит только от спектра) */
 function spectrumStats(U, F, wang, depth){
+  const hist = new Float64Array(LOST_N + 1);
+  slopeVarFFT = 0;
   for (const c of cascades){
     const dk = 2 * Math.PI / c.L;
     let s0 = 0, s2 = 0, s2l = 0;
@@ -33,6 +40,10 @@ function spectrumStats(U, F, wang, depth){
         const S = spectrumJS(kx, kz, U, F, wang, c.kmin, c.kmax, depth);
         if (S > 0){
           s0 += S; s2 += (kx * kx + kz * kz) * S;
+          /* волна потеряна при fp_m > π/k: первый такой m — в корзину гистограммы */
+          const k2 = kx * kx + kz * kz;
+          const b = Math.max(0, Math.floor(Math.log2(Math.PI / (Math.sqrt(k2) * LOST_FP0))) + 1);
+          if (b <= LOST_N) hist[Math.min(b, LOST_N)] += k2 * S * dk * dk;
           /* то же для сглаженного поля: прямоугольный фильтр шириной wLow по обеим осям */
           const ax = 0.5 * kx * c.wLow, az = 0.5 * kz * c.wLow;
           const fx = ax === 0 ? 1 : Math.sin(ax) / ax, fz = az === 0 ? 1 : Math.sin(az) / az;
@@ -43,7 +54,10 @@ function spectrumStats(U, F, wang, depth){
     c.var = s0 * dk * dk;
     c.k2sum = Math.sqrt(s2) * dk;
     c.k2low = Math.sqrt(s2l) * dk;
+    slopeVarFFT += s2 * dk * dk;
   }
+  let acc = 0;
+  for (let m = 0; m < LOST_N; m++){ acc += hist[m]; lostVarTab[m] = acc; }
 }
 /* Обратная функция нормального распределения (Acklam) */
 function invNorm(p){

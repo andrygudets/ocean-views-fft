@@ -9,6 +9,6 @@ void main(){
   float sp = sin(psi), cp = cos(psi);
   float r = uHm * cp / max(sp, 1e-4);                               /* расстояние от точки под камерой */
   vec2 p0 = uEyeXZ + r * vec2(cos(az), sin(az));
-  vWorld = vec3(p0.x, floorH(p0), p0.y);
+  vWorld = vec3(p0.x, floorHc(p0, 0.0), p0.y);
   gl_Position = uVP * vec4(vWorld, 1.0);
 }

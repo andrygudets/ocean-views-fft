@@ -78,43 +78,83 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+['amp','fetch','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','scat','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', scat:'vScat', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
 }
-let specDirty = true;
-['amp','fetch','wind','bottom'].forEach(id => ui[id].addEventListener('input', () => { specDirty = true; }));
+/* Параметры кадра — единственное, что остальной код знает о панели. Спектр пересчитывается сам, когда меняются
+   ветер, разгон, направление или глубина (ocean/simulate.js). */
+function readParams(){
+  const f = id => parseFloat(ui[id].value);
+  const bottom = ui.bottom.checked;
+  return {
+    U: f('amp'),                              /* ветер, м/с */
+    F: f('fetch') * 1000,                     /* разгон, м */
+    chop: f('chop'),
+    wind: ui.wind.value * Math.PI / 180,      /* направление ветра, рад */
+    foam: f('foam'),
+    /* таяние пены, 1/с; ползунок от 0,2, а не от 0: при 0 пена не таяла бы никогда и копилась бы без конца */
+    foamDecay: f('foamDecay'),
+    foamBreakup: f('foamBreakup'),   /* распад пены: 0 — сплошная до таяния, 0,5 — как прежде, 1 — сразу клочья */
+    sprayAmt: f('sprayAmt'),         /* количество брызг; 0 — ни шлейфов, ни тумана */
+    brk: f('brk'),
+    depth: bottom ? SEAS[ui.sea.value].floorDepth : 2000,
+    ftex: f('ftex'), rip: f('rip'), glint: f('glint'), scat: f('scat'),
+    sea: ui.sea.value, clar: f('clar'),
+    el: f('el'), az: f('az'),                 /* высота и азимут солнца, градусы */
+    cloud: f('cloud'), fog: f('fog'), mist: f('mist'),
+    bottom, wire: ui.wire.checked,
+  };
+}
+/* Смена моря сбрасывает настройки к значениям по умолчанию (из разметки), кроме ветра (скорость и направление)
+   и переключателей вида (камера на лодке, солнце само, сетка). Своё у моря — прозрачность: видимость диска его
+   типа воды (seas.js). Дно выключено: его включают галкой. Дно меняет глубину, а с ней дисперсию волн. */
+const SEA_KEEP = ['amp', 'wind', 'sea', 'boat', 'auto', 'wire'];
+function applySea(){
+  const s = SEAS[ui.sea.value];
+  for (const k in ui){
+    if (SEA_KEEP.includes(k)) continue;
+    const e = ui[k];
+    if (e.type === 'checkbox') e.checked = e.defaultChecked;
+    else if (e.type === 'range') e.value = e.defaultValue;
+  }
+  ui.clar.value = Math.round(secchiOf(s.type) * 2) / 2;
+  refreshLabels();
+}
+ui.sea.addEventListener('change', applySea);
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
+applySea();
 
-/* Короткий набор форматов и опций, выбранных видеокартой, внизу развёрнутой панели. */
-{
+/* Короткий набор форматов и опций, выбранных видеокартой, внизу развёрнутой панели; на текущем языке. */
+function showGpuInfo(){
   const el = document.getElementById('gpuinfo');
-  if (el){
-    const names = { rgba32f: 'RGBA32F', rgba16f: 'RGBA16F', rg16f: 'RG16F', r16f: 'R16F', rgba8: 'RGBA8', r8: 'R8' };
-    const cap = gpu.formats;
-    const noMip = k => cap[k].mip ? '' : ' (без mip)';
-    const aniso = ['rgba32f', 'rgba16f', 'r16f'].some(k => cap[k].aniso);
-    const plume = names[plumeKey] + (plumeEnc ? ' (8 бит)' : (plumeManual ? ' (вручную)' : ''));
-    const bits = k => (cap[k].render ? 1 : 0) + '' + (cap[k].linear ? 1 : 0) + '' +
-      (cap[k].mip ? 1 : 0) + '' + (cap[k].aniso ? 1 : 0);
-    const test = [['rgba32f', '32F'], ['rgba16f', '16F'], ['rg16f', 'RG16F'],
-      ['r16f', 'R16F'], ['rgba8', 'RGBA8'], ['r8', 'R8']].map(([k, n]) => n + ' ' + bits(k)).join(' · ');
-    el.textContent = [
-      'Смещение: ' + names[dispKey] + noMip(dispKey) +
-        ' · Нормали: ' + names[mipRGBAKey] + noMip(mipRGBAKey) +
-        ' · Пена: ' + names[foamKey] + noMip(foamKey) +
-        ' · Брызги: ' + names[sprayKey] +
-        ' · Шлейфы: ' + plume,
-      'Mip: ' + (cap[dispKey].mip && cap[mipRGBAKey].mip && cap[foamKey].mip ? 'да' : 'нет') +
-        ' · Анизотропия: ' + (aniso ? '8×' : 'нет'),
-      'Тест (рендер/фильтр/mip/аниз): ' + test +
-        ' · 32F лин: ' + (gpu.floatLinear ? 'да' : 'нет') +
-        ' · мат: ' + (gpu.mathOK ? 'ok' : 'сбой') + ' (' + gpu.precFloat + '/' + gpu.precInt + ')'
-    ].join('\n');
-  }
+  if (!el) return;
+  const names = { rgba32f: 'RGBA32F', rgba16f: 'RGBA16F', rg16f: 'RG16F', r16f: 'R16F', rgba8: 'RGBA8', r8: 'R8' };
+  const cap = gpu.formats;
+  const yes = v => v ? L('yes', 'да') : L('no', 'нет');
+  const noMip = k => cap[k].mip ? '' : L(' (no mip)', ' (без mip)');
+  const aniso = ['rgba32f', 'rgba16f', 'r16f'].some(k => cap[k].aniso);
+  const plume = names[plumeKey] + (plumeEnc ? L(' (8 bit)', ' (8 бит)') : (plumeManual ? L(' (manual)', ' (вручную)') : ''));
+  const bits = k => (cap[k].render ? 1 : 0) + '' + (cap[k].linear ? 1 : 0) + '' +
+    (cap[k].mip ? 1 : 0) + '' + (cap[k].aniso ? 1 : 0);
+  const test = [['rgba32f', '32F'], ['rgba16f', '16F'], ['rg16f', 'RG16F'],
+    ['r16f', 'R16F'], ['rgba8', 'RGBA8'], ['r8', 'R8']].map(([k, n]) => n + ' ' + bits(k)).join(' · ');
+  el.textContent = [
+    L('Displacement: ', 'Смещение: ') + names[dispKey] + noMip(dispKey) +
+      L(' · Normals: ', ' · Нормали: ') + names[mipRGBAKey] + noMip(mipRGBAKey) +
+      L(' · Foam: ', ' · Пена: ') + names[foamKey] + noMip(foamKey) +
+      L(' · Spray: ', ' · Брызги: ') + names[sprayKey] +
+      L(' · Plumes: ', ' · Шлейфы: ') + plume,
+    'Mip: ' + yes(cap[dispKey].mip && cap[mipRGBAKey].mip && cap[foamKey].mip) +
+      L(' · Anisotropy: ', ' · Анизотропия: ') + (aniso ? '8×' : L('no', 'нет')),
+    L('Test (render/filter/mip/aniso): ', 'Тест (рендер/фильтр/mip/аниз): ') + test +
+      L(' · 32F linear: ', ' · 32F лин: ') + yes(gpu.floatLinear) +
+      L(' · math: ', ' · мат: ') + (gpu.mathOK ? 'ok' : L('fail', 'сбой')) + ' (' + gpu.precFloat + '/' + gpu.precInt + ')'
+  ].join('\n');
 }
+showGpuInfo();
 
 const panelEl = document.getElementById('panel');
 const panelFab = document.getElementById('panelFab');
@@ -134,7 +174,7 @@ function syncPanel(){
     advanced.hidden = !phoneOpen;
     panelFoot.hidden = !phoneOpen;
     panelEl.classList.remove('open');
-    panelToggle.textContent = 'Свернуть';
+    panelToggle.textContent = L('Collapse', 'Свернуть');
     panelToggle.setAttribute('aria-controls', 'panel');
     panelToggle.setAttribute('aria-expanded', phoneOpen ? 'true' : 'false');
     panelFab.setAttribute('aria-expanded', phoneOpen ? 'true' : 'false');
@@ -144,7 +184,7 @@ function syncPanel(){
     panelEl.classList.toggle('open', desktopExpanded);
     advanced.hidden = !desktopExpanded;
     panelFoot.hidden = !desktopExpanded;
-    panelToggle.textContent = desktopExpanded ? 'Свернуть' : 'Настройки';
+    panelToggle.textContent = desktopExpanded ? L('Collapse', 'Свернуть') : L('Settings', 'Настройки');
     panelToggle.setAttribute('aria-controls', 'advanced');
     panelToggle.setAttribute('aria-expanded', desktopExpanded ? 'true' : 'false');
     panelFab.setAttribute('aria-expanded', 'false');
@@ -163,3 +203,13 @@ panelFab.addEventListener('click', () => {
 if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', syncPanel);
 else phoneMQ.addListener(syncPanel);
 syncPanel();
+
+/* Язык интерфейса (i18n.js): кнопки с флагами внизу панели; выбор запоминается */
+function setLang(l){
+  LANG = l;
+  try { localStorage.setItem('oceanLang', l); } catch (_) {}
+  applyLang();
+  syncPanel();
+  showGpuInfo();
+}
+for (const b of document.querySelectorAll('[data-lang]')) b.addEventListener('click', () => setLang(b.dataset.lang));
