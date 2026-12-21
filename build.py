@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""Сборка демо: из исходников в src/ получается одна самодостаточная страница bin/ocean-webgl.html.
+"""Build the demo: one self-contained page bin/ocean-webgl.html from the sources in src/.
 
-Запуск:
-    python3 build.py            собрать
-    python3 build.py --check    собрать в память и сравнить с тем, что лежит в bin/ (файл не меняется)
+Usage:
+    python3 build.py            build
+    python3 build.py --check    build in memory and compare with what is in bin/ (no file changes)
 
-Что делает сборка (порядок и состав задаёт src/manifest.json):
-  1. Берёт шаблон страницы (template) с метками {{STYLE}} и {{SCRIPT}}.
-  2. Вместо {{STYLE}} подставляет стили (styles).
-  3. Вместо {{SCRIPT}} подставляет скрипты (scripts) один за другим, в порядке списка.
-     Запись "@shaders" в этом списке — место, куда встают шейдеры.
-  4. Каждый шейдер (shaders) превращает в константу JavaScript:
-         const ИМЯ = ЧАСТЬ1 + ЧАСТЬ2 + `текст файла`;
-     Части (prepend) — имена ранее объявленных шейдерных констант, общий код.
+What the build does (order and contents come from src/manifest.json):
+  1. Takes the page template (template) with the marks {{STYLE}} and {{SCRIPT}}.
+  2. Puts the styles (styles) in place of {{STYLE}}.
+  3. Puts the scripts (scripts) in place of {{SCRIPT}}, one after another, in list order.
+     The "@shaders" entry in that list is where the shaders go.
+  4. Turns each shader (shaders) into a JavaScript constant:
+         const NAME = PART1 + PART2 + `file text`;
+     The parts (prepend) are the names of earlier declared shader constants, shared code.
+  5. Strips comments from shaders, scripts and styles (// to the end of the line and /* ... */
+     in JS and shaders, /* ... */ in CSS). It leaves strings and regular expression literals
+     alone. Line numbers are kept: a block comment is replaced by the same number of newlines.
+     The build writes no comment markers of its own into the page.
 
-Страница открывается с диска (file://), поэтому модули ES не используются: все скрипты
-склеиваются в один тег <script> и делят общую область видимости. Порядок файлов важен там,
-где код выполняется при загрузке: константа должна быть объявлена выше места, где она нужна.
+The page opens from disk (file://), so ES modules are not used: all scripts are concatenated
+into one <script> tag and share one global scope. The order of the files matters where code runs
+at load time: a constant must be declared above the place that needs it.
 
-Нужен только Python 3, сторонних библиотек нет.
+Python 3 only, no third-party libraries.
 """
 import json
 import sys
@@ -35,13 +39,185 @@ def read(rel):
     return path.read_text(encoding="utf-8")
 
 
-def shader_constant(entry):
-    """Текст одной шейдерной константы JavaScript."""
-    name, rel = entry["name"], entry["file"]
-    text = read(rel)
+def strip_glsl(text):
+    """Text without comments. GLSL has no strings, so // and /* ... */ are always comments."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "/" and text.startswith("//", i):
+            j = text.find("\n", i)
+            if j < 0:
+                j = n
+            out.append(" ")
+            i = j
+            continue
+        if c == "/" and text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            if j < 0:
+                sys.exit(f"незакрытый комментарий /* на смещении {i}")
+            out.append("\n" * text.count("\n", i, j) or " ")
+            i = j + 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
 
-    # Шейдер встаёт внутрь шаблонной строки JavaScript (`...`). Обратный апостроф её закрывает,
-    # обратная косая черта читается как экранирование, а ${...} вычисляется как выражение.
+
+def strip_css(text):
+    """Text without /* ... */ comments; quoted strings are kept."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+            continue
+        if c == "/" and text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            if j < 0:
+                sys.exit(f"незакрытый комментарий /* на смещении {i}")
+            out.append("\n" * text.count("\n", i, j) or " ")
+            i = j + 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+# After these code characters, / starts a regular expression literal, not division.
+REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+REGEX_KEYWORDS = {"return", "typeof", "instanceof", "in", "of", "new", "delete", "void",
+                  "throw", "case", "do", "else", "yield", "await"}
+# After these characters, / is division: a finished expression stands before it.
+VALUE_ENDS = set(")]}\"'`0123456789")
+
+
+def regex_end(text, i):
+    """End of the regular expression literal starting at / at position i, if it closes on the same line, else None."""
+    j, in_class = i + 1, False
+    while j < len(text):
+        c = text[j]
+        if c == "\n":
+            return None
+        if c == "\\":
+            j += 2
+            continue
+        if c == "[":
+            in_class = True
+        elif c == "]":
+            in_class = False
+        elif c == "/" and not in_class:
+            j += 1
+            while j < len(text) and (text[j].isalnum() or text[j] == "_"):
+                j += 1
+            return j
+        j += 1
+    return None
+
+
+def regex_starts(text, i, last):
+    """Whether / at position i starts a regular expression literal, judged by the previous significant character."""
+    if not last:
+        return True
+    if last in VALUE_ENDS:
+        return False
+    if last.isalpha() or last in "_$":
+        j = i - 1
+        while j >= 0 and (text[j].isalnum() or text[j] in "_$"):
+            j -= 1
+        return text[j + 1:i] in REGEX_KEYWORDS
+    return last in REGEX_AFTER
+
+
+def strip_js(text):
+    """Text without comments. Strings, template literals (with ${...}) and regular expressions are kept."""
+    out = []
+    i, n = 0, len(text)
+    last = ""           # last significant code character
+    stack = ["code"]    # code, sq, dq, tpl; code inside ${...} of a template literal
+    depth = [0]         # brace depth in each code frame
+    while i < n:
+        mode, c = stack[-1], text[i]
+        if mode == "code":
+            if c == "/" and text.startswith("//", i):
+                j = text.find("\n", i)
+                if j < 0:
+                    j = n
+                out.append(" ")
+                i = j
+                continue
+            if c == "/" and text.startswith("/*", i):
+                j = text.find("*/", i + 2)
+                if j < 0:
+                    sys.exit(f"незакрытый комментарий /* на смещении {i}")
+                out.append("\n" * text.count("\n", i, j) or " ")
+                i = j + 2
+                continue
+            if c == "/" and regex_starts(text, i, last):
+                j = regex_end(text, i)
+                if j:
+                    out.append(text[i:j])
+                    i, last = j, "/"
+                    continue
+            if c == "'":
+                stack.append("sq")
+            elif c == '"':
+                stack.append("dq")
+            elif c == "`":
+                stack.append("tpl")
+            elif c == "{":
+                depth[-1] += 1
+            elif c == "}":
+                if depth[-1] == 0 and len(stack) > 1 and stack[-2] == "tpl":
+                    stack.pop()
+                    depth.pop()
+                    out.append(c)
+                    i, last = i + 1, "}"
+                    continue
+                depth[-1] -= 1
+            if not c.isspace():
+                last = c
+            out.append(c)
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+        if mode in ("sq", "dq"):
+            if c == "\\" and i < n:
+                out.append(text[i])
+                i += 1
+            elif (c == "'" and mode == "sq") or (c == '"' and mode == "dq"):
+                stack.pop()
+            continue
+        # template literal: \ escapes, ${...} opens a code frame
+        if c == "\\" and i < n:
+            out.append(text[i])
+            i += 1
+        elif c == "`":
+            stack.pop()
+        elif c == "$" and i < n and text[i] == "{":
+            out.append("{")
+            i += 1
+            stack.append("code")
+            depth.append(0)
+            last = "{"
+    if len(stack) != 1:
+        sys.exit("незакрытая строка или комментарий в скрипте")
+    return "".join(out)
+
+
+def shader_constant(entry):
+    """Text of one JavaScript shader constant."""
+    name, rel = entry["name"], entry["file"]
+    text = strip_glsl(read(rel))
+
+    # The shader goes inside a JavaScript template literal (`...`). A backtick closes it,
+    # a backslash is read as escaping, and ${...} is evaluated as an expression.
     if "`" in text:
         sys.exit(f"{rel}: обратный апостроф ` в шейдере недопустим")
     if "\\" in text:
@@ -55,9 +231,7 @@ def shader_constant(entry):
         text = text[:-1]
     lead = "\n" if entry.get("leadingNewline", True) else ""
     prepend = "".join(part + " + " for part in entry.get("prepend", []))
-    about = entry.get("about")
-    comment = f"/* {about} */\n" if about else ""
-    return f"{comment}/* {rel} */\nconst {name} = {prepend}`{lead}{text}`;\n"
+    return f"const {name} = {prepend}`{lead}{text}`;\n"
 
 
 def build():
@@ -71,18 +245,18 @@ def build():
                 sys.exit(f'{entry["file"]}: часть "{part}" должна стоять в манифесте выше')
         shader_chunks.append(shader_constant(entry))
         declared.add(entry["name"])
-    shaders = "/* ===== Шейдеры: собраны из src/shaders ===== */\n\n" + "\n".join(shader_chunks)
+    shaders = "".join(shader_chunks)
 
     scripts = []
     for rel in manifest["scripts"]:
         if rel == "@shaders":
             scripts.append(shaders)
         else:
-            scripts.append(f"/* ===== {rel} ===== */\n{read(rel)}")
+            scripts.append(strip_js(read(rel)))
     if "@shaders" not in manifest["scripts"]:
         sys.exit('В списке scripts нет записи "@shaders"')
 
-    styles = "".join(read(rel) for rel in manifest["styles"])
+    styles = "".join(strip_css(read(rel)) for rel in manifest["styles"])
 
     page = read(manifest["template"])
     for mark, text in (("{{STYLE}}\n", styles), ("{{SCRIPT}}\n", "\n".join(scripts))):

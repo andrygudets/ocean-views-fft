@@ -1,51 +1,52 @@
-uniform sampler2D uNrm1, uNrm2;   /* наклоны поверхности двух каскадов FFT */
+uniform sampler2D uNrm1, uNrm2;   /* surface slopes of the two FFT cascades */
 uniform float uL1, uL2;
-uniform float uUnder, uCamDepth;   /* 1 — камера под водой; глубина камеры под поверхностью, м */
+uniform float uUnder, uCamDepth;   /* 1 — camera under water; camera depth below the surface, m */
 
-/* Вода выбранного моря (js/ocean/seas.js): поглощение a, рассеяние частицами b_p и самой водой b_w типа
-   Jerlov (Solonenko, Mobley 2015), каналы R/G/B — 600/550/450 нм, уже умноженные на поправку ползунка
-   «Прозрачность». Рассеяние водой симметрично (доля назад 0,5), частицами — резко вперёд: средний косинус
-   g = 0,924, доля назад 0,0183 (по Петцольду). Из a, b_w, b_p — все величины ниже, одни для воды сверху,
-   снизу и для дна. t — пятна «массы воды» (0 — частиц в 1,4 раза больше, 1 — в 0,6), 0,5 — средняя вода. */
+/* Water of the selected sea (js/ocean/seas.js): absorption a, scattering by particles b_p and by the water
+   itself b_w of the Jerlov type (Solonenko, Mobley 2015), channels R/G/B — 600/550/450 nm, already multiplied
+   by the «Clarity» slider correction. Scattering by water is symmetric (back fraction 0.5), by particles strongly
+   forward: mean cosine g = 0.924, back fraction 0.0183 (after Petzold). From a, b_w, b_p — every quantity below,
+   the same for water above, below and for the floor. t — «water body» patches (0 — 1.4× more particles, 1 — 0.6×),
+   0.5 — average water. */
 uniform vec3 uWaterA, uWaterBp, uWaterBw;
-/* Постоянные кадра из JS (scene/env.js, те же формулы в double): освещённость от неба, вошедшая в воду
-   (waterEdSky), и диффузное ослабление средней воды waterKd(WATER_T). В каждом пикселе их не считаем. */
+/* Per-frame constants from JS (scene/env.js, the same formulas in double): the sky irradiance that entered the
+   water (waterEdSky), and the diffuse attenuation of average water waterKd(WATER_T). Not computed per pixel. */
 uniform vec3 uEdSky, uKdT;
-uniform sampler2D uCloudTex;   /* fbm облаков на их плоскости (scene/clouds.frag), окно ±3,6 вокруг сдвига ветром */
-uniform float uScatK;     /* ползунок «Свет в толще»: множитель солнечного света в толще, 0 — нет */
-uniform float uSurfLoss;  /* доля света, которую отражает пена на поверхности (по доле пены Монахана) */
+uniform sampler2D uCloudTex;   /* cloud fbm on their plane (scene/clouds.frag), a ±3.6 window around the wind shift */
+uniform float uScatK;     /* slider «Light in water»: multiplier of the sun light in the body, 0 — none */
+uniform float uSurfLoss;  /* fraction of light reflected by foam on the surface (from the Monahan foam coverage) */
 const float WATER_GP = 0.924, WATER_BBP = 0.0183;
-const float WATER_T = 0.5;   /* средняя вода: дно и подводный вид */
+const float WATER_T = 0.5;   /* average water: floor and underwater view */
 vec3 waterA(float t){ return uWaterA; }
 vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t); }
-/* обратное рассеяние */
+/* backscattering */
 vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * waterBp(t); }
-/* ослабление изображения на пути, 1/м: поглощение и рассеяние; рассеянное частицами вперёд (на угол ~g)
-   из изображения почти не уходит — их вклад b_p·(1 − g) */
+/* image attenuation along the path, 1/m: absorption and scattering; what particles scatter forward (by an angle
+   ~g) hardly leaves the image — their contribution is b_p·(1 − g) */
 vec3 waterCt(float t){ return waterA(t) + uWaterBw + waterBp(t) * (1.0 - WATER_GP); }
-/* диффузное ослабление освещённости с глубиной, 1/м, по Lee и др. 2005, 2013:
-   (1 + 0,005·θ)·a + 4,259·(1 − 0,265·η_w)·(1 − 0,52·e^(−10,8·a))·b_b, θ — зенитный угол солнца в градусах,
-   η_w — доля воды в обратном рассеянии */
+/* diffuse attenuation of irradiance with depth, 1/m, after Lee et al. 2005, 2013:
+   (1 + 0.005·θ)·a + 4.259·(1 − 0.265·η_w)·(1 − 0.52·e^(−10.8·a))·b_b, θ — the sun zenith angle in degrees,
+   η_w — the water fraction of the backscattering */
 vec3 waterKd(float t){
   vec3 a = waterA(t), bb = waterBb(t), eta = 0.5 * uWaterBw / bb;
   float th = degrees(acos(clamp(uSun.y, 0.0, 1.0)));
   return (1.0 + 0.005 * th) * a + 4.259 * (1.0 - 0.265 * eta) * (1.0 - 0.52 * exp(-10.8 * a)) * bb;
 }
-/* диффузное ослабление многократно рассеянного света (диффузионное приближение): √(3a(a + b')) */
+/* diffuse attenuation of multiply scattered light (diffusion approximation): √(3a(a + b')) */
 vec3 waterMuD(float t){ vec3 a = waterA(t); return sqrt(3.0 * a * (a + uWaterBw + waterBp(t) * (1.0 - WATER_GP))); }
-/* отражение толщи под поверхностью r_rs = L_u/E_d, 1/ср (QAA, Lee и др. 2002): 0,089·u + 0,125·u², u = b_b/(a + b_b) */
+/* reflectance of the water body below the surface r_rs = L_u/E_d, 1/sr (QAA, Lee et al. 2002): 0.089·u + 0.125·u², u = b_b/(a + b_b) */
 vec3 waterRrs(float t){ vec3 bb = waterBb(t); vec3 u = bb / (waterA(t) + bb); return 0.089 * u + 0.125 * u * u; }
 #define ABSORB uKdT
-/* Альбедо дна, измеренное (Maritorena, Morel, Gentili 1994, рис. 6; данные HydroLight/OSOAA), на 600/550/450 нм:
-   коралловый песок, зелёные водоросли (Boodlea), бурые (Turbinaria и Sargassum), красные известковые. Для ила
-   и живых кораллов измерений не нашлось: ил — тёмный серо-бурый, оценка; живые кораллы — как бурые водоросли
-   (их цвет дают симбиотические водоросли), оценка. */
+/* Measured floor albedo (Maritorena, Morel, Gentili 1994, fig. 6; HydroLight/OSOAA data), at 600/550/450 nm:
+   coral sand, green algae (Boodlea), brown algae (Turbinaria and Sargassum), red coralline algae. For mud
+   and living coral no measurements were found: mud is dark grey-brown, an estimate; living coral — like brown
+   algae (their colour comes from symbiotic algae), an estimate. */
 const vec3 ALB_SAND = vec3(0.518, 0.456, 0.339);
 const vec3 ALB_GREEN = vec3(0.215, 0.269, 0.055);
 const vec3 ALB_BROWN = vec3(0.094, 0.058, 0.024);
 const vec3 ALB_RED = vec3(0.179, 0.073, 0.073);
 const vec3 ALB_MUD = vec3(0.08, 0.07, 0.05);
-/* среднее альбедо дна выбранного типа: для света от дна под водой */
+/* mean floor albedo of the selected type: for the light from the floor under water */
 vec3 floorAlbMean(){
   if (uFloorType > 2.5) return ALB_MUD;
   if (uFloorType > 1.5) return mix(ALB_SAND, ALB_BROWN, 0.35);
@@ -57,21 +58,23 @@ vec3 sunColor(vec3 S){
   return mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * mix(1.0, 0.35, uStorm);
 }
 
-/* Прямой луч солнца (диск в небе и блик на воде — одна величина): облака закрывают диск, остаётся доля
-   1 − 0,8·облачность. sunColor — вся освещённость от солнца (с рассеянной облаками частью, 0,35 при сплошной
-   облачности) для света на пене, в толще и на дне; прямой луч — без неё. Прежде диск брал sunColor·(1 − 0,8·обл.),
-   а блик — sunColor, и в пасмурный день блик был в 5 раз ярче диска, который его даёт. */
+/* The direct sun beam (the disc in the sky and the glint on the water — one quantity): clouds hide the disc,
+   1 − 0.8·cloud cover remains. sunColor is the whole irradiance from the sun (with the part clouds scatter,
+   0.35 under overcast) for the light on foam, in the water body and on the floor; the direct beam is without it.
+   Before, the disc took sunColor·(1 − 0.8·cloud) and the glint — sunColor, and on a cloudy day the glint was
+   5 times brighter than the disc that produces it. */
 vec3 sunDir(vec3 S){
   return mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * (1.0 - 0.8 * uStorm);
 }
-/* Доля прямого луча, которую оставляет туман на высоте солнца: та же примесь тумана, что у неба в sky.frag */
+/* Share of the direct beam that fog leaves at the sun's elevation: the same fog mix the sky gets in sky.frag */
 float sunFogK(vec3 S){ return 1.0 - uFog * mix(1.0, 0.3, smoothstep(0.0, 0.4, S.y)); }
 
-/* Небо в направлении d; discK — доля диска солнца: 1 — небо как есть, 0 — без диска (отражение в воде: солнце
-   на воде — блик GGX, второй раз его быть не должно). Диск выключается до облаков: облако закрывает и его. */
+/* Sky in direction d; discK — the share of the sun disc: 1 — the sky as it is, 0 — without the disc (reflection
+   in water: the sun on the water is the GGX glint, it must not be counted twice). The disc is switched off
+   before the clouds: a cloud hides it too. */
 vec3 skySun(vec3 d, vec3 S, float discK){
-  /* Цвет — mediump (FP16, где драйвер его даёт: ≤ 2 ступеней, numpy); близость к солнцу — через
-     om = |d − S|²/2 = 1 − d·S (единичные векторы): в FP16 разность 1 − d·S теряет точность и диск разваливается. */
+  /* Colour — mediump (FP16 where the driver offers it: ≤ 2 steps, numpy); proximity to the sun — through
+     om = |d − S|²/2 = 1 − d·S (unit vectors): in FP16 the difference 1 − d·S loses precision and the disc falls apart. */
   mediump float y = max(d.y, 0.0);
   mediump float sf = 1.0 - smoothstep(0.0, 0.5, S.y);
   mediump vec3 hor = mix(vec3(0.45, 0.62, 0.85), vec3(0.95, 0.5, 0.3), sf * 0.65);
@@ -82,51 +85,52 @@ vec3 skySun(vec3 d, vec3 S, float discK){
   vec3 dS = d - S;
   float om = 0.5 * dot(dS, dS);
   mediump float sd = max(1.0 - om, 0.0);
-  /* диск солнца: pow(sd, 8000.0) = exp2(8000·log2(sd)); при sd около 1 log2(sd) ≈ (sd − 1)/ln2, поэтому
-     одной экспоненты достаточно, и она совпадает с исходной степенью до 0,1 % на видимой яркости */
+  /* the sun disc: pow(sd, 8000.0) = exp2(8000·log2(sd)); for sd near 1 log2(sd) ≈ (sd − 1)/ln2, so one
+     exponential is enough, and it matches the original power to 0.1 % at visible brightness */
   mediump float disc = exp2(-11542.4 * min(om, 1.0));
-  mediump float s2 = sd * sd, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s32 = s16 * s16, s64 = s32 * s32;   /* степени умножениями */
+  mediump float s2 = sd * sd, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s32 = s16 * s16, s64 = s32 * s32;   /* powers by multiplication */
   col += sunDir(S) * disc * 60.0 * discK + sunColor(S) * (s64 * s32 * s4 * 0.4 + s4 * s2 * 0.15);
-  /* облачность 0: облака умножились бы на ноль — шум не считается (отражение в каждом пикселе воды, небо) */
+  /* cloud cover 0: the clouds would be multiplied by zero — the noise is not computed (a reflection in every water pixel, the sky) */
   if (d.y > 0.02 && uStorm > 0.0){
-    vec2 uv = d.xz / (d.y + 0.15) * 0.6;   /* |uv| ≤ 3,53 при d.y > 0,02; сдвиг ветром — в текстуре */
+    vec2 uv = d.xz / (d.y + 0.15) * 0.6;   /* |uv| ≤ 3.53 at d.y > 0.02; the wind shift is in the texture */
     float c = smoothstep(0.5 - 0.35 * uStorm, 0.85 - 0.2 * uStorm, textureLod(uCloudTex, (uv + 3.6) / 7.2, 0.0).r * 0.875);
     vec3 cc = vec3(0.9) * (0.45 + 0.7 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.5, uStorm);
-    /* облачность 0 = чистое небо: облака появляются только вместе с ползунком */
+    /* cloud cover 0 = clear sky: the clouds appear only with the slider */
     col = mix(col, cc, c * mix(0.6, 0.9, uStorm) * smoothstep(0.02, 0.2, d.y) * smoothstep(0.0, 0.15, uStorm));
   }
   return col;
 }
 vec3 skyCol(vec3 d, vec3 S){ return skySun(d, S, 1.0); }
 
-/* Освещённость, входящая в воду через площадку с нормалью N: солнце по N·S (освещённость в единицах sunColor,
-   как у пены) и небо — π · средняя яркость полусферы (зенит и горизонт против солнца поровну), минус свет,
-   отражённый пеной на поверхности (uSurfLoss). sunK — множитель солнечной части. Для света толщи N — вертикаль:
-   r_rs отнесено к освещённости горизонтальной площадки, а не грани. */
-/* π · средняя яркость неба (зенит и горизонт против солнца поровну) · 0,94 · (1 − uSurfLoss) — считает JS
-   (scene/env.js, edSkyJS) по skyCol: от пикселя не зависит. */
+/* Irradiance entering the water through a facet with normal N: the sun by N·S (irradiance in sunColor units,
+   as for foam) and the sky — π · mean hemisphere radiance (zenith and horizon against the sun equally), minus
+   the light reflected by foam on the surface (uSurfLoss). sunK — multiplier of the sun part. For the light of
+   the body N is vertical: r_rs is defined against the irradiance of a horizontal plane, not of a facet. */
+/* π · mean sky radiance (zenith and horizon against the sun equally) · 0.94 · (1 − uSurfLoss) — computed by JS
+   (scene/env.js, edSkyJS) from skyCol: it does not depend on the pixel. */
 vec3 waterEdSky(vec3 S){ return uEdSky; }
 vec3 waterEd(vec3 N, vec3 S, float sunK){
   return sunColor(S) * clamp(dot(N, S), 0.0, 1.0) * smoothstep(-0.05, 0.1, S.y) * sunK * (1.0 - uSurfLoss) + waterEdSky(S);
 }
-/* Яркость толщи под водой по направлению взгляда v при освещённости E: вниз — r_rs·E (свет, рассеянный
-   толщей обратно), вверх — E/π, между ними плавно по ((1 + v.y)/2)^2,5 (форма подобрана, не измерена).
-   Одна функция для взгляда из-под воды, для света на пути сквозь гребень и до дна и для толщи сверху. */
+/* Radiance of the water body under water along view direction v at irradiance E: down — r_rs·E (light scattered
+   back by the body), up — E/π, between them smoothly by ((1 + v.y)/2)^2.5 (the shape is fitted, not measured).
+   One function for the view from under water, for the light on the path through a crest and to the floor, and
+   for the body seen from above. */
 vec3 waterRad(vec3 v, vec3 E, float t){
   float w = pow(clamp(0.5 + 0.5 * v.y, 0.0, 1.0), 2.5);
   return E * mix(waterRrs(t), vec3(0.31831), w);
 }
-/* Толща, видимая сверху по преломлённому лучу T (направление взгляда в воде): яркость в воде делится на n² =
-   1,7689 при выходе в воздух и делится на 1 − 1,7·r_rs — свет, отражённый поверхностью обратно в толщу
-   (R_rs = 0,52·r_rs/(1 − 1,7·r_rs), QAA; пропускание поверхности (1 − F) — в water.frag). */
+/* The body seen from above along the refracted ray T (the view direction in water): the radiance in water is
+   divided by n² = 1.7689 on the way out into air and by 1 − 1.7·r_rs — light reflected by the surface back into
+   the body (R_rs = 0.52·r_rs/(1 − 1.7·r_rs), QAA; the surface transmission (1 − F) is in water.frag). */
 vec3 waterLinf(vec3 T, vec3 N, vec3 S, float t, float sunK){
   return waterRad(T, waterEd(N, S, sunK), t) / (1.7689 * (1.0 - 1.7 * waterRrs(t)));
 }
 
-/* Яркость толщи для камеры под водой в направлении d: waterRad при освещённости на глубине камеры
-   E_d(z) = E_d(0)·exp(−Kd·z) (E_d(0) — солнце и небо, вошедшие в воду, минус отражённое пеной). На малой глубине
-   светло, с глубиной темнее и синее. С дном взгляд вниз видит дно на глубине D: альбедо·E_d(D)/π, ослабленное
-   на пути exp(−c·путь), поверх рассеянного света толщи. */
+/* Radiance of the body for the camera under water along direction d: waterRad at the irradiance at the camera's
+   depth E_d(z) = E_d(0)·exp(−Kd·z) (E_d(0) — the sun and sky that entered the water, minus what foam reflects).
+   Shallow is bright, with depth it darkens and turns blue. With a floor, a downward view sees the floor at depth
+   D: albedo·E_d(D)/π, attenuated along the path exp(−c·path), over the scattered light of the body. */
 vec3 underColor(vec3 d, vec3 S){
   vec3 Ed0 = waterEd(vec3(0.0, 1.0, 0.0), S, uScatK);
   vec3 L = waterRad(d, Ed0 * exp(-uKdT * uCamDepth), WATER_T);
@@ -138,27 +142,29 @@ vec3 underColor(vec3 d, vec3 S){
   }
   return L;
 }
-/* Толща между камерой под водой и точкой на расстоянии dist по лучу d: то же, что при взгляде сверху
-   (water.frag) — изображение ослабляется на пути exp(−c·dist), рассеянный свет толщи растёт как 1 − exp(−c·dist). */
+/* The body between the camera under water and a point at distance dist along ray d: the same as the view from
+   above (water.frag) — the image is attenuated along the path exp(−c·dist), the scattered light of the body grows
+   as 1 − exp(−c·dist). */
 vec3 underFog(vec3 col, vec3 d, float dist, vec3 S){
   vec3 tr = exp(-waterCt(WATER_T) * dist);
   return col * tr + underColor(d, S) * (1.0 - tr);
 }
 
-/* Туман отдельно от облачности: ясный штормовой день тоже бывает */
+/* Fog apart from cloud cover: a clear stormy day exists too */
 vec3 fogColor(vec3 S){
   return vec3(0.62, 0.66, 0.70) * (0.3 + 0.9 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.55, uStorm);
 }
-/* Воздушная дымка при тумане 0 — ясный морской воздух: видимость ~23 км (модель MODTRAN Rural-VIS-23km), ослабление
-   по Кошмидеру 3,912 / 23 км = 1,7·10⁻⁴ 1/м (3,912 = ln 50, порог контраста 2 %). Прежние 0,0012 1/м — видимость
-   3,3 км: светлая вуаль ложилась на тёмную воду уже у лодки, и вода вблизи выглядела матовой. */
+/* Air haze at fog 0 — clear marine air: visibility ~23 km (the MODTRAN Rural-VIS-23km model), attenuation by
+   Koschmieder 3.912 / 23 km = 1.7·10⁻⁴ 1/m (3.912 = ln 50, a 2 % contrast threshold). The former 0.0012 1/m
+   meant a visibility of 3.3 km: a light veil lay on the dark water already at the boat, and the water nearby
+   looked matte. */
 vec3 applyFog(vec3 col, vec3 hazeCol, float dist, vec3 S){
   float fd = 0.00017 + 0.02 * uFog * uFog;
   vec3 fc = mix(hazeCol, fogColor(S), smoothstep(0.0, 0.3, uFog));
   return mix(col, fc, 1.0 - exp(-dist * fd));
 }
 
-/* Водяная пыль у поверхности при сильном ветре: плотность rho0*exp(-y/H), интеграл вдоль луча */
+/* Sea spray haze near the surface in strong wind: density rho0*exp(-y/H), the integral along the ray */
 vec3 mistColor(vec3 S){
   return vec3(0.82, 0.86, 0.90) * (0.35 + 1.1 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.6, uStorm);
 }
@@ -176,33 +182,33 @@ vec3 applyMist(vec3 col, float ye, float yp, float d, vec3 S){
 }
 
 vec3 tone(vec3 x){
-  /* NaN и отрицательные значения (сравнение с NaN ложно) обнуляем, бесконечность ограничиваем:
-     иначе в RGBA8 драйвер превращает их в произвольный цвет по каналам */
+  /* NaN and negative values (a comparison with NaN is false) are zeroed, infinity is limited:
+     otherwise in RGBA8 the driver turns them into an arbitrary colour per channel */
   x = mix(vec3(0.0), x, greaterThanEqual(x, vec3(0.0)));
   x = min(x, vec3(64.0));
-  if (TONE_OUT < 0.5) return x;   /* линейный выход для движка-хозяина (js/config.js) */
+  if (TONE_OUT < 0.5) return x;   /* linear output for the host engine (js/config.js) */
   x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
   return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
-/* Наклон поверхности воды (dh/dx, dh/dz) в точке x, сглаженный до масштаба foot через mip-уровни */
+/* Water surface slope (dh/dx, dh/dz) at point x, smoothed to the scale foot through mip levels */
 vec2 surfSlope(vec2 x, float lod1, float lod2){
   return textureLod(uNrm1, x / uL1, lod1).xy + textureLod(uNrm2, x / uL2, lod2).xy;
 }
 
-/* Свет и тень на дне от настоящих волн. Луч солнца Tr (уже преломлённый, идёт вниз) входит в воду
-   в точке x и попадает на дно в y = x + D*(r0 + K*grad h): наклон волны отклоняет луч.
-   Яркость = 1/|det dy/dx|: под гребнем лучи сходятся (светлая жила), под впадиной расходятся (тень).
-   blur — размытие толщей воды, м: увеличивает шаг усреднения наклонов, и узор каустики гаснет. */
+/* Light and shade on the floor from real waves. The sun ray Tr (already refracted, going down) enters the water
+   at point x and reaches the floor at y = x + D*(r0 + K*grad h): the wave slope deflects the ray.
+   Brightness = 1/|det dy/dx|: under a crest the rays converge (a bright vein), under a trough they diverge (a shadow).
+   blur — blurring by the water body, m: it increases the step of slope averaging, and the caustic pattern fades. */
 float waveCaustic(vec3 p, vec3 Tr, float blur){
   const float K = 0.25;                                  /* 1 - 1/1.33 */
   float D = max(-p.y, 0.0);
   vec2 r0 = Tr.xz / max(-Tr.y, 0.3);
-  float foot = max(0.05 * D, 0.4) + blur;                /* мельче этого волны на такой глубине размыты */
+  float foot = max(0.05 * D, 0.4) + blur;                /* waves shorter than this are blurred at such a depth */
   float lod1 = max(log2(foot / (uL1 / 256.0)), 0.0);
   float lod2 = max(log2(foot / (uL2 / 256.0)), 0.0);
   vec2 x = p.xz - D * r0;
-  x = p.xz - D * (r0 + K * surfSlope(x, lod1, lod2));    /* уточнение точки входа луча */
+  x = p.xz - D * (r0 + K * surfSlope(x, lod1, lod2));    /* refinement of the ray entry point */
   vec2 sxp = surfSlope(x + vec2(foot, 0.0), lod1, lod2), sxm = surfSlope(x - vec2(foot, 0.0), lod1, lod2);
   vec2 szp = surfSlope(x + vec2(0.0, foot), lod1, lod2), szm = surfSlope(x - vec2(0.0, foot), lod1, lod2);
   float hxx = (sxp.x - sxm.x) / (2.0 * foot);
@@ -213,8 +219,8 @@ float waveCaustic(vec3 p, vec3 Tr, float blur){
   return clamp(1.05 / (abs(det) + 0.2), 0.0, 5.0);
 }
 
-/* Мелкий рельеф песка: гряды ~0,9 м с острыми гребнями и рябь ~0,24 м. fp — метров на пиксель,
-   деталь гаснет, когда становится мельче пикселя. */
+/* Fine sand relief: ridges ~0.9 m with sharp crests and ripples ~0.24 m. fp — metres per pixel,
+   detail fades when it becomes finer than a pixel. */
 float floorDetail(vec2 p, float fp){
   float w1 = 1.0 - smoothstep(0.25, 0.7, fp);
   float w2 = 1.0 - smoothstep(0.06, 0.18, fp);
@@ -226,39 +232,39 @@ float floorDetail(vec2 p, float fp){
   r1 *= r1;
   r1 *= 0.45 + 0.55 * vnoise(w * 0.35 + 4.0);
   float r2 = 0.0;
-  if (w2 > 0.0) r2 = 0.5 + 0.5 * sin(dot(w, vec2(cos(ang + 1.1), sin(ang + 1.1))) * 26.0   /* мелкая рябь — только видимая */
+  if (w2 > 0.0) r2 = 0.5 + 0.5 * sin(dot(w, vec2(cos(ang + 1.1), sin(ang + 1.1))) * 26.0   /* fine ripples — visible only */
                                     + 4.0 * vnoise(p * 1.5) + 5.0 * r1);
   return 0.07 * w1 * r1 + 0.008 * w2 * r2;
 }
 
-/* Дно вдали: его средний цвет под тем же светом, без деталей и каустики. Дёшево и без скачка тона:
-   с расстоянием пропадают только детали, а не само дно. */
+/* Distant floor: its mean colour under the same light, without detail and caustics. Cheap and without a tone jump:
+   with distance only details disappear, not the floor itself. */
 vec3 floorColorFar(vec3 p, vec3 S){
   float depth = max(-p.y, 0.0);
-  /* освещённость дна: солнце и небо, вошедшие в воду, ослабленные по Kd (Kd по Lee уже учитывает угол
-     солнца); яркость — альбедо · E / π */
+  /* floor irradiance: sun and sky that entered the water, attenuated by Kd (Lee's Kd already accounts for the sun
+     angle); radiance — albedo · E / π */
   vec3 E = (sunColor(S) * smoothstep(-0.05, 0.1, S.y) * max(S.y, 0.0) * 0.97 * (1.0 - uSurfLoss) * uScatK + waterEdSky(S))
          * exp(-ABSORB * depth);
   return floorAlbMean() * E * 0.31831;
 }
 
-/* Коэффициент размытия дна толщей воды, м размытия на метр пути луча под водой.
-   На пути 35 м это ~0.28 м: зерно песка и мелкая рябь гаснут, гряды песка (дюны) остаются видны,
-   каустика становится немного мягче. */
+/* Floor blur factor by the water body, m of blur per metre of underwater ray path.
+   On a 35 m path this is ~0.28 m: sand grain and fine ripples fade, sand ridges (dunes) stay visible,
+   caustics become a little softer. */
 const float FLOOR_BLUR_K = 0.008;
 
-/* Цвет дна: песок с грядами и зерном, мягкие луга водорослей.
-   Освещение: преломлённое солнце с каустикой от волн + рассеянный свет.
-   fp — метров на пиксель на дне, blur — размытие толщей воды, м.
-   lite — облегчённый расчёт для вида сверху и дали: без мелкой ряби, зерна и полос листьев,
-   которые там размыты толщей воды и не видны.
-   f — точка дна (floorAt: высота, наклон, параметры альбедо из плитки дна, доля головы коралла), q — её xz. */
+/* Floor colour: sand with dunes and grain, soft seagrass meadows.
+   Lighting: refracted sun with wave caustics + diffuse light.
+   fp — metres per pixel on the floor, blur — blur by the water body, m.
+   lite — reduced computation for the top view and distance: without fine ripples, grain and leaf stripes,
+   which are blurred by the water body there and not visible.
+   f — floor point (floorAt: height, slope, albedo parameters from the floor tile, coral head share), q — its xz. */
 vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool lite){
   vec3 p = vec3(q.x, f.h, q.y);
-  float fpEff = max(fp, blur);   /* размытие рассеянием воды складывается с размером пикселя */
+  float fpEff = max(fp, blur);   /* blur by water scattering adds to the pixel size */
 
-  /* нормаль: крупный рельеф + мелкая рябь песка. Наклон рельефа — из плитки дна в трёх масштабах (средний по клетке
-     плитки, floorRelief) плюс наклон голов кораллов (аналитически, coralHeads). */
+  /* normal: coarse relief + fine sand ripples. Relief slope — from the floor tile at three scales (averaged over the
+     tile cell, floorRelief) plus coral head slopes (analytically, coralHeads). */
   vec2 gH = f.g;
   float d0 = 0.0;
   vec3 Nf;
@@ -266,18 +272,18 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
     Nf = normalize(vec3(-gH.x, 1.0, -gH.y));
   } else {
     float e2 = 0.04;
-    float kD = uFloorType > 2.5 ? 0.2 : 1.0;   /* ил гладкий: мелкой ряби песка почти нет */
+    float kD = uFloorType > 2.5 ? 0.2 : 1.0;   /* mud is smooth: almost no fine sand ripples */
     d0 = kD * floorDetail(q, fpEff);
     float dx = kD * floorDetail(q + vec2(e2, 0.0), fpEff) - d0;
     float dz = kD * floorDetail(q + vec2(0.0, e2), fpEff) - d0;
     Nf = normalize(vec3(-gH.x - dx / e2, 1.0, -gH.y - dz / e2));
   }
 
-  /* песок: крупные пятна тона, светлые гребни гряд, зерно */
+  /* sand: large tone patches, light dune crests, grain */
   float wGrain = 1.0 - smoothstep(0.01, 0.04, fpEff);
   float wMid   = 1.0 - smoothstep(0.05, 0.2, fpEff);
-  /* Альбедо по типу дна — измеренные спектры (ALB_*), пятна тона ±15 % */
-  float fbS = f.b.r;   /* тон песка из плитки дна */
+  /* Albedo by floor type — measured spectra (ALB_*), tone patches ±15 % */
+  float fbS = f.b.r;   /* sand tone from the floor tile */
   vec3 alb = ALB_SAND * mix(0.85, 1.15, fbS);
   if (uFloorType > 2.5) alb = ALB_MUD * mix(0.85, 1.15, fbS);
   if (!lite){
@@ -285,45 +291,45 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
     alb *= 1.0 + wGrain * 0.16 * (vnoise(q * 60.0) - 0.5) + wMid * 0.10 * (vnoise(q * 11.0) - 0.5);
   }
 
-  /* мягкие луга водорослей: пятна двух масштабов, полосы листьев только вблизи */
+  /* soft seagrass meadows: patches of two scales, leaf stripes only up close */
   float wB = 1.0 - smoothstep(0.1, 0.35, fpEff);
-  float grass = f.b.g;   /* луга из плитки дна */
+  float grass = f.b.g;   /* seagrass from the floor tile */
   float blades = 0.5;
   float gm;
   if (lite){
     gm = grass * 0.68;
   } else {
-    if (uFloorType < 0.5){   /* полосы листьев — только у песка с лугами */
+    if (uFloorType < 0.5){   /* leaf stripes — only on sand with meadows */
       blades = vnoise(vec2(q.x * 6.0 + 1.6 * sin(t * 0.6 + q.y * 0.3), q.y * 1.1));
       gm = grass * mix(0.68, smoothstep(0.25, 0.65, blades + 0.35 * grass), wB);
     } else gm = 0.0;
   }
-  if (uFloorType > 0.5) gm = 0.0;   /* луга водорослей — только у песка с водорослями */
+  if (uFloorType > 0.5) gm = 0.0;   /* seagrass meadows — only on sand with seagrass */
   alb = mix(alb, ALB_GREEN * mix(0.6, 1.0, blades), gm * 0.95);
-  /* Кораллы: на головах — цвет колоний пятнами по ~3 м, шероховатая
-     поверхность темнее в углублениях (fbm ~0,3 м, гаснет по размеру пикселя) */
+  /* Corals: on heads — colony colour in patches of ~3 m, rough
+     surface darker in pits (fbm ~0.3 m, fades with pixel size) */
   if (uFloorType > 1.5 && uFloorType < 2.5){
     float m = f.m;
     if (m > 0.0){
-      float k = f.b.b * 3.0;   /* колонии пятнами (~3 м, из плитки дна): бурые, красные известковые, зелёные */
+      float k = f.b.b * 3.0;   /* colonies in patches (~3 m, from the floor tile): brown, red calcareous, green */
       vec3 cc = k < 1.0 ? mix(ALB_BROWN, ALB_RED, k) : (k < 2.0 ? mix(ALB_RED, ALB_GREEN, k - 1.0) : mix(ALB_GREEN, ALB_BROWN, k - 2.0));
       float wR = 1.0 - smoothstep(0.08, 0.3, fpEff);
-      cc *= 0.75 + 0.5 * mix(0.5, f.b.a, wR);   /* шероховатость колоний (~0,3 м, мелкий масштаб плитки) */
+      cc *= 0.75 + 0.5 * mix(0.5, f.b.a, wR);   /* colony roughness (~0.3 m, fine tile scale) */
       alb = mix(alb, cc, m);
     }
   }
 
-  /* свет: под водой солнце светит по преломлённому лучу */
+  /* light: under water the sun shines along the refracted ray */
   float depth = max(-p.y, 0.0);
-  /* Освещённость дна: солнце по преломлённому лучу Tr — освещённость горизонтали E_sun·S.y·0,97 (Френель при
-     входе), на наклонной площадке ·(Nf·(−Tr))/(−Tr.y), с каустикой; небо — освещённость входящего неба, на
-     наклонной площадке (0,5 + 0,5·Nf.y). Ослабление с глубиной по Kd (Lee: угол солнца в нём уже учтён).
-     Яркость — альбедо · E / π, в тех же единицах, что толща (waterRad). */
+  /* Floor irradiance: sun along the refracted ray Tr — horizontal irradiance E_sun·S.y·0.97 (Fresnel at
+     entry), on a tilted facet ·(Nf·(−Tr))/(−Tr.y), with caustics; sky — irradiance of the entering sky, on
+     a tilted facet (0.5 + 0.5·Nf.y). Attenuation with depth by Kd (Lee: the sun angle is already in it).
+     Radiance — albedo · E / π, in the same units as the water body (waterRad). */
   vec3 Esun = vec3(0.0);
   if (S.y > 0.0){
     vec3 Tr = refract(-S, vec3(0.0, 1.0, 0.0), 0.75);
-    float c = mix(waveCaustic(p, Tr, blur), 1.0, 0.6 * uStorm);    /* под облаками свет рассеянный, узор слабее */
-    Esun = sunColor(S) * smoothstep(-0.05, 0.1, S.y) * S.y * 0.97 * (1.0 - uSurfLoss) * uScatK   /* «Свет в толще» */
+    float c = mix(waveCaustic(p, Tr, blur), 1.0, 0.6 * uStorm);    /* under clouds the light is diffuse, the pattern weaker */
+    Esun = sunColor(S) * smoothstep(-0.05, 0.1, S.y) * S.y * 0.97 * (1.0 - uSurfLoss) * uScatK   /* «Light in water» */
          * max(dot(Nf, -Tr), 0.0) / max(-Tr.y, 0.05) * c;
   }
   vec3 E = (Esun + waterEdSky(S) * (0.5 + 0.5 * Nf.y)) * exp(-ABSORB * depth);

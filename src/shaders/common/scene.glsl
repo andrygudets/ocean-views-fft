@@ -1,19 +1,19 @@
-uniform float uTime, uWindAng, uStorm, uBottom, uFog, uMist;   /* облачность, туман, водяная пыль */
+uniform float uTime, uWindAng, uStorm, uBottom, uFog, uMist;   /* cloud cover, fog, sea spray haze */
 uniform vec3  uSun;
 
-/* Высота дна. Вода в покое на y = 0. Дно целиком под водой: около −uFloorDepth, без пляжа и скал.
-   uFloorDrop опускает его ещё ниже, когда волны выше ~20 м, чтобы впадины не доставали до песка. */
+/* Floor height. Water at rest is at y = 0. The floor is entirely under water: around −uFloorDepth, no beach and no rocks.
+   uFloorDrop lowers it further when waves are higher than ~20 m, so that troughs do not reach the sand. */
 uniform float uFloorDrop;
-uniform float uFloorDepth;   /* глубина дна выбранного моря, м */
-uniform float uFloorType;    /* 0 — песок с лугами водорослей, 1 — белый карбонатный песок, 2 — кораллы с песком, 3 — тёмный ил */
-/* Коралловые головы (тип дна 2): в клетке 4 м с вероятностью 0,55 — голова в случайной точке, радиус 0,6–1,8 м,
-   высота 0,3–1,2 м, гладкий купол H·(1 − r²)² (r — до центра в долях радиуса). Итог: x — высота, yz — её
-   градиент, w — доля головы (0 — песок между головами, 1 — коралл): для цвета дна. */
+uniform float uFloorDepth;   /* floor depth of the selected sea, m */
+uniform float uFloorType;    /* 0 — sand with seagrass meadows, 1 — white carbonate sand, 2 — coral with sand, 3 — dark mud */
+/* Coral heads (floor type 2): in a 4 m cell, with probability 0.55 — a head at a random point, radius 0.6–1.8 m,
+   height 0.3–1.2 m, smooth dome H·(1 − r²)² (r — distance to the centre in fractions of the radius). Result: x — height, yz — its
+   gradient, w — head share (0 — sand between heads, 1 — coral): for the floor colour. */
 vec4 coralHeads(vec2 p){
   vec2 x = p / 4.0;
   vec2 i = floor(x), f = x - i;
   vec4 r = vec4(0.0);
-  /* клетка решётки — целыми: q = клетка·K, соседи и сдвиги — сложением постоянных (хэш тот же побитно) */
+  /* lattice cell via integers: q = cell·K, neighbours and shifts via addition of constants (bit-exact same hash) */
   uvec2 q0 = uvec2(ivec2(i)) * uvec2(HK1, HK2);
   for (int yy = -1; yy <= 1; yy++){
     for (int xx = -1; xx <= 1; xx++){
@@ -33,34 +33,34 @@ vec4 coralHeads(vec2 p){
   }
   return r;
 }
-/* Сила гряд по типу дна: у ила рельеф гладкий, между кораллами песок тоньше */
+/* Dune strength by floor type: on mud the relief is smooth, between corals the sand is thinner */
 float floorDuneK(){ return uFloorType > 2.5 ? 0.25 : (uFloorType > 1.5 ? 0.6 : 1.0); }
-/* Дно — одна повторяющаяся плитка FT_N x FT_N с периодом FT_T м (scene/floortex.js, scene/floortex.frag), рисуется
-   один раз при включении дна. uFloorA: rgb — рельеф плитки и его наклон; uFloorB: тон песка, поле лугов, цвет
-   колоний кораллов, шероховатость колоний. Плитка читается в трёх масштабах с поворотом между ними:
-   ×1 — гряды и пятна; ×8 (период 1 км) — крупные котловины; ×1/8 (период 16 м) — мелкие бугры у камеры.
-   Поворот и разные масштабы сбивают повтор плитки. Волны, свет, глубина моря и головы кораллов — в пикселе.
-   Только textureLod с уровнем по размеру пикселя: функции зовутся в ветвлениях и в вершинах. */
+/* Floor — one repeating tile FT_N x FT_N with period FT_T m (scene/floortex.js, scene/floortex.frag), drawn
+   once when the floor is enabled. uFloorA: rgb — tile relief and its slope; uFloorB: sand tone, seagrass field, coral
+   colony colour, colony roughness. The tile is read at three scales with a rotation between them:
+   ×1 — dunes and patches; ×8 (period 1 km) — large basins; ×1/8 (period 16 m) — small hummocks near the camera.
+   Rotation and different scales break the tile repetition. Waves, light, sea depth and coral heads — per pixel.
+   textureLod only with level by pixel size: the functions are called in branches and in the vertices. */
 uniform highp sampler2D uFloorA, uFloorB;
-const float FT_H0 = -1.0, FT_HR = 4.0, FT_SR = 1.0;   /* рельеф плитки −1…3 м, наклон ±1 (floortex.frag) */
-const float FT_D = FT_T / FT_N;                       /* клетка плитки, м */
-const float FT_HM = 0.6;                              /* средний рельеф плитки, м */
-const float FT_K8 = 2.0, FT_K18 = 0.1;                /* амплитуды масштабов ×8 и ×1/8 */
-const mat2 FT_R8 = mat2(0.7986, 0.6018, -0.6018, 0.7986);    /* поворот 37° для ×8 */
-const mat2 FT_R18 = mat2(0.6018, -0.7986, 0.7986, 0.6018);   /* поворот −53° для ×1/8 */
+const float FT_H0 = -1.0, FT_HR = 4.0, FT_SR = 1.0;   /* tile relief −1…3 m, slope ±1 (floortex.frag) */
+const float FT_D = FT_T / FT_N;                       /* tile cell, m */
+const float FT_HM = 0.6;                              /* mean tile relief, m */
+const float FT_K8 = 2.0, FT_K18 = 0.1;                /* amplitudes of scales ×8 and ×1/8 */
+const mat2 FT_R8 = mat2(0.7986, 0.6018, -0.6018, 0.7986);    /* 37° rotation for ×8 */
+const mat2 FT_R18 = mat2(0.6018, -0.7986, 0.7986, 0.6018);   /* −53° rotation for ×1/8 */
 vec2 ftU8(vec2 p){ return (FT_R8 * p) / (8.0 * FT_T) + vec2(0.37, 0.61); }
 vec2 ftU18(vec2 p){ return (FT_R18 * p) * (8.0 / FT_T) + vec2(0.13, 0.79); }
-/* mip-уровень плитки при клетке d м и размере пикселя на дне fp м (fp = 0 — полная деталь) */
+/* tile mip level for cell d m and floor pixel size fp m (fp = 0 — full detail) */
 float ftLod(float fp, float d){ return log2(max(fp, 1e-4) / d); }
-/* рельеф плитки и его наклон в точке плитки u: vec3(высота, d/dx, d/dz) */
+/* tile relief and its slope at tile point u: vec3(height, d/dx, d/dz) */
 vec3 ftRel(vec2 u, float lod){
   vec4 a = textureLod(uFloorA, u, lod);
   return vec3(FT_H0 + FT_HR * a.r, (a.gb * 2.0 - 1.0) * FT_SR);
 }
-/* Мелкий масштаб гаснет по размеру пикселя: его бугры ~0,7–2,7 м */
+/* The fine scale fades with pixel size: its hummocks are ~0.7–2.7 m */
 float ftW18(float fp){ return 1.0 - smoothstep(0.1, 0.3, fp); }
-/* Рельеф дна без глубины моря и без голов кораллов, м, и его наклон: vec3(высота, d/dx, d/dz).
-   Средний рельеф 2,1 м, как у прежнего процедурного дна. Наклон масштаба M = s·R — sᵀ·Rᵀ·g (g·R в GLSL). */
+/* Floor relief without sea depth and without coral heads, m, and its slope: vec3(height, d/dx, d/dz).
+   Mean relief 2.1 m, as of the former procedural floor. Slope of scale M = s·R — sᵀ·Rᵀ·g (g·R in GLSL). */
 vec3 floorRelief(vec2 p, float fp){
   vec3 r = ftRel(p / FT_T, ftLod(fp, FT_D));
   vec3 r8 = ftRel(ftU8(p), ftLod(fp, 8.0 * FT_D));
@@ -75,15 +75,15 @@ vec3 floorRelief(vec2 p, float fp){
   return r;
 }
 bool floorCoral(){ return uFloorType > 1.5 && uFloorType < 2.5; }
-/* Высота дна, м: плитка + глубина моря + головы кораллов; fp — размер пикселя на дне, м */
+/* Floor height, m: tile + sea depth + coral heads; fp — floor pixel size, m */
 float floorHc(vec2 p, float fp){
   float h = -uFloorDepth - uFloorDrop + floorRelief(p, fp).x;
   if (floorCoral()) h += coralHeads(p).x;
   return h;
 }
-/* Точка дна: высота h, наклон g, параметры альбедо b, доля головы коралла m.
-   b: r — тон песка (плитка и крупный масштаб), g — луга после порога (порог сдвигает крупный масштаб: луга не
-   повторяются через период), b — цвет колоний, a — шероховатость колоний (мелкий масштаб; 0,5 — вдали). */
+/* Floor point: height h, slope g, albedo parameters b, coral head share m.
+   b: r — sand tone (tile and coarse scale), g — seagrass after threshold (the threshold shifts the coarse scale: seagrass does not
+   repeat through the period), b — colony colour, a — colony roughness (fine scale; 0.5 — far away). */
 struct FloorPt { float h; vec2 g; vec4 b; float m; };
 FloorPt floorAt(vec2 p, float fp){
   vec3 r = floorRelief(p, fp);
@@ -92,7 +92,7 @@ FloorPt floorAt(vec2 p, float fp){
   f.g = r.yz;
   vec4 b = textureLod(uFloorB, p / FT_T, ftLod(fp, FT_D));
   vec4 b8 = textureLod(uFloorB, ftU8(p), ftLod(fp, 8.0 * FT_D));
-  float gr = b.g + 0.3 * (b8.g - 0.49);   /* поле лугов в долях записи: (поле + 0,2)/1,3 */
+  float gr = b.g + 0.3 * (b8.g - 0.49);   /* seagrass field in fractions of the record: (field + 0.2)/1.3 */
   f.b = vec4(0.75 * b.r + 0.25 * b8.r, smoothstep(0.38, 0.55, gr), b.b, 0.5);
   f.m = 0.0;
   if (floorCoral()){

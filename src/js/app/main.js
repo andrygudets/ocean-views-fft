@@ -1,14 +1,15 @@
-/* Цикл кадра (слой app): параметры из панели, камера и лодка, шаг симуляции, сцена. Только этот слой
-   и панель (controls.js) знают о странице: document, холст, requestAnimationFrame. */
+/* The frame loop (app layer): parameters from the panel, camera and boat, the simulation step, the scene.
+   Only this layer and the panel (controls.js) know about the page: document, canvas, requestAnimationFrame. */
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
-let probeEye = [0, 100, 0];   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
+let probeEye = [0, 100, 0];   /* the camera of the previous frame: above it the probe looks for the surface
+                                height (it starts high above the water) */
 
-/* Лодка: цель — замер поверхности под ней (ocean.takeSample), положение — пружины сглаживания (инерция корпуса). */
+/* Boat: the target is the surface sample under it (ocean.takeSample), the position is smoothing springs (hull inertia). */
 const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
-               vx: 0, vy: 0, vz: 0, vsx: 0, vsz: 0,   /* скорости целей по последним двум замерам, 1/с */
-               ux: 0, uy: 0, uz: 0, usx: 0, usz: 0,   /* скорости пружин сглаживания, 1/с */
-               tRead: 0 };                            /* время запроса последнего свежего замера, с */
+               vx: 0, vy: 0, vz: 0, vsx: 0, vsz: 0,   /* target velocities from the last two samples, 1/s */
+               ux: 0, uy: 0, uz: 0, usx: 0, usz: 0,   /* velocities of the smoothing springs, 1/s */
+               tRead: 0 };                            /* request time of the last fresh sample, s */
 
 function frame(now){
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -24,13 +25,13 @@ function frame(now){
   const time = (now - t0) / 1000;
 
   const P = readParams();
-  const env = sceneEnv(P, time);   /* до шага симуляции: опускание дна — по Hs прошлого кадра */
-  ocean.update(time, dt, P, probeEye);   /* камера этого кадра ещё не известна: зонд берёт прошлую */
+  const env = sceneEnv(P, time);   /* before the simulation step: the floor drop uses the Hs of the previous frame */
+  ocean.update(time, dt, P, probeEye);   /* this frame's camera is not known yet: the probe takes the previous one */
 
-  /* лодка: принимаем свежий замер поверхности и сглаживаем (инерция корпуса) */
-  /* Замер приходит не каждый кадр: между замерами цель продолжает движение с последней скоростью,
-     не дальше чем на 0,15 с вперёд, — без ступенек на кадрах со свежим замером. Время замера — время
-     его запроса, а не кадра, в котором он прочитан: задержка чтения 1–3 кадра и плавает. */
+  /* boat: accept a fresh surface sample and smooth it (hull inertia) */
+  /* The sample does not arrive every frame: between samples the target keeps moving at the last velocity,
+     no further than 0.15 s ahead, — with no steps on the frames that carry a fresh sample. The sample time is
+     the time of its request, not of the frame it was read in: the read delay is 1–3 frames and varies. */
   const smp = ocean.takeSample();
   if (smp){
     const gap = smp.time - boat.tRead;
@@ -49,16 +50,16 @@ function frame(now){
       boat.ready = true;
     }
   }
-  const ahead = Math.min(time - boat.tRead, 0.15);   /* насколько продолжить цель после замера, с */
-  /* Пружина с критическим затуханием на каждый канал: скачок цели превращается в плавное ускорение,
-     как у инерции корпуса; сглаживание первого порядка пропускало изломы. w — собственная частота, 1/с. */
+  const ahead = Math.min(time - boat.tRead, 0.15);   /* how far to continue the target after the sample, s */
+  /* A critically damped spring per channel: a jump of the target becomes a smooth acceleration, like the
+     inertia of the hull; first-order smoothing let the kinks through. w is the natural frequency, 1/s. */
   const spring = (k, u, c, w) => {
     const a = w * w * (c - boat[k]) - 2 * w * boat[u];
     boat[u] += a * dt;
     boat[k] += boat[u] * dt;
   };
   spring('x',  'ux',  boat.tx  + boat.vx  * ahead, 2.5);
-  spring('y',  'uy',  boat.ty  + boat.vy  * ahead, 4.0);   /* вертикальная качка */
+  spring('y',  'uy',  boat.ty  + boat.vy  * ahead, 4.0);   /* vertical heave */
   spring('z',  'uz',  boat.tz  + boat.vz  * ahead, 2.5);
   spring('sx', 'usx', boat.tsx + boat.vsx * ahead, 2.5);
   spring('sz', 'usz', boat.tsz + boat.vsz * ahead, 2.5);
@@ -66,7 +67,7 @@ function frame(now){
   const fov = 60 * Math.PI / 180;
   let eye, Fw, Up;
   if (ui.boat.checked){
-    /* глаза на высоте eyeH над водой по нормали; горизонт заваливается вместе с креном */
+    /* the eyes at height eyeH above the water along the normal; the horizon tilts with the roll */
     const n = norm([-boat.sx, 1, -boat.sz]);
     eye = [boat.x + n[0] * boatCam.eyeH, boat.y + n[1] * boatCam.eyeH, boat.z + n[2] * boatCam.eyeH];
     const look = [Math.cos(boatCam.pitch) * Math.sin(boatCam.yaw),
@@ -75,7 +76,7 @@ function frame(now){
     Fw = norm(tiltToNormal(look, n));
     Up = n;
   } else {
-    /* орбита вокруг начала координат, не ниже 0,5 м над средним уровнем */
+    /* orbit around the origin, not lower than 0.5 m above the mean level */
     const hMin = 0.5;
     cam.pitch = Math.min(1.5, Math.max(Math.asin(Math.min(0.95, hMin / cam.dist)), cam.pitch));
     eye = [cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),

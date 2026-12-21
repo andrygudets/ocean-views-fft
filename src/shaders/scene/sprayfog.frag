@@ -1,32 +1,32 @@
 uniform vec3 uF, uR, uU, uCam;
-uniform sampler2D uDisp1, uDisp2;       /* смещение поверхности: луч кончается на воде */
-uniform sampler2D uPlume;               /* шлейфы: R — плотность, G — возраст, с */
-uniform float uHs, uJit, uWindSpd;      /* uJit — номер кадра для дрожания шага */
+uniform sampler2D uDisp1, uDisp2;       /* surface displacement: the ray ends on the water */
+uniform sampler2D uPlume;               /* plumes: R — density, G — age, s */
+uniform float uHs, uJit, uWindSpd;      /* uJit — frame number for step jitter */
 in vec2 vUV;
 out vec4 frag;
 
-/* Туман брызг: объёмные шлейфы водяной пыли, луч из камеры в половинном разрешении.
-   Слой y от -0,6*Hs до 1,6*Hs + 4, не дальше 130 м, 16 шагов с дрожанием по пикселю и кадру.
-   К 80–130 м плотность плавно гаснет: дальние волны не дают мелкого шума у горизонта.
-   Выход — с предумноженной альфой (цвет уже после тон-маппинга, альфа = 1 - пропускание). */
-const float SIGMA = 0.6;                /* ослабление на единицу плотности, 1/м */
-const float G_HG = 0.6;                 /* Хеньи — Гринстейн: сильное свечение в сторону солнца */
-const float SPRAY_FAR = 130.0, SPRAY_FADE0 = 80.0;   /* предел луча и начало спада плотности, м */
-const int SPRAY_STEPS = 16;             /* шагов трассировки */
+/* Spray fog: volumetric sea spray haze plumes, a ray from the camera at half resolution.
+   The layer y from -0.6*Hs to 1.6*Hs + 4, no farther than 130 m, 16 steps with jitter by pixel and frame.
+   By 80–130 m the density fades smoothly: distant waves give no fine noise at the horizon.
+   Output — premultiplied alpha (colour already after tone mapping, alpha = 1 - transmittance). */
+const float SIGMA = 0.6;                /* attenuation per unit density, 1/m */
+const float G_HG = 0.6;                 /* Henyey — Greenstein: strong glow towards the sun */
+const float SPRAY_FAR = 130.0, SPRAY_FADE0 = 80.0;   /* ray limit and start of the density fade, m */
+const int SPRAY_STEPS = 16;             /* trace steps */
 
 float waterH(vec2 xz, float step){
   float l1 = log2(max(step / (uL1 / 256.0), 1.0)), l2 = log2(max(step / (uL2 / 256.0), 1.0));
   return textureLod(uDisp1, xz / uL1, l1).y + textureLod(uDisp2, xz / uL2, l2).y;
 }
-/* плотность тумана в точке p над водой высотой h: шлейфы водяной пыли */
+/* haze density at point p above water of height h: sea spray haze plumes */
 float fogDens(vec3 p, float h){
   vec2 pl = plumeSample(uPlume, p.xz / uL1);
   if (!(pl.r >= 1e-3)) return 0.0;
   float z = max(p.y - h, 0.0);
   float a = pl.g;
-  float H = 0.4 + 1.2 * a;                                   /* с возрастом шлейф поднимается */
-  float rho = pl.r * exp(-z / H) / (1.0 + 1.5 * a);           /* расходясь, редеет */
-  /* рваные пряди: объёмный шум из двух уровней, плывёт по ветру */
+  float H = 0.4 + 1.2 * a;                                   /* with age the plume rises */
+  float rho = pl.r * exp(-z / H) / (1.0 + 1.5 * a);           /* spreading, it thins out */
+  /* torn strands: volumetric noise of two levels, drifts along the wind */
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
   vec3 q = (p - vec3(wd.x, 0.0, wd.y) * (0.6 * uWindSpd * uTime)) * 0.45;
   float nz = 0.65 * vnoise3(q) + 0.35 * vnoise3(q * 2.3 + 7.1);
@@ -34,7 +34,7 @@ float fogDens(vec3 p, float h){
 }
 void main(){
   vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
-  if (rayStartsUnder(d)){ frag = vec4(0.0); return; }   /* луч начинается под водой: брызг не видно */
+  if (rayStartsUnder(d)){ frag = vec4(0.0); return; }   /* the ray starts under water: no spray is visible */
   float y0 = -0.6 * uHs, y1 = 1.6 * uHs + 4.0;
   float t0 = 0.0, t1 = SPRAY_FAR;
   if (abs(d.y) > 1e-4){
@@ -48,20 +48,20 @@ void main(){
   float jit = hash21(gl_FragCoord.xy + vec2(mod(uJit, 64.0) * 37.0, mod(uJit, 64.0) * 11.0));
   float dt = (t1 - t0) / float(SPRAY_STEPS);
   float cosT = dot(d, uSun);
-  float phase = (1.0 - G_HG * G_HG) / pow(1.0 + G_HG * G_HG - 2.0 * G_HG * cosT, 1.5);   /* 1 — изотропно */
+  float phase = (1.0 - G_HG * G_HG) / pow(1.0 + G_HG * G_HG - 2.0 * G_HG * cosT, 1.5);   /* 1 — isotropic */
   vec3 sunC = sunColor(uSun) * smoothstep(-0.05, 0.1, uSun.y);
-  vec3 amb = skyCol(vec3(0.0, 1.0, 0.0), uSun) * 0.6;       /* рассеянный свет неба сверху */
+  vec3 amb = skyCol(vec3(0.0, 1.0, 0.0), uSun) * 0.6;       /* diffuse sky light from above */
   float T = 1.0;
   vec3 L = vec3(0.0);
   for (int i = 0; i < SPRAY_STEPS; i++){
     float t = t0 + (float(i) + jit) * dt;
     vec3 p = uCam + d * t;
     float h = waterH(p.xz, dt);
-    if (p.y < h) break;                                       /* луч дошёл до воды */
+    if (p.y < h) break;                                       /* the ray has reached the water */
     float fade = 1.0 - smoothstep(SPRAY_FADE0, SPRAY_FAR, t);
     float rho = fogDens(p, h) * fade;
     if (!(rho >= 1e-4)) continue;
-    /* дешёвая самотень: плотность в 1,5 м к солнцу */
+    /* cheap self-shadow: density 1.5 m towards the sun */
     float sh = exp(-SIGMA * fogDens(p + uSun * 1.5, h) * fade * 1.5);
     float tr = exp(-SIGMA * rho * dt);
     L += T * (1.0 - tr) * (sunC * phase * sh + amb);

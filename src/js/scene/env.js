@@ -1,19 +1,19 @@
-/* Окружение кадра (слой scene): солнце, облака, туман, водяная пыль, вода выбранного моря, дно.
-   Считается из параметров кадра P и симуляции (ocean); шейдерам уходит набором uniform-ов (sceneUniforms). */
+/* Frame environment (scene layer): sun, clouds, fog, sea spray haze, water of the selected sea, floor.
+   Computed from the frame parameters P and the simulation (ocean); passed to shaders as a set of uniforms (sceneUniforms). */
 
-/* Вода выбранного моря: чистая вода (поглощение Pope, Fry 1997, рассеяние b_w) и примеси типа Jerlov, умноженные
-   на k — так, чтобы видимость диска (Lee 2015) равнялась ползунку «Прозрачность» (seas.js, clarityK). Мутность
-   дают примеси, а не сама вода, и цвет толщи меняется по их составу: у типов II–III это рассеивающие частицы —
-   мутнее значит светлее и зеленее; у типов I–IA — в основном поглощающая растворённая органика — мутнее значит
-   темнее. Прежде ползунок масштабировал и саму воду, отношение рассеяния к поглощению не менялось, и в открытом
-   море прозрачность картинку почти не меняла. */
-const clarCache = { s: -1, t: '', k: 1 };   /* множитель примесей под ползунок «Прозрачность»: считается при его смене */
+/* Water of the selected sea: clear water (absorption Pope, Fry 1997, scattering b_w) and Jerlov type impurities
+   multiplied by k — so that the disc visibility (Lee 2015) equals the "Clarity" slider (seas.js, clarityK). Turbidity
+   comes from the impurities, not from the water itself, and the colour of the body changes with their composition:
+   for types II–III these are scattering particles — more turbid means lighter and greener; for types I–IA — mostly
+   absorbing dissolved organic matter — more turbid means darker. Previously the slider scaled the water itself too,
+   the scattering-to-absorption ratio did not change, and in the open sea clarity almost did not change the picture. */
+const clarCache = { s: -1, t: '', k: 1 };   /* impurity multiplier for the "Clarity" slider: computed when it changes */
 
-/* Копия формул common/lighting.glsl и common/noise.glsl в double — для постоянных кадра, которые иначе считал бы
-   каждый пиксель: skyCol (с диском и облаками), waterEdSky, waterKd(WATER_T). Менять вместе с GLSL. */
+/* Copy of the formulas of common/lighting.glsl and common/noise.glsl in double — for the per-frame constants that
+   otherwise every pixel would compute: skyCol (with the disc and clouds), waterEdSky, waterKd(WATER_T). Change together with the GLSL. */
 const smoothJS = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mixJS = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-function hash21JSi(x, y){   /* hash21 от целой клетки: умножения по модулю 2^32, как uint в GLSL */
+function hash21JSi(x, y){   /* hash21 from an integer cell: multiplications modulo 2^32, as uint in GLSL */
   const qx = Math.imul(x | 0, 1597334673) >>> 0, qy = Math.imul(y | 0, 3812015801 | 0) >>> 0;
   const n = Math.imul((qx ^ qy) >>> 0, 1597334673) >>> 0;
   return (n >>> 8) / 16777216;
@@ -52,13 +52,13 @@ function skyColJS(d, S, storm, time){
   }
   return col;
 }
-/* waterEdSky: π/2 · (небо в зените + небо у горизонта против солнца) · 0,94 · (1 − uSurfLoss) */
+/* waterEdSky: π/2 · (sky at zenith + sky at the horizon opposite the sun) · 0.94 · (1 − uSurfLoss) */
 function edSkyJS(S, storm, time, surfLoss){
   const hx = -(S[0] + 1e-4), hz = -(S[2] + 1e-4), l = Math.hypot(hx, hz);
   const a = skyColJS([0, 1, 0], S, storm, time), b = skyColJS([hx / l, 0, hz / l], S, storm, time);
   return a.map((v, i) => 3.14159 * 0.5 * (v + b[i]) * 0.94 * (1 - surfLoss));
 }
-/* waterKd(WATER_T): диффузное ослабление по Lee для средней воды (b_p · mix(1,4; 0,6; 0,5) = b_p) */
+/* waterKd(WATER_T): diffuse attenuation by Lee for mean water (b_p · mix(1.4; 0.6; 0.5) = b_p) */
 function kdJS(a, bp, bw, Sy){
   const th = Math.acos(Math.min(Math.max(Sy, 0), 1)) * 180 / Math.PI;
   return a.map((ai, i) => {
@@ -67,7 +67,7 @@ function kdJS(a, bp, bw, Sy){
   });
 }
 
-/* Окружение кадра. Вызывается до шага симуляции: опускание дна берёт Hs прошлого кадра. */
+/* Frame environment. Called before the simulation step: the floor drop takes Hs of the previous frame. */
 function sceneEnv(P, time){
   const sea = SEAS[P.sea];
   if (P.clar !== clarCache.s || sea.type !== clarCache.t){ clarCache.s = P.clar; clarCache.t = sea.type; clarCache.k = clarityK(sea.type, P.clar); }
@@ -79,18 +79,18 @@ function sceneEnv(P, time){
     sea, sun,
     edSky: edSkyJS(sun, P.cloud, time, surfLoss),
     kdT: kdJS(wIOP.a, wIOP.bp, WATER_BW, sun[1]),
-    storm: P.cloud,   /* облачность — отдельно от ветра */
+    storm: P.cloud,   /* cloud cover — separate from wind */
     fog: P.fog,
-    mist: P.mist * smooth(12, 30, P.U),   /* водяная пыль — только при сильном ветре */
+    mist: P.mist * smooth(12, 30, P.U),   /* sea spray haze — only at strong wind */
     bottom: P.bottom ? 1 : 0,
     floorDepth: sea.floorDepth,
-    /* дно на глубине моря; при высоких волнах опускается, чтобы впадины не доставали до песка (hs — с прошлого
-       кадра): запас 9 м, как прежде при дне на 35 м и волнах от ~20 м */
+    /* floor at the sea depth; lowered at high waves so that troughs do not reach the sand (hs — from the previous
+       frame): margin 9 m, as before with the floor at 35 m and waves from ~20 m */
     floorDrop: Math.max(0, 1.3 * ocean.hs - (sea.floorDepth - 9)),
     waterA: wIOP.a, waterBp: wIOP.bp, waterBw: WATER_BW,
-    /* пена на поверхности отражает часть света, в толщу его входит меньше: доля пены по Монахану,
-       W = 3,84·10⁻⁶·U^3,41, альбедо пены ~0,5 */
+    /* surface foam reflects part of the light, less of it enters the body: foam fraction by Monahan,
+       W = 3.84·10⁻⁶·U^3.41, foam albedo ~0.5 */
     surfLoss,
-    scatK: P.scat,   /* ползунок «Свет в толще» */
+    scatK: P.scat,   /* "Light in water" slider */
   };
 }

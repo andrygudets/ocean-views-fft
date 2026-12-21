@@ -1,20 +1,20 @@
 const int N = 256;
-uniform sampler2D uIn0, uIn1;              /* атлас 2N x N после предпоследнего прохода */
+uniform sampler2D uIn0, uIn1;              /* 2N x N atlas after the second-to-last pass */
 uniform float uChop;
-layout(location = 0) out vec4 oDisp1;      /* -λDx, h, -λDz, λJxz  — крупный каскад */
+layout(location = 0) out vec4 oDisp1;      /* -λDx, h, -λDz, λJxz  — coarse cascade */
 layout(location = 1) out vec4 oNrm1;       /* sx, sz, λJxx, λJzz   */
-layout(location = 2) out vec4 oDisp2;      /* то же для мелкого каскада */
+layout(location = 2) out vec4 oDisp2;      /* the same for the fine cascade */
 layout(location = 3) out vec4 oNrm2;
 
-/* Сборка: смещение, наклоны, якобиан из двух комплексных пар A = (h, Dx, Dz, Jxz), B = (sx, sz, Jxx, Jzz) */
+/* Assembly: displacement, slopes, Jacobian from two complex pairs A = (h, Dx, Dz, Jxz), B = (sx, sz, Jxx, Jzz) */
 void comb(vec4 A, vec4 B, out vec4 d, out vec4 n){
   float l = uChop;
   d = vec4(-l * A.y, A.x, -l * A.z, l * A.w);
   n = vec4(B.x, B.y, l * B.z, l * B.w);
 }
 
-/* Последний проход FFT вдоль Z (ступень N) со сборкой: окно N x N, каждый фрагмент считает бабочку
-   для обоих каскадов (читает обе половины атласа) и пишет 4 цели. Отдельного прохода сборки нет. */
+/* Last FFT pass along Z (radix N) with the assembly: an N x N window, each fragment computes the butterfly
+   for both cascades (reads both halves of the atlas) and writes 4 targets. There is no separate assembly pass. */
 void main(){
   ivec2 ij = ivec2(gl_FragCoord.xy);
   int base = fftBase(ij.y, N);

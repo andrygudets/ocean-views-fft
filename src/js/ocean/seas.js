@@ -1,16 +1,16 @@
-/* Моря: тип воды, дно и значения ползунков по умолчанию.
+/* Seas: water type, floor and default slider values.
 
-   Свойства воды — поглощение a и рассеяние b типов Jerlov из таблиц 4–6 Solonenko, Mobley 2015 (Applied
-   Optics 54(17)), на 600/550/450 нм (каналы R/G/B). Тип I почти без частиц: его b — рассеяние самой морской
-   воды b_w; сверх него — рассеяние частицами b_p. Обратное рассеяние: у воды доля 0,5, у частиц 0,0183
-   (по Петцольду). Тип воды для моря — по измерениям:
-   - Тихий океан, открытый: I — южнотихоокеанский круговорот, самая чистая природная вода (Morel и др. 2007);
-   - Средиземное море: I — «очень чистая» и тип 1 на станциях северо-востока (диссертация METU, табл. 10);
-   - Чёрное море: III — тип 5 (= Jerlov III) в западной части, много растворённой органики (там же);
-   - Карибский бассейн: IA — бедные планктоном синие воды (Kd(490) от 0,03 м⁻¹, NOAA, Zhao и др. 2013);
-     бирюза — от мелкого карбонатного песка;
-   - Сурин, Андаманское море: II — прозрачность по белому диску 8–15 м на рифах юга моря (SJST); для самого
-     Сурина измерений нет, тип — оценка. */
+   Water properties — absorption a and scattering b of Jerlov types from tables 4–6 of Solonenko, Mobley 2015 (Applied
+   Optics 54(17)), at 600/550/450 nm (R/G/B channels). Type I has almost no particles: its b is the scattering of sea
+   water itself b_w; on top of it — particle scattering b_p. Backscatter: water fraction 0.5, particles 0.0183
+   (Petzold). The water type for each sea follows measurements:
+   - Pacific Ocean, open: I — South Pacific gyre, the clearest natural water (Morel et al. 2007);
+   - Mediterranean Sea: I — "very clear" and type 1 at north-eastern stations (METU thesis, table 10);
+   - Black Sea: III — type 5 (= Jerlov III) in the western part, much dissolved organic matter (ibid.);
+   - Caribbean Sea: IA — plankton-poor blue waters (Kd(490) from 0.03 m⁻¹, NOAA, Zhao et al. 2013);
+     the turquoise comes from shallow carbonate sand;
+   - Surin, Andaman Sea: II — Secchi disc visibility 8–15 m on the reefs in the south of the sea (SJST); for Surin
+     itself there are no measurements, the type is an estimate. */
 const JERLOV = {
   I:   { a: [0.228, 0.062, 0.018],    b: [0.00122, 0.0017, 0.00381] },
   IA:  { a: [0.228, 0.0622, 0.0221],  b: [0.00283, 0.00354, 0.00631] },
@@ -19,10 +19,10 @@ const JERLOV = {
   III: { a: [0.229, 0.0646, 0.0388],  b: [0.845, 0.980, 1.38] },
 };
 const WATER_BW = JERLOV.I.b;
-/* Поглощение чистой воды, 1/м, на 600/550/450 нм (Pope, Fry 1997, Applied Optics 36: 0,002224 / 0,000565 / 0,0000922
-   1/см). Сверх него — примеси: частицы и растворённая органика; их и меняет ползунок «Прозрачность». */
+/* Absorption of pure water, 1/m, at 600/550/450 nm (Pope, Fry 1997, Applied Optics 36: 0.002224 / 0.000565 / 0.0000922
+   1/cm). On top of it — impurities: particles and dissolved organic matter; the «Clarity» slider changes them. */
 const WATER_AW = [0.2224, 0.0565, 0.0092];
-/* floor: 0 — песок с лугами водорослей, 1 — белый карбонатный песок, 2 — кораллы с песком, 3 — тёмный ил */
+/* floor: 0 — sand with seagrass meadows, 1 — white carbonate sand, 2 — coral with sand, 3 — dark mud */
 const SEAS = {
   pacific: { type: 'I',   floor: 0, floorDepth: 35 },
   med:     { type: 'I',   floor: 0, floorDepth: 20 },
@@ -31,7 +31,7 @@ const SEAS = {
   surin:   { type: 'II',  floor: 2, floorDepth: 10 },
 };
 
-/* Обратное рассеяние b_b и доля воды в нём η_w по каналам */
+/* Backscatter b_b and the water fraction in it η_w per channel */
 function waterBb(t){
   const J = JERLOV[t];
   return J.b.map((b, i) => {
@@ -39,14 +39,14 @@ function waterBb(t){
     return { bb: bbw + 0.0183 * bp, eta: bbw / (bbw + 0.0183 * bp) };
   });
 }
-/* Kd по Lee и др. 2005, 2013: (1 + 0,005·θ)·a + 4,259·(1 − 0,265·η_w)·(1 − 0,52·e^(−10,8·a))·b_b; θ — зенитный угол
-   солнца, градусы */
+/* Kd after Lee et al. 2005, 2013: (1 + 0.005·θ)·a + 4.259·(1 − 0.265·η_w)·(1 − 0.52·e^(−10.8·a))·b_b; θ — sun zenith
+   angle, degrees */
 function kdLee(a, bb, eta, theta){
   return (1 + 0.005 * theta) * a + 4.259 * (1 - 0.265 * eta) * (1 - 0.52 * Math.exp(-10.8 * a)) * bb;
 }
-/* Глубина видимости белого диска (Секки), м, по Lee и др. 2015: ln(|0,14 − R_rs|/0,013) / (2,5·min Kd), R_rs —
-   над водой, в канале с наименьшим Kd: r_rs = 0,089·u + 0,125·u² под водой и R_rs = 0,52·r_rs/(1 − 1,7·r_rs)
-   (QAA, Lee и др. 2002). Солнце на 30° от зенита. */
+/* Secchi disc visibility depth, m, after Lee et al. 2015: ln(|0.14 − R_rs|/0.013) / (2.5·min Kd), R_rs —
+   above water, in the channel with the smallest Kd: r_rs = 0.089·u + 0.125·u² under water and R_rs = 0.52·r_rs/(1 − 1.7·r_rs)
+   (QAA, Lee et al. 2002). Sun at 30° from the zenith. */
 function secchiIOP(a, bp){
   let best = -1, kdB = 0, rB = 0;
   for (let i = 0; i < 3; i++){
@@ -57,15 +57,15 @@ function secchiIOP(a, bp){
   const Rrs = 0.52 * rB / (1 - 1.7 * rB);
   return Math.log(Math.abs(0.14 - Rrs) / 0.013) / (2.5 * kdB);
 }
-/* Свойства воды типа t при множителе примесей k: a = a_w + k·(a − a_w), b_p = k·b_p; рассеяние самой воды b_w — то же */
+/* Water properties of type t with impurity factor k: a = a_w + k·(a − a_w), b_p = k·b_p; water scattering b_w stays the same */
 function waterIOP(t, k){
   const J = JERLOV[t];
   return { a: J.a.map((v, i) => WATER_AW[i] + k * Math.max(v - WATER_AW[i], 0)),
            bp: J.b.map((v, i) => k * Math.max(v - WATER_BW[i], 0)) };
 }
 function secchiOf(t){ const w = waterIOP(t, 1); return secchiIOP(w.a, w.bp); }
-/* Множитель примесей k, при котором видимость диска равна s, м (делением пополам по ln k; видимость падает с k).
-   Чище чистой морской воды не бывает: при s выше её видимости k = 0. */
+/* Impurity factor k at which the disc visibility equals s, m (bisection over ln k; visibility falls with k).
+   There is nothing clearer than pure sea water: for s above its visibility k = 0. */
 function clarityK(t, s){
   const sec = k => { const w = waterIOP(t, k); return secchiIOP(w.a, w.bp); };
   if (s >= sec(0)) return 0;

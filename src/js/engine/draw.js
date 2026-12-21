@@ -1,4 +1,4 @@
-/* Полноэкранный прямоугольник для проходов по текстурам и привязка текстуры к uniform. */
+/* Fullscreen rectangle for texture passes and binding a texture to a uniform. */
 const quadVAO = gl.createVertexArray();
 gl.bindVertexArray(quadVAO);
 const quadBuf = gl.createBuffer();

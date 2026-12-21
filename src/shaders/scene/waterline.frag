@@ -1,16 +1,16 @@
-uniform vec3 uCam;          /* камера */
-uniform vec3 uCamF;         /* направление взгляда (единичное) */
-uniform vec3 uCamR, uCamU;  /* полуширина и полувысота кадра на расстоянии 1 вдоль uCamF (вправо, вверх) */
-uniform float uNear;        /* ближняя плоскость проекции, м */
-uniform vec2 uWd;           /* направление ветра: козырёк */
-uniform float uGridN;       /* сторона сетки, клеток */
+uniform vec3 uCam;          /* camera */
+uniform vec3 uCamF;         /* view direction (unit) */
+uniform vec3 uCamR, uCamU;  /* half-width and half-height of the frame at distance 1 along uCamF (right, up) */
+uniform float uNear;        /* near projection plane, m */
+uniform vec2 uWd;           /* wind direction: lip */
+uniform float uGridN;       /* side of the grid, cells */
 out vec4 frag;
 
-/* Линия воды на объективе, один раз за кадр: сетка точек ближней плоскости (клетка i — точка кадра
-   ndc = (i + 0,5) / n · 2 − 1), в каждой — высота точки над водой (м, < 0 — под водой). Вода, небо, дно и
-   туман брызг берут отсюда одну выборку (common/waterline.glsl), а не считают высоту воды в каждом пикселе:
-   ближняя плоскость — площадка в десятки сантиметров, поверхность на ней гладкая, и 64 клетки по стороне
-   передают линию без ступенек. */
+/* The water line on the lens, once per frame: a grid of points of the near plane (cell i — the frame point
+   ndc = (i + 0.5) / n · 2 − 1), in each — the height of the point above the water (m, < 0 — under water). Water, sky, floor and
+   spray fog take one sample from here (common/waterline.glsl) instead of computing the water height in every pixel:
+   the near plane is a patch tens of centimetres across, the surface on it is smooth, and 64 cells per side
+   convey the line without steps. */
 void main(){
   vec2 ndc = gl_FragCoord.xy / uGridN * 2.0 - 1.0;
   vec3 s0 = uCam + uNear * (uCamF + ndc.x * uCamR + ndc.y * uCamU);

@@ -1,5 +1,5 @@
 uniform vec2 uSize;
-uniform int uMode;          /* 0 — линейный градиент, 1 — синус по y с разными фазами каналов */
+uniform int uMode;          /* 0 — linear gradient, 1 — sine along y with different channel phases */
 layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
 layout(location = 2) out vec4 o2;

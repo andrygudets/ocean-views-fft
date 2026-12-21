@@ -1,23 +1,23 @@
-uniform sampler2D uJac, uPrev;             /* uJac — составляющие сглаженного якобиана (A, B, C) на плитке крупного каскада */
-uniform sampler2D uPrevS;                 /* прошлое поле брызг */
+uniform sampler2D uJac, uPrev;             /* uJac — components of the smoothed Jacobian (A, B, C) on a coarse cascade tile */
+uniform sampler2D uPrevS;                 /* previous spray field */
 uniform float uL1, uDt, uJT, uJW, uDecay, uJB, uBreak;
-uniform float uSRate;                     /* таяние поля брызг, 1/с */
+uniform float uSRate;                     /* spray field decay, 1/s */
 uniform vec2 uWd;
-uniform float uCrest;                     /* скорость обрушающегося гребня, м/с (~0,8 фазовой скорости пика) */
-uniform float uFoamN;                     /* сторона текстуры пены (FOAM_N) */
-uniform float uDrift;                     /* снос пены поверхностным течением по ветру, м/с (~3 % скорости ветра) */
-uniform float uSprayOn;                  /* 1 — брызги включены (поле брызг копится), 0 — нет */
-uniform float uReserve;                   /* запас пены обрушения, «слоёв» (ползунок «Распад пены»: 4 / 2 / 1) */
+uniform float uCrest;                     /* speed of the breaking crest, m/s (~0.8 of the peak phase speed) */
+uniform float uFoamN;                     /* side of the foam texture (FOAM_N) */
+uniform float uDrift;                     /* foam drift by the surface current along the wind, m/s (~3 % of the wind speed) */
+uniform float uSprayOn;                  /* 1 — spray on (the spray field accumulates), 0 — off */
+uniform float uReserve;                   /* breaking foam reserve, «layers» (the «Foam breakup» slider: 4 / 2 / 1) */
 layout(location = 0) out vec4 oFoam;
 layout(location = 1) out vec4 oSpray;
 
-/* Прошлая пена в точке uv: билинейно, веса во float (texelFetch уровня 0, плитка повторяется). Сдвиг сноса за кадр —
-   сотые доли клетки, а вес аппаратного фильтра кратен ~1/256: скорость сноса ошибалась на +14 / −24 %, и
-   плотность пены уезжала от узора, который едет по точному сносу D. */
+/* Previous foam at point uv: bilinear, weights in float (texelFetch of level 0, the tile repeats). The drift shift
+   per frame is hundredths of a cell, and a hardware filter weight is a multiple of ~1/256: the drift speed was
+   off by +14 / −24 %, and the foam density slid away from the pattern that travels by the exact drift D. */
 float prevAt(vec2 uv){
   vec2 x = uv * uFoamN - 0.5;
   vec2 i = floor(x), f = x - i;
-  int m = int(uFoamN) - 1;   /* FOAM_N — степень двойки */
+  int m = int(uFoamN) - 1;   /* FOAM_N is a power of two */
   ivec2 a = ivec2(i) & m, b = (ivec2(i) + 1) & m;
   float t00 = texelFetch(uPrev, a, 0).r, t10 = texelFetch(uPrev, ivec2(b.x, a.y), 0).r;
   float t01 = texelFetch(uPrev, ivec2(a.x, b.y), 0).r, t11 = texelFetch(uPrev, b, 0).r;
@@ -32,49 +32,49 @@ void main(){
   vec2 px = vec2(1.0 / uFoamN);
   vec2 uv = gl_FragCoord.xy * px;
   float J = jac(uv);
-  /* Пена рождается только на вершине гребня, а не на всём склоне перед ним: активная зона обрушения —
-     небольшая область на переднем склоне у самой вершины. Пена копится в координатах покоя, а гребень
-     идёт сквозь них с фазовой скоростью, поэтому след позади гребня складывается сам и тает за секунды. */
-  /* маска вершины гребня: якобиан здесь не выше, чем в ~2 м вперёд и назад по ходу волны */
+  /* Foam is born only on the crest top, not on the whole slope before it: the active breaking zone is
+     a small area on the front slope at the very top. Foam accumulates in rest coordinates, and the crest
+     travels through them at the phase speed, so the trail behind the crest builds up by itself and decays in seconds. */
+  /* crest-top mask: the Jacobian here is not higher than ~2 m ahead and behind along the wave */
   float Jf = jac(uv + uWd * px * 2.0), Jb = jac(uv - uWd * px * 2.0);
   float crest = 1.0 - smoothstep(0.0, 0.03, J - min(Jf, Jb));
-  /* острее гребень — плотнее пена: сила задаётся сразу глубиной схлопывания, без накопления по времени,
-     иначе быстрый гребень не успевает оставить след */
-  /* Порог uJT — по норме пены для ветра, не по ползунку «Пена»: ползунок меняет только показ (water.frag) */
+  /* the sharper the crest, the denser the foam: the strength is set straight by the collapse depth, with no
+     accumulation over time, or a fast crest would not have time to leave a trail */
+  /* The threshold uJT follows the foam norm for the wind, not the «Foam» slider: the slider changes only the display (water.frag) */
   float inj = crest * pow(clamp((uJT - J) / uJW, 0.0, 1.0), 0.7);
 
-  /* Гребень выдыхается. Настоящий бурун теряет энергию, и активная стадия обрушения коротка; гребень FFT
-     энергии не теряет и обрушался бы без конца, оставляя сплошной след. Поэтому длина следа ограничена:
-     когда свежая пена от гребня лежит в tA секундах позади него (на пройденном за tA пути), он больше
-     не рождает пену и идёт чистым, пока след позади не растает. tA меняется по морю (0,6–1,4 с, пятна
-     ~20 м), чтобы следы длинного гребня не складывались в ровный пунктир. */
-  float cells = floor(uL1 / 20.0 + 0.5);                       /* клеток шума на плитку: шаг ~20 м */
+  /* The crest runs out of breath. A real breaker loses energy, and the active stage of breaking is short; an FFT
+     crest loses no energy and would break without end, leaving a solid trail. So the trail length is limited:
+     when fresh foam from the crest lies tA seconds behind it (on the path travelled in tA), it no longer
+     births foam and runs clean until the trail behind it melts. tA varies over the sea (0.6–1.4 s, patches
+     ~20 m) so that trails of a long crest do not add up into an even dotted line. */
+  float cells = floor(uL1 / 20.0 + 0.5);                       /* noise cells per tile: step ~20 m */
   float tA = mix(0.6, 1.4, clamp(0.5 + 0.75 * gnoiseP(uv * cells, cells), 0.0, 1.0));
   float back = textureLod(uPrev, uv - uWd * (uCrest * tA / uL1), 0.0).r;
   float spent = smoothstep(0.6, 1.0, back);
   inj *= 1.0 - spent;
-  /* Активное обрушение A: гребень обрушается здесь и сейчас — ровно там, где рождается пена.
-     Из него берут место брызги (ниже). Козырёк (water.vert) и белая вода (water.frag) берут тот же порог
-     uJT, но по сглаженному якобиану с плавным переходом: у A резкая маска вершины и клетки ~1 м,
-     и край белой воды по нему прыгал бы. */
+  /* Active breaking A: the crest breaks here and now — exactly where foam is born.
+     Spray takes its place from it (below). The lip (water.vert) and the white water (water.frag) take the same
+     threshold uJT, but on the smoothed Jacobian with a soft ramp: A has a sharp crest mask and cells of ~1 m,
+     and the white-water edge would jump along it. */
   float act = inj;
 
-  /* Обрушение: в точке обрушения пены больше — до 2 «слоёв»: выше 1 (сплошная пена) держится ~1,5 с,
-     потом пена распадается на вуаль. Обрушение тоже гаснет, когда гребень выдохся (spent). Пятно шире гребня в стороны (~2 м) и захватывает ~1 м позади гребня, но не перед ним:
-     точка получает пену, если обрушается гребень в ней, сбоку или чуть впереди неё по ходу волны. */
+  /* Breaking: at the breaking point there is more foam — up to 2 «layers»: above 1 (solid foam) it holds ~1.5 s,
+     then the foam breaks up into a veil. Breaking also fades when the crest has run out of breath (spent). The patch is wider than the crest sideways (~2 m) and covers ~1 m behind the crest, but not in front of it:
+     a point gets foam if the crest breaks in it, beside it or slightly ahead of it along the wave. */
   if (uBreak > 0.0){
     vec2 sd = vec2(-uWd.y, uWd.x);
     float Jm = min(J, jac(uv + uWd * px));
     Jm = min(Jm, min(jac(uv + sd * px * 2.0), jac(uv - sd * px * 2.0)));
     inj = max(inj, (1.0 - spent) * crest * uBreak * uReserve * sqrt(clamp((uJB - Jm) / uJW, 0.0, 1.0)));
   }
-  /* Пена — пассивная примесь: её несёт поверхностный дрейф по ветру (1–3 % скорости ветра).
-     Полулагранжев шаг: прошлую пену берём из точки, откуда её принесло за шаг. */
+  /* Foam is a passive admixture: the surface drift along the wind carries it (1–3 % of the wind speed).
+     Semi-Lagrangian step: the previous foam is taken from the point it was brought from during the step. */
   float prev = prevAt(uv - uWd * (uDrift * uDt / uL1));
   oFoam = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
 
-  /* Поле брызг (0..1): брызги срываются там, где гребень обрушается (A). Тает линейно: в 8 битах
-     экспоненциальное таяние застревает на малых значениях, линейное доходит ровно до нуля. */
+  /* Spray field (0..1): spray is torn off where the crest breaks (A). It melts linearly: in 8 bits
+     exponential decay gets stuck at small values, linear reaches exactly zero. */
   float sPrev = (uSprayOn > 0.5) ? texelFetch(uPrevS, ivec2(gl_FragCoord.xy), 0).r : 0.0;
   oSpray = vec4(max(sPrev - uDt * uSRate, act), 0.0, 0.0, 1.0);
 }

@@ -1,6 +1,6 @@
 uniform sampler2D uTex;
 uniform vec2 uCenter, uSpan;
-uniform int uMode;          /* 0 — неявный LOD через texture(), 1 — явный textureLod */
+uniform int uMode;          /* 0 — implicit LOD through texture(), 1 — explicit textureLod */
 uniform float uLod;
 out vec4 frag;
 void main(){

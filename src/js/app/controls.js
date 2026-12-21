@@ -1,6 +1,6 @@
-/* Камера, мышь, тач-жесты, ползунки и подписи. */
+/* Camera, mouse, touch gestures, sliders and labels. */
 const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45 };
-const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* на лодке: смотрим по ветру (+x) */
+const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* on the boat: we look downwind (+x) */
 
 const pointers = new Map();
 let dragging = false, lx = 0, ly = 0, pinchDist = 0;
@@ -21,7 +21,7 @@ function zoomBy(factor){
 }
 
 canvas.addEventListener('pointerdown', e => {
-  /* левая и средняя кнопки мыши вращают камеру */
+  /* the left and middle mouse buttons rotate the camera */
   if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
@@ -32,14 +32,14 @@ canvas.addEventListener('pointerdown', e => {
   }
 });
 canvas.addEventListener('mousedown', e => {
-  if (e.button === 1) e.preventDefault();   /* средняя кнопка: без автопрокрутки и вставки */
+  if (e.button === 1) e.preventDefault();   /* middle button: no autoscroll and no paste */
 });
 canvas.addEventListener('pointermove', e => {
   const p = pointers.get(e.pointerId);
   if (!p) return;
   p.x = e.clientX; p.y = e.clientY;
   if (pointers.size >= 2){
-    /* два пальца: расстояние между ними масштабирует камеру */
+    /* two fingers: the distance between them scales the camera */
     const d = pinchDistance();
     if (pinchDist > 0 && d > 0) zoomBy(d / pinchDist);
     pinchDist = d;
@@ -83,33 +83,34 @@ const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'v
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
 }
-/* Параметры кадра — единственное, что остальной код знает о панели. Спектр пересчитывается сам, когда меняются
-   ветер, разгон, направление или глубина (ocean/simulate.js). */
+/* Frame parameters — the only thing the rest of the code knows about the panel. The spectrum recomputes
+   itself when the wind, the fetch, the direction or the depth change (ocean/simulate.js). */
 function readParams(){
   const f = id => parseFloat(ui[id].value);
   const bottom = ui.bottom.checked;
   return {
-    U: f('amp'),                              /* ветер, м/с */
-    F: f('fetch') * 1000,                     /* разгон, м */
+    U: f('amp'),                              /* wind, m/s */
+    F: f('fetch') * 1000,                     /* fetch, m */
     chop: f('chop'),
-    wind: ui.wind.value * Math.PI / 180,      /* направление ветра, рад */
+    wind: ui.wind.value * Math.PI / 180,      /* wind direction, rad */
     foam: f('foam'),
-    /* таяние пены, 1/с; ползунок от 0,2, а не от 0: при 0 пена не таяла бы никогда и копилась бы без конца */
+    /* foam decay, 1/s; the slider starts at 0.2, not 0: at 0 foam would never decay and would pile up forever */
     foamDecay: f('foamDecay'),
-    foamBreakup: f('foamBreakup'),   /* распад пены: 0 — сплошная до таяния, 0,5 — как прежде, 1 — сразу клочья */
-    sprayAmt: f('sprayAmt'),         /* количество брызг; 0 — ни шлейфов, ни тумана */
+    foamBreakup: f('foamBreakup'),   /* foam breakup: 0 — solid until it decays, 0.5 — as before, 1 — clumps at once */
+    sprayAmt: f('sprayAmt'),         /* amount of spray; 0 — no plumes and no haze */
     brk: f('brk'),
     depth: bottom ? SEAS[ui.sea.value].floorDepth : 2000,
     ftex: f('ftex'), rip: f('rip'), glint: f('glint'), scat: f('scat'),
     sea: ui.sea.value, clar: f('clar'),
-    el: f('el'), az: f('az'),                 /* высота и азимут солнца, градусы */
+    el: f('el'), az: f('az'),                 /* sun elevation and azimuth, degrees */
     cloud: f('cloud'), fog: f('fog'), mist: f('mist'),
     bottom, wire: ui.wire.checked,
   };
 }
-/* Смена моря сбрасывает настройки к значениям по умолчанию (из разметки), кроме ветра (скорость и направление)
-   и переключателей вида (камера на лодке, солнце само, сетка). Своё у моря — прозрачность: видимость диска его
-   типа воды (seas.js). Дно выключено: его включают галкой. Дно меняет глубину, а с ней дисперсию волн. */
+/* Choosing a sea resets the settings to their default values (from the markup), except the wind (speed and
+   direction) and the view toggles (boat camera, moving sun, wire). What belongs to the sea is clarity: the disc
+   visibility of its water type (seas.js). The floor is off: it is switched on by its checkbox. The floor changes
+   the depth, and with it the dispersion of the waves. */
 const SEA_KEEP = ['amp', 'wind', 'sea', 'boat', 'auto', 'wire'];
 function applySea(){
   const s = SEAS[ui.sea.value];
@@ -127,7 +128,8 @@ Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
 applySea();
 
-/* Короткий набор форматов и опций, выбранных видеокартой, внизу развёрнутой панели; на текущем языке. */
+/* A short list of the formats and options the graphics card picked, at the bottom of the expanded panel;
+   in the current language. */
 function showGpuInfo(){
   const el = document.getElementById('gpuinfo');
   if (!el) return;
@@ -162,8 +164,8 @@ const panelToggle = document.getElementById('panelToggle');
 const advanced = document.getElementById('advanced');
 const panelFoot = document.getElementById('panelFoot');
 let desktopExpanded = false, phoneOpen = false;
-/* Телефон: панель целиком свёрнута в одну кнопку в углу. Короткий экран ловит ландшафт,
-   узкий — портрет; крупный тач — планшет. */
+/* Phone: the whole panel collapses into one button in the corner. A short screen catches landscape,
+   a narrow one portrait; a large touch target is a tablet. */
 const phoneMQ = window.matchMedia('(max-width: 600px), (max-height: 500px), (pointer: coarse) and (max-width: 1024px)');
 function syncPanel(){
   const phone = phoneMQ.matches;
@@ -204,7 +206,7 @@ if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', syncPanel);
 else phoneMQ.addListener(syncPanel);
 syncPanel();
 
-/* Язык интерфейса (i18n.js): кнопки с флагами внизу панели; выбор запоминается */
+/* Interface language (i18n.js): the flag buttons at the bottom of the panel; the choice is remembered */
 function setLang(l){
   LANG = l;
   try { localStorage.setItem('oceanLang', l); } catch (_) {}

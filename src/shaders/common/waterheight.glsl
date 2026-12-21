@@ -1,25 +1,25 @@
-uniform sampler2D uDisp1, uDisp2;   /* смещение поверхности двух каскадов */
-uniform sampler2D uJac;             /* составляющие сглаженного якобиана (A, B, C): маска обрушения для козырька */
-uniform float uL1, uL2;             /* размеры каскадов, м */
-uniform float uJT, uBreak, uHs;     /* порог рождения пены по якобиану, ползунок «Обрушение гребней», Hs, м */
+uniform sampler2D uDisp1, uDisp2;   /* surface displacement of the two cascades */
+uniform sampler2D uJac;             /* components of the smoothed Jacobian (A, B, C): breaking mask for the lip */
+uniform float uL1, uL2;             /* cascade sizes, m */
+uniform float uJT, uBreak, uHs;     /* foam birth Jacobian threshold, «Crest breaking» slider, Hs, m */
 
-/* Билинейная выборка уровня 0 с весами во float: 4 texelFetch, повтор плитки по mod. Аппаратный фильтр
-   считает веса в фиксированной точке (~1/256 клетки), а соседние точки ближней плоскости отстоят на
-   миллиметры: высота воды менялась бы скачками, и линия воды на объективе шла бы ступеньками
-   (так же water.vert, bilinFetch). */
+/* Bilinear sampling of level 0 with weights in float: 4 texelFetch, tile repeat by mod. The hardware filter
+   computes weights in fixed point (~1/256 of a cell), and neighbouring near-plane points are millimetres apart:
+   the water height would jump, and the waterline at the lens would go in steps
+   (the same in water.vert, bilinFetch). */
 vec4 bilinF(sampler2D tex, vec2 uv){
   ivec2 n = textureSize(tex, 0);
   vec2 sz = vec2(n);
   vec2 x = uv * sz - 0.5;
   vec2 i = floor(x), f = x - i;
-  ivec2 a = ivec2(i) & (n - 1), b = (ivec2(i) + 1) & (n - 1);   /* сторона — степень двойки: повтор маской */
+  ivec2 a = ivec2(i) & (n - 1), b = (ivec2(i) + 1) & (n - 1);   /* side is a power of two: repeat by mask */
   vec4 t00 = texelFetch(tex, a, 0), t10 = texelFetch(tex, ivec2(b.x, a.y), 0);
   vec4 t01 = texelFetch(tex, ivec2(a.x, b.y), 0), t11 = texelFetch(tex, b, 0);
   return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
 }
 
-/* Сдвиг козырька в точке покоя q при высоте волн h над уровнем — та же формула, что в water.vert
-   (без ограничения сжатия по соседним вершинам). */
+/* Lip shift at rest point q at wave height h above the level — the same formula as in water.vert
+   (without the compression limit over neighbouring vertices). */
 float lipAtQ(vec2 q, float h){
   vec3 jc = bilinF(uJac, q / uL1).xyz;
   float b = 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
@@ -27,10 +27,10 @@ float lipAtQ(vec2 q, float h){
   return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
 }
 
-/* Высота нарисованной воды над мировой точкой P (xz), wd — направление ветра: точка покоя q, из которой
-   смещение волн и козырёк приводят в P, — три шага q = P − смещение(q).xz − wd · козырёк(q) (одного шага
-   мало на крутом гребне, где смещение меняется на метры); высота — смещение волн минус опускание
-   козырьком, как в water.vert. Только texelFetch: можно звать в ветвлении. */
+/* Height of the drawn water above world point P (xz), wd — wind direction: rest point q from which
+   wave displacement and lip bring to P — three steps q = P − displacement(q).xz − wd · lip(q) (one step
+   is not enough on a steep crest, where displacement changes by metres); height — wave displacement minus the lip
+   drop, as in water.vert. texelFetch only: can be called in a branch. */
 float waterHeightAt(vec2 P, vec2 wd){
   vec2 q = P;
   for (int i = 0; i < 3; i++){

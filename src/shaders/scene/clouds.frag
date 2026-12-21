@@ -1,7 +1,7 @@
-/* Текстура облаков: fbm на плоскости облаков в окне ±3,6 вокруг сдвига ветром uCloudT (сдвиг — время × скорость
-   облаков, считает JS). skySun (common/lighting.glsl) берёт её выборкой вместо трёх октав value-шума в каждом
-   вызове: при облачности это четыре выборки отражения неба, небо и свет пены в каждом пикселе. R8 по [0; 0,875]
-   (размах fbm): ошибка неба не больше 1 ступени (проверено в numpy). Обновляется раз в кадр, только при облаках. */
+/* Cloud texture: fbm on the cloud plane in a ±3.6 window around the wind shift uCloudT (the shift is time × cloud
+   speed, computed by JS). skySun (common/lighting.glsl) samples it instead of three octaves of value noise in each
+   call: when overcast that is four sky reflection samples, sky and foam light in every pixel. R8 over [0; 0.875]
+   (the fbm range): sky error no more than 1 level (checked in numpy). Updated once per frame, only when cloudy. */
 uniform vec2 uCloudT;
 uniform float uCloudN;
 out vec4 frag;

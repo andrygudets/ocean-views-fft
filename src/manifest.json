@@ -34,61 +34,61 @@
     {
       "name": "HDR",
       "file": "shaders/common/header.glsl",
-      "about": "Заголовок каждого шейдера: версия, точность и уровень сглаживания якобиана LODJ (из FOAM_LOD).",
+      "about": "Header of every shader: version, precision and the Jacobian smoothing level LODJ (from FOAM_LOD).",
       "leadingNewline": false,
       "template": true
     },
     {
       "name": "FS_VS",
       "file": "shaders/simulation/fullscreen.vert",
-      "about": "Вершинный шейдер полноэкранного прохода.",
+      "about": "Vertex shader of the fullscreen pass.",
       "leadingNewline": false
     },
     {
       "name": "NOISE",
       "file": "shaders/common/noise.glsl",
-      "about": "Общий шум: целочисленные хэши, value-шум и fbm, градиентный шум и его периодический вариант для плитки пены.",
+      "about": "Shared noise: integer hashes, value noise and fbm, gradient noise and its tile-periodic variant for the foam tile.",
       "trailingNewline": false
     },
     {
       "name": "COMPLEX",
       "file": "shaders/common/complex.glsl",
-      "about": "Комплексные числа как пары (Re, Im): общие для спектра и FFT.",
+      "about": "Complex numbers as pairs (Re, Im): shared by the spectrum and the FFT.",
       "trailingNewline": false
     },
     {
       "name": "RANDOM",
       "file": "shaders/common/random.glsl",
-      "about": "Генератор pcg2d для начального спектра.",
+      "about": "pcg2d generator for the initial spectrum.",
       "trailingNewline": false
     },
     {
       "name": "CUBIC",
       "file": "shaders/common/cubic.glsl",
-      "about": "Веса кубического B-сплайна: общие для воды в кадре и в вершинах.",
+      "about": "Cubic B-spline weights: shared by the water in the frame pass and in the vertices.",
       "trailingNewline": false
     },
     {
       "name": "PLUME_COMMON",
       "file": "shaders/common/plume.glsl",
-      "about": "Общее для поля шлейфов: выборка плотности и возраста с ручной билинейной фильтрацией и распаковкой 8-битного запасного формата.",
+      "about": "Shared by the plume field: density and age sampling with manual bilinear filtering and unpacking of the 8-bit fallback format.",
       "trailingNewline": false
     },
     {
       "name": "FFT_COMMON",
       "file": "shaders/common/fft.glsl",
-      "about": "Общее для проходов FFT (Стокхем, радикс 4): начало отрезка входов, поворотные множители, бабочка.",
+      "about": "Shared by the FFT passes (Stockham, radix 4): start of the input segment, twiddle factors, butterfly.",
       "trailingNewline": false
     },
     {
       "name": "SPEC_COMMON",
       "file": "shaders/common/spectrum.glsl",
-      "about": "Общее для спектра: волновой вектор клетки и дисперсия с учётом глубины."
+      "about": "Shared by the spectrum: cell wave vector and dispersion with depth."
     },
     {
       "name": "INIT_FS",
       "file": "shaders/simulation/init.frag",
-      "about": "Начальный спектр h0(K): JONSWAP с ограниченным разгоном и угловое распределение.",
+      "about": "Initial spectrum h0(K): JONSWAP with bounded fetch and the angular distribution.",
       "prepend": [
         "HDR",
         "RANDOM",
@@ -99,7 +99,7 @@
     {
       "name": "FFT_FIRST_FS",
       "file": "shaders/simulation/fft_first.frag",
-      "about": "Первый проход FFT вдоль X по атласу обоих каскадов: сдвиг спектра по времени и упаковка 8 полей на каждом входе бабочки.",
+      "about": "First FFT pass along X over the atlas of both cascades: spectrum time shift and packing 8 fields into each butterfly input.",
       "prepend": [
         "HDR",
         "COMPLEX",
@@ -111,7 +111,7 @@
     {
       "name": "FFT_FS",
       "file": "shaders/simulation/fft.frag",
-      "about": "Средний проход обратного FFT (Стокхем, радикс 4: две ступени радикса 2) по атласу обоих каскадов, сразу для двух текстур.",
+      "about": "Middle inverse FFT pass (Stockham, radix 4: two radix-2 stages) over the atlas of both cascades, for two textures at once.",
       "prepend": [
         "HDR",
         "COMPLEX",
@@ -122,7 +122,7 @@
     {
       "name": "FFT_LAST_FS",
       "file": "shaders/simulation/fft_last.frag",
-      "about": "Последний проход FFT вдоль Z для обоих каскадов и сборка: смещение, наклоны, якобиан в 4 цели.",
+      "about": "Last FFT pass along Z for both cascades and assembly: displacement, slopes, Jacobian into 4 targets.",
       "prepend": [
         "HDR",
         "COMPLEX",
@@ -133,7 +133,7 @@
     {
       "name": "JAC_FS",
       "file": "shaders/simulation/jac.frag",
-      "about": "Составляющие сглаженного якобиана (A, B, C) двух каскадов на плитке крупного каскада: один раз за кадр для пены, обрушения и козырька.",
+      "about": "Components of the smoothed Jacobian (A, B, C) of both cascades on the coarse cascade tile: once per frame for foam, breaking and lip.",
       "prepend": [
         "HDR"
       ],
@@ -142,7 +142,7 @@
     {
       "name": "PLUME_FS",
       "file": "shaders/simulation/plume.frag",
-      "about": "Шлейфы водяной пыли на плитке крупного каскада: снос по ветру, сильное рассеяние и затухание, впрыск из поля брызг.",
+      "about": "Sea spray plumes on the coarse cascade tile: drift downwind, strong scattering and decay, injection from the spray field.",
       "prepend": [
         "HDR",
         "PLUME_COMMON"
@@ -152,7 +152,7 @@
     {
       "name": "FOAM_FS",
       "file": "shaders/simulation/foam.frag",
-      "about": "Накопление пены в координатах покоя воды: рождается на вершине гребня тем сильнее, чем глубже якобиан под порогом uJT (по ветру), тает по экспоненте; там же впрыск брызг. Якобиан сглажен: мелкий каскад берётся с mip-уровня LODJ, рябь пену не рождает.",
+      "about": "Foam accumulation in the rest coordinates of the water: born at the crest top, the more the deeper the Jacobian is below the uJT threshold (downwind), decays exponentially; spray injection happens there too. The Jacobian is smoothed: the fine cascade is read from mip level LODJ, ripples do not birth foam.",
       "prepend": [
         "HDR",
         "NOISE"
@@ -162,29 +162,29 @@
     {
       "name": "SCENE",
       "file": "shaders/common/scene.glsl",
-      "about": "Общее для сцены: общие uniform-переменные и высота дна."
+      "about": "Shared by the scene: common uniform variables and the floor height."
     },
     {
       "name": "LIGHTING",
       "file": "shaders/common/lighting.glsl",
-      "about": "Освещение: поглощение в воде, небо, туман, водяная пыль, тон-маппинг, свет на дне от волн, цвет дна."
+      "about": "Lighting: absorption in water, sky, fog, sea spray haze, tone mapping, light on the floor from waves, floor colour."
     },
     {
       "name": "WATERHEIGHT",
       "file": "shaders/common/waterheight.glsl",
-      "about": "Высота нарисованной воды над мировой точкой: точка покоя по смещению волн и козырьку, билинейные выборки с весами во float. Для линии воды на объективе и зонда над камерой.",
+      "about": "Height of the drawn water above a world point: rest point from the wave displacement and lip, bilinear fetches with weights in float. For the waterline at the lens and the probe above the camera.",
       "trailingNewline": false
     },
     {
       "name": "WATERLINE",
       "file": "shaders/common/waterline.glsl",
-      "about": "С какой стороны воды начинается луч взгляда: выборка из линии воды на ближней плоскости объектива. Одно правило для воды, неба, дна и тумана брызг.",
+      "about": "Which side of the water the view ray starts on: sample from the waterline at the near plane of the lens. One rule for water, sky, floor and spray fog.",
       "trailingNewline": false
     },
     {
       "name": "WATERLINE_FS",
       "file": "shaders/scene/waterline.frag",
-      "about": "Линия воды на объективе раз за кадр: высота точек ближней плоскости над водой на сетке 64×64.",
+      "about": "Waterline at the lens once per frame: height of near-plane points above the water on a 64×64 grid.",
       "prepend": [
         "HDR",
         "WATERHEIGHT"
@@ -194,7 +194,7 @@
     {
       "name": "WATER_VS",
       "file": "shaders/scene/water.vert",
-      "about": "Вода: смещение вершин по текстурам FFT и козырёк обрушения; высота дна под вершиной.",
+      "about": "Water: vertex displacement from the FFT textures and the breaking lip; floor height under the vertex.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -206,7 +206,7 @@
     {
       "name": "WATER_FS",
       "file": "shaders/scene/water.frag",
-      "about": "Вода: нормаль, Френель, отражение неба, толща и дно, пена, пыль, туман.",
+      "about": "Water: normal, Fresnel, sky reflection, water body and floor, foam, haze, fog.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -220,7 +220,7 @@
     {
       "name": "CLOUDS_FS",
       "file": "shaders/scene/clouds.frag",
-      "about": "Текстура облаков: fbm на плоскости облаков вокруг сдвига ветром, раз в кадр при облачности.",
+      "about": "Cloud texture: fbm on the cloud plane around the wind shift, once per frame when overcast.",
       "prepend": [
         "HDR",
         "NOISE"
@@ -230,7 +230,7 @@
     {
       "name": "FLOORTEX_FS",
       "file": "shaders/scene/floortex.frag",
-      "about": "Плитка дна: повторяющиеся рельеф, его наклон и неподвижные поля альбедо; рисуется один раз при включении дна.",
+      "about": "Floor tile: repeating relief, its slope and static albedo fields; drawn once when the floor is enabled.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -241,7 +241,7 @@
     {
       "name": "FLOOR_VS",
       "file": "shaders/scene/floor.vert",
-      "about": "Дно: сетка по высоте дна.",
+      "about": "Floor: mesh by floor height.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -252,7 +252,7 @@
     {
       "name": "FLOOR_FS",
       "file": "shaders/scene/floor.frag",
-      "about": "Дно: цвет и свет.",
+      "about": "Floor: colour and light.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -265,7 +265,7 @@
     {
       "name": "SKY_VS",
       "file": "shaders/scene/sky.vert",
-      "about": "Небо: полноэкранный фон.",
+      "about": "Sky: fullscreen background.",
       "prepend": [
         "HDR"
       ],
@@ -274,7 +274,7 @@
     {
       "name": "SKY_FS",
       "file": "shaders/scene/sky.frag",
-      "about": "Небо: цвет по направлению луча, туман и пыль у горизонта.",
+      "about": "Sky: colour by ray direction, fog and haze at the horizon.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -287,7 +287,7 @@
     {
       "name": "SPRAYFOG_FS",
       "file": "shaders/scene/sprayfog.frag",
-      "about": "Туман брызг: объёмные шлейфы водяной пыли, луч из камеры в половинном разрешении, рассеяние света солнца и неба.",
+      "about": "Spray fog: volumetric plumes of sea spray haze, ray from the camera at half resolution, scattering of sun and sky light.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -301,7 +301,7 @@
     {
       "name": "FOGCOMP_FS",
       "file": "shaders/scene/fogcomp.frag",
-      "about": "Наложение тумана брызг из половинного разрешения на кадр.",
+      "about": "Compositing the spray fog from half resolution onto the frame.",
       "prepend": [
         "HDR"
       ],
@@ -310,7 +310,7 @@
     {
       "name": "PROBE_FS",
       "file": "shaders/boat/probe.frag",
-      "about": "Зонд поверхности под лодкой: пиксель 0 — смещение, пиксель 1 — наклоны; пиксель 2 — высота нарисованной воды над камерой.",
+      "about": "Surface probe under the boat: pixel 0 — displacement, pixel 1 — slopes; pixel 2 — height of the drawn water above the camera.",
       "prepend": [
         "HDR",
         "WATERHEIGHT"
@@ -320,7 +320,7 @@
     {
       "name": "PROBE_WRITE_FS",
       "file": "shaders/engine/probe_write.frag",
-      "about": "Самопроверка видеокарты: запись тестового узора в проверяемый формат.",
+      "about": "GPU self-test: writing a test pattern into the format under test.",
       "prepend": [
         "HDR"
       ],
@@ -329,7 +329,7 @@
     {
       "name": "PROBE_SAMPLE_FS",
       "file": "shaders/engine/probe_sample.frag",
-      "about": "Самопроверка видеокарты: выборка из проверяемой текстуры в RGBA8.",
+      "about": "GPU self-test: sampling from the texture under test into RGBA8.",
       "prepend": [
         "HDR"
       ],
@@ -338,7 +338,7 @@
     {
       "name": "PROBE_MISC_FS",
       "file": "shaders/engine/probe_misc.frag",
-      "about": "Самопроверка видеокарты: целочисленный хэш, экспонента и корень.",
+      "about": "GPU self-test: integer hash, exponent and square root.",
       "prepend": [
         "HDR",
         "NOISE"
@@ -348,7 +348,7 @@
     {
       "name": "PROBE_MRT_FS",
       "file": "shaders/engine/probe_mrt.frag",
-      "about": "Самопроверка видеокарты: запись линейного градиента сразу в четыре цели MRT.",
+      "about": "GPU self-test: writing a linear gradient into four MRT targets at once.",
       "prepend": [
         "HDR"
       ],
@@ -357,7 +357,7 @@
     {
       "name": "PROBE_MIP_FS",
       "file": "shaders/engine/probe_mip.frag",
-      "about": "Самопроверка видеокарты: неявная и явная выборка мип-уровней на 8×8-сетке.",
+      "about": "GPU self-test: implicit and explicit mip-level sampling on an 8×8 grid.",
       "prepend": [
         "HDR"
       ],

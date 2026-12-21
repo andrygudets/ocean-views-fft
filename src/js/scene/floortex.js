@@ -1,13 +1,13 @@
-/* Плитка дна (scene/floortex.frag): одна повторяющаяся текстура FT_N x FT_N на период FT_T м (js/config.js).
-   Рисуется один раз — при включении дна и при смене типа дна, затем mip-уровни; сдвиг камеры ей ничего не стоит.
-   При выключенном дне текстуры освобождаются. Память: FT_N² · 8 байт · 4/3 (mip) — 2,8 МБ при 512². */
+/* Floor tile (scene/floortex.frag): one repeating FT_N x FT_N texture per FT_T m period (js/config.js).
+   Drawn once — when the floor is enabled and when the floor type changes, then mip levels; moving the camera costs it nothing.
+   With the floor off, the textures are freed. Memory: FT_N² · 8 bytes · 4/3 (mip) — 2.8 MB at 512². */
 if ((FT_N & (FT_N - 1)) !== 0) fail(L('FT_N must be a power of 2: ', 'FT_N должно быть степенью двойки: ') + FT_N);
 const progFloorTex = program('floortex', FS_VS, FLOORTEX_FS);
-const ftNone = gpuTex('rgba8', { size: 1 });   /* дно выключено: подставляется вместо плитки, шейдеры её не читают */
-let ftFB = null;   /* цель: рельеф и наклон (RGB10_A2), поля альбедо (RGBA8) */
-let ftType = -1;   /* тип дна, для которого плитка нарисована */
+const ftNone = gpuTex('rgba8', { size: 1 });   /* floor off: substituted for the tile, shaders do not read it */
+let ftFB = null;   /* target: relief and slope (RGB10_A2), albedo fields (RGBA8) */
+let ftType = -1;   /* floor type for which the tile is drawn */
 
-/* Плитка под тип дна type: рисуется, только если её нет или тип сменился. Итог — текстуры [рельеф, альбедо]. */
+/* Tile for floor type type: drawn only if it is absent or the type changed. Result — textures [relief, albedo]. */
 function floorTexUpdate(type){
   if (!ftFB) ftFB = gpuTarget([gpuTexTile('rgb10a2', FT_N), gpuTexTile('rgba8', FT_N)], FT_N, FT_N);
   if (type !== ftType){
@@ -18,7 +18,7 @@ function floorTexUpdate(type){
   }
   return ftFB.tex;
 }
-/* Дно выключено: плитка освобождается; при включении будет нарисована заново. Итог — заглушки для привязки. */
+/* Floor off: the tile is freed; when enabled it will be drawn again. Result — stubs for binding. */
 function floorTexDrop(){
   if (ftFB){ gpuFree(ftFB); ftFB = null; }
   ftType = -1;

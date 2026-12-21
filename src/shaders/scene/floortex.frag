@@ -1,19 +1,19 @@
-/* Плитка дна: FT_N x FT_N клеток на период FT_T м, повторяется по миру (scene/floortex.js). Рисуется один раз —
-   при включении дна и при смене его типа, затем mip-уровни. Все решётки шумов замкнуты по периоду (целое число
-   клеток на период), волновые векторы гряд лежат на решётке периода: плитка стыкуется без шва.
-   Пишет рельеф плитки и его наклон (RGB10_A2) и неподвижные поля альбедо (RGBA8). Крупные котловины и мелкие
-   бугры — та же плитка в масштабах ×8 и ×1/8 при чтении (floorRelief, common/scene.glsl). */
+/* Floor tile: FT_N x FT_N cells per period of FT_T m, repeated over the world (scene/floortex.js). Drawn once —
+   when the floor is turned on and when its type changes, then the mip levels. All noise lattices are closed over the
+   period (a whole number of cells per period), the wave vectors of the ridges lie on the lattice of the period: the tile
+   joins without a seam. Writes the tile relief and its slope (RGB10_A2) and the static albedo fields (RGBA8). Large
+   basins and small humps — the same tile at scales ×8 and ×1/8 when read (floorRelief, common/scene.glsl). */
 layout(location = 0) out vec4 oA;
 layout(location = 1) out vec4 oB;
 
-const float FT_K = 6.283185307 / FT_T;   /* волновое число одного шага решётки периода, рад/м */
-/* value-шум с c клетками на период (c — целое), o — сдвиг решётки в клетках */
+const float FT_K = 6.283185307 / FT_T;   /* wave number of one step of the period lattice, rad/m */
+/* value noise with c cells per period (c — an integer), o — lattice shift in cells */
 float vnT(vec2 p, float c, vec2 o){ return vnoiseP(p * (c / FT_T) + o, c); }
 
-/* Рельеф плитки, м: пологие бугры (клетка 21 м) и гряды. Гряды изогнуты: одно среднее направление, изгибает их
-   плавное искривление координат (25 м, пятна ~43 м), фаза ещё искажена шумом. Частоты округлены к периоду:
-   бугры 6 клеток (было 0,05 1/м), искривление 9 и 3 клетки (0,07 и 0,025), гряды — векторы (8, 4) и (−10, 20)
-   шага решётки: длины 14,3 и 5,7 м, направление 26,6° (было 14,0 и 5,5 м, 25,8°). */
+/* Tile relief, m: gentle humps (cell 21 m) and ridges. The ridges are curved: one mean direction, a smooth
+   curvature of the coordinates bends them (25 m, patches ~43 m), the phase is also distorted by noise. Frequencies are
+   rounded to the period: humps 6 cells (was 0.05 1/m), curvature 9 and 3 cells (0.07 and 0.025), ridges — vectors
+   (8, 4) and (−10, 20) of lattice steps: lengths 14.3 and 5.7 m, direction 26.6° (was 14.0 and 5.5 m, 25.8°). */
 float floorTile(vec2 p){
   float env = vnT(p, 6.0, vec2(0.0));
   vec2 w = p + 2.4 * vec2(vnT(p, 9.0, vec2(0.0)), vnT(p, 9.0, vec2(17.3)))
@@ -25,16 +25,16 @@ float floorTile(vec2 p){
 }
 
 void main(){
-  vec2 p = gl_FragCoord.xy * FT_D;   /* центр клетки, м */
+  vec2 p = gl_FragCoord.xy * FT_D;   /* cell centre, m */
   float h = floorTile(p);
-  /* наклон — центральная разность на полклетки: средний по клетке, mip-уровни не мерцают */
+  /* slope — a central difference over half a cell: averaged over the cell, the mip levels do not flicker */
   float e = 0.5 * FT_D;
   vec2 g = vec2(floorTile(p + vec2(e, 0.0)) - floorTile(p - vec2(e, 0.0)),
                 floorTile(p + vec2(0.0, e)) - floorTile(p - vec2(0.0, e))) / (2.0 * e);
   oA = vec4(clamp((h - FT_H0) / FT_HR, 0.0, 1.0), clamp(g / FT_SR * 0.5 + 0.5, 0.0, 1.0), 1.0);
-  /* поля альбедо: тон песка (7 клеток, было fbm(p·0,055)); поле лугов до порога (порог — при чтении, с крупным
-     масштабом); цвет колоний (42 клетки, ~3 м); шероховатость колоний — 53 клетки: при чтении в масштабе ×1/8
-     это fbm(p·3,3), как было */
+  /* albedo fields: sand tone (7 cells, was fbm(p·0.055)); meadow field up to the threshold (the threshold — when reading,
+     with the coarse scale); colony colour (42 cells, ~3 m); colony roughness — 53 cells: when read at a scale of ×1/8
+     this is fbm(p·3.3), as it was */
   float grass = fbmP(p * (7.0 / FT_T) + 2.0, 7.0) + 0.30 * (vnT(p, 20.0, vec2(4.0)) - 0.5);
   oB = vec4(fbmP(p * (7.0 / FT_T), 7.0), clamp((grass + 0.2) / 1.3, 0.0, 1.0),
             vnT(p, 42.0, vec2(41.0)), fbmP(p * (53.0 / FT_T), 53.0));

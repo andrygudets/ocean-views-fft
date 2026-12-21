@@ -1,9 +1,9 @@
-/* Общие функции шума. Хэши на целочисленной арифметике: без sin и дешевле него.
-   Точность: координаты и клетки — highp (по умолчанию: шаг FP16 в сотнях метров — клетки сливаются), дробная
-   часть, веса и значения — mediump (FP16 там, где драйвер его даёт): ошибка шума до 6 ступеней в фактуре,
-   p99 ≤ 3 (numpy). Хэш переводится во float в highp и только потом понижается: 2^24 в FP16 не помещается.
-   Клетка (x, y) хэшируется через qx = x·K1, qy = y·K2 (умножение uint по модулю 2^32); у соседней клетки q
-   получается сложением: (x + 1)·K1 = qx + K1 — тот же результат побитно, без лишних умножений. */
+/* Shared noise functions. Hashes use integer arithmetic: no sin and cheaper than it.
+   Precision: coordinates and cells — highp (default: FP16 step in hundreds of metres — cells merge), fractional
+   part, weights and values — mediump (FP16 where the driver gives it): noise error up to 6 levels in the texture,
+   p99 ≤ 3 (numpy). The hash is converted to float in highp and only then reduced: 2^24 does not fit in FP16.
+   Cell (x, y) is hashed through qx = x·K1, qy = y·K2 (uint multiplication modulo 2^32); for a neighbouring cell q
+   comes by addition: (x + 1)·K1 = qx + K1 — the same bit-exact result, without extra multiplications. */
 const uint HK1 = 1597334673u, HK2 = 3812015801u, HK3 = 2798796415u;
 mediump float hashQ(uint qx, uint qy){ return float(((qx ^ qy) * HK1) >> 8u) / 16777216.0; }
 float hash21(vec2 p){
@@ -18,7 +18,7 @@ mediump float vnoise(vec2 p){
   mediump float c = hashQ(q.x, q1.y), d = hashQ(q1.x, q1.y);
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-/* value-шум и его градиент аналитически: vec3(значение, d/dx, d/dy) */
+/* value noise and its gradient analytically: vec3(value, d/dx, d/dy) */
 mediump vec3 vnoiseD(vec2 p){
   vec2 i = floor(p); mediump vec2 f = fract(p);
   mediump vec2 s = f * f * (3.0 - 2.0 * f), ds = 6.0 * f * (1.0 - f);
@@ -34,7 +34,7 @@ mediump float fbm(vec2 p){
   for (int i = 0; i < 3; i++){ s += a * vnoise(p); p = p * 2.03 + 11.7; a *= 0.5; }
   return s;
 }
-/* Хэши от целой клетки: при больших координатах клетка не теряет точности (float целые точны до 2^24). */
+/* Hashes from an integer cell: at large coordinates the cell loses no precision (float integers are exact up to 2^24). */
 mediump vec2 hash22Q(uvec2 q){
   uint n = (q.x ^ q.y) * HK1;
   return vec2(uvec2(n, n * 48271u) >> 8u) / 16777216.0;
@@ -42,10 +42,10 @@ mediump vec2 hash22Q(uvec2 q){
 mediump vec2 hash22I(ivec2 c){ return hash22Q(uvec2(c) * uvec2(HK1, HK2)); }
 mediump vec2 hash22(vec2 p){ return hash22I(ivec2(p)); }
 
-/* Градиентный шум с целочисленным хэшем. Диапазон примерно -0,7..0,7. */
+/* Gradient noise with an integer hash. Range about -0.7..0.7. */
 mediump vec2 ghashQ(uint qx, uint qy){
   uint n = (qx ^ qy) * HK1;
-  /* два 12-битных куска одного произведения вместо второго умножения: статистика градиентов та же (numpy) */
+  /* two 12-bit pieces of one product instead of a second multiplication: the gradient statistics are the same (numpy) */
   return vec2(float(n >> 20u), float((n >> 8u) & 4095u)) / 2047.5 - 1.0;
 }
 vec2 ghashI(ivec2 c){
@@ -64,8 +64,8 @@ mediump float gnoise(vec2 p){
   mediump float d = dot(ghashQ(q1.x, q1.y), f - vec2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
-/* Градиентный шум и его градиент аналитически: vec3(значение, d/dx, d/dy); тот же хэш и сглаживание.
-   gnoiseDI — в точке x + o, где o — целый сдвиг решётки: большой сдвиг (накопленный снос) не съедает точность x. */
+/* Gradient noise and its gradient analytically: vec3(value, d/dx, d/dy); the same hash and smoothing.
+   gnoiseDI — at point x + o, where o is an integer lattice shift: a large shift (accumulated drift) does not eat the precision of x. */
 mediump vec3 gnoiseDI(vec2 x, ivec2 o){
   vec2 i = floor(x); mediump vec2 f = x - i;
   ivec2 ci = ivec2(i) + o;
@@ -83,8 +83,8 @@ mediump vec3 gnoiseDI(vec2 x, ivec2 o){
 }
 mediump vec3 gnoiseD(vec2 p){ return gnoiseDI(p, ivec2(0)); }
 
-/* Периодический градиентный шум: решётка повторяется через period клеток, чтобы шум совпадал
-   на краях плитки пены. */
+/* Periodic gradient noise: the lattice repeats every period cells so that the noise matches
+   at the edges of the foam tile. */
 vec2 ghashP(vec2 p, float period){
   uvec2 q = uvec2(ivec2(mod(p, period))) * uvec2(1597334673u, 3812015801u);
   uint n = (q.x ^ q.y) * 1597334673u;
@@ -99,8 +99,8 @@ float gnoiseP(vec2 p, float period){
   float d = dot(ghashP(i + vec2(1.0, 1.0), period), f - vec2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
-/* Периодический value-шум: решётка повторяется через P клеток (P — целое), хэш тот же, что у vnoise.
-   Для плитки дна (scene/floortex.frag): рисуется один раз, поэтому всё во float32 и без сложения соседей. */
+/* Periodic value noise: the lattice repeats every P cells (P is an integer), the same hash as vnoise.
+   For the floor tile (scene/floortex.frag): drawn once, so everything is in float32 and without adding neighbours. */
 float vnoiseP(vec2 p, float P){
   vec2 i = floor(p), f = p - i;
   f = f * f * (3.0 - 2.0 * f);
@@ -109,14 +109,14 @@ float vnoiseP(vec2 p, float P){
   float c = hashQ(q.x, q1.y), d = hashQ(q1.x, q1.y);
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-/* fbm из vnoiseP: три октавы, частота ровно вдвое — каждая октава повторяется с тем же периодом */
+/* fbm from vnoiseP: three octaves, frequency exactly doubled — each octave repeats with the same period */
 float fbmP(vec2 p, float P){
   float s = 0.0, a = 0.5;
   for (int i = 0; i < 3; i++){ s += a * vnoiseP(p, P); p = p * 2.0 + 11.7; P *= 2.0; a *= 0.5; }
   return s;
 }
 
-/* Объёмный value-шум с целочисленным хэшем: для рваных прядей тумана брызг. Диапазон 0..1. */
+/* 3D value noise with an integer hash: for ragged spray fog strands. Range 0..1. */
 float hash31(vec3 p){
   uvec3 q = uvec3(ivec3(p)) * uvec3(HK1, HK2, HK3);
   return float(((q.x ^ q.y ^ q.z) * HK1) >> 8u) / 16777216.0;

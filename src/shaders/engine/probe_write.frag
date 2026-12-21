@@ -1,4 +1,4 @@
-uniform int uMode;          /* 0 — цвет, 1 — половины 0/1, 2 — полосы, 3 — градиент, 4 — синус по y с разными фазами каналов */
+uniform int uMode;          /* 0 — colour, 1 — halves 0/1, 2 — stripes, 3 — gradient, 4 — sine along y with different channel phases */
 uniform vec4 uColor;
 uniform vec2 uSize;
 out vec4 frag;

@@ -50,7 +50,7 @@ body.phone #panel, body.phone #panel.open {
   margin: 0 0 2px; line-height: 1.25;
 }
 #panel .field label span[id] { color: #bfe3f5; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#panel select { display: block; width: 100%; min-width: 0; }   /* список морей не шире своей колонки */
+#panel select { display: block; width: 100%; min-width: 0; }   /* the sea list is no wider than its column */
 #panel input[type=range] { display: block; width: 100%; margin: 0; accent-color: #4aa3df; }
 #panel .row {
   grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-height: 24px;
@@ -67,7 +67,7 @@ body.phone #panel, body.phone #panel.open {
   margin-top: 6px; font-size: 11.5px; line-height: 1.4; color: #9db1be; white-space: pre-wrap;
 }
 #panel .hint { margin-top: 8px; opacity: .65; font-size: 11.5px; line-height: 1.35; }
-/* переключатель языка внизу панели: кнопки с флагами, выбранная — ярче и с рамкой */
+/* language switch at the bottom of the panel: flag buttons, the selected one is brighter and outlined */
 .lang { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 .lang button {
   padding: 2px; border: 1px solid rgba(190, 225, 245, .2); border-radius: 4px; background: none;

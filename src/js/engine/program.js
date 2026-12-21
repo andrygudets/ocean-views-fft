@@ -1,4 +1,4 @@
-/* Компиляция шейдеров и сборка программ. program() кэширует адреса uniform-переменных в p.u(name). */
+/* Shader compilation and program linking. program() caches uniform locations in p.u(name). */
 function compile(type, src, name){
   const s = gl.createShader(type);
   gl.shaderSource(s, src);

@@ -1,4 +1,4 @@
-/* Векторы, матрицы 4x4 (по столбцам) и smoothstep. */
+/* Vectors, 4x4 matrices (column-major) and smoothstep. */
 const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
 const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
 const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
@@ -22,9 +22,9 @@ function mul(a, b){
   return o;
 }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-/* Поворот вектора v так, как (0,1,0) поворачивается в нормаль n (формула Родрига) */
+/* Rotate vector v the way (0,1,0) rotates into normal n (Rodrigues formula) */
 function tiltToNormal(v, n){
-  const s = Math.hypot(n[2], n[0]);                     /* |(0,1,0) × n| = sin угла */
+  const s = Math.hypot(n[2], n[0]);                     /* |(0,1,0) × n| = sin of the angle */
   if (s < 1e-6) return v;
   const k = [n[2] / s, 0, -n[0] / s], c = n[1];
   const kv = cross(k, v), kd = dot(k, v);

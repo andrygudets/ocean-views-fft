@@ -23,15 +23,15 @@ float spectrum(vec2 K){
   float sg = (w <= wp) ? 0.07 : 0.09;
   S *= pow(3.3, exp(-(w - wp) * (w - wp) / (2.0 * sg * sg * wp * wp)));
   float c = cos(atan(K.y, K.x) - uWindAng);
-  /* Угловое распределение: 90 % cos² вокруг ветра и 10 % ровно по полуплоскости ±90° от ветра (плотность 0,1/π:
-     полная энергия та же, что у прежних 0,1/(2π) по всему кругу). Против ветра волн нет совсем.
-     Для K против ветра spectrum = 0: в h0 одна из пар (h0(K) или conj(h0(-K))) равна нулю — делений на неё нет.
-     То же распределение — в spectrumJS (js/ocean/spectrum.js). */
+  /* Angular distribution: 90 % cos² around the wind and 10 % exactly over the half-plane ±90° from the wind (density 0.1/π:
+     the total energy is the same as that of the former 0.1/(2π) over the whole circle). Against the wind there are no waves at all.
+     For K against the wind spectrum = 0: in h0 one of the pair (h0(K) or conj(h0(-K))) is zero — there is no division by it.
+     The same distribution — in spectrumJS (js/ocean/spectrum.js). */
   float D = (c > 0.0) ? 0.1 / PI + 0.9 * (2.0 / PI) * c * c : 0.0;
   return S * D * dwdk(k) / k;
 }
 void main(){
-  ivec2 ij = ivec2(gl_FragCoord.xy) % N;   /* свой индекс в половине атласа (окно сдвинуто на N для второго каскада) */
+  ivec2 ij = ivec2(gl_FragCoord.xy) % N;   /* its own index in the half of the atlas (the window is shifted by N for the second cascade) */
   if (ij.x == N / 2 || ij.y == N / 2){ frag = vec4(0.0); return; }
   float dk = 2.0 * PI / uL;
   vec2 K = kvec(ij);

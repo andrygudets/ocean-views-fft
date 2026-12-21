@@ -1,5 +1,5 @@
-/* Текстуры с плавающей точкой и framebuffer с несколькими целями. */
-const texInfo = new WeakMap();   /* mips: включены ли mip-уровни у этой текстуры (по результату пробы) */
+/* Floating-point textures and a framebuffer with several targets. */
+const texInfo = new WeakMap();   /* mips: whether this texture has mip levels (by the probe result) */
 
 function texCapOf(ifmt){
   if (typeof GPU_FORMAT_DEFS === 'undefined' || typeof gpu === 'undefined') return null;
@@ -7,10 +7,10 @@ function texCapOf(ifmt){
   return null;
 }
 
-/* fmt — формат пикселей для texImage2D (по умолчанию gl.RGBA; для одноканальных R16F и R8 — gl.RED).
-   size — сторона квадрата (по умолчанию N) или [ширина, высота].
-   Неподдерживаемые пробами операции заменяются: без линейной фильтрации — NEAREST, без mip-уровней —
-   только уровень 0, анизотропия включается только для формата, прошедшего строгую проверку. */
+/* fmt — pixel format for texImage2D (gl.RGBA by default; gl.RED for single-channel R16F and R8).
+   size — square side (N by default) or [width, height].
+   Operations unsupported by the probes are replaced: without linear filtering — NEAREST, without mip levels —
+   level 0 only, and anisotropy is enabled only for a format that passed the strict check. */
 function makeTex(ifmt, type, filter, mips, size, fmt){
   const t = gl.createTexture();
   const w = Array.isArray(size) ? size[0] : (size || N), h = Array.isArray(size) ? size[1] : (size || N);
@@ -36,7 +36,7 @@ function makeTexFmt(key, filter, mips, size){
   const d = GPU_FORMAT_DEFS[key];
   return makeTex(d.ifmt, d.type, filter, mips, size, d.fmt);
 }
-/* Пересчёт mip-уровней, только если они есть у этой текстуры (иначе генерация пропускается). */
+/* Regenerate mip levels, but only if this texture has them (otherwise generation is skipped). */
 function genMips(tex){
   const info = texInfo.get(tex);
   if (info && !info.mips) return;

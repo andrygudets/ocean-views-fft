@@ -1,21 +1,21 @@
-/* Бэкенд GPU поверх WebGL2. Симуляция и сцена задают работу данными: программа, цель, окно, состояние,
-   uniform-ы, текстуры, сетка — и не обращаются к WebGL сами. Обращения к gl.* живут только в engine/*
-   (здесь, в текстурах, программах и самопроверке форматов probe.js). Перенос на другой движок (three.js,
-   Babylon.js) заменяет engine/* своей реализацией тех же функций; остальной код не меняется.
-   Цель с несколькими текстурами разных форматов (MRT: последний проход FFT, проход пены) другой бэкенд
-   может разбить на несколько проходов, если его цели принимают только один формат на все вложения. */
+/* GPU backend over WebGL2. The simulation and the scene describe the work as data: program, target, viewport,
+   state, uniforms, textures, mesh — and never touch WebGL themselves. The gl.* calls live only in engine/*
+   (here, in textures, programs and the format self-test probe.js). A port to another engine (three.js,
+   Babylon.js) replaces engine/* with its own implementation of the same functions; the rest of the code does
+   not change. A target with several textures of different formats (MRT: the last FFT pass, the foam pass) can
+   be split by another backend into several passes, if its targets accept only one format for all attachments. */
 
-/* Значения uniform-ов: число — float; массив из 2–4 чисел — vec2–vec4; остальное — через обёртки. */
+/* Uniform values: a number is a float; an array of 2–4 numbers is vec2–vec4; the rest goes through wrappers. */
 const GPU = {
   i:  v => ({ t: 1, v }),   /* int */
   ui: v => ({ t: 2, v }),   /* uint */
-  fv: v => ({ t: 3, v }),   /* массив float */
-  m4: v => ({ t: 4, v }),   /* матрица 4×4 по столбцам */
+  fv: v => ({ t: 3, v }),   /* float array */
+  m4: v => ({ t: 4, v }),   /* 4×4 matrix, column-major */
   uv2: v => ({ t: 5, v }),  /* uvec2 */
   iv2: v => ({ t: 6, v }),  /* ivec2 */
-  m2a: v => ({ t: 7, v }),  /* массив mat2 (Float32Array по столбцам) */
-  v2a: v => ({ t: 8, v }),  /* массив vec2 */
-  iv2a: v => ({ t: 9, v }), /* массив ivec2 (Int32Array) */
+  m2a: v => ({ t: 7, v }),  /* mat2 array (Float32Array, column-major) */
+  v2a: v => ({ t: 8, v }),  /* vec2 array */
+  iv2a: v => ({ t: 9, v }), /* ivec2 array (Int32Array) */
 };
 
 function gpuUniform(p, name, v){
@@ -35,9 +35,9 @@ function gpuUniform(p, name, v){
   else gl.uniform4fv(l, v);
 }
 
-/* Состояние прохода. Не заданное берётся по умолчанию: без смешивания, без теста глубины, запись глубины
-   включена, окно глубины [0, 1]. blend: 'alpha' — обычная прозрачность, 'premul' — предумноженная альфа.
-   depth: тест LEQUAL. */
+/* Pass state. What is not set takes its default: no blending, no depth test, depth writes
+   enabled, depth range [0, 1]. blend: 'alpha' — normal transparency, 'premul' — premultiplied alpha.
+   depth: LEQUAL test. */
 const GPU_BLEND = { alpha: () => [gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA], premul: () => [gl.ONE, gl.ONE_MINUS_SRC_ALPHA] };
 function gpuState(s){
   s = s || {};
@@ -50,8 +50,8 @@ function gpuState(s){
   gl.depthRange(r[0], r[1]);
 }
 
-/* Текстура формата key (GPU_FORMAT_DEFS: 'rgba32f', 'rgba16f', 'rg16f', 'r16f', 'rgba8', 'r8').
-   o: filter ('linear' | 'nearest'), mips, size (сторона или [w, h]), clamp (края не заворачиваются). */
+/* Texture of format key (GPU_FORMAT_DEFS: 'rgba32f', 'rgba16f', 'rg16f', 'r16f', 'rgba8', 'r8').
+   o: filter ('linear' | 'nearest'), mips, size (side or [w, h]), clamp (edges are not wrapped). */
 function gpuTex(key, o){
   const t = makeTexFmt(key, o.filter === 'nearest' ? gl.NEAREST : gl.LINEAR, !!o.mips, o.size);
   if (o.clamp){
@@ -60,7 +60,7 @@ function gpuTex(key, o){
   }
   return t;
 }
-/* Цель рендера из текстур одного размера w × h (несколько текстур — несколько выходов фрагментного шейдера). */
+/* Render target from textures of the same size w × h (several textures — several fragment shader outputs). */
 function gpuTarget(texs, w, h){ return { fb: makeFB(texs), tex: texs, w, h }; }
 function gpuFree(target){
   gl.deleteFramebuffer(target.fb);
@@ -68,9 +68,9 @@ function gpuFree(target){
 }
 function gpuMips(tex){ genMips(tex); }
 
-/* Плитка n × n (n — степень двойки) с полной цепочкой mip-уровней: формат 'rgb10a2' или 'rgba8' (оба рендерятся
-   и фильтруются в ядре WebGL2), трилинейный фильтр, повтор по краям. Уровень 0 рисуется как цель (gpuTarget),
-   остальные — gpuMips после рисования. */
+/* Tile n × n (n is a power of two) with a full mip chain: format 'rgb10a2' or 'rgba8' (both are renderable
+   and filterable in the WebGL2 core), trilinear filter, repeat at the edges. Level 0 is drawn as a target (gpuTarget),
+   the rest — by gpuMips after drawing. */
 function gpuTexTile(key, n){
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
@@ -82,7 +82,7 @@ function gpuTexTile(key, n){
   return t;
 }
 
-/* Очистка цели (null — кадр) цветом rgba; depth — и глубины тоже. */
+/* Clear a target (null — the frame) to colour rgba; depth — the depth buffer too. */
 function gpuClear(target, rgba, depth){
   gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
   gl.disable(gl.SCISSOR_TEST);
@@ -91,10 +91,10 @@ function gpuClear(target, rgba, depth){
   gl.clear(gl.COLOR_BUFFER_BIT | (depth ? gl.DEPTH_BUFFER_BIT : 0));
 }
 
-/* Проход: o.prog — программа; o.target — цель (null — кадр); o.viewport — [x, y, w, h] (по умолчанию вся
-   цель); o.state — состояние (gpuState); o.tex — { имя uniform-а: текстура }, блоки текстур по порядку;
-   o.uni — { имя: значение }; o.mesh — сетка (иначе полноэкранный прямоугольник), o.wire — режим сетки;
-   o.scissor — [x, y, w, h]: рисовать только в этом прямоугольнике цели. */
+/* Pass: o.prog — program; o.target — target (null — the frame); o.viewport — [x, y, w, h] (the whole target
+   by default); o.state — state (gpuState); o.tex — { uniform name: texture }, texture units in order;
+   o.uni — { name: value }; o.mesh — mesh (fullscreen rectangle otherwise), o.wire — wire mode;
+   o.scissor — [x, y, w, h]: draw only inside this target rectangle. */
 function gpuPass(o){
   gl.bindFramebuffer(gl.FRAMEBUFFER, o.target ? o.target.fb : null);
   const v = o.viewport || [0, 0, o.target.w, o.target.h];
@@ -109,15 +109,15 @@ function gpuPass(o){
   if (o.mesh) o.mesh.draw(o.wire); else fullscreen();
 }
 
-/* Сетка: вершины по comps чисел на вершину в атрибуте 0, треугольники tri и линии line (Uint32Array).
-   draw(wire): треугольники; в режиме сетки — сначала только глубина треугольников (дальние линии не
-   просвечивают сквозь ближние гребни), затем линии. */
+/* Mesh: vertices with comps numbers per vertex in attribute 0, triangles tri and lines line (Uint32Array).
+   draw(wire): triangles; in wire mode — first the triangles' depth only (far lines do not show through
+   near crests), then the lines. */
 function gpuMesh(verts, comps, tri, line){
   const prevVAO = gl.getParameter(gl.VERTEX_ARRAY_BINDING), prevBuf = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
-  /* VAO привязываем ДО индексного буфера: привязка элементов — состояние VAO */
+  /* Bind the VAO BEFORE the index buffer: the element binding is VAO state */
   const vao = idx => {
     const a = gl.createVertexArray();
     gl.bindVertexArray(a);
@@ -146,12 +146,12 @@ function gpuMesh(verts, comps, tri, line){
     }
   };
 }
-/* Конец кадра: снять привязку сетки, чтобы следующий кадр начинал с чистого состояния. */
+/* End of frame: unbind the mesh so the next frame starts from a clean state. */
 function gpuEndFrame(){ gl.bindVertexArray(null); }
 
-/* Асинхронное чтение float-цели w × h через PBO и fence, без остановки GPU.
-   request() — поставить чтение в очередь после уже отправленных команд; poll(out) — true, если прочитано
-   (данные в out), false — GPU ещё не дошёл или чтения не было. */
+/* Asynchronous readback of a float target w × h through a PBO and a fence, without stopping the GPU.
+   request() — queue the read after the commands already submitted; poll(out) — true if read
+   (data in out), false — the GPU has not got there yet or there was no read. */
 function gpuReadback(target, w, h){
   const pbo = gl.createBuffer();
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);

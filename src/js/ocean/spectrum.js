@@ -1,4 +1,4 @@
-/* Спектр на процессоре: высота волн, разброс якобиана, обратная функция нормального распределения. */
+/* Spectrum on the CPU: wave height, Jacobian spread, inverse normal distribution function. */
 function omegaJS(k, h){ return Math.sqrt(G * k * Math.tanh(Math.min(k * h, 20))); }
 function dwdkJS(k, h){
   const kh = k * h, t = Math.tanh(Math.min(kh, 20));
@@ -14,17 +14,17 @@ function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
   const sg = w <= wp ? 0.07 : 0.09;
   S *= Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
   const c = Math.cos(Math.atan2(kz, kx) - wang);
-  /* то же угловое распределение, что в simulation/init.frag: 90 % cos² и 10 % ровно по полуплоскости ±90°
-     от ветра (0,1/π); против ветра энергии нет */
+  /* the same angular distribution as in simulation/init.frag: 90 % cos² and 10 % exactly within the half-plane ±90°
+     from the wind (0,1/π); there is no energy against the wind */
   const D = c > 0 ? 0.1 / Math.PI + 0.9 * (2 / Math.PI) * c * c : 0;
   return S * D * dwdkJS(k, h) / k;
 }
-/* Дисперсия наклонов волн FFT, которые пиксель размера fp не показывает (усреднены mip-уровнями):
-   волны с k > π/fp. Таблица по fp = LOST_FP0·2^m, m = 0..LOST_N−1; шероховатость блика солнца (water.frag). */
+/* Slope variance of FFT waves that a pixel of size fp does not show (averaged by mip levels):
+   waves with k > π/fp. Table over fp = LOST_FP0·2^m, m = 0..LOST_N−1; sun glint roughness (water.frag). */
 const LOST_N = 16, LOST_FP0 = 0.05;
 const lostVarTab = new Float32Array(LOST_N);
-let slopeVarFFT = 0;   /* полная дисперсия наклонов обоих каскадов */
-/* Дисперсия высоты и Σk²S для каждого каскада (зависит только от спектра) */
+let slopeVarFFT = 0;   /* total slope variance of both cascades */
+/* Height variance and Σk²S for each cascade (depends on the spectrum only) */
 function spectrumStats(U, F, wang, depth){
   const hist = new Float64Array(LOST_N + 1);
   slopeVarFFT = 0;
@@ -40,11 +40,11 @@ function spectrumStats(U, F, wang, depth){
         const S = spectrumJS(kx, kz, U, F, wang, c.kmin, c.kmax, depth);
         if (S > 0){
           s0 += S; s2 += (kx * kx + kz * kz) * S;
-          /* волна потеряна при fp_m > π/k: первый такой m — в корзину гистограммы */
+          /* the wave is lost when fp_m > π/k: the first such m goes into the histogram bucket */
           const k2 = kx * kx + kz * kz;
           const b = Math.max(0, Math.floor(Math.log2(Math.PI / (Math.sqrt(k2) * LOST_FP0))) + 1);
           if (b <= LOST_N) hist[Math.min(b, LOST_N)] += k2 * S * dk * dk;
-          /* то же для сглаженного поля: прямоугольный фильтр шириной wLow по обеим осям */
+          /* the same for the smoothed field: a box filter of width wLow along both axes */
           const ax = 0.5 * kx * c.wLow, az = 0.5 * kz * c.wLow;
           const fx = ax === 0 ? 1 : Math.sin(ax) / ax, fz = az === 0 ? 1 : Math.sin(az) / az;
           s2l += (kx * kx + kz * kz) * S * fx * fx * fz * fz;
@@ -59,7 +59,7 @@ function spectrumStats(U, F, wang, depth){
   let acc = 0;
   for (let m = 0; m < LOST_N; m++){ acc += hist[m]; lostVarTab[m] = acc; }
 }
-/* Обратная функция нормального распределения (Acklam) */
+/* Inverse normal distribution function (Acklam) */
 function invNorm(p){
   const a = [-39.6968302866538, 220.946098424521, -275.928510446969, 138.357751867269, -30.6647980661472, 2.50662827745924];
   const b = [-54.4760987982241, 161.585836858041, -155.698979859887, 66.8013118877197, -13.2806815528857];

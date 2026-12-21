@@ -1,12 +1,12 @@
 uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2;
 uniform float uL1, uL2;
-uniform float uJacNrm, uJacDisp;   /* 1 — у мелкого каскада есть рабочие mip-уровни; 0 — берём только крупный */
+uniform float uJacNrm, uJacDisp;   /* 1 — the fine cascade has working mip levels; 0 — take the coarse one only */
 out vec4 frag;
-/* Составляющие сглаженного якобиана J = (1 - A)(1 - B) - C^2 на плитке крупного каскада, раз за кадр:
-   A = λJxx, B = λJzz, C = λJxz, сумма двух каскадов. Центры клеток совпадают с клетками крупного каскада,
-   его часть берётся точно; мелкий каскад — с mip-уровня LODJ в той же точке мира (рябь не в счёт).
-   Хранятся составляющие, а не сам J: интерполяция J сажала бы его минимумы на сетку клеток (~3,9 м),
-   и маска вершины гребня в foam.frag привязывала бы рождение пены к правильной решётке. */
+/* Components of the smoothed Jacobian J = (1 - A)(1 - B) - C^2 on the coarse cascade tile, once per frame:
+   A = λJxx, B = λJzz, C = λJxz, the sum of both cascades. The cell centres coincide with the cells of the coarse
+   cascade, its part is taken exactly; the fine cascade — from mip level LODJ at the same world point (ripples do not count).
+   Components are stored, not J itself: interpolating J would put its minima on the cell grid (~3.9 m),
+   and the crest-top mask in foam.frag would tie foam birth to a regular lattice. */
 void main(){
   ivec2 ij = ivec2(gl_FragCoord.xy);
   vec2 u2 = gl_FragCoord.xy / vec2(textureSize(uNrm1, 0)) * (uL1 / uL2);

@@ -1,24 +1,24 @@
-/* Слой ocean для остального кода: всё, что сцена и приложение берут у симуляции, — только через этот объект.
-   Внутреннее состояние симуляции (targets.js, simulate.js, spectrum.js, boat.js) снаружи не читается.
-   Вход — параметры кадра и время; выход — текстуры поля волн, пены и брызг и числа для шейдеров. */
+/* The ocean layer for the rest of the code: everything the scene and the app take from the simulation goes through this object only.
+   The simulation's internal state (targets.js, simulate.js, spectrum.js, boat.js) is not read from outside.
+   Input — frame parameters and time; output — wave, foam and spray textures and numbers for the shaders. */
 const ocean = {
-  /* Шаг кадра: симуляция и зонд поверхности. probeCam — камера, над которой зонд ищет высоту воды
-     (камера прошлого кадра: эта ещё не известна). */
+  /* Frame step: simulation and surface probe. probeCam — the camera above which the probe looks for the water height
+     (the previous frame's camera: this one's is not known yet). */
   update(time, dt, P, probeCam){
     simulate(time, dt, P);
     probeSurface(probeCam, time, P.wind, P.brk);
   },
-  /* Свежий замер под лодкой, если пришёл после прошлого вызова: точка (x, y, z), наклоны (sx, sz) и время
-     запроса замера, с; иначе null. */
+  /* Fresh sample under the boat, if one arrived since the previous call: point (x, y, z), slopes (sx, sz) and the
+     sample request time, s; null otherwise. */
   takeSample(){
     if (!probeFresh) return null;
     probeFresh = false;
     return { x: probeOut[0], y: probeOut[1], z: probeOut[2], sx: probeOut[4], sz: probeOut[5], time: probeTime };
   },
-  get camSurfY(){ return camSurfY; },   /* высота поверхности над камерой зонда, м */
+  get camSurfY(){ return camSurfY; },   /* surface height above the probe camera, m */
 
-  /* Текстуры: смещение и наклоны двух каскадов (с mip-уровнями), составляющие сглаженного якобиана,
-     накопленная пена (R16F, mip), шлейфы водяной пыли. */
+  /* Textures: displacement and normals of the two cascades (with mip levels), components of the smoothed Jacobian,
+     accumulated foam (R16F, mip), sea spray plumes. */
   get disp1(){ return cascades[0].disp; },
   get disp2(){ return cascades[1].disp; },
   get nrm1(){ return cascades[0].nrm; },
@@ -27,16 +27,16 @@ const ocean = {
   get foam(){ return foamTex[foamCur]; },
   get plume(){ return plumeTex[plumeCur]; },
 
-  /* Числа поля волн и пены */
-  get hs(){ return hs; },                     /* значимая высота волн, м */
-  get jT(){ return jFoam; },                  /* порог якобиана рождения пены и обрушения */
-  get foamAmt(){ return foamAmt; },           /* усиление показанной плотности пены */
-  get drift(){ return [driftPosX, driftPosZ]; },     /* накопленный снос течением D, м */
-  get windTime(){ return [windTimeX, windTimeZ]; },  /* накопленное время ветра W, с */
-  get slopeVar(){ return slopeVarFFT; },     /* дисперсия наклонов волн FFT */
-  lostVar: lostVarTab,                        /* дисперсия наклонов волн мельче пикселя, по размеру пикселя */
+  /* Wave field and foam numbers */
+  get hs(){ return hs; },                     /* significant wave height, m */
+  get jT(){ return jFoam; },                  /* Jacobian threshold of foam birth and breaking */
+  get foamAmt(){ return foamAmt; },           /* gain on the displayed foam density */
+  get drift(){ return [driftPosX, driftPosZ]; },     /* accumulated current drift D, m */
+  get windTime(){ return [windTimeX, windTimeZ]; },  /* accumulated wind time W, s */
+  get slopeVar(){ return slopeVarFFT; },     /* slope variance of FFT waves */
+  lostVar: lostVarTab,                        /* slope variance of waves finer than a pixel, by pixel size */
 
-  /* Постоянные: размеры плиток каскадов, сетки FFT и пены; путь фильтрации шлейфов */
+  /* Constants: tile sizes of the cascades, FFT and foam grids; plume filter path */
   L1, L2, N, foamN: FOAM_N,
   plumeManual: plumeManualU, plumeEnc: plumeEncU,
 };

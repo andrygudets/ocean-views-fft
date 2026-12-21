@@ -1,12 +1,12 @@
-/* Сетка воды и дна: радиальная, в координатах камеры.
-   Вершина задана двумя углами от камеры: азимутом относительно горизонтального направления взгляда
-   и углом под горизонтом. Луч с этими углами встречает средний уровень воды (y = 0), там и стоит вершина:
-   кольца вокруг точки под камерой и лучи из неё. Диапазоны углов каждый кадр подгоняются под пирамиду
-   видимости с запасом (radFootprint), поэтому сетка покрывает видимое и ничего больше. */
+/* Water and floor mesh: radial, in camera coordinates.
+   A vertex is set by two angles from the camera: azimuth relative to the horizontal view direction
+   and angle below the horizon. A ray with these angles meets the mean water level (y = 0), and the vertex
+   stands there: rings around the point under the camera and rays from it. The angle ranges are fitted each
+   frame to the view frustum with a margin (radFootprint), so the mesh covers what is visible and nothing more. */
 
-/* Вершины: (u, v) = (i / RAD_COLS, j / RAD_ROWS) — доли диапазонов азимута и угла под горизонтом.
-   Треугольники ячейки: (a, c, b) и (b, c, d). Линии для режима сетки: у каждой ячейки рёбра a–b, a–c, b–c,
-   плюс замыкающие рёбра последнего столбца (b–d) и последней строки (c–d). */
+/* Vertices: (u, v) = (i / RAD_COLS, j / RAD_ROWS) — fractions of the azimuth and below-horizon angle ranges.
+   Cell triangles: (a, c, b) and (b, c, d). Lines for wire mode: each cell has edges a–b, a–c, b–c,
+   plus the closing edges of the last column (b–d) and the last row (c–d). */
 const radMesh = (() => {
   const v = new Float32Array((RAD_COLS + 1) * (RAD_ROWS + 1) * 2);
   for (let j = 0, k = 0; j <= RAD_ROWS; j++)
@@ -27,63 +27,64 @@ const radMesh = (() => {
   return gpuMesh(v, 2, tri, line);
 })();
 
-/* uniform-ы радиальной сетки: диапазоны углов из radFootprint (fp), вершина веера, размер сетки */
+/* radial mesh uniforms: angle ranges from radFootprint (fp), fan apex, grid size */
 function radUniforms(fp){
   return { uYaw0: fp.yaw0, uPhi: fp.phi, uPsiLo: fp.psiLo, uPsiHi: fp.psiHi, uHm: fp.hm,
-           uEyeXZ: [fp.ax, fp.az],   /* вершина веера — чуть позади камеры */
+           uEyeXZ: [fp.ax, fp.az],   /* fan apex — slightly behind the camera */
            uGrid: [RAD_COLS, RAD_ROWS] };
 }
 
-/* Подгонка диапазонов углов под пирамиду видимости, раз в кадр.
-   Fw, Rt, Ut — единичные векторы камеры вперёд, вправо, вверх; amp — наибольшее ожидаемое смещение
-   поверхности от y = 0. Итог: yaw0 — азимут оси сектора, phi — полуширина по азимуту, psiLo и psiHi —
-   углы под горизонтом дальнего и ближнего края, hm — высота, по которой ставятся кольца. */
+/* Fit of the angle ranges to the view frustum, once per frame.
+   Fw, Rt, Ut — unit camera vectors forward, right, up; amp — the largest expected displacement
+   of the surface from y = 0. Result: yaw0 — azimuth of the sector axis, phi — half-width in azimuth, psiLo and
+   psiHi — below-horizon angles of the far and near edge, hm — the height the rings are placed by. */
 function radFootprint(eye, Fw, Rt, Ut, fov, asp, amp){
-  const th = Math.tan(fov / 2), m = 1.15;   /* запас 15 % */
+  const th = Math.tan(fov / 2), m = 1.15;   /* margin 15 % */
   const PI = Math.PI;
   const wrap = x => { while (x > PI) x -= 2 * PI; while (x <= -PI) x += 2 * PI; return x; };
 
-  /* азимут горизонтальной части взгляда; при взгляде прямо вверх или вниз — горизонтальной части «верха» */
+  /* azimuth of the horizontal part of the view; when looking straight up or down — of the horizontal part of "up" */
   const yaw0 = Math.hypot(Fw[0], Fw[2]) >= 1e-3 ? Math.atan2(Fw[2], Fw[0]) : Math.atan2(Ut[2], Ut[0]);
 
-  /* высота для колец: камера может быть низко или под средним уровнем во впадине */
+  /* height for the rings: the camera may be low or below the mean level in a trough */
   const hm = Math.max(eye[1], 0.6 * amp);
 
-  /* восемь направлений пирамиды: четыре угла и четыре середины сторон */
+  /* eight frustum directions: four corners and four edge midpoints */
   let psiMax = -PI, psiMin = PI, azMax = 0;
   for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]){
     const kx = sx * th * asp * m, ky = sy * th * m;
     const d = norm([Fw[0] + Rt[0] * kx + Ut[0] * ky, Fw[1] + Rt[1] * kx + Ut[1] * ky, Fw[2] + Rt[2] * kx + Ut[2] * ky]);
-    const psi = Math.asin(Math.max(-1, Math.min(1, -d[1])));   /* угол под горизонтом */
+    const psi = Math.asin(Math.max(-1, Math.min(1, -d[1])));   /* below-horizon angle */
     const az = wrap(Math.atan2(d[2], d[0]) - yaw0);
     psiMax = Math.max(psiMax, psi); psiMin = Math.min(psiMin, psi);
     azMax = Math.max(azMax, Math.abs(az));
   }
 
-  /* точка прямо под камерой внутри расширенной пирамиды? (вектор вниз в осях камеры) */
+  /* is the point straight under the camera inside the extended frustum? (down vector in camera axes) */
   const kz = -Fw[1], kx = -Rt[1], ky = -Ut[1];
   const nadirIn = kz > 0 && Math.abs(kx / kz) <= th * asp * m && Math.abs(ky / kz) <= th * m;
 
-  /* ближний край */
+  /* near edge */
   let psiHi, phi;
-  if (nadirIn){ psiHi = PI / 2; phi = PI; }   /* полный круг */
+  if (nadirIn){ psiHi = PI / 2; phi = PI; }   /* full circle */
   else { psiHi = psiMax; phi = Math.max(0.2, Math.min(PI, azMax + 0.08)); }
 
-  /* Волны у ближнего края: гребень высотой amp луч встречает ближе к камере, чем плоскость.
-     Если гребень сравним с высотой камеры, луч может встретить его прямо у её ног: ближний край
-     доводится до точки под камерой. Диапазон азимута при этом не расширяется: гребень укорачивает
-     луч, но не меняет его азимута, и сетка позади камеры не нужна. */
+  /* Waves at the near edge: a crest of height amp is met by the ray closer to the camera than the plane.
+     If the crest is comparable to the camera height, the ray may meet it right at its feet: the near edge
+     is brought to the point under the camera. The azimuth range does not widen: the crest shortens
+     the ray but does not change its azimuth, and no mesh behind the camera is needed. */
   if (amp >= 0.8 * hm) psiHi = PI / 2;
   else if (psiHi < PI / 2 - 1e-3) psiHi = Math.atan(Math.tan(psiHi) * hm / (hm - amp));
 
-  /* Запас по азимуту на горизонтальный сдвиг вершин волнами. Диапазон азимута взят по лучам к плоскости
-     y = 0, а волны сдвигают вершины и вбок, на метр-два. Вдали такой сдвиг — ничтожный угол, но в нижних
-     углах кадра вода в нескольких метрах от камеры, и тот же сдвиг втягивает край сетки в кадр.
-     Поэтому запас — угол, под которым сдвиг dispH виден с расстояния rNear до ближней видимой воды:
-     чем ближе ближний край, тем запас больше. rNear учитывает, что гребень укорачивает луч. */
+  /* Azimuth margin for the horizontal shift of vertices by waves. The azimuth range is taken by rays to the plane
+     y = 0, while waves shift the vertices sideways too, by a metre or two. At distance such a shift is a negligible
+     angle, but in the lower corners of the frame the water is a few metres from the camera, and the same shift pulls
+     the mesh edge into the frame. So the margin is the angle under which the shift dispH is seen from the distance
+     rNear to the nearest visible water: the nearer the near edge, the larger the margin. rNear accounts for the crest
+     shortening the ray. */
   if (!nadirIn){
-    const psiRaw = psiMax;                    /* наибольший угол под горизонтом до поправки на волны */
-    const dispH = 0.2 * amp + 0.2;            /* горизонтальный сдвиг вершины волнами, м */
+    const psiRaw = psiMax;                    /* largest below-horizon angle before the wave correction */
+    const dispH = 0.2 * amp + 0.2;            /* horizontal shift of a vertex by waves, m */
     let margin = 0;
     if (psiRaw > 0.05){
       const rNear = psiRaw >= PI / 2 - 1e-3 ? 0 : (hm - Math.min(amp, 0.5 * hm)) / Math.tan(psiRaw);
@@ -92,19 +93,19 @@ function radFootprint(eye, Fw, Rt, Ut, fov, asp, amp){
     phi = Math.min(PI, phi + margin);
   }
 
-  /* дальний край: не дальше RAD_RMAX; если горизонт или небо в кадре — до RAD_RMAX */
+  /* far edge: no farther than RAD_RMAX; if the horizon or sky is in frame — up to RAD_RMAX */
   const psiFloor = Math.atan(hm / RAD_RMAX);
   const psiLo = psiMin <= psiFloor ? psiFloor
               : Math.max(psiFloor, 0.95 * Math.atan(Math.tan(psiMin) * hm / (hm + amp)));
 
-  /* камера смотрит выше горизонта: остаётся тонкая дальняя полоса */
+  /* the camera looks above the horizon: a thin far strip remains */
   if (psiHi < psiLo + 0.02) psiHi = psiLo + 0.02;
 
-  /* Вершина веера — позади камеры на наибольший горизонтальный сдвиг вершин волнами: волны сдвигают
-     все ближние вершины в одну сторону, и веер с вершиной прямо под камерой отъехал бы от неё, оставив
-     перед камерой непокрытую воду. Диапазоны углов считаются от камеры: для сдвинутой вершины они
-     чуть шире нужного, так и задумано. */
-  const back = 0.35 * amp + 0.5;   /* м */
+  /* The fan apex is behind the camera by the largest horizontal shift of vertices by waves: waves shift
+     all near vertices to one side, and a fan with its apex straight under the camera would move away from it,
+     leaving uncovered water in front of the camera. The angle ranges are counted from the camera: for the
+     shifted apex they are slightly wider than needed, by design. */
+  const back = 0.35 * amp + 0.5;   /* m */
   return { yaw0, phi, psiLo, psiHi, hm, back,
            ax: eye[0] - Math.cos(yaw0) * back, az: eye[2] - Math.sin(yaw0) * back };
 }

@@ -1,5 +1,5 @@
-uniform sampler2D uFog;         /* туман брызг в половинном разрешении, альфа предумножена */
+uniform sampler2D uFog;         /* spray fog at half resolution, alpha premultiplied */
 in vec2 vUV;
 out vec4 frag;
-/* Наложение тумана брызг на кадр: билинейная выборка, смешивание ONE, ONE_MINUS_SRC_ALPHA. */
+/* Compositing spray fog onto the frame: bilinear sampling, blending ONE, ONE_MINUS_SRC_ALPHA. */
 void main(){ frag = texture(uFog, vUV * 0.5 + 0.5); }

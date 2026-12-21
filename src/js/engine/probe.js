@@ -1,7 +1,7 @@
-/* Самопроверка видеокарты на старте: проверяем не строки расширений, а сами операции, от которых
-   зависит демо: полноту FBO и запись/чтение каждого формата, линейную фильтрацию, генерацию и выборку
-   mip-уровней (в том числе после MRT и через неявный texture() с REPEAT), целочисленный хэш и точность
-   float. По результату target.js выбирает формат и путь фильтрации для пены, брызг и шлейфов. */
+/* GPU self-test at startup: we check not extension strings but the operations the demo depends on:
+   FBO completeness and write/read of each format, linear filtering, generation and sampling of
+   mip levels (including after MRT and through implicit texture() with REPEAT), the integer hash and
+   float precision. From the result target.js picks the format and the filter path for foam, spray and plumes. */
 const GPU_FORMAT_DEFS = {
   rgba32f: { ifmt: gl.RGBA32F, type: gl.FLOAT,         fmt: gl.RGBA, channels: 4, mips: true },
   rgba16f: { ifmt: gl.RGBA16F, type: gl.HALF_FLOAT,    fmt: gl.RGBA, channels: 4, mips: true },
@@ -84,7 +84,7 @@ function probeGPU(){
     return res;
   }
 
-  /* Цель-приёмник одиночных выборок 1x1 и неявной выборки mip-уровней 8x8: обе RGBA8, читаем в JS. */
+  /* Target for single 1x1 samples and implicit mip-level 8x8 sampling: both RGBA8, read into JS. */
   const outTex = makeTex(GPU_FORMAT_DEFS.rgba8, 1, 1);
   const outFB = makeFB(outTex);
   gl.bindFramebuffer(gl.FRAMEBUFFER, outFB);
@@ -173,9 +173,9 @@ function probeGPU(){
     return true;
   }
 
-  /* Проверка mip-уровней текстуры с линейным градиентом (R=x, G=y, B=1-x, A=0.25): явная выборка
-     верхнего уровня и неявная выборка через texture() под сильным уменьшением и с REPEAT по отрицательным
-     координатам. Ошибка, NaN или мусор в mip-уровнях дают неверные каналы. */
+  /* Checking mip levels of a texture with a linear gradient (R=x, G=y, B=1-x, A=0.25): explicit sampling
+     of the top level and implicit sampling through texture() under strong minification and with REPEAT at
+     negative coordinates. An error, NaN or garbage in the mip levels gives wrong channels. */
   function testMipTexture(tex, def){
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
@@ -211,9 +211,9 @@ function probeGPU(){
     return gl.getError() === gl.NO_ERROR;
   }
 
-  /* Строгая проверка анизотропии: синус с периодом 16 клеток вдоль y и разными фазами каналов;
-     под сильным наклоном (16 клеток на пиксель по y, доли клетки по x) и aniso=1, и aniso=8 должны
-     дать среднее 0.5 по каждому каналу. Порча выборки даёт другие значения или NaN. */
+  /* Strict anisotropy check: a sine with a period of 16 cells along y and different channel phases;
+     under strong tilt (16 cells per pixel along y, fractions of a cell along x), both aniso=1 and aniso=8 must
+     give mean 0.5 in each channel. Sampling corruption gives other values or NaN. */
   function testAnisoTexture(tex, def){
     if (!aniso) return false;
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -241,7 +241,7 @@ function probeGPU(){
     const cap = caps[key];
     clearErrors();
 
-    /* 1. Полнота FBO, запись сплошного цвета с разными каналами и чтение обратно. */
+    /* 1. FBO completeness, writing a solid colour with different channels and reading it back. */
     const tex = makeTex(def, 4, 4);
     const fb = makeFB(tex);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE){
@@ -263,7 +263,7 @@ function probeGPU(){
       continue;
     }
 
-    /* 2. Линейная фильтрация: левая половина 0, правая 1, выборка ровно на границе — должно быть 0.5. */
+    /* 2. Linear filtering: left half 0, right half 1, sampling exactly on the border — must be 0.5. */
     writePattern(fb, 4, 4, 1, null);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -272,7 +272,7 @@ function probeGPU(){
     cap.linear = near(lin, expectFor(def, 0.5), 0.12) && gl.getError() === gl.NO_ERROR;
 
     if (def.mips){
-      /* 3. Mip-уровни на реальной текстуре 256x256: генерация и явная/неявная выборка. */
+      /* 3. Mip levels on a real 256x256 texture: generation and explicit/implicit sampling. */
       const mtex = makeTex(def, 256, 256);
       const mfb = makeFB(mtex);
       renderRamp(mfb, 256, 256);
@@ -292,7 +292,7 @@ function probeGPU(){
       gl.deleteFramebuffer(mfb);
       gl.deleteTexture(mtex);
     } else {
-      /* 3. Форматы без mip-уровней (RG16F, RGBA8, R8): линейная выборка на 256x256 с REPEAT. */
+      /* 3. Formats without mip levels (RG16F, RGBA8, R8): linear sampling on 256x256 with REPEAT. */
       const btex = makeTex(def, 256, 256);
       const bfb = makeFB(btex);
       renderRamp(bfb, 256, 256);
@@ -314,8 +314,8 @@ function probeGPU(){
     clearErrors();
   }
 
-  /* MRT как в демо: 4 цели (RGBA32F и RGBA16F вперемешку, как у смещения и наклонов), затем mip-уровни
-     этих же текстур. И отдельная пара R16F + R8, как у пены и поля брызг. */
+  /* MRT as in the demo: 4 targets (RGBA32F and RGBA16F mixed, as for displacement and slopes), then mip levels
+     of those same textures. And a separate pair R16F + R8, as for foam and the spray field. */
   function testMRT(keys){
     const defs = keys.map(k => GPU_FORMAT_DEFS[k]);
     const texs = keys.map(k => makeTex(GPU_FORMAT_DEFS[k], 256, 256));
@@ -361,7 +361,7 @@ function probeGPU(){
   testMRT(['rgba32f', 'rgba16f', 'rgba32f', 'rgba16f']);
   testMRT(['r16f', 'r8']);
 
-  /* Хэш и арифметика: целочисленный хэш должен совпасть с JS, exp/sqrt — с ожидаемыми числами. */
+  /* Hash and arithmetic: the integer hash must match JS, exp/sqrt — the expected numbers. */
   if (miscProg){
     gl.bindFramebuffer(gl.FRAMEBUFFER, outFB);
     gl.viewport(0, 0, 1, 1);
@@ -410,8 +410,8 @@ function probeGPU(){
 
 const gpu = probeGPU();
 
-/* Выбор первого формата из списка, который прошёл проверку: с mip-уровнями и линейной
-   фильтрацией, затем только с линейной, затем хоть сколько-нибудь рендерящийся. */
+/* Pick the first format from the list that passed the check: with mip levels and linear
+   filtering, then linear only, then at least renderable. */
 function pickFmt(keys, needMip, needLinear){
   for (const k of keys){
     const c = gpu.formats[k];

@@ -1,9 +1,9 @@
-/* Поле шлейфов водяной пыли: R — плотность, G — возраст в секундах.
-   При исправной линейной фильтрации читается textureLod; если формат её не фильтрует, шейдер
-   берёт 4 соседних текселя сам (повтор плитки — по mod размера). Запасной 8-битный формат
-   хранит плотность / 4 и возраст / 10 в 0..1: распаковка после выборки. */
-uniform float uPlumeManual;   /* 1 — ручная билинейная выборка */
-uniform float uPlumeEnc;      /* 1 — запасной 8-битный формат: плотность / 4, возраст / 10 */
+/* Sea spray plume field: R — density, G — age in seconds.
+   With working linear filtering it is read with textureLod; if the format does not filter it, the shader
+   takes 4 neighbouring texels itself (tile repeat by mod of the size). The 8-bit fallback format
+   stores density / 4 and age / 10 in 0..1: unpacking after sampling. */
+uniform float uPlumeManual;   /* 1 — manual bilinear sampling */
+uniform float uPlumeEnc;      /* 1 — 8-bit fallback format: density / 4, age / 10 */
 
 vec2 plumeDecode(vec2 v){
   return uPlumeEnc > 0.5 ? v * vec2(4.0, 10.0) : v;

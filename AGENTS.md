@@ -30,6 +30,9 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - Edit `src/`, then build. A change that is not built is not delivered.
 - Run `build.py` as a script. Importing it from Python leaves a `__pycache__` folder in the project.
 - A new file takes effect only after it is listed in `src/manifest.json`.
+- Comments are stripped at build from every shader, script and style (`//` and `/* ... */` in JS
+  and shaders, `/* ... */` in CSS); strings, template literals and regular expressions are kept,
+  line numbers are kept, and the page carries no comments of its own.
 
 ## 3. Hard constraints
 
@@ -328,7 +331,7 @@ Text review does not show whether the picture is right. Render the page and look
   `data-i18n` (text) or `data-i18n-aria` (`aria-label`); text built in code, including the `fail`
   messages at load, uses `L(en, ru)`. `i18n.js` is the first script for that reason. A new interface
   string gets both languages.
-- Code comments are in Russian. Write new ones in Russian.
+- Code comments are in English. Write new ones in English.
 - `README.md` is in English, `README.ru.md` holds the same text in Russian; each starts with a link to
   the other. They describe the model; update both when the model changes.
 - This file is in English.
