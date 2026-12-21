@@ -12,7 +12,7 @@ canvas:active { cursor: grabbing; }
   background: rgba(10, 20, 30, .72); color: #e8f2f8; border-radius: 10px;
   backdrop-filter: blur(6px); font-size: 13px; user-select: none;
 }
-#panel.open { width: min(620px, calc(100vw - 24px)); }
+#panel.open { width: min(640px, calc(100vw - 24px)); }
 body.phone #panel, body.phone #panel.open {
   top: 8px; left: 8px; width: calc(100vw - 16px);
   max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
@@ -49,7 +49,8 @@ body.phone #panel, body.phone #panel.open {
   display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
   margin: 0 0 2px; line-height: 1.25;
 }
-#panel .field label span { color: #bfe3f5; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panel .field label span[id] { color: #bfe3f5; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panel select { display: block; width: 100%; min-width: 0; }   /* список морей не шире своей колонки */
 #panel input[type=range] { display: block; width: 100%; margin: 0; accent-color: #4aa3df; }
 #panel .row {
   grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-height: 24px;
@@ -66,6 +67,16 @@ body.phone #panel, body.phone #panel.open {
   margin-top: 6px; font-size: 11.5px; line-height: 1.4; color: #9db1be; white-space: pre-wrap;
 }
 #panel .hint { margin-top: 8px; opacity: .65; font-size: 11.5px; line-height: 1.35; }
+/* переключатель языка внизу панели: кнопки с флагами, выбранная — ярче и с рамкой */
+.lang { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.lang button {
+  padding: 2px; border: 1px solid rgba(190, 225, 245, .2); border-radius: 4px; background: none;
+  line-height: 0; cursor: pointer; opacity: .55;
+}
+.lang button:hover { opacity: .9; }
+.lang button[aria-pressed=true] { opacity: 1; border-color: #7cc4ff; }
+.lang button:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+.lang svg { display: block; }
 
 #fps { position: fixed; right: 12px; top: 10px; color: #fff; opacity: .6; font-size: 12px; }
 #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;

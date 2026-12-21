@@ -1,786 +1,789 @@
-# Океан на WebGL2
+**English** | [Русский](README.ru.md)
 
-`bin/ocean-webgl.html` — одна страница без внешних файлов и библиотек. Она рисует ветровое море:
-волны, пену на гребнях, брызги в виде объёмного тумана, водяную пыль, небо и, по желанию, дно.
-Свойства воды и дно задаёт выбранное море (§4.2). Волны, пена и брызги считаются на видеокарте каждый кадр.
+# Ocean in WebGL2
 
-Запуск: открыть `bin/ocean-webgl.html` в браузере. Нужны WebGL2 и расширение
-`EXT_color_buffer_float` (рендер в текстуры с плавающей точкой). Без них страница показывает
-сообщение об ошибке.
+`bin/ocean-webgl.html` is a single page with no external files or libraries. It renders a wind sea:
+waves, foam on the crests, spray as a volumetric fog, sea spray haze, the sky and, optionally, the sea floor.
+The water properties and the floor are set by the chosen sea (§4.2). Waves, foam and spray are computed on the GPU every frame.
 
-Управление: на широком экране панель открывается кнопкой «Настройки» и по умолчанию свёрнута до
-ползунков скорости ветра и разгона волны, списка «Море» и галочки «Камера на лодке»; на телефоне она целиком скрыта в
-одну кнопку «Настройки» в углу и открывает все настройки. На узком экране поля перестраиваются в
-колонки и прокручиваются. Мышь вращает камеру, колесо приближает; на тач-экране один палец вращает,
-два приближают или удаляют. Галочка «Камера на лодке» ставит камеру на воду: она качается и кренится
-вместе с волной. Галочка «Сетка (wireframe)» рисует сетку воды и дна линиями вместо закрашенной
-поверхности. Ползунок «Брызги» задаёт количество тумана брызг независимо от пены; на нуле брызги
-выключены полностью. В разделе «Волны» лежат направление ветра, острота гребней, рябь, искры на воде
-и обрушение гребней; в разделе «Пена и брызги» — пена, брызги, фактура и таяние пены, распад пены.
-Смена моря возвращает остальные настройки к значениям по умолчанию, кроме скорости и направления
-ветра и переключателей вида (камера на лодке, солнце движется само, сетка); прозрачность ставится по
-этому морю, дно выключается.
+To run: open `bin/ocean-webgl.html` in a browser. WebGL2 and the extension
+`EXT_color_buffer_float` (rendering to floating-point textures) are required. Without them the page shows
+an error message.
 
-Исходники лежат в `src/`, страницу собирает `python3 build.py`. Правила работы с кодом — в
+Controls: on a wide screen the panel opens with the "Settings" button and by default is collapsed to
+the wind speed and fetch sliders, the "Sea" list and the "Camera on a boat" checkbox; on a phone it is hidden entirely in
+a single "Settings" button in the corner and opens all the settings. On a narrow screen the fields rearrange into
+columns and scroll. The mouse rotates the camera, the wheel zooms; on a touch screen one finger rotates,
+two zoom in or out. The "Camera on a boat" checkbox puts the camera on the water: it pitches and rolls
+with the wave. The "Wireframe" checkbox draws the water and floor mesh as lines instead of a shaded
+surface. The "Spray" slider sets the amount of spray fog independently of the foam; at zero spray is
+switched off completely. The "Waves" section holds wind direction, crest sharpness, ripples, sun glitter
+and crest breaking; the "Foam and spray" section holds foam, spray, foam texture and foam decay, foam breakup.
+Changing the sea returns the other settings to their defaults, except wind speed and wind
+direction and the view toggles (camera on a boat, sun moves by itself, wireframe); clarity is set for
+that sea, the floor is switched off. The interface is in English or Russian: the flag buttons at the
+bottom of the panel switch the language, and the page remembers the choice.
+
+The sources are in `src/`, the page is built by `python3 build.py`. The rules for working with the code are in
 `AGENTS.md`.
 
-Пути к шейдерам ниже даны от `src/shaders/`.
+Shader paths below are given relative to `src/shaders/`.
 
-## 1. Геометрия волн
+## 1. Wave geometry
 
-### 1.1. Море как сумма многих волн
+### 1.1. The sea as a sum of many waves
 
-Поверхность — сумма синусоид разной длины и направления: 131 072 волны в двух сетках 256×256.
-Сумму считает обратное быстрое преобразование Фурье (FFT) по методу Тессендорфа [1]: в текстуре
-хранится амплитуда и фаза каждой волны, FFT превращает их в высоту поверхности.
+The surface is a sum of sinusoids of different length and direction: 131,072 waves in two 256×256 grids.
+The sum is computed by the inverse fast Fourier transform (FFT) following Tessendorf [1]: a texture
+holds the amplitude and phase of each wave, and the FFT turns them into the surface height.
 
-Сетки (каскады):
+Grids (cascades):
 
-| Каскад | Размер плитки | Длины волн | Клетка текстуры |
+| Cascade | Tile size | Wavelengths | Texel size |
 |---|---|---|---|
-| 1 | 1000 м | от 25 м | 3,9 м |
-| 2 | 100 м | от 0,8 до 25 м | 0,39 м |
+| 1 | 1000 m | from 25 m | 3.9 m |
+| 2 | 100 m | from 0.8 to 25 m | 0.39 m |
 
-Одна сетка не даёт и длинные валы, и мелкую рябь сразу. Две сетки делят волны по длине без
-перекрытия (`KCUT`), а итог складывается.
+A single grid cannot give both long swells and fine ripples at once. The two grids split the waves by length without
+overlap (`KCUT`), and the result is summed.
 
-### 1.2. Какие волны поднимает ветер
+### 1.2. Which waves the wind raises
 
-Амплитуды берутся из спектра JONSWAP [2] с ограниченным разгоном. Разгон — расстояние, на котором
-ветер разгоняет волну. Два ползунка задают спектр:
+The amplitudes come from the JONSWAP spectrum [2] with limited fetch. Fetch is the distance over which
+the wind builds up a wave. Two sliders set the spectrum:
 
-- «Скорость ветра» поднимает энергию волн.
-- «Разгон волны» сдвигает пик спектра: короткий разгон даёт молодое крутое море, длинный — длинные
-  развитые валы.
-
-```
-ω_p = max( 22·(g²/(U·F))^(1/3), 0,877·g/U )     частота пика
-α   = 0,076·(U²/(F·g))^0,22                      уровень энергии
-S(ω) = α·g²/ω⁵ · exp(−1,25·(ω_p/ω)⁴) · 3,3^r     r — острота пика
-```
-
-Зависимости `ω_p` и `α` от разгона, острота пика 3,3 и ширина пика 0,07 и 0,09 взяты из JONSWAP [2].
-Второй аргумент `max` — предел полностью развитого моря по Пирсону и Московицу [3].
-
-Распределение по направлениям упрощённое и взято не из JONSWAP: 90 % энергии по закону cos² вокруг
-направления ветра, 10 % равномерно в пределах ±90° от ветра. Волн против ветра нет: в ветровом море
-их энергия ничтожна, а в модели они бежали бы против течения, которое несёт пену и рябь. Случайные амплитуды и фазы даёт целочисленный
-хэш `pcg2d` [11] от номера клетки.
-
-### 1.3. Движение во времени
-
-Каждая волна бежит со своей скоростью. Скорость задаёт дисперсионное соотношение
-`ω² = g·k·tanh(k·h)`: длинные волны быстрее коротких, а на мелкой воде (`h` — глубина) все
-замедляются. Первый проход FFT (`simulation/fft_first.frag`, функция `timePack`) каждый кадр
-поворачивает фазу каждой волны на `ω·t`.
-
-Волны несёт и поверхностное течение `u = 0,03·U` по ветру — то же, что несёт пену и рябь (п. 1.7,
-2.1). К частоте каждой волны добавляется `K·u` (доплеровский сдвиг); в `timePack` это множитель
-`exp(−i·K·u·t)`, то есть всё поле волн сдвигается на `u·t`. Без него пена и рябь, которые едут с
-течением, скользили бы по волнам, а вода казалась бы идущей назад.
-
-### 1.4. Острые гребни
-
-Сумма синусоид даёт округлые холмы. У настоящей волны гребень острый, а впадина пологая: частицы
-воды ходят по кругу и сдвигаются к гребню. Поэтому FFT считает ещё и горизонтальное смещение точек
-(как в волнах Герстнера [5]). Ползунок «Острота гребней» — множитель этого смещения.
-
-Из того же FFT берутся наклоны поверхности для освещения и якобиан — число, которое показывает,
-сжимается поверхность в точке или растягивается. Вдали от гребня якобиан близок к 1, на остром
-гребне он меньше; ниже 0 поверхность пересекает сама себя. На якобиане построены пена, обрушение и
-брызги.
-
-### 1.5. Обрушение гребня
-
-Модель высот не может загнуть гребень: в каждой точке у неё одна высота. Обрушение имитируется.
-Там, где сглаженный якобиан ниже порога рождения пены (п. 2.4; тот же порог, что у пены, с плавным
-переходом), вершинный шейдер сдвигает верхушку гребня вперёд по ходу волны (`lip`), и передний
-склон нависает. Сразу под гребнем на переднем склоне рисуется белая вода — узкая полоса до 1,8 м,
-она едет вместе с гребнем. Так выглядит зона обрушения в наблюдениях: небольшая турбулентная
-область на переднем склоне у самого гребня [13]. Ползунок «Обрушение гребней» управляет обоими
-эффектами.
-
-Маску вершины и исчерпание, по которым рождается пена (п. 2.1), козырёк и белая вода не берут: они
-переключаются по клеткам около 1 м и от кадра к кадру, и край белой воды по ним прыгал бы. Вблизи
-якобиан читается кубическим B-сплайном, иначе край переступает по клеткам `jacTex` через 3,9 м.
-Передний склон определяется по крупной волне — первый каскад и второй на уровне `LODJ`, без ряби:
-по полной нормали рябь вырезала бы из полосы мерцающие пятна. Передний край полосы рваный: шум в
-координатах воды, вытянутый вчетверо по ходу волны, рвёт его на языки, сбегающие вниз по склону.
-Языки только вырезают белую воду, полосу они не расширяют; вдали, где они мельче пикселя, край гладкий.
-
-Козырёк сдвигает вершины, но не пену на воде. Вершины внутри ячейки сдвигаются неравномерно, и
-точка покоя, интерполированная по треугольнику, легла бы на воду кусочно-линейно: узор пены тянулся
-бы с треугольниками и ломался на их рёбрах. Поэтому шейдер воды находит точную точку покоя каждого
-пикселя: козырёк известен как функция точки покоя и направлен по ходу волны, уравнение
-`λ = lip(q − ветер·λ)` решается секущими. Узор пены берётся там, где вода лежала бы без растяжения
-козырьком, и на нависающем склоне не вытягивается. Сжатие поверхности козырьком ограничено долей
-0,3: сильнее ряды вершин переезжали бы друг через друга, треугольники выворачивались бы изнанкой,
-и у гребня шла бы тёмная зубчатая полоса.
-
-### 1.6. Сетка воды
-
-Волны считаются на всё поле, а сетка рисует только видимую воду. Сетка радиальная и привязана к
-камере: 192 ячейки по азимуту и 240 по углу под горизонтом, 92 тысячи треугольников, один вызов
-отрисовки. Вершина задана двумя углами от камеры. Луч с этими углами встречает средний уровень
-воды, там и стоит вершина покоя. Ячейки растут с расстоянием так же, как пиксели: у камеры
-сантиметры, у горизонта десятки метров. Сетка кончается на 3500 м (`RAD_RMAX`). В режиме wireframe
-видны кольца и лучи.
-
-Каждый кадр функция `radFootprint` (`js/ocean/radial.js`) подгоняет диапазоны углов под пирамиду
-видимости с запасом 15 %:
-
-- если точка под камерой попадает в кадр, сетка — полный круг;
-- гребень встречает луч ближе, чем средний уровень, а горизонтальное смещение сдвигает вершины
-  вбок, поэтому ближний край и азимут расширены на высоту и сдвиг волн (`amp = 1,2·Hs + 1,5` м);
-- вершина веера стоит позади камеры на `0,35·amp + 0,5` м: волны сдвигают все ближние вершины в
-  одну сторону, и веер с вершиной прямо под камерой оставил бы перед ней непокрытую полосу;
-- когда объектив может задеть воду (п. 4.7), сетка покрывает и взгляд вниз, и взгляд вверх —
-  объединение обычной подгонки и подгонки для камеры, отражённой в плоскости воды.
-
-Вершинный шейдер (`scene/water.vert`) читает смещение из текстур FFT с mip-уровнем по размеру
-ячейки. Миллиметр смещения с расстояния 1 м — около пикселя, поэтому у камеры (уровень меньше 1)
-чтение точнее:
-
-- мелкий каскад читается кубическим B-сплайном [9]. Его самые короткие волны занимают около двух
-  клеток текстуры, и при билинейной фильтрации они пульсируют на месте, а не бегут. Сплайн их гасит.
-  Мелкие детали остаются в нормалях пиксельного шейдера;
-- оба каскада читаются по клеткам (`texelFetch`), веса смешивания считаются в шейдере. Сетка едет
-  вместе с камерой, и код не зависит от точности весов аппаратного фильтра;
-- смещение хранится в 32-битных текстурах, если есть расширение `OES_texture_float_linear`. В
-  16-битных шаг округления при смещении в несколько метров — 2–4 мм.
-
-Якобиан для обрушения вершина берёт из готовой текстуры `jacTex` одним обращением (п. 2.2).
-
-Пиксельный шейдер воды (`scene/water.frag`) тоже читает наклоны и якобиан обоих каскадов кубическим
-B-сплайном там, где клетка текстуры крупнее пикселя (`bspline4`). При билинейной фильтрации на границах
-клеток наклон ломается; изломы неподвижны в мире, и бегущие сквозь них волны делают их видимыми как
-неподвижные линии поперёк ветра, десятки на экране вблизи. Вдали остаётся обычная фильтрация.
-
-### 1.7. Рябь
-
-Волны короче 0,8 м FFT не считает. Рябь добавляет пиксельный шейдер воды (`rippleG` в
-`scene/water.frag`): восемь уровней градиентного шума [8] длиной от 40 до 1,5 см (шаг 1,6), сжатых
-вдоль ветра в 1,6 раза, у каждого уровня своя повёрнутая решётка шума. Каждый уровень едет с поверхностным течением `0,03·U`, как пена, и бежит по нему со
-скоростью своей волны по закону гравитационно-капиллярных волн: `c = √(g/k + (σ/ρ)·k)`,
-`σ/ρ ≈ 7,4·10⁻⁵ м³/с²`. Сдвиг и фаза копятся интегрально: `D = ∫ 0,03·U·ветер dt` (м) и
-`W = ∫ ветер dt` (с), сдвиг уровня равен `D + c·W`; при постоянном ветре это прежнее
-`(0,03·U + c)·t`. Поэтому смена скорости или направления ветра не сдвигает рябь и узор пены
-скачком. У сантиметровой ряби поверхностное натяжение не даёт скорости упасть ниже
-~0,23 м/с. Рябь меняет только
-нормаль, форма поверхности остаётся прежней. Наклон ряби считается аналитически, вместе со
-значением шума (`gnoiseD`): одно вычисление на уровень вместо трёх для конечных разностей.
-
-Рябь несёт ту часть наклонов моря, которой нет в волнах FFT: остаток дисперсии наклонов по Коксу и
-Манку `0,003 + 0,00512·U` [29] минус дисперсия наклонов FFT, поровну на каждый уровень (у коротких
-волн дисперсия наклонов на октаву постоянна — насыщенный спектр Филлипса). Ветер в этой формуле — не
-выше 14 м/с: измерения Кокса и Манка кончаются на 14 м/с [32]. Ползунок «Рябь» — доля остатка: 1 —
-море по Коксу и Манку, 0 — наклонов ряби нет ни в нормали, ни в шероховатости блика, и вода отражает
-небо как зеркало. Уровень гаснет, когда его волна короче ~5 пикселей, и пропадает на ~2,2 пикселя
-(размер пикселя — §4.4); погашенная дисперсия уходит в шероховатость блика и отражения (§4.2), так
-что на любом расстоянии в сумме — полная дисперсия по Коксу и Манку.
-
-Пену рябь качает, как волна Герстнера: смещение уровня — его наклон, делённый на волновое число,
-сжатие поверхности — `1 + div` смещения, у синусоиды `1 − k·h`. Узор пены и выборка её плотности
-сдвинуты на это смещение (`ripOff`, сантиметры, колеблется около нуля), плотность делится на сжатие
-(`ripJ`, в пределах 0,5–2). Пена качается туда-обратно в такт бегущей ряби и гуще на её гребешках,
-но с места не уезжает. Вдали эффект гаснет вместе с уровнями ряби, на нуле ползунка «Рябь» его нет;
-в штиль качания нет, полную силу оно набирает к 10 м/с.
-
-## 2. Пена
-
-### 2.1. Где рождается и как умирает
-
-Пена рождается на гребне и тает, когда гребень уходит. Отдельный проход (`simulation/foam.frag`)
-ведёт текстуру пены 1024×1024 на весь первый каскад (клетка около 1 м, 16-битное число с плавающей
-точкой, `R16F`). Каждый кадр:
+- "Wind speed" raises the wave energy.
+- "Fetch" shifts the spectral peak: a short fetch gives a young, steep sea, a long one gives long
+  developed swells.
 
 ```
-пена = max( прежняя_пена · exp(−таяние·dt),  рождение )
-рождение = гребень · (1 − исчерпан) · ((порог − якобиан) / ширина)^0,7,   от 0 до 1
+ω_p = max( 22·(g²/(U·F))^(1/3), 0.877·g/U )     peak frequency
+α   = 0.076·(U²/(F·g))^0.22                      energy level
+S(ω) = α·g²/ω⁵ · exp(−1.25·(ω_p/ω)⁴) · 3.3^r     r: peak sharpness
 ```
 
-Чем глубже якобиан ушёл под порог, тем острее гребень и тем плотнее пена. Скорость таяния задаёт
-ползунок «Таяние пены» (0,2–2 1/с, по умолчанию 0,7, постоянная ~1,4 с): это нижний край
-наблюдаемых 1,4–4,8 с [14], следы за гребнями от этого короче. До нуля ползунок не идёт: пена
-бы не таяла и копилась без конца.
+The dependence of `ω_p` and `α` on fetch, the peak enhancement factor 3.3 and the peak widths 0.07 and 0.09 are taken from JONSWAP [2].
+The second argument of `max` is the fully developed sea limit of Pierson and Moskowitz [3].
 
-Пена — пассивная примесь, её несёт поверхностное течение, около 1–3 % скорости ветра [20, 21].
-Каждый кадр поле пены сдвигается по ветру на `0,03·U·dt` (перенос «назад по течению» в проходе
-пены). Рисуется плотность там, где пена лежит, без сдвига по времени.
+The directional distribution is simplified and not taken from JONSWAP: 90 % of the energy follows a cos² law around
+the wind direction, 10 % is uniform within ±90° of the wind. There are no waves against the wind: in a wind sea
+their energy is negligible, and in the model they would run against the current that carries foam and ripples. Random amplitudes and phases come from the integer
+hash `pcg2d` [11] of the cell index.
 
-Пена рождается только на вершине гребня, а не на всём склоне. Множитель `гребень` равен 1, если
-якобиан в точке не выше, чем в 2 м вперёд и назад по ходу волны: минимум сжатия и есть вершина. Без
-этой маски порог выделял всю верхнюю часть волны: у синусоиды якобиан меньше 1 на всей её верхней
-половине.
+### 1.3. Motion in time
 
-Текстура привязана к воде в покое. Вода только качается по орбите, а гребень проходит сквозь неё
-со скоростью волны. Пена, рождённая на вершине, остаётся на месте, гребень уходит дальше, и за ним
-тянется гаснущий след. Так активный барашек переходит в остаточную пену, которая занимает
-бо́льшую площадь [15].
+Each wave travels at its own speed. The speed is set by the dispersion relation
+`ω² = g·k·tanh(k·h)`: long waves are faster than short ones, and in shallow water (`h` is the depth) all of them
+slow down. The first FFT pass (`simulation/fft_first.frag`, function `timePack`) rotates the phase of each wave
+by `ω·t` every frame.
 
-Настоящий барашек при обрушении теряет энергию, и активная стадия у него короткая. Гребень FFT
-энергии не теряет и «обрушивался» бы, пока якобиан ниже порога, оставляя след в десятки метров.
-Поэтому длина следа ограничена множителем `исчерпан`: гребень перестаёт класть пену, когда свежая
-пена от него лежит позади на расстоянии его хода за время `tA`. Скорость обрушивающегося гребня
-принята за 0,8 скорости пиковой волны: гребень перед обрушением замедляется [16]. Время `tA`
-меняется по морю плавным шумом от 0,6 до 1,4 с, иначе длинный гребень оставлял бы правильный
-пунктир.
+The waves are also carried by the surface current `u = 0.03·U` along the wind, the same one that carries foam and ripples (sections 1.7,
+2.1). `K·u` is added to the frequency of each wave (Doppler shift); in `timePack` this is the factor
+`exp(−i·K·u·t)`, that is, the whole wave field shifts by `u·t`. Without it the foam and ripples, which travel with
+the current, would slide over the waves, and the water would seem to run backwards.
 
-### 2.2. Пенятся гребни волн, а не рябь
+### 1.4. Sharp crests
 
-Якобиан для пены сглажен: второй каскад читается с mip-уровня 5, то есть усреднён по 12,5 м
-(`FOAM_LOD`). Без сглаживания порог срабатывает на каждой крутой ряби, и вода покрывается
-одинаковыми мелкими пятнами.
+A sum of sinusoids gives rounded hills. A real wave has a sharp crest and a flat trough: water
+particles move in circles and shift towards the crest. So the FFT also computes the horizontal displacement of points
+(as in Gerstner waves [5]). The "Crest sharpness" slider is a multiplier on this displacement.
 
-Сглаженный якобиан собирается раз за кадр. Отдельный проход (`simulation/jac.frag`) пишет его три
-составляющие в текстуру `jacTex` 256×256 (`RGBA16F`, с mip-уровнями) на клетках длинного каскада.
-Проход пены, белая вода и вершины читают их за одно обращение к текстуре вместо четырёх и считают
-якобиан уже из них. Хранятся составляющие, а не сам якобиан: при интерполяции готового якобиана его минимумы
-легли бы на узлы клеток через 3,9 м, и маска вершины гребня (п. 2.1) рождала бы пену правильной
-сеткой.
+The same FFT gives the surface slopes for lighting and the Jacobian, a number that shows whether
+the surface is compressed or stretched at a point. Away from a crest the Jacobian is close to 1, on a sharp
+crest it is smaller; below 0 the surface intersects itself. Foam, breaking and
+spray are built on the Jacobian.
 
-### 2.3. Пена в точке обрушения
+### 1.5. Crest breaking
 
-В самой острой трети пенной площади пена рождается с запасом в несколько «слоёв»: 2 при среднем
-положении ползунка «Распад пены», от 4 при 0 до 1 при 1. Запас умножается на ползунок «Обрушение
-гребней». Значение выше 1 на экране выглядит так же, как 1, но тает дольше: пятно дольше остаётся
-сплошным, потом пена рвётся в вуаль. Пятно шире гребня на 2 м в
-стороны и тянется на 1 м назад от него, вперёд — нет. На это рождение действуют те же маска
-вершины и исчерпание, что в п. 2.1.
+A height-field model cannot curl a crest over: it has one height at each point. Breaking is imitated.
+Where the smoothed Jacobian is below the foam birth threshold (section 2.4; the same threshold as for foam, with a smooth
+transition), the vertex shader shifts the top of the crest forward in the direction of wave travel (`lip`), and the front
+face overhangs. Right below the crest, white water is drawn on the front face: a narrow band of up to 1.8 m that
+travels with the crest. This is how the breaking zone looks in observations: a small turbulent
+region on the front face right at the crest [13]. The "Crest breaking" slider controls both
+effects.
 
-### 2.4. Сколько пены
+The crest-top mask and the exhaustion by which foam is born (section 2.1) are not used by the lip and the white water: they
+switch per cell of about 1 m and from frame to frame, and the white-water edge would jump with them. Near the camera
+the Jacobian is read with a cubic B-spline, otherwise the edge steps across the `jacTex` cells of 3.9 m.
+The front face is determined from the large wave, the first cascade and the second at level `LODJ`, without ripples:
+with the full normal, ripples would cut flickering patches out of the band. The front edge of the band is torn: noise in
+water coordinates, stretched fourfold in the direction of wave travel, tears it into tongues running down the face.
+The tongues only cut away white water, they do not widen the band; far away, where they are smaller than a pixel, the edge is smooth.
 
-Доля моря под пеной растёт с ветром по формуле Монахана [4]: `W = 3,84·10⁻⁶·U^3,41`. Где рождается
-пена, задаёт ветер: порог рождения — доля площади, при которой целевая доля видимой пены
-`0,15 · min(2·W, 45 %)`. От ползунка «Пена» порог не зависит, поэтому брызги, козырёк и белая вода
-(раздел 3, п. 1.5) от него тоже не зависят.
+The lip moves the vertices, but not the foam on the water. Vertices within a cell shift unevenly, and
+the rest point interpolated over a triangle would lie on the water piecewise linearly: the foam pattern would stretch
+with the triangles and break at their edges. So the water shader finds the exact rest point of each
+pixel: the lip is known as a function of the rest point and points in the direction of wave travel, and the equation
+`λ = lip(q − wind·λ)` is solved by secants. The foam pattern is taken where the water would lie without stretching
+by the lip, and it does not stretch on the overhanging face. Compression of the surface by the lip is limited to a fraction of
+0.3: beyond that, rows of vertices would cross over each other, triangles would turn inside out,
+and a dark jagged band would run along the crest.
 
-Ползунок «Пена» (0–0,03, по умолчанию 0,015) усиливает показанную плотность пены, линейно по видимой
-пене: `значение / 0,015` — во сколько раз видимой пены больше, чем по умолчанию; 0 — пены нет,
-0,03 — вдвое больше. Видимая доля от усиления растёт нелинейно (при половинном усилении остаётся
-около 15 % видимой пены), поэтому её обращает таблица (`FOAM_R`, `FOAM_K`, `foamGain`). Таблица
-измерена на кадрах: вид сверху с ~200 м, 200 кадров, среднее покрытие пеной при ветре 12, 20, 30 и
-45 м/с; отношение к виду по умолчанию от ветра почти не зависит (разброс ~10 %).
+### 1.6. The water mesh
 
-Порог якобиана находится через статистику. Якобиан распределён почти по нормальному закону, его
-среднеквадратическое отклонение `σ` считается из спектра на процессоре. Порог, под которым лежит
-доля `c` площади, равен
-`1 − z(c)·σ`, где `z` — квантильная функция стандартного нормального распределения [10]. Видимая пена `V` не
-равна доле `c`: след за гребнем расширяет пятно, а слабая пена на экране не видна. Связь
-`V = 1,35·c^1,36` измерена на кадрах и обращена в коде (`coverOf`). Измерена она до того, как
-рождение пены ограничили вершиной гребня и длиной следа (п. 2.1), поэтому видимая пена по умолчанию
-меньше целевой: 0,017 против 0,032 при 20 м/с, 0,024 против 0,068 при 45 м/с.
+The waves are computed over the whole field, and the mesh draws only the visible water. The mesh is radial and tied to
+the camera: 192 cells in azimuth and 240 in angle below the horizon, 92 thousand triangles, one draw
+call. A vertex is given by two angles from the camera. The ray with these angles meets the mean water
+level, and that is where the rest vertex stands. Cells grow with distance the same way pixels do: near the camera
+centimetres, near the horizon tens of metres. The mesh ends at 3500 m (`RAD_RMAX`). In wireframe mode
+rings and rays are visible.
 
-### 2.5. Как пена выглядит
+Every frame the function `radFootprint` (`js/ocean/radial.js`) fits the angle ranges to the view
+frustum with a 15 % margin:
 
-Морская пена — матовый рассеиватель с высоким и почти одинаковым по видимым цветам отражением
-[18]; состаренная пена тусклее, и её эффективное отражение около 22 % [17]. Поэтому цвет пены —
-альбедо, умноженное на рассеянный свет солнца и неба, без зеркальных искр и радуги. Альбедо зависит
-от «возраста» пены: свежая ≈ 0,92 белого, состаренная ≈ 0,62.
+- if the point below the camera is in the frame, the mesh is a full circle;
+- a crest meets the ray closer than the mean level does, and the horizontal displacement shifts vertices
+  sideways, so the near edge and the azimuth are widened by the height and displacement of the waves (`amp = 1.2·Hs + 1.5` m);
+- the apex of the fan stands behind the camera at `0.35·amp + 0.5` m: the waves shift all near vertices to
+  one side, and a fan with its apex right below the camera would leave an uncovered strip in front of it;
+- when the lens can touch the water (section 4.7), the mesh covers both the view down and the view up:
+  the union of the normal fit and the fit for the camera mirrored in the water plane.
 
-Что рисуется, зависит от размера пикселя `fpx` (переходы плавные):
+The vertex shader (`scene/water.vert`) reads the displacement from the FFT textures at a mip level matched to the
+cell size. A millimetre of displacement from a distance of 1 m is about one pixel, so near the camera (level below 1)
+the read is more exact:
 
-- Вдали (пиксель больше ~0,6 м) — только доля покрытия из mip-уровня пены, ровная матовая белизна.
-  Так покрытие барашками фильтруют и в работах о пене в реальном времени [19].
-- В середине — форма пятен: край рвёт шум, вытянутый по ходу волны (`foamLook`), редкую пену
-  модулирует шум с шагом 19 м и 7 м, внутри мягкие комки от 17 см до 7 мм (`foamClumpsD`).
-  Тающая пена рвётся в кружево: просветы открываются по неподвижному, почти круглому узору тем
-  больше, чем старше и тоньше пена. Свежая пена на гребне сплошная.
-- Вблизи (пиксель меньше ~3 мм) — пузыри. Свежая пена — плотная масса пузырьков 1,6–9 мм
-  (`raft`), на их шапках слабые блики от солнца. В тающей пене лопнувшие пузыри оставляют круглые
-  просветы от 1 до 8 см с мягким краем и тонкой светлой стенкой (`bubbles`). Просвет — расстояние
-  до случайной точки в ячейке, а не граница между ячейками, поэтому сетки нет.
+- the fine cascade is read with a cubic B-spline [9]. Its shortest waves span about two
+  texels, and with bilinear filtering they pulse in place instead of travelling. The spline suppresses them.
+  Fine detail remains in the normals of the fragment shader;
+- both cascades are read per texel (`texelFetch`), and the blend weights are computed in the shader. The mesh travels
+  with the camera, and the code does not depend on the precision of the hardware filter weights;
+- the displacement is stored in 32-bit textures if the extension `OES_texture_float_linear` is available. In
+  16-bit ones the rounding step at a displacement of several metres is 2–4 mm.
 
-Узор фактуры неподвижен относительно воды: его координаты едут с тем же течением, что и пена
-(`pT = qB − D`, где `qB` — точка покоя пикселя под козырьком, п. 1.5, а `D = ∫ 0,03·U·ветер dt` —
-накопленный снос течения; те же интегралы `D` и
-`W` ведут рябь, §1.7; ещё узор качает рябь, там же), и сам по себе узор не меняется. Волокна и комки идут через одно
-искривление координат (`foamWarp`), растянутое вдоль ветра в 1,15 раза: при 1,5 тающие пятна
-рвались в параллельные зубцы.
+The vertex takes the Jacobian for breaking from the ready texture `jacTex` in one fetch (section 2.2).
 
-Ползунки:
+The water fragment shader (`scene/water.frag`) also reads the slopes and the Jacobian of both cascades with a cubic
+B-spline where a texel is larger than a pixel (`bspline4`). With bilinear filtering the slope breaks at texel
+borders; the kinks stand still in the world, and the waves running through them make them visible as
+stationary lines across the wind, dozens on screen near the camera. Far away ordinary filtering remains.
 
-- «Фактура пены» (0–1) — сила фактуры; на нуле вся шумовая фактура и искривление контура
-  выключены, пена ровная и матовая, как в дальнем ярусе (покрытие по плотности из mip).
-- «Распад пены» (0–1, по умолчанию 0,5) — как быстро густая пена превращается в ошмётки: при 0
-  распада нет, пена остаётся сплошной, пока не растает; при 1 рвётся сразу за гребнем. Ползунок
-  сдвигает «возраст» пены по плотности, скорость роста просветов и запас плотной пены (п. 2.3).
+### 1.7. Ripples
 
-Шум — градиентный [8] с целочисленным хэшем, каждый уровень повёрнут. Простой шум по решётке даёт
-пятна с ровным шагом, а границы ячеек Вороного — сетку.
+The FFT does not compute waves shorter than 0.8 m. Ripples are added by the water fragment shader (`rippleG` in
+`scene/water.frag`): eight levels of gradient noise [8] with lengths from 40 to 1.5 cm (ratio 1.6), compressed
+along the wind by a factor of 1.6, each level with its own rotated noise lattice. Each level travels with the surface current `0.03·U`, like the foam, and runs over it at
+the speed of its own wave according to the law of capillary-gravity waves: `c = √(g/k + (σ/ρ)·k)`,
+`σ/ρ ≈ 7.4·10⁻⁵ m³/s²`. The shift and the phase are accumulated as integrals: `D = ∫ 0.03·U·wind dt` (m) and
+`W = ∫ wind dt` (s), and the shift of a level is `D + c·W`; at constant wind this is the former
+`(0.03·U + c)·t`. So a change of wind speed or direction does not shift the ripples and the foam pattern
+abruptly. For centimetre ripples, surface tension keeps the speed from falling below
+~0.23 m/s. Ripples change only
+the normal; the shape of the surface stays the same. The ripple slope is computed analytically, together with
+the noise value (`gnoiseD`): one evaluation per level instead of three for finite differences.
 
-Текстура пены при приближении читается с бикубической фильтрацией [9], иначе проступают её клетки.
+Ripples carry the part of the sea's slopes that is missing from the FFT waves: the remainder of the slope variance of Cox and
+Munk `0.003 + 0.00512·U` [29] minus the slope variance of the FFT, in equal shares per level (for short
+waves the slope variance per octave is constant: the saturated Phillips spectrum). The wind in this formula is not
+above 14 m/s: the measurements of Cox and Munk end at 14 m/s [32]. The "Ripples" slider is the share of the remainder: 1 is
+the Cox–Munk sea, 0 means no ripple slopes in either the normal or the glint roughness, and the water reflects
+the sky like a mirror. A level fades when its wave is shorter than ~5 pixels and vanishes at ~2.2 pixels
+(pixel size: §4.4); the faded variance goes into the roughness of the glint and the reflection (§4.2), so
+that at any distance the total is the full Cox–Munk variance.
 
-## 3. Брызги и водяная пыль
+Ripples rock the foam like a Gerstner wave: the displacement of a level is its slope divided by the wavenumber,
+the surface compression is `1 + div` of the displacement, for a sinusoid `1 − k·h`. The foam pattern and the lookup of its density are
+shifted by this displacement (`ripOff`, centimetres, oscillating around zero), and the density is divided by the compression
+(`ripJ`, within 0.5–2). The foam rocks back and forth in time with the running ripples and is denser on their crests,
+but does not drift away. Far away the effect fades together with the ripple levels, at zero on the "Ripples" slider it is absent;
+in calm there is no rocking, it reaches full strength at 10 m/s.
 
-Брызги — объёмный туман, который ветер срывает с гребней. Отдельных частиц и капель нет: у
-настоящих штормовых брызг нет отдельных клубков, ветер срывает их с гребня прядями и вуалью,
-которые расходятся и тают на лету. Ползунок «Брызги» (0–1) задаёт количество; на нуле выключается
-всё, что описано в п. 3.1–3.3, и поле шлейфов очищается.
+## 2. Foam
 
-### 3.1. Поле брызг
+### 2.1. Where it is born and how it dies
 
-Где ветер срывает брызги, говорит поле брызг. Его ведёт тот же проход, что и пену, вторым выходом:
-текстура 1024×1024, 8 бит (`R8`). Брызги срываются там же, где рождается пена: с той же вершины
-гребня, по тому же порогу и с тем же исчерпанием (п. 2.1). Там поле растёт до 1, потом линейно тает
-за 0,4 с (`SPRAY_FADE`). В 8 битах линейное таяние доходит ровно до нуля, экспоненциальное застряло
-бы на малых значениях. Порог от ползунка пены не зависит, поэтому брызги есть и при пене 0.
+Foam is born on a crest and decays when the crest moves on. A separate pass (`simulation/foam.frag`)
+maintains a 1024×1024 foam texture over the whole first cascade (texel about 1 m, 16-bit floating-point
+number, `R16F`). Every frame:
 
-### 3.2. Шлейфы
+```
+foam = max( previous_foam · exp(−decay·dt),  birth )
+birth = crest · (1 − spent) · ((threshold − jacobian) / width)^0.7,   from 0 to 1
+```
 
-Поле шлейфов (`simulation/plume.frag`) — две текстуры 512×512 (`RG16F`, а если видеокарта не
-проходит самопроверку этого формата — `RGBA16F`/`RGBA32F` или кодированный `RGBA8`) на плитку
-длинного каскада: плотность и её средний возраст. Каждый кадр:
+The deeper the Jacobian has dropped below the threshold, the sharper the crest and the denser the foam. The decay rate is set by
+the "Foam decay" slider (0.2–2 1/s, default 0.7, time constant ~1.4 s): this is the lower end of
+the observed 1.4–4.8 s [14], and the trails behind the crests are shorter because of it. The slider does not go down to zero: foam
+would not decay and would accumulate without end.
 
-- шлейф сносится по ветру со скоростью 0,95 от ветра (чуть медленнее ветра, но быстрее гребня);
-- расплывается: радиус размытия растёт с возрастом, от 0,75 до 3 клеток (клетка 1,95 м);
-- тает: `exp(−dt / 0,5 с)`;
-- подпитывается из поля брызг, пропорционально ползунку «Брызги».
+Foam is a passive tracer; it is carried by the surface current, about 1–3 % of the wind speed [20, 21].
+Every frame the foam field shifts downwind by `0.03·U·dt` (transport "back along the current" in the foam
+pass). The density is drawn where the foam lies, with no time shift.
 
-При ветре 25 м/с шлейф у гребня около 3 м шириной, через 7,5 м — 6 м, через 15 м — 10 м, к 30 м
-от него почти ничего не остаётся. Это оценка по формулам прохода, на кадрах не мерили. Уже
-примерно 3 м шлейф не бывает: это две клетки поля.
+Foam is born only at the top of a crest, not over the whole face. The factor `crest` is 1 if
+the Jacobian at the point is not higher than 2 m ahead and behind along the wave: the minimum of compression is the top. Without
+this mask the threshold picked out the whole upper part of the wave: for a sinusoid the Jacobian is below 1 over its whole upper
+half.
 
-### 3.3. Объёмный туман
+The texture is tied to the water at rest. The water only moves along its orbit, and the crest passes through it
+at the wave speed. Foam born at the top stays in place, the crest moves on, and a fading trail
+stretches behind it. This is how an active whitecap turns into residual foam, which covers
+a larger area [15].
 
-Отдельный проход (`scene/sprayfog.frag`) в половинном разрешении трассирует луч через слой над
-водой от `−0,6·Hs` до `1,6·Hs + 4 м`, не дальше 130 м, 16 шагов со сдвигом на каждый пиксель и
-кадр; к 130 м плотность плавно гаснет, начиная с 80 м. На каждом шаге:
+A real whitecap loses energy when it breaks, and its active stage is short. An FFT crest
+loses no energy and would "break" as long as the Jacobian is below the threshold, leaving a trail of tens of metres.
+So the trail length is limited by the factor `spent`: a crest stops laying foam when the fresh
+foam from it lies behind at the distance it travels in the time `tA`. The speed of a breaking crest
+is taken as 0.8 of the peak wave speed: a crest slows down before breaking [16]. The time `tA`
+varies over the sea with smooth noise from 0.6 to 1.4 s, otherwise a long crest would leave a regular
+dashed line.
 
-- высота воды под точкой берётся из текстур смещения; луч, ушедший под воду, обрывается;
-- плотность = шлейф × `exp(−z/H) / (1 + 1,5·a)`, где `z` — высота над водой, `a` — возраст шлейфа,
-  `H = 0,4 + 1,2·a` м: свежий срыв низкий и плотный, по ходу шлейф поднимается и редеет;
-- шлейф рвёт на пряди трёхмерный шум, сносимый ветром;
-- свет: рассеяние вперёд по Хеньи — Гринстейну (`g = 0,6`) — против солнца туман светится; тень —
-  по плотности в 1,5 м к солнцу; рассеянный свет неба сверху.
+### 2.2. Wave crests foam, not ripples
 
-Результат растягивается на весь кадр (`scene/fogcomp.frag`) и накладывается поверх воды и неба.
-Под водой туман брызг не рисуется.
+The Jacobian for foam is smoothed: the second cascade is read from mip level 5, that is, averaged over 12.5 m
+(`FOAM_LOD`). Without smoothing the threshold triggers on every steep ripple, and the water is covered with
+identical small spots.
 
-### 3.4. Водяная пыль
+The smoothed Jacobian is assembled once per frame. A separate pass (`simulation/jac.frag`) writes its three
+components into the 256×256 texture `jacTex` (`RGBA16F`, with mip levels) on the cells of the long cascade.
+The foam pass, the white water and the vertices read them in one texture fetch instead of four and compute
+the Jacobian from them. The components are stored, not the Jacobian itself: when interpolating a ready Jacobian, its minima
+would fall on the cell nodes every 3.9 m, and the crest-top mask (section 2.1) would give birth to foam on a regular
+grid.
 
-Ползунок «Водяная пыль» действует при ветре от 12 м/с и набирает полную силу к 30 м/с. Пыль
-состоит из двух частей:
+### 2.3. Foam at the breaking point
 
-- белёсая дымка над пеной;
-- слой у поверхности с плотностью `ρ₀·exp(−y/4 м)`. Интеграл вдоль луча взгляда считается точно,
-  поэтому у горизонта пыль гуще.
+In the sharpest third of the foam area, foam is born with a reserve of several "layers": 2 at the middle
+position of the "Foam breakup" slider, from 4 at 0 to 1 at 1. The reserve is multiplied by the "Crest
+breaking" slider. A value above 1 looks the same on screen as 1, but decays longer: the patch stays
+solid longer, then the foam tears into a veil. The patch is wider than the crest by 2 m on
+each side and stretches 1 m back from it, not forward. This birth is subject to the same crest-top
+mask and exhaustion as in section 2.1.
 
-## 4. Основные принципы шейдеров
+### 2.4. How much foam
 
-### 4.1. Конвейер кадра
+The fraction of the sea under foam grows with wind by Monahan's formula [4]: `W = 3.84·10⁻⁶·U^3.41`. Where foam
+is born is set by the wind: the birth threshold is the area fraction at which the target fraction of visible foam is
+`0.15 · min(2·W, 45 %)`. The threshold does not depend on the "Foam" slider, so spray, the lip and the white water
+(section 3, section 1.5) do not depend on it either.
 
-1. Начальный спектр (`simulation/init.frag`) — только при смене ветра, разгона или дна.
-2. Симуляция волн — 8 проходов на оба каскада. Оба каскада лежат рядом в одной текстуре 512×256,
-   и каждый проход считает их вместе. Обратное FFT — схема Стокхема с основанием 4, то есть две
-   ступени с основанием 2 за проход: при N = 256 это 4 прохода по X и 4 по Z.
-   - Первый проход по X (`simulation/fft_first.frag`) сам сдвигает фазы по времени (`timePack`).
-   - Средние проходы — `simulation/fft.frag`, общий код бабочки — `common/fft.glsl`.
-   - Последний проход по Z (`simulation/fft_last.frag`) сразу собирает смещение, наклоны и якобиан
-     обоих каскадов в 4 текстуры.
+The "Foam" slider (0–0.03, default 0.015) amplifies the displayed foam density, linearly in visible
+foam: `value / 0.015` is how many times more visible foam there is than by default; 0 is no foam,
+0.03 is twice as much. The visible fraction grows non-linearly with the gain (at half the gain about
+15 % of the visible foam remains), so a table inverts it (`FOAM_R`, `FOAM_K`, `foamGain`). The table was
+measured on frames: top view from ~200 m, 200 frames, mean foam coverage at wind 12, 20, 30 and
+45 m/s; the ratio to the default view hardly depends on wind (spread ~10 %).
 
-   Восемь полей (высота, два смещения, два наклона, три производные для якобиана) упакованы в
-   четыре комплексных числа и идут за один FFT в две текстуры. Проходы слиты, чтобы между мелкими
-   проходами было меньше смен цели рендера (прежде их было 20). N должно быть степенью четвёрки;
-   страница проверяет это при загрузке.
-3. Mip-уровни смещения и наклонов.
-4. Составляющие сглаженного якобиана (`simulation/jac.frag`) и их mip-уровни (п. 2.2).
-5. Пена и поле брызг (`simulation/foam.frag`, два выхода за один проход), поле шлейфов
+The Jacobian threshold is found through statistics. The Jacobian is distributed almost normally, and its
+standard deviation `σ` is computed from the spectrum on the CPU. The threshold below which a
+fraction `c` of the area lies is
+`1 − z(c)·σ`, where `z` is the quantile function of the standard normal distribution [10]. The visible foam `V` is not
+equal to the fraction `c`: the trail behind the crest widens the patch, and weak foam is not visible on screen. The relation
+`V = 1.35·c^1.36` was measured on frames and is inverted in the code (`coverOf`). It was measured before
+foam birth was limited to the crest top and the trail length (section 2.1), so the visible foam at the default
+is below the target: 0.017 against 0.032 at 20 m/s, 0.024 against 0.068 at 45 m/s.
+
+### 2.5. How foam looks
+
+Sea foam is a matte scatterer with a high reflectance that is almost the same across visible colours
+[18]; aged foam is duller, and its effective reflectance is about 22 % [17]. So the colour of foam is
+the albedo multiplied by the diffuse light of the sun and the sky, with no specular sparkles and no iridescence. The albedo depends
+on the "age" of the foam: fresh ≈ 0.92 of white, aged ≈ 0.62.
+
+What is drawn depends on the pixel size `fpx` (the transitions are smooth):
+
+- Far away (pixel larger than ~0.6 m): only the coverage fraction from the foam mip level, an even matte white.
+  Whitecap coverage is filtered the same way in work on real-time foam [19].
+- In the middle: the shape of the patches. The edge is torn by noise stretched in the direction of wave travel (`foamLook`), sparse foam is
+  modulated by noise with periods of 19 m and 7 m, inside are soft clumps from 17 cm to 7 mm (`foamClumpsD`).
+  Decaying foam tears into lace: gaps open along a static, almost round pattern, the more
+  the older and thinner the foam. Fresh foam on the crest is solid.
+- Near (pixel smaller than ~3 mm): bubbles. Fresh foam is a dense mass of bubbles 1.6–9 mm
+  (`raft`), with faint sun glints on their caps. In decaying foam, burst bubbles leave round
+  gaps from 1 to 8 cm with a soft edge and a thin light wall (`bubbles`). A gap is the distance
+  to a random point in the cell, not the border between cells, so there is no grid.
+
+The texture pattern is static relative to the water: its coordinates travel with the same current as the foam
+(`pT = qB − D`, where `qB` is the pixel's rest point under the lip, section 1.5, and `D = ∫ 0.03·U·wind dt` is
+the accumulated drift of the current; the same integrals `D` and
+`W` drive the ripples, §1.7; the ripples also rock the pattern, see there), and the pattern itself does not change. Streaks and clumps go through one
+coordinate warp (`foamWarp`), stretched along the wind by a factor of 1.15: at 1.5 the decaying patches
+tore into parallel teeth.
+
+Sliders:
+
+- "Foam texture" (0–1): the strength of the texture; at zero all the noise texture and the contour warp are
+  switched off, the foam is even and matte, as in the far tier (coverage by density from the mip).
+- "Foam breakup" (0–1, default 0.5): how fast dense foam turns into shreds: at 0
+  there is no breakup, the foam stays solid until it decays; at 1 it tears right behind the crest. The slider
+  shifts the "age" of the foam by density, the growth rate of the gaps and the reserve of dense foam (section 2.3).
+
+The noise is gradient noise [8] with an integer hash, each level rotated. Plain lattice noise gives
+spots with an even spacing, and Voronoi cell borders give a net.
+
+When magnified, the foam texture is read with bicubic filtering [9], otherwise its texels show through.
+
+## 3. Spray and sea spray haze
+
+Spray is a volumetric fog that the wind tears off the crests. There are no individual particles or droplets: real
+storm spray has no separate puffs, the wind tears it off the crest in strands and veils
+that spread out and dissolve in flight. The "Spray" slider (0–1) sets the amount; at zero everything
+described in sections 3.1–3.3 is switched off, and the plume field is cleared.
+
+### 3.1. The spray field
+
+Where the wind tears off spray is told by the spray field. It is maintained by the same pass as the foam, as a second output:
+a 1024×1024 texture, 8 bits (`R8`). Spray is torn off where foam is born: from the same crest
+top, by the same threshold and with the same exhaustion (section 2.1). There the field rises to 1, then decays linearly
+over 0.4 s (`SPRAY_FADE`). In 8 bits a linear decay reaches exactly zero, an exponential one would get stuck
+at small values. The threshold does not depend on the foam slider, so there is spray even at foam 0.
+
+### 3.2. Plumes
+
+The plume field (`simulation/plume.frag`) is two 512×512 textures (`RG16F`, or, if the GPU does not
+pass the self-test of this format, `RGBA16F`/`RGBA32F` or an encoded `RGBA8`) per tile of the
+long cascade: the density and its mean age. Every frame:
+
+- the plume drifts downwind at 0.95 of the wind speed (a little slower than the wind, but faster than the crest);
+- it spreads: the blur radius grows with age, from 0.75 to 3 cells (cell 1.95 m);
+- it decays: `exp(−dt / 0.5 s)`;
+- it is fed from the spray field, in proportion to the "Spray" slider.
+
+At a wind of 25 m/s the plume at the crest is about 3 m wide, after 7.5 m 6 m, after 15 m 10 m, by 30 m
+almost nothing of it is left. This is an estimate from the formulas of the pass, it was not measured on frames. A plume is never
+narrower than about 3 m: that is two cells of the field.
+
+### 3.3. Volumetric fog
+
+A separate pass (`scene/sprayfog.frag`) at half resolution marches a ray through the layer above
+the water from `−0.6·Hs` to `1.6·Hs + 4 m`, no farther than 130 m, 16 steps with an offset for each pixel and
+frame; towards 130 m the density fades smoothly, starting from 80 m. At each step:
+
+- the water height below the point is taken from the displacement textures; a ray that has gone under the water stops;
+- density = plume × `exp(−z/H) / (1 + 1.5·a)`, where `z` is the height above the water, `a` is the plume age,
+  `H = 0.4 + 1.2·a` m: a fresh tear-off is low and dense, along the way the plume rises and thins;
+- the plume is torn into strands by three-dimensional noise drifted by the wind;
+- light: forward scattering by Henyey–Greenstein (`g = 0.6`), so the fog glows against the sun; the shadow comes
+  from the density over 1.5 m towards the sun; diffuse sky light from above.
+
+The result is stretched over the whole frame (`scene/fogcomp.frag`) and composited over the water and the sky.
+Under water the spray fog is not drawn.
+
+### 3.4. Sea spray haze
+
+The "Sea spray haze" slider acts at winds from 12 m/s and reaches full strength at 30 m/s. The haze
+consists of two parts:
+
+- a whitish haze above the foam;
+- a layer near the surface with density `ρ₀·exp(−y/4 m)`. The integral along the view ray is computed exactly,
+  so the haze is denser near the horizon.
+
+## 4. Main principles of the shaders
+
+### 4.1. The frame pipeline
+
+1. Initial spectrum (`simulation/init.frag`): only when the wind, the fetch or the floor changes.
+2. Wave simulation: 8 passes for both cascades. Both cascades lie side by side in one 512×256 texture,
+   and each pass computes them together. The inverse FFT is a radix-4 Stockham scheme, that is, two
+   radix-2 stages per pass: at N = 256 this is 4 passes along X and 4 along Z.
+   - The first pass along X (`simulation/fft_first.frag`) itself advances the phases in time (`timePack`).
+   - The middle passes are `simulation/fft.frag`, the shared butterfly code is `common/fft.glsl`.
+   - The last pass along Z (`simulation/fft_last.frag`) directly assembles the displacement, slopes and Jacobian
+     of both cascades into 4 textures.
+
+   Eight fields (height, two displacements, two slopes, three derivatives for the Jacobian) are packed into
+   four complex numbers and go through one FFT into two textures. The passes are merged so that there are fewer render
+   target switches between small passes (there used to be 20). N must be a power of four;
+   the page checks this at load.
+3. Mip levels of displacement and slopes.
+4. Components of the smoothed Jacobian (`simulation/jac.frag`) and their mip levels (section 2.2).
+5. Foam and the spray field (`simulation/foam.frag`, two outputs in one pass), the plume field
    (`simulation/plume.frag`).
-6. Зонд под лодкой и над камерой (`boat/probe.frag`).
-7. Линия воды на объективе (`scene/waterline.frag`) — только когда объектив может задеть воду
-   (п. 4.7).
-8. Сцена: дно, вода, небо, туман брызг. Дно отдельным проходом рисуется только под водой, у самой
-   воды и в режиме wireframe; сверху его рисует шейдер воды по преломлённому лучу. Небо рисуется после
-   воды, на дальней глубине: ранний тест глубины отбрасывает его там, где уже есть вода. В шейдере
-   воды нет `discard`, чтобы ранний тест глубины работал и для неё.
+6. Probe below the boat and above the camera (`boat/probe.frag`).
+7. Waterline on the lens (`scene/waterline.frag`): only when the lens can touch the water
+   (section 4.7).
+8. Scene: floor, water, sky, spray fog. The floor is drawn as a separate pass only under water, right at the
+   water surface and in wireframe mode; from above it is drawn by the water shader along the refracted ray. The sky is drawn after
+   the water, at the far depth: the early depth test discards it where there is already water. The water shader
+   has no `discard`, so that the early depth test works for it too.
 
-### 4.2. Цвет воды
+### 4.2. Water colour
 
-Цвет пикселя воды — смесь отражения и того, что видно в толще:
+The colour of a water pixel is a mix of the reflection and what is seen in the water body:
 
 ```
-цвет = толща·(1 − F) + отражение·F,     F = 0,02 + 0,98·(1 − cos θ)^(5·e^(−2,69·σ)) / (1 + 22,7·σ^1,5)
+colour = water_body·(1 − F) + reflection·F,     F = 0.02 + 0.98·(1 − cos θ)^(5·e^(−2.69·σ)) / (1 + 22.7·σ^1.5)
 ```
 
-`F` — доля отражённого света по Френелю. При σ = 0 это приближение Шлика [6]: под прямым углом
-вода отражает 2 % света, у горизонта почти всё, вблизи видна толща, вдали небо.
+`F` is the fraction of reflected light by Fresnel. At σ = 0 this is Schlick's approximation [6]: at normal incidence
+water reflects 2 % of the light, near the horizon almost all of it; near the camera the water body is visible, far away the sky.
 
-Отражается процедурное небо с облаками. Солнце в зеркальном отражении не рисуется: его даёт блик (ниже).
+A procedural sky with clouds is reflected. The sun is not drawn in the mirror reflection: it comes from the glint (below).
 
-**Отражение по шероховатой поверхности.** Наклоны, которые пиксель не видит как грани (та же
-дисперсия, что у шероховатости блика, ниже), учитываются и в отражении неба по Bruneton, Neyret,
-Holzschuch [33]: `F` выше — их подгонка среднего Френеля (уравнение 26), σ — разброс наклонов в сторону
-взгляда; небо — среднее по четырём направлениям отражения от граней с наклонами ±√2·σ (уравнение 22);
-толща — с пропусканием `1 − F` (уравнение 28). Подгонка совпадает со средним Френелем по видимым
-граням в пределах ~10 %. Где рябь видна, σ мал; где она гаснет, её вклад в среднюю яркость переходит
-сюда без скачка. Луч, отражённый ниже горизонта, снова встречает воду: небо по Френелю, остальное —
-толща; горизонт на его месте давал бы светлую вуаль.
+**Reflection by a rough surface.** Slopes that the pixel does not see as facets (the same
+variance as for the glint roughness, below) are also taken into account in the sky reflection following Bruneton, Neyret,
+Holzschuch [33]: `F` above is their fit of the mean Fresnel (equation 26), σ is the slope spread towards
+the viewer; the sky is the mean over four reflection directions from facets with slopes ±√2·σ (equation 22);
+the water body is taken with the transmittance `1 − F` (equation 28). The fit matches the mean Fresnel over the visible
+facets within ~10 %. Where ripples are visible, σ is small; where they fade, their contribution to the mean brightness passes
+here without a jump. A ray reflected below the horizon meets the water again: sky by Fresnel, the rest is
+the water body; the horizon in its place would give a bright veil.
 
-**Вода по измеренным свойствам.** Поглощение a и рассеяние b берутся из таблиц типов воды Jerlov
-[22] на 600, 550 и 450 нм (каналы R, G, B). Тип I почти без частиц, его b — рассеяние самой морской
-воды b_w; у мутных типов сверх него рассеяние частицами b_p. Обратное рассеяние b_b: у воды половина
-рассеяния, у частиц 0,0183, средний косинус рассеяния частицами 0,924 (по Петцольду [23]). Из этих
-чисел считается всё остальное, одно и то же для взгляда сверху, снизу и для дна
+**Water from measured properties.** The absorption a and the scattering b are taken from the tables of the Jerlov water
+types [22] at 600, 550 and 450 nm (channels R, G, B). Type I has almost no particles, its b is the scattering of sea
+water itself, b_w; the turbid types have particle scattering b_p on top of it. The backscattering b_b: for water half
+of the scattering, for particles 0.0183, the mean cosine of particle scattering 0.924 (after Petzold [23]). From these
+numbers everything else is computed, the same for the view from above, from below and for the floor
 (`common/lighting.glsl`):
 
-- ослабление изображения на пути `c = a + b_w + b_p·(1 − 0,924)`: рассеянное частицами вперёд почти
-  не уходит из изображения;
-- ослабление освещённости с глубиной по Lee и др. [24]:
-  `Kd = (1 + 0,005·θ)·a + 4,259·(1 − 0,265·η_w)·(1 − 0,52·e^(−10,8·a))·b_b`, θ — зенитный угол солнца,
-  η_w — доля воды в b_b;
-- отражение толщи под поверхностью `r_rs = 0,089·u + 0,125·u²`, `u = b_b/(a + b_b)` (QAA [24]);
-- яркость толщи по направлению взгляда v при освещённости E: вниз `r_rs·E`, вверх `E/π`, между
-  ними плавно по `((1 + v.y)/2)^2,5` (`waterRad`; форма подобрана, не измерена);
-- освещённость, вошедшая в воду: солнце на горизонтальную площадку (`S.y`), небо — π · средняя
-  яркость полусферы, без доли, отражённой пеной на поверхности (доля пены по Монахану × альбедо 0,5).
-  Не по наклону грани: свет из толщи рассеян на глубине метров и десятков метров и вошёл через всю
-  поверхность вокруг, а `r_rs` отнесено к освещённости горизонтали. Грань задаёт только направление
-  преломлённого луча и пропускание `1 − F`; освещённость по `N·S` красила бы толщу как матовый предмет
-  (склон к солнцу светлее), и вода вблизи выглядела бы матовой.
+- attenuation of the image along the path `c = a + b_w + b_p·(1 − 0.924)`: light scattered forward by particles hardly
+  leaves the image;
+- attenuation of irradiance with depth after Lee et al. [24]:
+  `Kd = (1 + 0.005·θ)·a + 4.259·(1 − 0.265·η_w)·(1 − 0.52·e^(−10.8·a))·b_b`, θ is the solar zenith angle,
+  η_w is the water share of b_b;
+- the subsurface reflectance of the water body `r_rs = 0.089·u + 0.125·u²`, `u = b_b/(a + b_b)` (QAA [24]);
+- the radiance of the water body by view direction v at irradiance E: down `r_rs·E`, up `E/π`, between
+  them smoothly by `((1 + v.y)/2)^2.5` (`waterRad`; the shape is fitted, not measured);
+- the irradiance that entered the water: the sun on a horizontal plane (`S.y`), the sky is π · the mean
+  radiance of the hemisphere, less the share reflected by foam on the surface (Monahan foam fraction × albedo 0.5).
+  Not by the facet slope: the light from the water body is scattered at depths of metres and tens of metres and entered through the whole
+  surrounding surface, and `r_rs` is defined against the irradiance of a horizontal plane. The facet sets only the direction of the
+  refracted ray and the transmittance `1 − F`; irradiance by `N·S` would shade the water body like a matte object
+  (the slope facing the sun brighter), and the water near the camera would look matte.
 
-Сверху толща видна по преломлённому лучу: её яркость в воде при выходе в воздух делится на n² = 1,77
-и на `1 − 1,7·r_rs` — свет, отражённый поверхностью обратно в воду (`R_rs = 0,52·r_rs/(1 − 1,7·r_rs)`,
-QAA [24]). Вода без дна поэтому тёмная: у чистой океанской воды отражение толщи около 1 %, и цвет
-синий, красный и зелёный она поглощает. Количество частиц меняется по морю медленным шумом «массы
-воды» (пятна ~180, ~48 и ~9 м, в 1,4–0,6 раза), который едет с течением.
+From above the water body is seen along the refracted ray: its radiance in the water is divided on exit into the air by n² = 1.77
+and by `1 − 1.7·r_rs`, the light reflected by the surface back into the water (`R_rs = 0.52·r_rs/(1 − 1.7·r_rs)`,
+QAA [24]). Water without a floor is therefore dark: clear ocean water has a water-body reflectance of about 1 %, and its colour is
+blue: it absorbs red and green. The amount of particles varies over the sea with a slow "water
+mass" noise (patches of ~180, ~48 and ~9 m, by a factor of 1.4–0.6), which travels with the current.
 
-**Море** выбирается в списке под скоростью ветра; оно задаёт тип воды, тип и глубину дна (дно включает
-галочка «Дно», §4.3) и прозрачность по умолчанию (`js/ocean/seas.js`):
+**The sea** is chosen in the list under the wind speed; it sets the water type, the floor type and depth (the floor is switched on by
+the "Sea floor" checkbox, §4.3) and the default clarity (`js/ocean/seas.js`):
 
-| Море | Тип воды | Дно | На чём основано |
+| Sea | Water type | Floor | Based on |
 |---|---|---|---|
-| Тихий океан (открытый) | I | без дна | южнотихоокеанский круговорот — самая чистая природная вода [25] |
-| Средиземное море | I | песок с водорослями, 20 м | «очень чистая» и тип 1 на северо-востоке моря [26] |
-| Чёрное море | III | тёмный ил, 15 м | тип 5 (= III) в западной части, много растворённой органики [26] |
-| Карибский бассейн | IA | белый карбонатный песок, 8 м | бедные планктоном синие воды, Kd(490) от 0,03 м⁻¹ [27] |
-| Сурин (Андаманское море) | II | кораллы с песком, 10 м | прозрачность по белому диску 8–15 м на рифах юга моря [28]; для Сурина — оценка |
+| Pacific Ocean (open) | I | no floor | the South Pacific Gyre, the clearest natural water [25] |
+| Mediterranean Sea | I | sand with algae, 20 m | "very clear" and type 1 in the north-east of the sea [26] |
+| Black Sea | III | dark mud, 15 m | type 5 (= III) in the western part, much dissolved organic matter [26] |
+| Caribbean Sea | IA | white carbonate sand, 8 m | plankton-poor blue waters, Kd(490) from 0.03 m⁻¹ [27] |
+| Surin (Andaman Sea) | II | corals with sand, 10 m | Secchi depth 8–15 m on the reefs of the south of the sea [28]; for Surin an estimate |
 
-**Прозрачность** — ползунок глубины видимости белого диска (Секки), м. По умолчанию — расчётная для
-типа воды по Lee и др. [24]: `ln(|0,14 − R_rs|/0,013) / (2,5·min Kd)` (I — 39 м, IA — 32, II — 16,
-III — 7). Чистая вода не меняется: её поглощение — по Pope и Fry [34] (0,2224 / 0,0565 / 0,0092 1/м),
-рассеяние — b_w. Ползунок масштабирует примеси типа — частицы и растворённую органику:
-`a = a_w + k·(a − a_w)`, `b_p = k·b_p`, k подбирается делением пополам так, чтобы видимость диска
-равнялась ползунку. Цвет меняется по составу примесей: у типов II–III это рассеивающие частицы —
-мутнее значит светлее и зеленее; у I–IA в основном поглощающая органика — мутнее значит темнее.
-Прозрачнее чистой морской воды (~67 м) вода не бывает. **Свет в толще** (0–4, по умолчанию 1) умножает солнечный свет, вошедший в воду; 0 убирает его.
+**"Clarity"** is the slider of the Secchi disk visibility depth, m. The default is the value computed for
+the water type after Lee et al. [24]: `ln(|0.14 − R_rs|/0.013) / (2.5·min Kd)` (I: 39 m, IA: 32, II: 16,
+III: 7). Pure water does not change: its absorption follows Pope and Fry [34] (0.2224 / 0.0565 / 0.0092 1/m),
+its scattering is b_w. The slider scales the impurities of the type, particles and dissolved organic matter:
+`a = a_w + k·(a − a_w)`, `b_p = k·b_p`, k is found by bisection so that the disk visibility
+equals the slider. The colour changes with the composition of the impurities: for types II–III these are scattering particles,
+so more turbid means brighter and greener; for I–IA it is mainly absorbing organic matter, so more turbid means darker.
+Water is never clearer than pure sea water (~67 m). **"Light in water"** (0–4, default 1) multiplies the sunlight that entered the water; 0 removes it.
 
-**Блик солнца** — лепесток GGX с видимостью по Смиту и Френелем по Шлику. Освещённость — прямой луч
-солнца (`sunDir`): облака и туман гасят его так же, как диск солнца в небе (при сплошной облачности —
-до 0,2). Толщу, пену и дно освещает `sunColor` — вся освещённость от солнца, с рассеянной облаками
-частью. Шероховатость α² — дисперсия наклонов волн, которые пиксель не видит как грани:
+**The sun glint** is a GGX lobe with Smith visibility and Schlick Fresnel. The irradiance is the direct beam of
+the sun (`sunDir`): clouds and fog dim it the same way as the sun disc in the sky (under full cloud cover
+down to 0.2). The water body, foam and floor are lit by `sunColor`, the whole irradiance from the sun, including the part scattered by clouds.
+The roughness α² is the slope variance of the waves that the pixel does not see as facets:
 
-- волны FFT короче пикселя (по спектру, таблица по размеру пикселя в `spectrum.js`);
-- уровни ряби, погашенные по размеру пикселя (§1.7);
-- разброс нормали внутри пикселя `(|∂N/∂x|² + |∂N/∂y|²)/12` и малый пол.
+- FFT waves shorter than a pixel (from the spectrum, a table by pixel size in `spectrum.js`);
+- ripple levels faded by pixel size (§1.7);
+- the normal spread within the pixel `(|∂N/∂x|² + |∂N/∂y|²)/12` and a small floor value.
 
-Вблизи пиксель видит грани почти всех волн: лепесток узкий, блик искрит на гранях волн и ряби. Вдали
-наклоны уходят в шероховатость: солнечная дорожка широкая.
+Near the camera the pixel sees the facets of almost all waves: the lobe is narrow, the glint sparkles on the facets of waves and ripples. Far away
+the slopes go into the roughness: the sun path is wide.
 
-**Искры.** Дорожка солнца складывается из бликующих точек, а не из ровного лепестка: гладкий лепесток
-считает, что граней в пикселе бесконечно много. Схема — Deliot, Belcour [35] (после Zirr, Kaplanyan):
-яркость лепестка GGX умножается на `1 − s + s·число/λ`, число — пуассоновское со средним λ, поэтому
-средняя яркость в каждой точке лепестка та же, что у гладкого блика. λ — плотность бликующих точек по
-формуле Каца — Райса: на площади A их `A·p(ζ)·E|det H|` (H — вторые производные высоты), для узкой
-полосы волн `E|det H| = 0,29·k²·σ²`. Яркость точки обратна `|det H|`, поэтому видимые искры дают волны
-чуть мельче пикселя: `λ = 2,4·p(ζ)·σ²` на пиксель, p(ζ) — гауссова плотность наклонов (у лепестка GGX
-хвосты тяжелее, и искры сыпались бы по всей воде). Доля s — одна октава насыщенного спектра из
-`log2(2,2·пиксель/1,7 см)` октав невидимых волн, умноженная на ползунок «Искры на воде» (0 — искр нет,
-лепесток гладкий; по умолчанию 0,5); облака и туман (к 0,5) гасят искры. Число считается на клетках
-~2×2 пикселя в координатах воды с плавной интерполяцией между клетками и плавной сменой ~6 раз в
-секунду: искра — мягкое пятно в 3–4 пикселя, как у камеры и глаза.
+**Glitter.** The sun path is made of glinting points, not of an even lobe: a smooth lobe
+assumes there are infinitely many facets in a pixel. The scheme is Deliot, Belcour [35] (after Zirr, Kaplanyan):
+the GGX lobe radiance is multiplied by `1 − s + s·count/λ`, the count is Poisson with mean λ, so
+the mean brightness at each point of the lobe is the same as for the smooth glint. λ is the density of glinting points by
+the Kac–Rice formula: on an area A there are `A·p(ζ)·E|det H|` of them (H is the second derivatives of the height), for a narrow
+band of waves `E|det H| = 0.29·k²·σ²`. The brightness of a point is inversely proportional to `|det H|`, so the visible sparkles come from waves
+slightly smaller than a pixel: `λ = 2.4·p(ζ)·σ²` per pixel, p(ζ) is the Gaussian slope density (the GGX lobe has
+heavier tails, and sparkles would be scattered over the whole water). The share s is one octave of the saturated spectrum out of
+`log2(2.2·pixel/1.7 cm)` octaves of unseen waves, multiplied by the "Sun glitter" slider (0 means no sparkles,
+a smooth lobe; default 0.5); clouds and fog (towards 0.5) suppress the sparkles. The count is computed on cells of
+~2×2 pixels in water coordinates with smooth interpolation between cells and a smooth change ~6 times per
+second: a sparkle is a soft spot of 3–4 pixels, as for a camera and the eye.
 
-**Свет из толщи у гребня.** Преломлённый луч взгляда ищет выход из воды до ~22 м (13 шагов и 4 деления
-пополам), высота воды на пути — с козырьком. На выходе он преломляется по нормали задней стороны с
-точным Френелем: выходная грань пропускает `1 − F` света из-за гребня, на месте отражённой внутрь
-доли `F` — свет толщи; при полном внутреннем отражении луч остаётся в толще. Луч, ушедший ниже
-−1,6·Hs, выхода уже не найдёт — поиск на этом кончается. За гребнем видно небо или дальнюю
-поверхность моря. Смешение с толщей: `за_гребнем·exp(−c·путь) + толща·(1 − exp(−c·путь))` — непрозрачность
-нарастает с путём постепенно. Так же смешиваются дно и толща на пути до дна. Сверх того добавляется
-свет, вошедший в задний склон и рассеянный к глазу (по схеме Poseidon [30]): вход по `−N·S` с точным
-Френелем, фазовая функция Хеньи — Гринстейна (g = 0,62) по углу между взглядом и солнцем, путь
-0,6–3 м по «толщине» гребня (высота минус высота, усреднённая на 5 м; кромка козырька — самая тонкая
-вода), цвет `exp(−μ·путь)` с диффузным ослаблением `μ = √(3a(a + b′))`. Эта часть — эвристика с
-подобранными множителями, не расчёт рассеяния.
+**Light from the water body at the crest.** The refracted view ray searches for its exit from the water up to ~22 m (13 steps and 4
+bisections), with the lip included in the water height along the way. On exit it is refracted by the normal of the back face with
+exact Fresnel: the exit face transmits `1 − F` of the light from behind the crest, and in place of the fraction `F` reflected
+inwards is the light of the water body; under total internal reflection the ray stays in the water body. A ray that has gone below
+−1.6·Hs will no longer find an exit, and the search ends there. Behind the crest the sky or the distant
+sea surface is visible. Mixing with the water body: `behind_crest·exp(−c·path) + water_body·(1 − exp(−c·path))`, so the opacity
+grows gradually with the path. The floor and the water body are mixed the same way along the path to the floor. On top of that comes
+the light that entered the back face and was scattered towards the eye (following the Poseidon scheme [30]): entry by `−N·S` with exact
+Fresnel, the Henyey–Greenstein phase function (g = 0.62) by the angle between the view and the sun, a path of
+0.6–3 m from the "thickness" of the crest (height minus height averaged over 5 m; the edge of the lip is the thinnest
+water), colour `exp(−μ·path)` with diffuse attenuation `μ = √(3a(a + b′))`. This part is a heuristic with
+fitted gains, not a scattering computation.
 
-### 4.3. Дно и свет на нём
+### 4.3. The floor and the light on it
 
-Галочка «Дно» включает дно на глубине выбранного моря (§4.2). Луч взгляда преломляется на поверхности
-(показатель 1,33) и идёт до дна. Глубина дна задаёт и дисперсию волн (мелкая вода). Дно процедурное:
-гряды, зерно, у песка с водорослями — мягкие луга. Гряды идут в одном среднем направлении и изгибаются
-плавным искривлением координат: их длина (0,6–1,5 средней) и направление (±30°) одинаковы на любом
-расстоянии. При высоких волнах дно опускается (запас 9 м до
-впадин), чтобы впадины не доставали до него.
+The "Sea floor" checkbox switches on the floor at the depth of the chosen sea (§4.2). The view ray is refracted at the surface
+(index 1.33) and goes down to the floor. The floor depth also sets the wave dispersion (shallow water). The floor is procedural:
+ridges, grain, and for sand with algae, soft meadows. The ridges run in one mean direction and bend
+by a smooth coordinate warp: their length (0.6–1.5 of the mean) and direction (±30°) are the same at any
+distance. With high waves the floor is lowered (a margin of 9 m below
+the troughs) so that the troughs do not reach it.
 
-Типы дна (`uFloorType`): песок с лугами водорослей, белый карбонатный песок, кораллы с песком
-(гладкие купола колоний 0,6–1,8 м в клетках 4 м, с пятнами окраски и шероховатостью; у ила рельеф
-сглажен, между кораллами гряды слабее) и тёмный ил. Альбедо — измеренные спектры Maritorena, Morel,
-Gentili [31]: коралловый песок `(0,518; 0,456; 0,339)`, зелёные водоросли `(0,215; 0,269; 0,055)`,
-бурые `(0,094; 0,058; 0,024)`, красные известковые `(0,179; 0,073; 0,073)` на 600/550/450 нм. Для ила
-и живых кораллов измерений не нашлось: ил — тёмная оценка, живые кораллы — как бурые водоросли (их
-цвет дают симбиотические водоросли).
+Floor types (`uFloorType`): sand with algae meadows, white carbonate sand, corals with sand
+(smooth domes of colonies 0.6–1.8 m in 4 m cells, with colour patches and roughness; on mud the relief is
+smoothed, between the corals the ridges are weaker) and dark mud. The albedos are the measured spectra of Maritorena, Morel,
+Gentili [31]: coral sand `(0.518, 0.456, 0.339)`, green algae `(0.215, 0.269, 0.055)`,
+brown `(0.094, 0.058, 0.024)`, red calcareous `(0.179, 0.073, 0.073)` at 600/550/450 nm. For mud
+and living corals no measurements were found: mud is a dark estimate, living corals are like brown algae (their
+colour comes from symbiotic algae).
 
-Освещённость дна: солнце по преломлённому лучу (на горизонтали `E·sin(высоты)·0,97`, на наклонной
-площадке по углу к лучу, с каустикой) и небо, ослабленные по Kd (угол солнца в Kd по Lee уже учтён).
-Яркость дна — `альбедо·E/π`, в тех же единицах, что яркость толщи.
+Floor irradiance: the sun along the refracted ray (on a horizontal plane `E·sin(elevation)·0.97`, on a tilted
+patch by the angle to the ray, with caustics) and the sky, attenuated by Kd (the sun angle is already included in Kd after Lee).
+The floor radiance is `albedo·E/π`, in the same units as the radiance of the water body.
 
-Толща воды размывает дно: след пикселя на дне увеличивается не меньше чем на `0,008 · путь` метров
-(на пути 35 м — около 0,28 м), поэтому зерно песка и мелкая рябь гаснут, гряды песка остаются, а
-усреднение наклонов в каустике идёт по тому же добавленному шагу (`FLOOR_BLUR_K` в
+The water body blurs the floor: the pixel footprint on the floor grows by at least `0.008 · path` metres
+(over a path of 35 m, about 0.28 m), so sand grain and fine ripple marks fade, the sand ridges remain, and
+the slope averaging in the caustics uses the same added step (`FLOOR_BLUR_K` in
 `common/lighting.glsl`).
 
-Рассеяние ослабляет и саму картину дна: на пути она ослабляется по `c` (§4.2), а рассеянный свет толщи
-растёт, поэтому дно гаснет в толще и не тянется до горизонта.
+Scattering also weakens the image of the floor itself: along the path it is attenuated by `c` (§4.2), while the scattered light of the water body
+grows, so the floor fades into the water body and does not stretch to the horizon.
 
-Где деталей не видно, они не считаются. При взгляде сверху `floorColor` получает `lite`: без
-мелкой ряби, зерна и полос листьев. Под водой тот же облегчённый расчёт идёт с 90 м, а с 160 м
-берётся только средний цвет дна (`floorColorFar`). Нормаль рельефа — разность вперёд по `floorH` на
-шаг 2 см: это точный наклон в точке, сдвинутой на 1 см (отличие меньше 0,1°), меньше размытия дна
-толщей и пикселя; аналитическая производная тяжелее в регистрах и замедляла весь проход воды. Высота
-дна под точкой воды считается в вершинах (`scene/water.vert`): во фрагменте она только начало поиска
-точки дна по лучу.
+Where details are not visible, they are not computed. In the view from above `floorColor` gets `lite`: without
+fine ripple marks, grain and leaf stripes. Under water the same light computation runs from 90 m, and from 160 m
+only the mean floor colour is taken (`floorColorFar`). The relief normal is a forward difference of `floorH` with
+a 2 cm step: this is the exact slope at a point shifted by 1 cm (a difference of less than 0.1°), smaller than the blur of the floor
+by the water body and than the pixel; an analytic derivative is heavier in registers and slowed down the whole water pass. The floor
+height below a water point is computed in the vertices (`scene/water.vert`): in the fragment it is only the start of the search for
+the floor point along the ray.
 
-Узор света на дне считается от настоящих волн (`waveCaustic`). Волна работает как линза: наклон
-поверхности отклоняет луч солнца. Яркость на дне равна `1/|det|`, где `det` — определитель
-отображения «точка поверхности → точка дна». Под гребнем лучи сходятся в светлую жилу, под
-впадиной расходятся в тень. Наклоны берутся сглаженными до 5 % глубины; значение
-подобрано.
+The light pattern on the floor is computed from the real waves (`waveCaustic`). A wave acts as a lens: the slope of
+the surface deflects the sun ray. The brightness on the floor equals `1/|det|`, where `det` is the determinant of
+the mapping "surface point → floor point". Under a crest the rays converge into a bright vein, under
+a trough they diverge into shadow. The slopes are taken smoothed to 5 % of the depth; the value
+is fitted.
 
-### 4.4. Деталь по пикселям
+### 4.4. Detail by pixels
 
-Каждый уровень шума проверяет, сколько пикселей занимает его деталь, и гаснет, когда она мельче
-трёх пикселей. Число «метров на пиксель» даёт производная `fwidth`; для ряби и блика — большая ось
-следа пикселя на воде, `max(|∂q/∂x|, |∂q/∂y|)`: `fwidth` складывает модули по осям экрана и завышает
-след в 1,4–2 раза. Вблизи проявляются мелкие
-детали, вдали нет ряби и мерцания, а лишние уровни не считаются. Так устроены пена, пузыри в ней,
-рябь и песок.
+Each noise level checks how many pixels its detail covers and fades when the detail is smaller than
+three pixels. The "metres per pixel" number comes from the derivative `fwidth`; for ripples and the glint it is the major axis of
+the pixel footprint on the water, `max(|∂q/∂x|, |∂q/∂y|)`: `fwidth` adds the absolute values along the screen axes and overestimates
+the footprint by a factor of 1.4–2. Near the camera fine
+details appear, far away there are no ripples and no shimmer, and unneeded levels are not computed. Foam, the bubbles in it,
+ripples and sand work this way.
 
-### 4.5. Небо, дымка, цвет на экране
+### 4.5. Sky, haze, colour on screen
 
-- «Облачность» затягивает небо и ослабляет солнце; прямой луч (диск и блик) — до 0,2. «Туман» — отдельный ползунок, от облачности он
-  не зависит.
-- Цвет дымки берётся как цвет неба у горизонта по азимуту взгляда. При взгляде прямо вниз азимут
-  не определён, поэтому у точки под камерой цвет плавно переходит в цвет горизонта без солнца:
-  иначе в дымку подмешивался солнечный диск и под камерой появлялся белый клин.
-- Ползунок на нуле выключает свой эффект полностью. Исключение — воздушная дымка ясного морского
-  воздуха: видимость ~23 км (модель MODTRAN Rural-VIS-23km [36]), ослабление по Кошмидеру
-  3,912 / 23 км = 1,7·10⁻⁴ на метр (3,912 = ln 50, порог контраста 2 %); она остаётся при тумане 0.
-- Яркости считаются в линейном свете, без верхней границы. Перед выводом их сжимает кривая ACES в
-  приближении Нарковича [7], затем идёт гамма 2,2.
+- "Cloud cover" overcasts the sky and dims the sun; the direct beam (disc and glint) down to 0.2. "Fog" is a separate slider, it does not
+  depend on cloud cover.
+- The haze colour is taken as the sky colour at the horizon at the view azimuth. When looking straight down the azimuth
+  is undefined, so near the point below the camera the colour smoothly turns into the horizon colour without the sun:
+  otherwise the sun disc would be mixed into the haze and a white wedge would appear below the camera.
+- A slider at zero switches its effect off completely. The exception is the aerial haze of clear sea
+  air: visibility ~23 km (the MODTRAN Rural-VIS-23km model [36]), attenuation by Koschmieder
+  3.912 / 23 km = 1.7·10⁻⁴ per metre (3.912 = ln 50, contrast threshold 2 %); it remains at fog 0.
+- Radiances are computed in linear light, without an upper bound. Before output they are compressed by the ACES curve in
+  Narkowicz's approximation [7], then gamma 2.2 is applied.
 
-### 4.6. Камера на лодке
+### 4.6. Camera on a boat
 
-Шейдер `boat/probe.frag` рисует в текстуру 3×1 пикселя смещение и наклоны воды под лодкой (точка
-покоя 0, 0) и высоту воды над камерой. Процессор читает их через буфер без остановки видеокарты
-(PBO и fence). Под лодкой мелкий каскад читается с mip-уровня 5, то есть усреднён по 12,5 м:
-корпус не чувствует волн короче себя.
+The shader `boat/probe.frag` renders into a 3×1 pixel texture the displacement and slopes of the water below the boat (rest
+point 0, 0) and the water height above the camera. The CPU reads them through a buffer without stalling the GPU
+(PBO and fence). Below the boat the fine cascade is read from mip level 5, that is, averaged over 12.5 m:
+the hull does not feel waves shorter than itself.
 
-Инерцию корпуса заменяет критически затухающая пружина на каждую величину:
+The inertia of the hull is replaced by a critically damped spring for each quantity:
 
 ```
-a = w²·(цель − x) − 2·w·u,   u += a·dt,   x += u·dt
+a = w²·(target − x) − 2·w·u,   u += a·dt,   x += u·dt
 ```
 
-`w` = 4 1/с для высоты, 2,5 1/с для сдвига по горизонтали и крена. Пружина превращает скачок цели
-в плавный разгон, а сглаживание первого порядка передавало бы излом скорости в камеру. Горизонт
-заваливается вместе с креном. Глаза — на высоте от 2 до 12 м над водой (колесо или щипок двумя
-пальцами), по умолчанию 3 м.
+`w` = 4 1/s for the height, 2.5 1/s for the horizontal shift and the roll. The spring turns a jump of the target
+into a smooth acceleration, whereas first-order smoothing would pass a kink of the velocity into the camera. The horizon
+tilts with the roll. The eyes are at a height from 2 to 12 m above the water (wheel or two-finger
+pinch), 3 m by default.
 
-Замер приходит не каждый кадр и описывает момент запроса, на кадр-три раньше чтения. Скорость цели
-считается по времени запросов, и между замерами цель продолжает движение с этой скоростью, не
-дальше 0,15 с вперёд. Без этого камера шла бы ступеньками, а по времени чтения скорость была бы
-шумной.
+A measurement does not arrive every frame and describes the moment of the request, one to three frames before the read. The target velocity
+is computed from the request times, and between measurements the target keeps moving at this velocity, no
+more than 0.15 s ahead. Without this the camera would move in steps, and the velocity from the read times would be
+noisy.
 
-### 4.7. Камера под водой
+### 4.7. Camera under water
 
-Если камера ниже высоты воды над ней (третий пиксель зонда: высота нарисованной воды, с
-козырьком), включается подводный вид:
+If the camera is below the water height above it (the third pixel of the probe: the height of the drawn water, with
+the lip), the underwater view is switched on:
 
-- Фон вместо неба — толща воды (`underColor`): яркость по направлению (`waterRad`, §4.2) при освещённости
-  на глубине камеры `E(0)·exp(−Kd·z)`. У поверхности светло, с глубиной темнее и синее; пена на
-  поверхности (по ветру) ослабляет свет. С дном взгляд вниз видит дно (альбедо типа · освещённость на
-  его глубине / π), ослабленное на пути.
-- Поверхность снизу. В конусе около 97° над головой (окно Снелла) небо видно через преломление.
-  Вне конуса полное внутреннее отражение показывает толщу. Пена затемняет поверхность.
-- Путь до дна и до поверхности считается теми же формулами, что сверху (`underFog`): изображение
-  ослабляется `exp(−c·путь)`, рассеянный свет толщи растёт как `1 − exp(−c·путь)`. Дно снизу гаснет с
-  расстоянием так же, как сверху, и не просвечивает до горизонта.
-- Сетка строится для камеры, отражённой в плоскости воды: она покрывает ту же площадь. Туман
-  брызг под водой не рисуется.
+- The background instead of the sky is the water body (`underColor`): radiance by direction (`waterRad`, §4.2) at the irradiance
+  at the camera depth `E(0)·exp(−Kd·z)`. Near the surface it is bright, with depth darker and bluer; foam on
+  the surface (according to the wind) weakens the light. With a floor, the view down sees the floor (type albedo · irradiance at
+  its depth / π), attenuated along the path.
+- The surface from below. In a cone of about 97° overhead (Snell's window) the sky is seen through refraction.
+  Outside the cone, total internal reflection shows the water body. Foam darkens the surface.
+- The path to the floor and to the surface is computed with the same formulas as from above (`underFog`): the image
+  is attenuated by `exp(−c·path)`, the scattered light of the water body grows as `1 − exp(−c·path)`. The floor seen from below fades with
+  distance the same way as from above and does not show through to the horizon.
+- The mesh is built for the camera mirrored in the water plane: it covers the same area. The spray
+  fog is not drawn under water.
 
-Когда волна перерезает объектив, часть кадра видит воду сверху, часть снизу. Сторону решает среда,
-в которой начинается луч взгляда: он начинается на ближней плоскости объектива (0,1 м от глаза).
-Раз за кадр отдельный проход считает высоту точек ближней плоскости над нарисованной водой на сетке
-64×64 (`scene/waterline.frag`; высота воды — та же формула, что у вершин, с козырьком,
-`common/waterheight.glsl`). Вода, небо, дно и туман брызг берут из неё одно значение на пиксель
-(`rayStartsUnder`, `common/waterline.glsl`), поэтому кадр делится по одной линии воды во всех
-проходах. Веса билинейной выборки считаются во float: у аппаратного фильтра шаг около 1/256 клетки,
-и линия шла бы ступеньками. Складку волны или изнанку козырька камера из воздуха видит тоже из воздуха.
+When a wave cuts through the lens, part of the frame sees the water from above, part from below. The side is decided by the medium
+in which the view ray starts: it starts on the near plane of the lens (0.1 m from the eye).
+Once per frame a separate pass computes the height of the near-plane points above the drawn water on a
+64×64 grid (`scene/waterline.frag`; the water height uses the same formula as the vertices, with the lip,
+`common/waterheight.glsl`). The water, sky, floor and spray fog take one value per pixel from it
+(`rayStartsUnder`, `common/waterline.glsl`), so the frame is split along one waterline in all
+passes. The bilinear sampling weights are computed in float: the hardware filter has a step of about 1/256 of a texel,
+and the line would go in steps. A wave fold or the underside of the lip seen by the camera from the air is also seen from the air.
 
-Попиксельный режим включается, когда ближняя плоскость может задеть воду: камера ближе к высоте воды
-над ней (зонд), чем размер ближней плоскости плюс запас `0,3 + 0,25·Hs` м. Запас покрывает
-запаздывание зонда: высота над камерой меняется за 3 кадра не больше чем на 0,07·Hs, на складке
-козырька при 100 м/с — скачком до 0,14·Hs. Дальше от воды сторону решает признак «камера под водой»
-по зонду. Небо ниже горизонта плавно переходит в цвет толщи.
+The per-pixel mode is switched on when the near plane can touch the water: the camera is closer to the water height
+above it (probe) than the size of the near plane plus a margin of `0.3 + 0.25·Hs` m. The margin covers
+the probe lag: the height above the camera changes over 3 frames by no more than 0.07·Hs, on a fold of
+the lip at 100 m/s it jumps by up to 0.14·Hs. Farther from the water the side is decided by the "camera under water" flag
+from the probe. The sky below the horizon smoothly turns into the colour of the water body.
 
-### 4.8. Самопроверка видеокарты и запасные пути
+### 4.8. GPU self-test and fallback paths
 
-Строки расширений WebGL не доказывают, что операции работают: на части мобильных драйверов
-`EXT_color_buffer_float` включён принудительно, а фильтрация, запись или mip-уровни отдельных
-форматов всё равно искажены. Поэтому при загрузке (`js/engine/probe.js`) страница проверяет каждую
-используемую операцию и читает результат обратно:
+The WebGL extension strings do not prove that the operations work: on some mobile drivers
+`EXT_color_buffer_float` is enabled by force, yet filtering, writing or mip levels of certain
+formats are still corrupted. So at load (`js/engine/probe.js`) the page tests each
+operation it uses and reads the result back:
 
-- полноту FBO, запись и чтение известных значений по каналам для `RGBA32F`, `RGBA16F`, `RG16F`,
+- FBO completeness, writing and reading of known values per channel for `RGBA32F`, `RGBA16F`, `RG16F`,
   `R16F`, `RGBA8`, `R8`;
-- линейную фильтрацию: на границе половин 0 и 1 выборка должна дать 0,5;
-- `generateMipmap` и выборку mip-уровней на текстуре 256×256 с линейным градиентом по каналам:
-  явный `textureLod` уровней 1, 3, 5, 6 и 8 и неявный `texture()` с сильным уменьшением и `REPEAT`
-  по отрицательным координатам, в том числе после записи через MRT (`RGBA32F`/`RGBA16F` и
+- linear filtering: at the border of halves 0 and 1 a sample must give 0.5;
+- `generateMipmap` and sampling of mip levels on a 256×256 texture with a linear gradient per channel:
+  explicit `textureLod` of levels 1, 3, 5, 6 and 8 and implicit `texture()` with strong minification and `REPEAT`
+  over negative coordinates, including after writing through MRT (`RGBA32F`/`RGBA16F` and
   `R16F`/`R8`);
-- анизотропию строго: синус с периодом 16 клеток вдоль y и разными фазами каналов под наклоном
-  16 клеток на пиксель; и `aniso = 1`, и `aniso = 8` должны дать среднее 0,5 по каждому каналу,
-  в том числе на MRT-текстурах;
-- целочисленный хэш (сверяется с JS) и `exp`/`sqrt`; точность `highp` пишется в отчёт.
+- anisotropy, strictly: a sine with a period of 16 texels along y and different channel phases at a slope of
+  16 texels per pixel; both `aniso = 1` and `aniso = 8` must give a mean of 0.5 in each channel,
+  including on MRT textures;
+- the integer hash (compared against JS) and `exp`/`sqrt`; the `highp` precision is written into the report.
 
-По результату выбираются форматы и пути: смещение — `RGBA32F`, только если формат проходит
-фильтрацию и mip-уровни, иначе `RGBA16F`; нормали и якобиан — `RGBA16F` или `RGBA32F`; пена —
-`R16F` или `RGBA16F`/`RGBA32F`; поле брызг — `R8` или `RGBA8`; шлейфы — `RG16F`, `RGBA16F`,
-`RGBA32F` или кодированный `RGBA8` (плотность/4 и возраст/10, с явным вычитанием шага плотности
-при затухании). Если формат не фильтруется линейно,
-в шейдере шлейфов включается ручная билинейная выборка четырьмя `texelFetch`; если не работают
-mip-уровни, они не создаются и `genMips` их пропускает, а сглаженный якобиан (`simulation/jac.frag`)
-берёт только крупный каскад (`uJacNrm`, `uJacDisp`), потому что мелкий без mip-уровня 5 не усреднить;
-анизотропия включается только для формата, прошедшего строгую проверку. Перед записью в `RGBA8`
-`tone()` и шейдер тумана отбрасывают `NaN` и `Inf`, которые драйвер иначе превращает в цветной
-мусор по каналам.
+Formats and paths are chosen by the result: displacement is `RGBA32F` only if the format passes
+filtering and mip levels, otherwise `RGBA16F`; normals and the Jacobian `RGBA16F` or `RGBA32F`; foam
+`R16F` or `RGBA16F`/`RGBA32F`; the spray field `R8` or `RGBA8`; plumes `RG16F`, `RGBA16F`,
+`RGBA32F` or an encoded `RGBA8` (density/4 and age/10, with explicit subtraction of the density step
+on decay). If a format is not linearly filterable,
+manual bilinear sampling with four `texelFetch` is switched on in the plume shader; if mip levels
+do not work, they are not created and `genMips` skips them, and the smoothed Jacobian (`simulation/jac.frag`)
+takes only the coarse cascade (`uJacNrm`, `uJacDisp`), because the fine one cannot be averaged without mip level 5;
+anisotropy is switched on only for a format that passed the strict test. Before writing to `RGBA8`,
+`tone()` and the fog shader discard `NaN` and `Inf`, which the driver otherwise turns into coloured
+garbage per channel.
 
-Короткий список выбранных форматов и опций выводится серым внизу развёрнутой панели, после описания
-управления (`#gpuinfo`).
+A short list of the chosen formats and options is shown in grey at the bottom of the expanded panel, after the
+description of the controls (`#gpuinfo`).
 
-## 5. Ограничения модели
+## 5. Limitations of the model
 
-- Гребень не загибается в трубу: обрушение — имитация поверх модели высот.
-- Картина волн повторяется через 1000 м, мелкие волны второго каскада — через 100 м.
-- Формулы применяются за пределами данных, по которым они получены. Спектр Пирсона–Московица
-  построен по измерениям при ветре 20–40 узлов, то есть 10–21 м/с [3]. Формула Монахана опирается на
-  данные в основном до 12 м/с [12]. Ползунок ветра идёт до 100 м/с: выше этих значений и спектр, и
-  доля пены — экстраполяция.
-- Наклоны ряби выше 14 м/с не растут: у формулы Кокса и Манка нет данных дальше.
-- Плотность бликующих точек — оценка по узкой полосе волн; частота смены искр (~6 раз в секунду) —
-  оценка, не замер.
-- Пена не затеняет дно, туман брызг не отражается в воде.
-- Туман брызг считается в половинном разрешении и растягивается на кадр: на резком крае гребня
-  возможен светлый ореол. Поле шлейфов с клеткой ~2 м не держит шлейф уже ~3 м.
-- Цвет толщи под водой берётся по глубине камеры из замера зонда, который приходит с опозданием на
-  кадр-три, и одинаков для всего кадра. Форма распределения яркости под водой по направлению
-  подобрана, не измерена. Свет, рассеянный сквозь гребень, — эвристика, а не расчёт рассеяния. Высота воды для линии воды на объективе не учитывает
-  ограничение сжатия козырьком: на крутой стенке козырька линия может немного не совпасть с
-  нарисованной водой.
+- A crest does not curl into a tube: breaking is an imitation on top of a height-field model.
+- The wave pattern repeats every 1000 m, the short waves of the second cascade every 100 m.
+- The formulas are applied beyond the data from which they were derived. The Pierson–Moskowitz spectrum
+  is built from measurements at winds of 20–40 knots, that is, 10–21 m/s [3]. Monahan's formula relies on
+  data mostly up to 12 m/s [12]. The wind slider goes up to 100 m/s: above these values both the spectrum and
+  the foam fraction are extrapolation.
+- Ripple slopes do not grow above 14 m/s: the Cox and Munk formula has no data beyond that.
+- The density of glinting points is an estimate for a narrow band of waves; the rate of sparkle change (~6 times per second) is
+  an estimate, not a measurement.
+- Foam does not shade the floor, and the spray fog is not reflected in the water.
+- The spray fog is computed at half resolution and stretched over the frame: at a sharp crest edge
+  a bright halo is possible. The plume field with a cell of ~2 m cannot hold a plume narrower than ~3 m.
+- The colour of the water body under water is taken by the camera depth from the probe measurement, which arrives one to three
+  frames late, and is the same for the whole frame. The shape of the underwater radiance distribution by direction
+  is fitted, not measured. The light scattered through the crest is a heuristic, not a scattering computation. The water height for the waterline on the lens does not take into account
+  the limit on compression by the lip: on a steep wall of the lip the line may slightly miss
+  the drawn water.
 
-## 6. Источники
+## 6. Sources
 
-1. Tessendorf J. Simulating Ocean Water. Конспект курса SIGGRAPH, редакция 2004 года.
+1. Tessendorf J. Simulating Ocean Water. SIGGRAPH course notes, 2004 revision.
    <https://jtessen.people.clemson.edu/reports/papers_files/coursenotes2004.pdf>
-   Метод FFT, горизонтальное смещение, якобиан как признак складки поверхности.
-2. Hasselmann K. и др. Measurements of wind-wave growth and swell decay during the Joint North Sea
+   The FFT method, horizontal displacement, the Jacobian as a sign of a surface fold.
+2. Hasselmann K. et al. Measurements of wind-wave growth and swell decay during the Joint North Sea
    Wave Project (JONSWAP). Deutsche Hydrographische Zeitschrift, Reihe A (8°), Nr. 12, 1973.
    <https://repository.tudelft.nl/record/uuid:f204e188-13b9-49d8-a6dc-4fb7c20562fc>
-   Спектр ветровых волн с ограниченным разгоном.
+   The spectrum of wind waves with limited fetch.
 3. Pierson W. J., Moskowitz L. A proposed spectral form for fully developed wind seas based on the
    similarity theory of S. A. Kitaigorodskii. Journal of Geophysical Research, 69(24), 5181–5190,
    1964. <https://doi.org/10.1029/JZ069i024p05181>
-   Спектр полностью развитого моря.
+   The spectrum of a fully developed sea.
 4. Monahan E. C., O'Muircheartaigh I. Optimal power-law description of oceanic whitecap coverage
    dependence on wind speed. Journal of Physical Oceanography, 10(12), 2094–2099, 1980.
    <https://researchrepository.universityofgalway.ie/entities/publication/955c2fc7-e4f6-4a44-ab15-7e7073732378>
-   Доля пены от скорости ветра.
+   Foam fraction as a function of wind speed.
 5. Gerstner F. J. Theorie der Wellen. Abhandlungen der Königlichen Böhmischen Gesellschaft der
-   Wissenschaften, Прага, 1802; перепечатано в Annalen der Physik, 32(8), 412–445, 1809.
+   Wissenschaften, Prague, 1802; reprinted in Annalen der Physik, 32(8), 412–445, 1809.
    <https://en.wikipedia.org/wiki/Trochoidal_wave>
-   Волна с круговым движением частиц.
+   A wave with circular particle motion.
 6. Schlick C. An Inexpensive BRDF Model for Physically-based Rendering. Computer Graphics Forum,
    13(3), 233–246, 1994. <https://doi.org/10.1111/1467-8659.1330233>
-   Приближение Френеля.
+   The Fresnel approximation.
 7. Narkowicz K. ACES Filmic Tone Mapping Curve. 2016.
    <https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/>
-   Кривая сжатия яркости.
+   The tone mapping curve.
 8. Perlin K. Improving Noise. ACM Transactions on Graphics, 21(3), 681–682, 2002.
    <https://doi.org/10.1145/566654.566636>
-   Градиентный шум с гладкой интерполяцией.
-9. Sigg C., Hadwiger M. Fast Third-Order Texture Filtering. GPU Gems 2, глава 20, 2005.
+   Gradient noise with smooth interpolation.
+9. Sigg C., Hadwiger M. Fast Third-Order Texture Filtering. GPU Gems 2, chapter 20, 2005.
    <https://developer.nvidia.com/gpugems/gpugems2/part-iii-high-quality-rendering/chapter-20-fast-third-order-texture-filtering>
-   Бикубическая фильтрация за четыре обращения к текстуре.
+   Bicubic filtering in four texture fetches.
 10. Acklam P. J. An algorithm for computing the inverse normal cumulative distribution function.
-    2000. Разбор алгоритма: <https://stackedboxes.org/2017/05/01/acklams-normal-quantile-function/>
-    Квантильная функция стандартного нормального распределения.
+    2000. Discussion of the algorithm: <https://stackedboxes.org/2017/05/01/acklams-normal-quantile-function/>
+    The quantile function of the standard normal distribution.
 11. Jarzynski M., Olano M. Hash Functions for GPU Rendering. Journal of Computer Graphics
     Techniques, 9(3), 21–38, 2020. <https://www.jcgt.org/published/0009/03/02/paper.pdf>
-    Целочисленный хэш `pcg2d`.
+    The integer hash `pcg2d`.
 12. Albert M. F. M. A., Anguelova M. D., Manders A. M. M., Schaap M., de Leeuw G. Parameterization
     of oceanic whitecap fraction based on satellite observations. Atmospheric Chemistry and
     Physics, 16, 13725–13751, 2016. <https://doi.org/10.5194/acp-16-13725-2016>
-    На каких данных построена формула Монахана.
+    The data on which Monahan's formula is built.
 13. Duncan J. H. An experimental investigation of breaking waves produced by a towed hydrofoil.
     Proceedings of the Royal Society A, 1981. <https://data-ww3.ifremer.fr/BIB/Duncan_PRSLA1981.pdf>
-    Зона обрушения — турбулентная область на переднем склоне у гребня.
-14. Callaghan A. H. и др. Observed variation in the decay time of oceanic whitecap foam. Journal
+    The breaking zone is a turbulent region on the front face at the crest.
+14. Callaghan A. H. et al. Observed variation in the decay time of oceanic whitecap foam. Journal
     of Geophysical Research: Oceans, 2012.
     <https://data-ww3.ifremer.fr/BIB/Callaghan_etal_JGR2012.pdf>
-    Время таяния пены барашков.
-15. Обзор стадий барашка (активная стадия A и остаточная пена стадии B). Remote Sensing, 2021.
+    The decay time of whitecap foam.
+15. A review of whitecap stages (active stage A and residual foam of stage B). Remote Sensing, 2021.
     <https://doaj.org/article/a53f540f7deb493d85d2421efbf1dfa5>
-    Остаточная пена занимает в 1,5–40 раз большую площадь, чем активный барашек.
-16. Banner M. L. и др. Замедление гребня перед обрушением. Physical Review Letters, 2014.
+    Residual foam covers an area 1.5–40 times larger than an active whitecap.
+16. Banner M. L. et al. Crest slowdown before breaking. Physical Review Letters, 2014.
     <https://data-ww3.ifremer.fr/BIB/Banner_etal_PRL2014.pdf>
-    Обрушивающийся гребень замедляется примерно до 0,8 скорости волны.
+    A breaking crest slows down to about 0.8 of the wave speed.
 17. Koepke P. Effective reflectance of oceanic whitecaps. Applied Optics, 23, 1816–1824, 1984.
     <https://scilit.com/publications/d02e8fb48e351aa7a4b6391ef50b0338>
-    Эффективное отражение пены около 22 %, падает со старением пены.
+    The effective reflectance of foam is about 22 %, it falls as the foam ages.
 18. Frouin R., Schwindling M., Deschamps P.-Y. Spectral reflectance of sea foam in the visible and
     near-infrared. 1996. <https://modis.gsfc.nasa.gov/sci_team/pubs/abstract_new.php?id=03642>
-    Отражение пены высокое и почти ровное по видимым цветам.
+    The reflectance of foam is high and almost flat across visible colours.
 19. Dupuy J., Bruneton E. Real-time Animation and Rendering of Ocean Whitecaps.
     <https://doi.org/10.1145/2407746.2407761>
-    Покрытие барашками вдали — из предфильтрованной статистики, через mip-уровни.
-20. Samelson. Поверхностный дрейф около 3 % скорости ветра (постер US CLIVAR, 2020).
+    Whitecap coverage far away comes from prefiltered statistics, through mip levels.
+20. Samelson. Surface drift of about 3 % of the wind speed (US CLIVAR poster, 2020).
     <https://usclivar.org/sites/default/files/meetings/2020/posters-surface/SCW2020poster_RMS.pdf>
 21. Observation and estimation of Lagrangian, Stokes and Eulerian currents induced by wind and
     waves at the sea surface. <https://arxiv.org/pdf/0810.3537>
-    Поверхностные течения 1–3 % скорости ветра.
+    Surface currents of 1–3 % of the wind speed.
 22. Solonenko M. G., Mobley C. D. Inherent optical properties of Jerlov water types. Applied Optics,
     54(17), 5392–5401, 2015. <https://opg.optica.org/ao/abstract.cfm?uri=ao-54-17-5392>
-    Поглощение и рассеяние типов I–III по длинам волн (таблицы 4–6).
+    Absorption and scattering of types I–III by wavelength (tables 4–6).
 23. Mobley C. Ocean Optics Book: Petzold's measurements.
     <https://oceanopticsbook.info/view/scattering/petzolds-measurements>
-    Фазовая функция частиц: средний косинус 0,924, доля обратного рассеяния 0,0183.
-24. Jiang D. и др. Алгоритм прозрачности по белому диску: формула Kd (Lee и др. 2005, 2013), QAA
-    (Lee и др. 2002) и видимость диска (Lee и др. 2015). <https://tsukuba.repo.nii.ac.jp/record/51822/files/ISPRS_152.pdf>
-25. Morel A. и др. Optical properties of the "clearest" natural waters. Limnology and Oceanography,
+    The particle phase function: mean cosine 0.924, backscattering fraction 0.0183.
+24. Jiang D. et al. A Secchi depth algorithm: the Kd formula (Lee et al. 2005, 2013), QAA
+    (Lee et al. 2002) and the disk visibility (Lee et al. 2015). <https://tsukuba.repo.nii.ac.jp/record/51822/files/ISPRS_152.pdf>
+25. Morel A. et al. Optical properties of the "clearest" natural waters. Limnology and Oceanography,
     52, 217–229, 2007. <https://www.obs-vlfr.fr/proof/ftpv/biosope/prj_life/others_papers/accepted/Morel_et_al_LO_07.pdf>
-26. Оптические свойства вод Турции: типы Jerlov Средиземного и Чёрного морей (диссертация METU,
-    таблицы 9–10). <https://open.metu.edu.tr/bitstream/handle/11511/17490/index.pdf>
-27. Zhao J. и др. Kd(490) вод Флориды и Карибского моря (NOAA, 2013).
+26. Optical properties of the waters of Turkey: Jerlov types of the Mediterranean and Black Seas (METU thesis,
+    tables 9–10). <https://open.metu.edu.tr/bitstream/handle/11511/17490/index.pdf>
+27. Zhao J. et al. Kd(490) of the waters of Florida and the Caribbean Sea (NOAA, 2013).
     <https://www.aoml.noaa.gov/phod/docs/Zhao_RSE2013_Kd_assessment.pdf>
-28. Рифы юга Андаманского моря: прозрачность по белому диску 8–15 м (SJST).
+28. Reefs of the southern Andaman Sea: Secchi depth 8–15 m (SJST).
     <https://sjst.psu.ac.th/index.php/article/1759/PaperPDF/download>
 29. Mobley C. Ocean Optics Book: Cox–Munk sea surface slope statistics.
     <https://oceanopticsbook.info/view/surfaces/cox-munk-sea-surface-slope-statistics>
-    Дисперсия наклонов поверхности: `0,003 + 5,12·10⁻³·U`.
-30. owenyuwono/poseidon — FFT-океан на Three.js и WebGPU (MIT). <https://github.com/owenyuwono/poseidon>
-    Схема рассеяния сквозь гребень: вход по заднему склону, фазовая функция, толщина по разнице высот.
+    Surface slope variance: `0.003 + 5.12·10⁻³·U`.
+30. owenyuwono/poseidon, an FFT ocean in Three.js and WebGPU (MIT). <https://github.com/owenyuwono/poseidon>
+    The scheme of scattering through the crest: entry through the back face, phase function, thickness from the height difference.
 31. Maritorena S., Morel A., Gentili B. Diffuse reflectance of oceanic shallow waters: influence of
-    water depth and bottom albedo. Limnology and Oceanography, 39(7), 1689–1703, 1994. Спектры дна —
-    по данным OSOAA: <https://frouingroup.ucsd.edu/RT_demo/OSOAA/OSOAA_V2.0/fic/info_OSOAA_SEA_BOTTOM_REFLECTANCES.txt>
+    water depth and bottom albedo. Limnology and Oceanography, 39(7), 1689–1703, 1994. Floor spectra
+    from the OSOAA data: <https://frouingroup.ucsd.edu/RT_demo/OSOAA/OSOAA_V2.0/fic/info_OSOAA_SEA_BOTTOM_REFLECTANCES.txt>
 32. Cox C., Munk W. Measurement of the roughness of the sea surface from photographs of the sun's
     glitter. Journal of the Optical Society of America, 44(11), 838–850, 1954.
-    <https://data-ww3.ifremer.fr/BIB/Cox_Munk_JOSA1954.pdf> Данные до 14 м/с, средний квадрат наклона там
+    <https://data-ww3.ifremer.fr/BIB/Cox_Munk_JOSA1954.pdf> Data up to 14 m/s, the mean square slope there is
     (tan 16°)².
 33. Bruneton E., Neyret F., Holzschuch N. Real-time Realistic Ocean Lighting using Seamless Transitions
     from Geometry to BRDF. Computer Graphics Forum, 29(2), 487–496, 2010.
-    <https://evasion.inrialpes.fr/Publications/2010/BNH10> Средний Френель (ур. 26), среднее небо (ур. 22).
+    <https://evasion.inrialpes.fr/Publications/2010/BNH10> Mean Fresnel (eq. 26), mean sky (eq. 22).
 34. Pope R. M., Fry E. S. Absorption spectrum (380–700 nm) of pure water. II. Integrating cavity
     measurements. Applied Optics, 36, 8710–8723, 1997. <https://omlc.org/spectra/water/abs/pope97.html>
 35. Deliot T., Belcour L. Real-Time Rendering of Glinty Appearances using Distributed Binomial Laws on
     Anisotropic Grids. Computer Graphics Forum, 42(8), 2023. <https://arxiv.org/abs/2306.05051>
-    Счёт бликующих граней (ур. 3–4); там же ссылка на Zirr, Kaplanyan 2016.
-36. MODTRAN: модели аэрозоля, в том числе Rural-VIS-23km. <https://help.agi.com/stk/Content/comm/MODTRANmodel.htm>
+    Counting of glinting facets (eq. 3–4); it also cites Zirr, Kaplanyan 2016.
+36. MODTRAN: aerosol models, including Rural-VIS-23km. <https://help.agi.com/stk/Content/comm/MODTRANmodel.htm>

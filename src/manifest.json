@@ -5,6 +5,7 @@
     "css/style.css"
   ],
   "scripts": [
+    "js/app/i18n.js",
     "js/config.js",
     "@shaders",
     "js/engine/context.js",
@@ -13,13 +14,19 @@
     "js/engine/math.js",
     "js/engine/draw.js",
     "js/engine/probe.js",
+    "js/engine/gpu.js",
     "js/ocean/programs.js",
     "js/ocean/targets.js",
-    "js/ocean/radial.js",
     "js/ocean/spectrum.js",
     "js/ocean/seas.js",
     "js/ocean/simulate.js",
     "js/ocean/boat.js",
+    "js/ocean/ocean.js",
+    "js/scene/programs.js",
+    "js/scene/radial.js",
+    "js/scene/floortex.js",
+    "js/scene/env.js",
+    "js/scene/render.js",
     "js/app/controls.js",
     "js/app/main.js"
   ],
@@ -207,6 +214,27 @@
         "LIGHTING",
         "WATERLINE",
         "CUBIC"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "CLOUDS_FS",
+      "file": "shaders/scene/clouds.frag",
+      "about": "Текстура облаков: fbm на плоскости облаков вокруг сдвига ветром, раз в кадр при облачности.",
+      "prepend": [
+        "HDR",
+        "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FLOORTEX_FS",
+      "file": "shaders/scene/floortex.frag",
+      "about": "Плитка дна: повторяющиеся рельеф, его наклон и неподвижные поля альбедо; рисуется один раз при включении дна.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE"
       ],
       "trailingNewline": false
     },

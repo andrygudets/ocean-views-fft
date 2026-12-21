@@ -53,7 +53,7 @@ function makeFB(texs){
   });
   gl.drawBuffers(bufs);
   const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-  if (st !== gl.FRAMEBUFFER_COMPLETE) fail('Framebuffer неполный: 0x' + st.toString(16));
+  if (st !== gl.FRAMEBUFFER_COMPLETE) fail(L('Framebuffer incomplete: 0x', 'Framebuffer неполный: 0x') + st.toString(16));
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   return fb;
 }

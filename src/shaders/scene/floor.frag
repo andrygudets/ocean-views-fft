@@ -7,12 +7,16 @@ void main(){
   float dist = length(uCam - vWorld);
   float fw = length(fwidth(vWorld.xz));   /* производные берём до любых ветвлений */
   /* вдали под водой дно уже скрыто толщей: сначала облегчённый расчёт, дальше только средний цвет */
-  vec3 col = dist > 160.0 ? floorColorFar(vWorld, uSun)
-                          : floorColor(vec3(vWorld.x, floorH(vWorld.xz), vWorld.z), uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);   /* высота вершин интерполирована: точная — для наклона */
+  vec3 col;
+  if (dist > 160.0) col = floorColorFar(vWorld, uSun);
+  else {
+    FloorPt f = floorAt(vWorld.xz, fw);   /* высота вершин интерполирована: точная — из плитки дна */
+    col = floorColor(f, vWorld.xz, uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);
+  }
   vec3 dir = normalize(vWorld - uCam);
   if (rayStartsUnder(dir)) col = underFog(col, dir, dist, uSun);   /* луч начинается под водой: вместо пыли и тумана — толща */
   else {
-    col = applyMist(col, uCam.y, vWorld.y, dist, uSun);
+    if (uMist > 0.0) col = applyMist(col, uCam.y, vWorld.y, dist, uSun);   /* пыли нет — не считается */
     /* цвет дымки — как у воды (water.frag): горизонт в сторону взгляда, у надира — без азимута и без солнца */
     float lhD = length(dir.xz);
     vec2 sAz = normalize(uSun.xz + 1e-4);

@@ -6,9 +6,23 @@ uniform vec2 uWd;
 uniform float uCrest;                     /* скорость обрушающегося гребня, м/с (~0,8 фазовой скорости пика) */
 uniform float uFoamN;                     /* сторона текстуры пены (FOAM_N) */
 uniform float uDrift;                     /* снос пены поверхностным течением по ветру, м/с (~3 % скорости ветра) */
+uniform float uSprayOn;                  /* 1 — брызги включены (поле брызг копится), 0 — нет */
 uniform float uReserve;                   /* запас пены обрушения, «слоёв» (ползунок «Распад пены»: 4 / 2 / 1) */
 layout(location = 0) out vec4 oFoam;
 layout(location = 1) out vec4 oSpray;
+
+/* Прошлая пена в точке uv: билинейно, веса во float (texelFetch уровня 0, плитка повторяется). Сдвиг сноса за кадр —
+   сотые доли клетки, а вес аппаратного фильтра кратен ~1/256: скорость сноса ошибалась на +14 / −24 %, и
+   плотность пены уезжала от узора, который едет по точному сносу D. */
+float prevAt(vec2 uv){
+  vec2 x = uv * uFoamN - 0.5;
+  vec2 i = floor(x), f = x - i;
+  int m = int(uFoamN) - 1;   /* FOAM_N — степень двойки */
+  ivec2 a = ivec2(i) & m, b = (ivec2(i) + 1) & m;
+  float t00 = texelFetch(uPrev, a, 0).r, t10 = texelFetch(uPrev, ivec2(b.x, a.y), 0).r;
+  float t01 = texelFetch(uPrev, ivec2(a.x, b.y), 0).r, t11 = texelFetch(uPrev, b, 0).r;
+  return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+}
 
 float jac(vec2 uv){
   vec3 j = textureLod(uJac, uv, 0.0).xyz;
@@ -56,11 +70,11 @@ void main(){
   }
   /* Пена — пассивная примесь: её несёт поверхностный дрейф по ветру (1–3 % скорости ветра).
      Полулагранжев шаг: прошлую пену берём из точки, откуда её принесло за шаг. */
-  float prev = textureLod(uPrev, uv - uWd * (uDrift * uDt / uL1), 0.0).r;
+  float prev = prevAt(uv - uWd * (uDrift * uDt / uL1));
   oFoam = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
 
   /* Поле брызг (0..1): брызги срываются там, где гребень обрушается (A). Тает линейно: в 8 битах
      экспоненциальное таяние застревает на малых значениях, линейное доходит ровно до нуля. */
-  float sPrev = texelFetch(uPrevS, ivec2(gl_FragCoord.xy), 0).r;
+  float sPrev = (uSprayOn > 0.5) ? texelFetch(uPrevS, ivec2(gl_FragCoord.xy), 0).r : 0.0;
   oSpray = vec4(max(sPrev - uDt * uSRate, act), 0.0, 0.0, 1.0);
 }

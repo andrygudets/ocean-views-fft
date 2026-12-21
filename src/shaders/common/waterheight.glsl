@@ -12,7 +12,7 @@ vec4 bilinF(sampler2D tex, vec2 uv){
   vec2 sz = vec2(n);
   vec2 x = uv * sz - 0.5;
   vec2 i = floor(x), f = x - i;
-  ivec2 a = min(ivec2(mod(i, sz)), n - 1), b = min(ivec2(mod(i + 1.0, sz)), n - 1);
+  ivec2 a = ivec2(i) & (n - 1), b = (ivec2(i) + 1) & (n - 1);   /* сторона — степень двойки: повтор маской */
   vec4 t00 = texelFetch(tex, a, 0), t10 = texelFetch(tex, ivec2(b.x, a.y), 0);
   vec4 t01 = texelFetch(tex, ivec2(a.x, b.y), 0), t11 = texelFetch(tex, b, 0);
   return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);

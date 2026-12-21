@@ -1,8 +1,8 @@
 # Rules for working with this code
 
 A WebGL2 ocean demo: FFT waves, foam, spray, an optional sea floor. The deliverable is one
-self-contained page, `bin/ocean-webgl.html`. `README.md` (in Russian) explains the simulation
-approaches and names the sources.
+self-contained page, `bin/ocean-webgl.html`. `README.md` (in English, the same text in Russian in
+`README.ru.md`) explains the simulation approaches and names the sources.
 
 ## 1. Layout
 
@@ -17,7 +17,7 @@ src/js/config.js       model constants
 src/js/engine/         WebGL plumbing: context, programs, textures, math, draw helpers
 src/js/ocean/          the model: programs, render targets, radial water mesh, spectrum, simulation
                        (FFT, Jacobian, foam, spray plumes), boat, seas (water types, floor, slider defaults)
-src/js/app/            controls and the frame loop
+src/js/app/            interface language (i18n.js, the first script), controls and the frame loop
 ```
 
 ## 2. Build
@@ -322,7 +322,14 @@ Text review does not show whether the picture is right. Render the page and look
 
 ## 8. Language and documents
 
-- Interface text and code comments are in Russian. Write new ones in Russian.
-- `README.md` is in Russian. It describes the model; update it when the model changes.
+- The interface is bilingual: English (the default) and Russian, switched by the flag buttons at the
+  bottom of the panel; the choice is kept in `localStorage`. Every visible string lives in both languages
+  in the dictionary `I18N` of `js/app/i18n.js`. The markup is written in English and carries the key in
+  `data-i18n` (text) or `data-i18n-aria` (`aria-label`); text built in code, including the `fail`
+  messages at load, uses `L(en, ru)`. `i18n.js` is the first script for that reason. A new interface
+  string gets both languages.
+- Code comments are in Russian. Write new ones in Russian.
+- `README.md` is in English, `README.ru.md` holds the same text in Russian; each starts with a link to
+  the other. They describe the model; update both when the model changes.
 - This file is in English.
 - No author, tool or model names in any file.

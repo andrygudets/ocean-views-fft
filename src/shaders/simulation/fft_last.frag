@@ -6,11 +6,11 @@ layout(location = 1) out vec4 oNrm1;       /* sx, sz, λJxx, λJzz   */
 layout(location = 2) out vec4 oDisp2;      /* то же для мелкого каскада */
 layout(location = 3) out vec4 oNrm2;
 
-/* Сборка: смещение, наклоны, якобиан из двух комплексных пар A = (h, Dx, Dz, sx), B = (sz, Jxx, Jzz, Jxz) */
+/* Сборка: смещение, наклоны, якобиан из двух комплексных пар A = (h, Dx, Dz, Jxz), B = (sx, sz, Jxx, Jzz) */
 void comb(vec4 A, vec4 B, out vec4 d, out vec4 n){
   float l = uChop;
-  d = vec4(-l * A.y, A.x, -l * A.z, l * B.w);
-  n = vec4(A.w, B.x, l * B.y, l * B.z);
+  d = vec4(-l * A.y, A.x, -l * A.z, l * A.w);
+  n = vec4(B.x, B.y, l * B.z, l * B.w);
 }
 
 /* Последний проход FFT вдоль Z (ступень N) со сборкой: окно N x N, каждый фрагмент считает бабочку

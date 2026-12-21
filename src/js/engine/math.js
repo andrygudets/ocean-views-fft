@@ -22,3 +22,11 @@ function mul(a, b){
   return o;
 }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/* Поворот вектора v так, как (0,1,0) поворачивается в нормаль n (формула Родрига) */
+function tiltToNormal(v, n){
+  const s = Math.hypot(n[2], n[0]);                     /* |(0,1,0) × n| = sin угла */
+  if (s < 1e-6) return v;
+  const k = [n[2] / s, 0, -n[0] / s], c = n[1];
+  const kv = cross(k, v), kd = dot(k, v);
+  return [v[0]*c + kv[0]*s + k[0]*kd*(1-c), v[1]*c + kv[1]*s + k[1]*kd*(1-c), v[2]*c + kv[2]*s + k[2]*kd*(1-c)];
+}
