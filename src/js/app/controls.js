@@ -78,15 +78,33 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+['amp','fetch','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','scat','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', scat:'vScat', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
 }
 let specDirty = true;
 ['amp','fetch','wind','bottom'].forEach(id => ui[id].addEventListener('input', () => { specDirty = true; }));
+/* Смена моря сбрасывает настройки к значениям по умолчанию (из разметки), кроме ветра (скорость и направление)
+   и переключателей вида (камера на лодке, солнце само, сетка). Своё у моря — прозрачность: видимость диска его
+   типа воды (seas.js). Дно выключено: его включают галкой. Дно меняет глубину, а с ней дисперсию волн. */
+const SEA_KEEP = ['amp', 'wind', 'sea', 'boat', 'auto', 'wire'];
+function applySea(){
+  const s = SEAS[ui.sea.value];
+  for (const k in ui){
+    if (SEA_KEEP.includes(k)) continue;
+    const e = ui[k];
+    if (e.type === 'checkbox') e.checked = e.defaultChecked;
+    else if (e.type === 'range') e.value = e.defaultValue;
+  }
+  ui.clar.value = Math.round(secchiOf(s.type) * 2) / 2;
+  specDirty = true;
+  refreshLabels();
+}
+ui.sea.addEventListener('change', applySea);
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
+applySea();
 
 /* Короткий набор форматов и опций, выбранных видеокартой, внизу развёрнутой панели. */
 {

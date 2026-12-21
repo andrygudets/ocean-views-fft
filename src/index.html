@@ -28,6 +28,16 @@
       <label for="fetch">Разгон волны, км <span id="vFetch"></span></label>
       <input type="range" id="fetch" min="10" max="800" step="10" value="100">
     </div>
+    <div class="field">
+      <label for="sea">Море</label>
+      <select id="sea">
+        <option value="pacific">Тихий океан (открытый)</option>
+        <option value="med">Средиземное море</option>
+        <option value="black">Чёрное море</option>
+        <option value="carib">Карибский бассейн</option>
+        <option value="surin">Сурин (Андаманское море)</option>
+      </select>
+    </div>
     <div class="row"><input type="checkbox" id="boat"><label for="boat">Камера на лодке</label></div>
     <div id="advanced" hidden>
       <div class="section-title">Волны</div>
@@ -41,7 +51,11 @@
       </div>
       <div class="field">
         <label for="rip">Рябь <span id="vRip"></span></label>
-        <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
+        <input type="range" id="rip" min="0" max="1" step="0.01" value="1">
+      </div>
+      <div class="field">
+        <label for="glint">Искры на воде <span id="vGlint"></span></label>
+        <input type="range" id="glint" min="0" max="1" step="0.01" value="0.5">
       </div>
       <div class="field">
         <label for="brk">Обрушение гребней <span id="vBrk"></span></label>
@@ -70,6 +84,16 @@
         <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
       </div>
 
+      <div class="section-title">Вода</div>
+      <div class="field">
+        <label for="clar">Прозрачность (белый диск), м <span id="vClar"></span></label>
+        <input type="range" id="clar" min="1" max="60" step="0.5" value="38">
+      </div>
+      <div class="field">
+        <label for="scat">Свет в толще <span id="vScat"></span></label>
+        <input type="range" id="scat" min="0" max="4" step="0.05" value="1">
+      </div>
+
       <div class="section-title">Небо и туман</div>
       <div class="field">
         <label for="el">Высота солнца <span id="vEl"></span></label>
@@ -89,11 +113,11 @@
       </div>
       <div class="field">
         <label for="mist">Водяная пыль (при ветре от 12 м/с) <span id="vMist"></span></label>
-        <input type="range" id="mist" min="0" max="1" step="0.01" value="0.5">
+        <input type="range" id="mist" min="0" max="1" step="0.01" value="0.2">
       </div>
 
       <div class="section-title">Сцена</div>
-      <div class="row"><input type="checkbox" id="bottom"><label for="bottom">Дно (−35 м, прозрачная вода, свет от волн)</label></div>
+      <div class="row"><input type="checkbox" id="bottom"><label for="bottom">Дно (тип и глубина — по морю, свет от волн)</label></div>
       <div class="row"><input type="checkbox" id="auto"><label for="auto">Солнце движется само</label></div>
       <div class="row"><input type="checkbox" id="wire"><label for="wire">Сетка (wireframe)</label></div>
     </div>

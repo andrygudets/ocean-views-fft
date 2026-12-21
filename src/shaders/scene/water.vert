@@ -1,6 +1,6 @@
 layout(location = 0) in vec2 aPos;          /* (u, v) в [0,1]: азимут и угол под горизонтом в координатах камеры */
 uniform mat4 uVP;
-uniform float uL1, uL2, uJT, uBreak, uHs, uWindAng;   /* uJT — порог рождения пены по якобиану (по ветру) */
+uniform float uL1, uL2, uJT, uBreak, uHs;   /* uJT — порог рождения пены по якобиану (по ветру); uWindAng, uBottom — в SCENE */
 uniform float uTexN;                         /* сторона текстур FFT (N) */
 uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
 uniform vec2 uEyeXZ, uGrid;                  /* вершина веера в плоскости xz, чуть позади камеры; (RAD_COLS, RAD_ROWS) */
@@ -12,6 +12,7 @@ out vec2 vLip;                               /* сдвиг козырька по
 out float vLipW;                             /* растяжение козырьком: 0 — нет, 1 — сильное; узор пены берётся без сдвига по этой доле */
 out float vLipK;                             /* множитель ограничения козырька (без складок), для поиска точки покоя в water.frag */
 out float vBreak;
+out float vFloorY;                           /* высота дна под вершиной, м (если дно включено) */
 
 /* Билинейная выборка уровня 0 с весами во float: 4 texelFetch, повтор плитки — по mod (у текстур REPEAT).
    Аппаратный фильтр считает веса в фиксированной точке, а сетка едет вместе с камерой: ближние вершины
@@ -111,5 +112,8 @@ void main(){
   vLip = wd * lip;
   vLipK = lipK;
   vBreak = uBreak * b;
+  /* Высота дна — в вершинах, а не в каждом пикселе: во фрагменте она только начальная оценка пути луча до дна
+     (его уточняют три шага по точной высоте) и порог прибойной пены, а дно всех морей лежит глубже 1 м под водой. */
+  vFloorY = (uBottom > 0.5) ? floorH(vWorld.xz) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
 }

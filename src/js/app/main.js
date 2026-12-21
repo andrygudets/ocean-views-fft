@@ -8,7 +8,8 @@ const CAM_NEAR = 0.1;   /* ближняя плоскость проекции, �
    на 1–3 кадра позже. Замер (30 кадров/с, обрушение 1, лодка и низкая камера): высота над камерой меняется
    за 3 кадра до 0,07·Hs, на складке козырька при 100 м/с — скачком до 0,14·Hs; запас — вдвое. */
 const WL_MARGIN = h => 0.3 + 0.25 * h;
-let probeEye = [0, 100, 0];   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
+let probeEye = [0, 100, 0];
+const clarCache = { s: -1, t: '', k: 1 };   /* множитель примесей под ползунок «Прозрачность»: считается при его смене */   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
 let radPhi = Math.PI;
 
 /* Цель тумана брызг: половина размера холста, RGBA8 с предумноженной альфой; пересоздаётся при смене размера.
@@ -78,11 +79,29 @@ function frame(now){
     foamBreakup: parseFloat(ui.foamBreakup.value),   /* распад пены: 0 — сплошная до таяния, 0,5 — как прежде, 1 — сразу клочья */
     sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — ни шлейфов, ни тумана */
     brk: parseFloat(ui.brk.value),
-    depth: bottom ? 35 : 2000,
+    depth: bottom ? SEAS[ui.sea.value].floorDepth : 2000,
   };
+  /* Вода выбранного моря: чистая вода (поглощение Pope, Fry 1997, рассеяние b_w) и примеси типа Jerlov, умноженные
+     на k — так, чтобы видимость диска (Lee 2015) равнялась ползунку «Прозрачность» (seas.js, clarityK). Мутность
+     дают примеси, а не сама вода, и цвет толщи меняется по их составу: у типов II–III это рассеивающие частицы —
+     мутнее значит светлее и зеленее; у типов I–IA — в основном поглощающая растворённая органика — мутнее значит
+     темнее. Прежде ползунок масштабировал и саму воду, отношение рассеяния к поглощению не менялось, и в открытом
+     море прозрачность картинку почти не меняла. */
+  const sea = SEAS[ui.sea.value];
+  const clarS = parseFloat(ui.clar.value);
+  if (clarS !== clarCache.s || sea.type !== clarCache.t){ clarCache.s = clarS; clarCache.t = sea.type; clarCache.k = clarityK(sea.type, clarS); }
+  const wIOP = waterIOP(sea.type, clarCache.k);
+  const waterA = wIOP.a;
+  const waterBp = wIOP.bp;
+  const waterBw = WATER_BW;
+  /* пена на поверхности отражает часть света, в толщу его входит меньше: доля пены по Монахану,
+     W = 3,84·10⁻⁶·U^3,41, альбедо пены ~0,5 */
+  const surfLoss = 0.5 * Math.min(3.84e-6 * Math.pow(P.U, 3.41), 1);
   const storm = parseFloat(ui.cloud.value);   /* облачность — отдельно от ветра */
-  /* дно на -35 м; при волнах выше ~20 м опускается, чтобы впадины не доставали до песка (hs — с прошлого кадра) */
-  const floorDrop = Math.max(0, 1.3 * hs - 26);
+  /* дно на глубине моря; при высоких волнах опускается, чтобы впадины не доставали до песка (hs — с прошлого
+     кадра): запас 9 м, как прежде при дне на 35 м и волнах от ~20 м */
+  const floorDepth = sea.floorDepth;
+  const floorDrop = Math.max(0, 1.3 * hs - (floorDepth - 9));
   const fog = parseFloat(ui.fog.value);
   const mistAmt = parseFloat(ui.mist.value) * smooth(12, 30, P.U);   /* водяная пыль — только при сильном ветре */
 
@@ -189,6 +208,13 @@ function frame(now){
     gl.uniform1f(p.u('uMist'), mistAmt);
     gl.uniform1f(p.u('uBottom'), bottom);
     gl.uniform1f(p.u('uFloorDrop'), floorDrop);
+    gl.uniform1f(p.u('uFloorDepth'), floorDepth);
+    gl.uniform1f(p.u('uFloorType'), sea.floor);
+    gl.uniform3fv(p.u('uWaterA'), waterA);
+    gl.uniform3fv(p.u('uWaterBp'), waterBp);
+    gl.uniform3fv(p.u('uWaterBw'), waterBw);
+    gl.uniform1f(p.u('uSurfLoss'), surfLoss);
+    gl.uniform1f(p.u('uScatK'), parseFloat(ui.scat.value));   /* ползунок «Свет в толще» */
     gl.uniform3fv(p.u('uSun'), sun);
     gl.uniform1f(p.u('uUnder'), under ? 1 : 0);
     gl.uniform1f(p.u('uCamDepth'), camDepth);
@@ -240,7 +266,7 @@ function frame(now){
 
   /* 1. дно: над водой — сетка только в режиме сетки (в обычном режиме цвет дна считает шейдер воды);
      под водой дно видно прямо, рисуется и в обычном режиме, со своей подгонкой сетки: камера на высоте
-     над плоскостью дна (-35 - floorDrop, гряды до 5 м), не отражённая */
+     над плоскостью дна (−floorDepth − floorDrop, гряды до 5 м), не отражённая */
   if (bottom && (wire || under || nearSurf)){
     gl.useProgram(progFloor);
     scene(progFloor);
@@ -251,7 +277,7 @@ function frame(now){
     gl.uniform1f(progFloor.u('uL1'), L1);
     gl.uniform1f(progFloor.u('uL2'), L2);
     gl.uniform1f(progFloor.u('uWire'), wire ? 1 : 0);
-    const floorFp = (under || nearSurf) ? radFootprint([eye[0], eye[1] + 35 + floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
+    const floorFp = (under || nearSurf) ? radFootprint([eye[0], eye[1] + floorDepth + floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
     radUniforms(progFloor, floorFp);
     drawRad(wire);
   }
@@ -288,7 +314,21 @@ function frame(now){
   gl.uniform1f(progWater.u('uHoleOn'), smooth(0, 0.5, bu));
   gl.uniform2f(progWater.u('uDriftPos'), driftPosX, driftPosZ);   /* накопленный дрейф D, м: узор пены и рябь */
   gl.uniform2f(progWater.u('uWindTime'), windTimeX, windTimeZ);   /* накопленное время ветра W, с: фаза ряби */
-  gl.uniform1f(progWater.u('uRipple'), parseFloat(ui.rip.value) * smooth(1, 10, P.U));   /* в штиль ряби нет, с 10 м/с — в полную силу */
+  /* качание пены на ряби — в прежнем масштабе (0,6 — прежнее значение ползунка по умолчанию); в штиль ряби нет */
+  gl.uniform1f(progWater.u('uRipple'), 0.6 * parseFloat(ui.rip.value) * smooth(1, 10, P.U));
+  /* Рябь и шероховатость блика: остаток дисперсии наклонов по Коксу и Манку (чистая вода, ветер U) сверх волн FFT
+     несёт рябь, 8 уровней поровну (water.frag, rippleG); погашенное по размеру пикселя уходит в шероховатость.
+     Ползунок «Рябь» — множитель наклона: 0,6 (по умолчанию) — ровно остаток Кокса и Манка. */
+  /* Ползунок «Рябь» — доля остатка: 1 — море по Коксу и Манку, 0 — наклонов ряби нет нигде (ни в нормали, ни
+     в шероховатости), вода отражает небо как зеркало. Выше 1 не бывает: больше наклонов, чем в природе, расширяло
+     лепесток блика и гасило дорожку. Ветер — не выше 14 м/с: данные Кокса и Манка (1954) кончаются на 14 м/с,
+     продолжение формулы дальше давало при 100 м/с дисперсию 0,5 — грани до ±45°. */
+  const ripG = parseFloat(ui.rip.value);
+  const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - slopeVarFFT, 0);
+  gl.uniform1f(progWater.u('uRipR'), ripR * ripG * ripG);
+  gl.uniform1f(progWater.u('uGlint'), parseFloat(ui.glint.value));   /* ползунок «Искры на воде»: доля искр, 0 — нет совсем */
+  gl.uniform1f(progWater.u('uRipAmp'), ripG * Math.sqrt(ripR / (8 * 0.93)));
+  gl.uniform1fv(progWater.u('uLostVar'), lostVarTab);
   gl.uniform3fv(progWater.u('uCam'), eye);
   gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);
   radUniforms(progWater, radFp);

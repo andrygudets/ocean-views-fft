@@ -104,6 +104,16 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
       <label for="fetch">Разгон волны, км <span id="vFetch"></span></label>
       <input type="range" id="fetch" min="10" max="800" step="10" value="100">
     </div>
+    <div class="field">
+      <label for="sea">Море</label>
+      <select id="sea">
+        <option value="pacific">Тихий океан (открытый)</option>
+        <option value="med">Средиземное море</option>
+        <option value="black">Чёрное море</option>
+        <option value="carib">Карибский бассейн</option>
+        <option value="surin">Сурин (Андаманское море)</option>
+      </select>
+    </div>
     <div class="row"><input type="checkbox" id="boat"><label for="boat">Камера на лодке</label></div>
     <div id="advanced" hidden>
       <div class="section-title">Волны</div>
@@ -117,7 +127,11 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
       </div>
       <div class="field">
         <label for="rip">Рябь <span id="vRip"></span></label>
-        <input type="range" id="rip" min="0" max="1" step="0.01" value="0.6">
+        <input type="range" id="rip" min="0" max="1" step="0.01" value="1">
+      </div>
+      <div class="field">
+        <label for="glint">Искры на воде <span id="vGlint"></span></label>
+        <input type="range" id="glint" min="0" max="1" step="0.01" value="0.5">
       </div>
       <div class="field">
         <label for="brk">Обрушение гребней <span id="vBrk"></span></label>
@@ -146,6 +160,16 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
         <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
       </div>
 
+      <div class="section-title">Вода</div>
+      <div class="field">
+        <label for="clar">Прозрачность (белый диск), м <span id="vClar"></span></label>
+        <input type="range" id="clar" min="1" max="60" step="0.5" value="38">
+      </div>
+      <div class="field">
+        <label for="scat">Свет в толще <span id="vScat"></span></label>
+        <input type="range" id="scat" min="0" max="4" step="0.05" value="1">
+      </div>
+
       <div class="section-title">Небо и туман</div>
       <div class="field">
         <label for="el">Высота солнца <span id="vEl"></span></label>
@@ -165,11 +189,11 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
       </div>
       <div class="field">
         <label for="mist">Водяная пыль (при ветре от 12 м/с) <span id="vMist"></span></label>
-        <input type="range" id="mist" min="0" max="1" step="0.01" value="0.5">
+        <input type="range" id="mist" min="0" max="1" step="0.01" value="0.2">
       </div>
 
       <div class="section-title">Сцена</div>
-      <div class="row"><input type="checkbox" id="bottom"><label for="bottom">Дно (−35 м, прозрачная вода, свет от волн)</label></div>
+      <div class="row"><input type="checkbox" id="bottom"><label for="bottom">Дно (тип и глубина — по морю, свет от волн)</label></div>
       <div class="row"><input type="checkbox" id="auto"><label for="auto">Солнце движется само</label></div>
       <div class="row"><input type="checkbox" id="wire"><label for="wire">Сетка (wireframe)</label></div>
     </div>
@@ -733,51 +757,52 @@ const SCENE = `
 uniform float uTime, uWindAng, uStorm, uBottom, uFog, uMist;   /* облачность, туман, водяная пыль */
 uniform vec3  uSun;
 
-/* Высота дна. Вода в покое на y = 0. Дно целиком под водой: около -35 м, без пляжа и скал.
+/* Высота дна. Вода в покое на y = 0. Дно целиком под водой: около −uFloorDepth, без пляжа и скал.
    uFloorDrop опускает его ещё ниже, когда волны выше ~20 м, чтобы впадины не доставали до песка. */
 uniform float uFloorDrop;
+uniform float uFloorDepth;   /* глубина дна выбранного моря, м */
+uniform float uFloorType;    /* 0 — песок с лугами водорослей, 1 — белый карбонатный песок, 2 — кораллы с песком, 3 — тёмный ил */
+/* Коралловые головы (тип дна 2): в клетке 4 м с вероятностью 0,55 — голова в случайной точке, радиус 0,6–1,8 м,
+   высота 0,3–1,2 м, гладкий купол H·(1 − r²)² (r — до центра в долях радиуса). Итог: x — высота, yz — её
+   градиент, w — доля головы (0 — песок между головами, 1 — коралл): для цвета дна. */
+vec4 coralHeads(vec2 p){
+  vec2 x = p / 4.0;
+  vec2 i = floor(x), f = x - i;
+  vec4 r = vec4(0.0);
+  for (int yy = -1; yy <= 1; yy++){
+    for (int xx = -1; xx <= 1; xx++){
+      vec2 c = vec2(float(xx), float(yy));
+      vec2 rk = hash22(i + c + vec2(71.0, 29.0));
+      if (rk.y > 0.55) continue;
+      float R = mix(0.15, 0.45, rk.x);
+      float H = mix(0.3, 1.2, hash22(i + c + vec2(13.0, 91.0)).x);
+      vec2 d = (f - c - hash22(i + c)) / R;
+      float s = 1.0 - dot(d, d);
+      if (s <= 0.0) continue;
+      r.x += H * s * s;
+      r.yz += H * 2.0 * s * (-2.0 * d) / (4.0 * R);
+      r.w = max(r.w, smoothstep(0.0, 0.25, s));
+    }
+  }
+  return r;
+}
+/* Сила гряд по типу дна: у ила рельеф гладкий, между кораллами песок тоньше */
+float floorDuneK(){ return uFloorType > 2.5 ? 0.25 : (uFloorType > 1.5 ? 0.6 : 1.0); }
 float floorH(vec2 p){
   float env = vnoise(p * 0.05);
   float basin = 3.0 * vnoise(p * 0.012) + 1.2 * env;
-  /* гряды изогнуты: направление медленно поворачивается по дну, фаза искажена шумом */
-  vec2 w = p + 2.4 * vec2(vnoise(p * 0.07), vnoise(p * 0.07 + 17.3));
-  float ang = 0.45 + 0.9 * (vnoise(p * 0.03 + 5.0) - 0.5);
-  vec2 dir = vec2(cos(ang), sin(ang));
+  /* Гряды изогнуты: одно среднее направление, а изгибает их плавное искривление координат (25 м, пятна ~40 м),
+     фаза ещё искажена шумом. Поворот самого направления по дну (угол как функция точки) умножался на мировую
+     координату: гряды учащались с удалением от начала координат (в 200–400 м — до 7 раз). Искривление даёт
+     длину гряд 0,6–1,5 от средней и направление ±30° одинаково на любом расстоянии (проверено в numpy). */
+  vec2 w = p + 2.4 * vec2(vnoise(p * 0.07), vnoise(p * 0.07 + 17.3))
+             + 25.0 * vec2(vnoise(p * 0.025 + 3.1), vnoise(p * 0.025 + 9.4));
+  const vec2 dir = vec2(0.9004471, 0.4349655);   /* (cos 0,45, sin 0,45) */
   float dunes = 0.32 * sin(dot(w, dir) * 0.45 + 2.0 * vnoise(p * 0.12)) * env
               + 0.12 * sin(dot(w, vec2(-dir.y, dir.x)) * 1.15 + 3.0 * vnoise(p * 0.32)) * (0.5 + 0.5 * env)
               + 0.06 * vnoise(p * 2.0);
-  return -35.0 - uFloorDrop + basin + dunes;
-}
-/* Высота дна и её градиент аналитически: vec3(h, dh/dx, dh/dz) — те же формулы, что floorH,
-   производная по цепочке через искажение w, угол ang, синусы и огибающую env. Для нормали дна. */
-vec3 floorHD(vec2 p){
-  vec3 en = vnoiseD(p * 0.05);
-  float env = en.x;
-  vec2 genv = 0.05 * en.yz;
-  vec3 bn = vnoiseD(p * 0.012);
-  float basin = 3.0 * bn.x + 1.2 * env;
-  vec2 gbasin = 0.036 * bn.yz + 1.2 * genv;
-  vec3 wa = vnoiseD(p * 0.07), wb = vnoiseD(p * 0.07 + 17.3);
-  vec2 w = p + 2.4 * vec2(wa.x, wb.x);
-  vec2 jwx = vec2(1.0, 0.0) + 0.168 * wa.yz;   /* градиент w.x */
-  vec2 jwy = vec2(0.0, 1.0) + 0.168 * wb.yz;   /* градиент w.y */
-  vec3 an = vnoiseD(p * 0.03 + 5.0);
-  float ang = 0.45 + 0.9 * (an.x - 0.5);
-  vec2 gang = 0.027 * an.yz;
-  float ca = cos(ang), sa = sin(ang);
-  vec3 n1 = vnoiseD(p * 0.12), n2 = vnoiseD(p * 0.32), n3 = vnoiseD(p * 2.0);
-  float d1 = w.x * ca + w.y * sa;              /* dot(w, dir) */
-  float d2 = -w.x * sa + w.y * ca;             /* dot(w, перпендикуляр к dir) */
-  vec2 gd1 = jwx * ca + jwy * sa + d2 * gang;
-  vec2 gd2 = -jwx * sa + jwy * ca - d1 * gang;
-  float ph1 = d1 * 0.45 + 2.0 * n1.x, ph2 = d2 * 1.15 + 3.0 * n2.x;
-  vec2 gph1 = 0.45 * gd1 + 0.24 * n1.yz, gph2 = 1.15 * gd2 + 0.96 * n2.yz;
-  float e2 = 0.5 + 0.5 * env;
-  float dunes = 0.32 * sin(ph1) * env + 0.12 * sin(ph2) * e2 + 0.06 * n3.x;
-  vec2 gdunes = 0.32 * (cos(ph1) * env * gph1 + sin(ph1) * genv)
-              + 0.12 * (cos(ph2) * e2 * gph2 + 0.5 * sin(ph2) * genv)
-              + 0.12 * n3.yz;
-  return vec3(-35.0 - uFloorDrop + basin + dunes, gbasin + gdunes);
+  float heads = (uFloorType > 1.5 && uFloorType < 2.5) ? coralHeads(p).x : 0.0;
+  return -uFloorDepth - uFloorDrop + basin + dunes * floorDuneK() + heads;
 }
 `;
 
@@ -786,45 +811,68 @@ vec3 floorHD(vec2 p){
 const LIGHTING = `
 uniform sampler2D uNrm1, uNrm2;   /* наклоны поверхности двух каскадов FFT */
 uniform float uL1, uL2;
-const vec3 ABSORB_SEA = vec3(0.17, 0.05, 0.03);
-vec3 absorbK(){ return ABSORB_SEA * mix(1.0, 0.12, uBottom); }   /* с дном: очень прозрачная вода */
-#define ABSORB absorbK()
-/* Рассеяние в толще, 1/м: с дном (вода прозрачная) и без дна. Взгляд на дно сверху (water.frag)
-   и снизу (underFog) должны брать одно и то же значение. */
-const float SCATTER_FLOOR = 0.025;
-const float SCATTER_DEEP = 0.08;
-
 uniform float uUnder, uCamDepth;   /* 1 — камера под водой; глубина камеры под поверхностью, м */
 
-/* Цвет толщи воды в направлении d для камеры под водой.
-   Без дна: к поверхности светлее, в глубину темнее; чем глубже камера, тем темнее всё.
-   С дном вода прозрачная и светлая: та же бирюза рассеянного света, что видна сверху, плюс свет,
-   отражённый песком; к поверхности чуть светлее. */
-vec3 underColor(vec3 d, vec3 S){
-  float sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, uStorm);
-  vec3 dim = exp(-ABSORB * uCamDepth * 0.7);
-  float g = smoothstep(-1.0, 1.0, d.y);                      /* 0 — взгляд вниз, 1 — вверх */
-  vec3 deep = vec3(0.02, 0.20, 0.24) * (0.25 + 0.75 * sunI) * dim
-            * mix(0.12, 1.5, g * g) * exp(-ABSORB * max(-d.y, 0.0) * 12.0);
-  vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
-  vec3 lit = (scat * (0.7 + 0.6 * g) + vec3(0.47, 0.41, 0.29) * 0.18 * sunI) * dim;
-  return mix(deep, lit, uBottom);
+/* Вода выбранного моря (js/ocean/seas.js): поглощение a, рассеяние частицами b_p и самой водой b_w типа
+   Jerlov (Solonenko, Mobley 2015), каналы R/G/B — 600/550/450 нм, уже умноженные на поправку ползунка
+   «Прозрачность». Рассеяние водой симметрично (доля назад 0,5), частицами — резко вперёд: средний косинус
+   g = 0,924, доля назад 0,0183 (по Петцольду). Из a, b_w, b_p — все величины ниже, одни для воды сверху,
+   снизу и для дна. t — пятна «массы воды» (0 — частиц в 1,4 раза больше, 1 — в 0,6), 0,5 — средняя вода. */
+uniform vec3 uWaterA, uWaterBp, uWaterBw;
+uniform float uScatK;     /* ползунок «Свет в толще»: множитель солнечного света в толще, 0 — нет */
+uniform float uSurfLoss;  /* доля света, которую отражает пена на поверхности (по доле пены Монахана) */
+const float WATER_GP = 0.924, WATER_BBP = 0.0183;
+const float WATER_T = 0.5;   /* средняя вода: дно и подводный вид */
+vec3 waterA(float t){ return uWaterA; }
+vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t); }
+/* обратное рассеяние */
+vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * waterBp(t); }
+/* ослабление изображения на пути, 1/м: поглощение и рассеяние; рассеянное частицами вперёд (на угол ~g)
+   из изображения почти не уходит — их вклад b_p·(1 − g) */
+vec3 waterCt(float t){ return waterA(t) + uWaterBw + waterBp(t) * (1.0 - WATER_GP); }
+/* диффузное ослабление освещённости с глубиной, 1/м, по Lee и др. 2005, 2013:
+   (1 + 0,005·θ)·a + 4,259·(1 − 0,265·η_w)·(1 − 0,52·e^(−10,8·a))·b_b, θ — зенитный угол солнца в градусах,
+   η_w — доля воды в обратном рассеянии */
+vec3 waterKd(float t){
+  vec3 a = waterA(t), bb = waterBb(t), eta = 0.5 * uWaterBw / bb;
+  float th = degrees(acos(clamp(uSun.y, 0.0, 1.0)));
+  return (1.0 + 0.005 * th) * a + 4.259 * (1.0 - 0.265 * eta) * (1.0 - 0.52 * exp(-10.8 * a)) * bb;
 }
-/* Толща между камерой под водой и точкой на расстоянии dist по лучу d. Формулы те же, что при взгляде
-   на дно сверху (water.frag): ослабление exp(-ABSORB*dist) и рассеянный свет, растущий с путём.
-   С дном рассеянный свет тот же бирюзовый, что сверху; без дна — цвет толщи с градиентом в глубину. */
-vec3 underFog(vec3 col, vec3 d, float dist, vec3 S){
-  float sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, uStorm);
-  vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
-  vec3 inC = mix(underColor(d, S), scat, uBottom);
-  float sig = mix(SCATTER_DEEP, SCATTER_FLOOR, uBottom);   /* рассеяние тоже ослабляет сам предмет, иначе дно видно сотни метров */
-  float w = 1.0 - exp(-sig * dist);
-  return col * exp(-(ABSORB + sig) * dist) + inC * w;
+/* диффузное ослабление многократно рассеянного света (диффузионное приближение): √(3a(a + b')) */
+vec3 waterMuD(float t){ vec3 a = waterA(t); return sqrt(3.0 * a * (a + uWaterBw + waterBp(t) * (1.0 - WATER_GP))); }
+/* отражение толщи под поверхностью r_rs = L_u/E_d, 1/ср (QAA, Lee и др. 2002): 0,089·u + 0,125·u², u = b_b/(a + b_b) */
+vec3 waterRrs(float t){ vec3 bb = waterBb(t); vec3 u = bb / (waterA(t) + bb); return 0.089 * u + 0.125 * u * u; }
+#define ABSORB waterKd(WATER_T)
+/* Альбедо дна, измеренное (Maritorena, Morel, Gentili 1994, рис. 6; данные HydroLight/OSOAA), на 600/550/450 нм:
+   коралловый песок, зелёные водоросли (Boodlea), бурые (Turbinaria и Sargassum), красные известковые. Для ила
+   и живых кораллов измерений не нашлось: ил — тёмный серо-бурый, оценка; живые кораллы — как бурые водоросли
+   (их цвет дают симбиотические водоросли), оценка. */
+const vec3 ALB_SAND = vec3(0.518, 0.456, 0.339);
+const vec3 ALB_GREEN = vec3(0.215, 0.269, 0.055);
+const vec3 ALB_BROWN = vec3(0.094, 0.058, 0.024);
+const vec3 ALB_RED = vec3(0.179, 0.073, 0.073);
+const vec3 ALB_MUD = vec3(0.08, 0.07, 0.05);
+/* среднее альбедо дна выбранного типа: для света от дна под водой */
+vec3 floorAlbMean(){
+  if (uFloorType > 2.5) return ALB_MUD;
+  if (uFloorType > 1.5) return mix(ALB_SAND, ALB_BROWN, 0.35);
+  if (uFloorType > 0.5) return ALB_SAND;
+  return mix(ALB_SAND, ALB_GREEN, 0.3);
 }
 
 vec3 sunColor(vec3 S){
   return mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * mix(1.0, 0.35, uStorm);
 }
+
+/* Прямой луч солнца (диск в небе и блик на воде — одна величина): облака закрывают диск, остаётся доля
+   1 − 0,8·облачность. sunColor — вся освещённость от солнца (с рассеянной облаками частью, 0,35 при сплошной
+   облачности) для света на пене, в толще и на дне; прямой луч — без неё. Прежде диск брал sunColor·(1 − 0,8·обл.),
+   а блик — sunColor, и в пасмурный день блик был в 5 раз ярче диска, который его даёт. */
+vec3 sunDir(vec3 S){
+  return mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * (1.0 - 0.8 * uStorm);
+}
+/* Доля прямого луча, которую оставляет туман на высоте солнца: та же примесь тумана, что у неба в sky.frag */
+float sunFogK(vec3 S){ return 1.0 - uFog * mix(1.0, 0.3, smoothstep(0.0, 0.4, S.y)); }
 
 vec3 skyCol(vec3 d, vec3 S){
   float y = max(d.y, 0.0);
@@ -838,7 +886,7 @@ vec3 skyCol(vec3 d, vec3 S){
   /* диск солнца: pow(sd, 8000.0) = exp2(8000·log2(sd)); при sd около 1 log2(sd) ≈ (sd − 1)/ln2, поэтому
      одной экспоненты достаточно, и она совпадает с исходной степенью до 0,1 % на видимой яркости */
   float disc = exp2(-11542.4 * (1.0 - sd));
-  col += sunColor(S) * (disc * 60.0 * (1.0 - 0.8 * uStorm) + pow(sd, 100.0) * 0.4 + pow(sd, 6.0) * 0.15);
+  col += sunDir(S) * disc * 60.0 + sunColor(S) * (pow(sd, 100.0) * 0.4 + pow(sd, 6.0) * 0.15);
   /* облачность 0: облака умножились бы на ноль — шум не считается (отражение в каждом пикселе воды, небо) */
   if (d.y > 0.02 && uStorm > 0.0){
     vec2 uv = d.xz / (d.y + 0.15) * 0.6 + uTime * (0.01 + 0.02 * uStorm);
@@ -850,12 +898,62 @@ vec3 skyCol(vec3 d, vec3 S){
   return col;
 }
 
+/* Освещённость, входящая в воду через площадку с нормалью N: солнце по N·S (освещённость в единицах sunColor,
+   как у пены) и небо — π · средняя яркость полусферы (зенит и горизонт против солнца поровну), минус свет,
+   отражённый пеной на поверхности (uSurfLoss). sunK — множитель солнечной части. Для света толщи N — вертикаль:
+   r_rs отнесено к освещённости горизонтальной площадки, а не грани. */
+vec3 waterEdSky(vec3 S){
+  vec2 hz = -normalize(S.xz + 1e-4);
+  return 3.14159 * 0.5 * (skyCol(vec3(0.0, 1.0, 0.0), S) + skyCol(vec3(hz.x, 0.0, hz.y), S)) * 0.94 * (1.0 - uSurfLoss);
+}
+vec3 waterEd(vec3 N, vec3 S, float sunK){
+  return sunColor(S) * clamp(dot(N, S), 0.0, 1.0) * smoothstep(-0.05, 0.1, S.y) * sunK * (1.0 - uSurfLoss) + waterEdSky(S);
+}
+/* Яркость толщи под водой по направлению взгляда v при освещённости E: вниз — r_rs·E (свет, рассеянный
+   толщей обратно), вверх — E/π, между ними плавно по ((1 + v.y)/2)^2,5 (форма подобрана, не измерена).
+   Одна функция для взгляда из-под воды, для света на пути сквозь гребень и до дна и для толщи сверху. */
+vec3 waterRad(vec3 v, vec3 E, float t){
+  float w = pow(clamp(0.5 + 0.5 * v.y, 0.0, 1.0), 2.5);
+  return E * mix(waterRrs(t), vec3(0.31831), w);
+}
+/* Толща, видимая сверху по преломлённому лучу T (направление взгляда в воде): яркость в воде делится на n² =
+   1,7689 при выходе в воздух и делится на 1 − 1,7·r_rs — свет, отражённый поверхностью обратно в толщу
+   (R_rs = 0,52·r_rs/(1 − 1,7·r_rs), QAA; пропускание поверхности (1 − F) — в water.frag). */
+vec3 waterLinf(vec3 T, vec3 N, vec3 S, float t, float sunK){
+  return waterRad(T, waterEd(N, S, sunK), t) / (1.7689 * (1.0 - 1.7 * waterRrs(t)));
+}
+
+/* Яркость толщи для камеры под водой в направлении d: waterRad при освещённости на глубине камеры
+   E_d(z) = E_d(0)·exp(−Kd·z) (E_d(0) — солнце и небо, вошедшие в воду, минус отражённое пеной). На малой глубине
+   светло, с глубиной темнее и синее. С дном взгляд вниз видит дно на глубине D: альбедо·E_d(D)/π, ослабленное
+   на пути exp(−c·путь), поверх рассеянного света толщи. */
+vec3 underColor(vec3 d, vec3 S){
+  vec3 Ed0 = waterEd(vec3(0.0, 1.0, 0.0), S, uScatK);
+  vec3 L = waterRad(d, Ed0 * exp(-waterKd(WATER_T) * uCamDepth), WATER_T);
+  if (uBottom > 0.5 && d.y < 0.0){
+    float D = uFloorDepth + uFloorDrop;
+    vec3 Lf = floorAlbMean() * Ed0 * exp(-waterKd(WATER_T) * D) * 0.31831;
+    vec3 tr = exp(-waterCt(WATER_T) * max(D - uCamDepth, 0.0) / max(-d.y, 0.05));
+    L = mix(L, Lf, tr);
+  }
+  return L;
+}
+/* Толща между камерой под водой и точкой на расстоянии dist по лучу d: то же, что при взгляде сверху
+   (water.frag) — изображение ослабляется на пути exp(−c·dist), рассеянный свет толщи растёт как 1 − exp(−c·dist). */
+vec3 underFog(vec3 col, vec3 d, float dist, vec3 S){
+  vec3 tr = exp(-waterCt(WATER_T) * dist);
+  return col * tr + underColor(d, S) * (1.0 - tr);
+}
+
 /* Туман отдельно от облачности: ясный штормовой день тоже бывает */
 vec3 fogColor(vec3 S){
   return vec3(0.62, 0.66, 0.70) * (0.3 + 0.9 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.55, uStorm);
 }
+/* Воздушная дымка при тумане 0 — ясный морской воздух: видимость ~23 км (модель MODTRAN Rural-VIS-23km), ослабление
+   по Кошмидеру 3,912 / 23 км = 1,7·10⁻⁴ 1/м (3,912 = ln 50, порог контраста 2 %). Прежние 0,0012 1/м — видимость
+   3,3 км: светлая вуаль ложилась на тёмную воду уже у лодки, и вода вблизи выглядела матовой. */
 vec3 applyFog(vec3 col, vec3 hazeCol, float dist, vec3 S){
-  float fd = 0.0012 + 0.02 * uFog * uFog;
+  float fd = 0.00017 + 0.02 * uFog * uFog;
   vec3 fc = mix(hazeCol, fogColor(S), smoothstep(0.0, 0.3, uFog));
   return mix(col, fc, 1.0 - exp(-dist * fd));
 }
@@ -935,13 +1033,11 @@ float floorDetail(vec2 p, float fp){
    с расстоянием пропадают только детали, а не само дно. */
 vec3 floorColorFar(vec3 p, vec3 S){
   float depth = max(-p.y, 0.0);
-  vec3 lit = vec3(0.0);
-  if (S.y > 0.0){
-    vec3 Tr = refract(-S, vec3(0.0, 1.0, 0.0), 0.75);
-    lit = sunColor(S) * max(-Tr.y, 0.0) * exp(-ABSORB * depth / max(-Tr.y, 0.3)) * 0.8;
-  }
-  vec3 amb = vec3(0.25, 0.35, 0.5) * 0.6 * exp(-ABSORB * depth * 0.8) * clamp(S.y + 0.3, 0.15, 1.0);
-  return vec3(0.47, 0.41, 0.29) * (lit + amb);
+  /* освещённость дна: солнце и небо, вошедшие в воду, ослабленные по Kd (Kd по Lee уже учитывает угол
+     солнца); яркость — альбедо · E / π */
+  vec3 E = (sunColor(S) * smoothstep(-0.05, 0.1, S.y) * max(S.y, 0.0) * 0.97 * (1.0 - uSurfLoss) + waterEdSky(S))
+         * exp(-ABSORB * depth);
+  return floorAlbMean() * E * 0.31831;
 }
 
 /* Коэффициент размытия дна толщей воды, м размытия на метр пути луча под водой.
@@ -953,29 +1049,38 @@ const float FLOOR_BLUR_K = 0.008;
    Освещение: преломлённое солнце с каустикой от волн + рассеянный свет.
    fp — метров на пиксель на дне, blur — размытие толщей воды, м.
    lite — облегчённый расчёт для вида сверху и дали: без мелкой ряби, зерна и полос листьев,
-   которые там размыты толщей воды и не видны. */
+   которые там размыты толщей воды и не видны.
+   p.y — точная высота дна floorH(p.xz): от неё считается наклон. */
 vec3 floorColor(vec3 p, vec3 S, float t, float fp, float blur, bool lite){
   vec2 q = p.xz;
   float fpEff = max(fp, blur);   /* размытие рассеянием воды складывается с размером пикселя */
 
-  /* нормаль: крупный рельеф (градиент аналитически, floorHD) + мелкая рябь песка */
-  vec2 gH = floorHD(q).yz;
+  /* нормаль: крупный рельеф + мелкая рябь песка. Наклон рельефа — разность вперёд на шаг 2 см: это точный
+     наклон в точке, сдвинутой на 1 см (проверено в numpy: отличие 0,07° у 99 % точек), — меньше размытия дна
+     толщей и пикселя. Два вызова floorH дешевле аналитической производной: она тяжелее в регистрах, и весь
+     проход воды шёл медленнее. Шаг — фактическая разность (q + e) − q: вдали от начала float её округляет. */
+  float ex = (q.x + 0.02) - q.x, ez = (q.y + 0.02) - q.y;
+  vec2 gH = vec2(floorH(vec2(q.x + ex, q.y)) - p.y, floorH(vec2(q.x, q.y + ez)) - p.y) / vec2(ex, ez);
   float d0 = 0.0;
   vec3 Nf;
   if (lite){
     Nf = normalize(vec3(-gH.x, 1.0, -gH.y));
   } else {
     float e2 = 0.04;
-    d0 = floorDetail(q, fpEff);
-    float dx = floorDetail(q + vec2(e2, 0.0), fpEff) - d0;
-    float dz = floorDetail(q + vec2(0.0, e2), fpEff) - d0;
+    float kD = uFloorType > 2.5 ? 0.2 : 1.0;   /* ил гладкий: мелкой ряби песка почти нет */
+    d0 = kD * floorDetail(q, fpEff);
+    float dx = kD * floorDetail(q + vec2(e2, 0.0), fpEff) - d0;
+    float dz = kD * floorDetail(q + vec2(0.0, e2), fpEff) - d0;
     Nf = normalize(vec3(-gH.x - dx / e2, 1.0, -gH.y - dz / e2));
   }
 
   /* песок: крупные пятна тона, светлые гребни гряд, зерно */
   float wGrain = 1.0 - smoothstep(0.01, 0.04, fpEff);
   float wMid   = 1.0 - smoothstep(0.05, 0.2, fpEff);
-  vec3 alb = mix(vec3(0.45, 0.37, 0.26), vec3(0.65, 0.57, 0.41), fbm(q * 0.055));
+  /* Альбедо по типу дна — измеренные спектры (ALB_*), пятна тона ±15 % */
+  float fbS = fbm(q * 0.055);
+  vec3 alb = ALB_SAND * mix(0.85, 1.15, fbS);
+  if (uFloorType > 2.5) alb = ALB_MUD * mix(0.85, 1.15, fbS);
   if (!lite){
     alb *= 0.92 + 0.16 * clamp(d0 / 0.07, 0.0, 1.0);
     alb *= 1.0 + wGrain * 0.16 * (vnoise(q * 60.0) - 0.5) + wMid * 0.10 * (vnoise(q * 11.0) - 0.5);
@@ -992,19 +1097,36 @@ vec3 floorColor(vec3 p, vec3 S, float t, float fp, float blur, bool lite){
     blades = vnoise(vec2(q.x * 6.0 + 1.6 * sin(t * 0.6 + q.y * 0.3), q.y * 1.1));
     gm = grass * mix(0.68, smoothstep(0.25, 0.65, blades + 0.35 * grass), wB);
   }
-  alb = mix(alb, mix(vec3(0.04, 0.13, 0.05), vec3(0.09, 0.28, 0.09), blades), gm * 0.95);
+  if (uFloorType > 0.5) gm = 0.0;   /* луга водорослей — только у песка с водорослями */
+  alb = mix(alb, ALB_GREEN * mix(0.6, 1.0, blades), gm * 0.95);
+  /* Кораллы: на головах — цвет колоний пятнами по ~3 м, шероховатая
+     поверхность темнее в углублениях (fbm ~0,3 м, гаснет по размеру пикселя) */
+  if (uFloorType > 1.5 && uFloorType < 2.5){
+    float m = coralHeads(q).w;
+    if (m > 0.0){
+      float k = vnoise(q * 0.33 + 41.0) * 3.0;   /* колонии пятнами: бурые, красные известковые, зелёные */
+      vec3 cc = k < 1.0 ? mix(ALB_BROWN, ALB_RED, k) : (k < 2.0 ? mix(ALB_RED, ALB_GREEN, k - 1.0) : mix(ALB_GREEN, ALB_BROWN, k - 2.0));
+      float wR = 1.0 - smoothstep(0.08, 0.3, fpEff);
+      cc *= 0.75 + 0.5 * mix(0.5, fbm(q * 3.3), wR);
+      alb = mix(alb, cc, m);
+    }
+  }
 
   /* свет: под водой солнце светит по преломлённому лучу */
   float depth = max(-p.y, 0.0);
-  vec3 lit = vec3(0.0);
+  /* Освещённость дна: солнце по преломлённому лучу Tr — освещённость горизонтали E_sun·S.y·0,97 (Френель при
+     входе), на наклонной площадке ·(Nf·(−Tr))/(−Tr.y), с каустикой; небо — освещённость входящего неба, на
+     наклонной площадке (0,5 + 0,5·Nf.y). Ослабление с глубиной по Kd (Lee: угол солнца в нём уже учтён).
+     Яркость — альбедо · E / π, в тех же единицах, что толща (waterRad). */
+  vec3 Esun = vec3(0.0);
   if (S.y > 0.0){
     vec3 Tr = refract(-S, vec3(0.0, 1.0, 0.0), 0.75);
     float c = mix(waveCaustic(p, Tr, blur), 1.0, 0.6 * uStorm);    /* под облаками свет рассеянный, узор слабее */
-    lit = sunColor(S) * max(dot(Nf, -Tr), 0.0) * exp(-ABSORB * depth / max(-Tr.y, 0.3)) * c * 0.8;
+    Esun = sunColor(S) * smoothstep(-0.05, 0.1, S.y) * S.y * 0.97 * (1.0 - uSurfLoss)
+         * max(dot(Nf, -Tr), 0.0) / max(-Tr.y, 0.05) * c;
   }
-  vec3 amb = vec3(0.25, 0.35, 0.5) * 0.6 * (0.4 + 0.6 * Nf.y)
-           * exp(-ABSORB * depth * 0.8) * clamp(S.y + 0.3, 0.15, 1.0);
-  return alb * (lit + amb);
+  vec3 E = (Esun + waterEdSky(S) * (0.5 + 0.5 * Nf.y)) * exp(-ABSORB * depth);
+  return alb * E * 0.31831;
 }
 `;
 
@@ -1104,12 +1226,12 @@ void main(){
   frag = vec4(s0.y - waterHeightAt(s0.xz, uWd), 0.0, 0.0, 1.0);
 }`;
 
-/* Вода: смещение вершин по текстурам FFT и козырёк обрушения. */
+/* Вода: смещение вершин по текстурам FFT и козырёк обрушения; высота дна под вершиной. */
 /* shaders/scene/water.vert */
-const WATER_VS = HDR + CUBIC + `
+const WATER_VS = HDR + NOISE + SCENE + CUBIC + `
 layout(location = 0) in vec2 aPos;          /* (u, v) в [0,1]: азимут и угол под горизонтом в координатах камеры */
 uniform mat4 uVP;
-uniform float uL1, uL2, uJT, uBreak, uHs, uWindAng;   /* uJT — порог рождения пены по якобиану (по ветру) */
+uniform float uL1, uL2, uJT, uBreak, uHs;   /* uJT — порог рождения пены по якобиану (по ветру); uWindAng, uBottom — в SCENE */
 uniform float uTexN;                         /* сторона текстур FFT (N) */
 uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
 uniform vec2 uEyeXZ, uGrid;                  /* вершина веера в плоскости xz, чуть позади камеры; (RAD_COLS, RAD_ROWS) */
@@ -1121,6 +1243,7 @@ out vec2 vLip;                               /* сдвиг козырька по
 out float vLipW;                             /* растяжение козырьком: 0 — нет, 1 — сильное; узор пены берётся без сдвига по этой доле */
 out float vLipK;                             /* множитель ограничения козырька (без складок), для поиска точки покоя в water.frag */
 out float vBreak;
+out float vFloorY;                           /* высота дна под вершиной, м (если дно включено) */
 
 /* Билинейная выборка уровня 0 с весами во float: 4 texelFetch, повтор плитки — по mod (у текстур REPEAT).
    Аппаратный фильтр считает веса в фиксированной точке, а сетка едет вместе с камерой: ближние вершины
@@ -1220,6 +1343,9 @@ void main(){
   vLip = wd * lip;
   vLipK = lipK;
   vBreak = uBreak * b;
+  /* Высота дна — в вершинах, а не в каждом пикселе: во фрагменте она только начальная оценка пути луча до дна
+     (его уточняют три шага по точной высоте) и порог прибойной пены, а дно всех морей лежит глубже 1 м под водой. */
+  vFloorY = (uBottom > 0.5) ? floorH(vWorld.xz) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
 
@@ -1238,49 +1364,63 @@ uniform float uFoamN;   /* сторона текстуры пены (FOAM_N) */
 uniform float uWire;   /* 1 — режим сетки */
 uniform float uRipple;   /* сила ряби: ползунок × зависимость от ветра; 0 — ряби нет */
 uniform vec3 uCam;
+uniform float uRipR;     /* остаток дисперсии наклонов по Коксу и Манку сверх волн FFT: 0,003 + 0,00512·U − FFT */
+uniform float uGlint;    /* ползунок «Искры на воде»: множитель доли искр в лепестке блика, 0 — искр нет, лепесток гладкий */
+uniform float uRipAmp;   /* наклон одного уровня ряби: (ползунок / 0,6)·√(uRipR / (8·0,93)) */
+uniform float uLostVar[16];   /* её часть, усреднённая пикселем размера 0,05·2^m м (spectrum.js) */
 in vec3 vWorld;
 in vec2 vRest;
 in vec2 vLip;   /* сдвиг козырька по горизонтали, м (water.vert) */
 in float vLipW;   /* растяжение козырьком 0..1 (water.vert) */
 in float vLipK;   /* множитель ограничения козырька (water.vert) */
 in float vBreak;
+in float vFloorY;   /* высота дна под вершиной (water.vert): начальная оценка пути до дна */
 out vec4 frag;
 
-/* Рябь: пять уровней градиентного шума длиной от 40 см до 1,3 см, вытянутых поперёк ветра.
+/* Рябь: восемь уровней градиентного шума длиной от 40 см до 1,5 см (шаг 1,6), вытянутых поперёк ветра.
+   Рябь несёт ту часть наклонов моря, которой нет в волнах FFT: остаток uRipR дисперсии по Коксу и Манку,
+   поровну на каждый уровень (у коротких волн дисперсия наклонов на октаву постоянна — насыщенный спектр
+   Филлипса). Поэтому у всех уровней один наклон uRipAmp (снаружи): сантиметровые уровни так же круты, как
+   крупные, и вблизи дают отдельные блики-искры. Частый шаг 1,6 и свой поворот решётки у каждого уровня —
+   против гладких круглых выпуклостей («пластика»): узор не складывается из нескольких одинаковых пятен.
    Каждый уровень сносится по ветру накопленным смещением D = ∫0,03·U·ветер dt (тем же, что несёт пену)
    и сверх того своей фазовой скоростью c по накопленному времени ветра W = ∫ветер dt. Рябь едет на том
    же течении, что и пена, и бежит впереди неё со своей скоростью; у сантиметровой ряби поверхностное
    натяжение даёт скорость больше, чем по одной гравитации (наименьшая фазовая скорость ~0,23 м/с при
    длине ~1,7 см). fp — метров на пиксель: уровень включается, когда его деталь крупнее ~3 пикселей.
-   Возвращает градиент высоты dh/dp сразу, за один проход: градиентный шум с производной (gnoiseD)
-   и цепочка через поворот уровня, растяжение 1,6 вдоль ветра и амплитуду 1/s.
+   Возвращает градиент высоты dh/dp при наклоне уровня 1, за один проход: градиентный шум с производной
+   (gnoiseD) и цепочка через поворот уровня, растяжение 1,6 вдоль ветра и амплитуду 1/s.
+   vis — Σ 0,93·wgt²: доля показанной дисперсии (E|∇n·R·Mq|² ≈ 0,93 на уровень при любом повороте R).
    orb — для орбитального движения пены на ряби (как у волны Герстнера): orb.xy — сумма градиентов уровней,
    делённых на волновое число kw (горизонтальное смещение — градиент высоты / kw), orb.z — сумма 2π·n
-   (дивергенция смещения у синусоиды −kw·h, а высота уровня n/s, kw = 2π·s). Масштаб высоты ряби
-   (0,06 · uRipple) и доля смещения — снаружи. */
-vec2 rippleG(vec2 p, vec2 wd, float fp, out vec3 orb){
+   (дивергенция смещения у синусоиды −kw·h, а высота уровня n/s, kw = 2π·s). У пены свои веса уровней af,
+   убывающие как прежде (0,85 на шаг 2,35, сумма квадратов та же — 2,69): качание пены не изменилось.
+   Масштаб (0,06 · uRipple) — снаружи. */
+vec2 rippleG(vec2 p, vec2 wd, float fp, out vec3 orb, out float vis){
   mat2 Mq = mat2(1.6 * wd.x, -wd.y, 1.6 * wd.y, wd.x);         /* q = Mq*p: вдоль ветра короче — гребешки поперёк ветра */
-  mat2 Rot = mat2(0.8, 0.6, -0.6, 0.8);                         /* поворот каждого уровня */
-  mat2 RM = Rot * Mq;
+  mat2 Rs = mat2(0.6216, 0.7833, -0.7833, 0.6216);              /* шаг поворота решётки от уровня к уровню, 51,6° */
+  mat2 Rot = mat2(0.8, 0.6, -0.6, 0.8);                         /* поворот решётки первого уровня */
   vec2 q = Mq * (p - uDriftPos);                                /* мир сдвинут на D до перехода в оси ветра */
   vec2 wq = Mq * uWindTime;                                     /* время ветра в тех же осях; Mq·wd = (1,6, 0) */
   vec2 g = vec2(0.0);
   orb = vec3(0.0);
-  float s = 2.5, a = 1.0;                                       /* s — 1/длина, м⁻¹; первая длина 40 см */
-  for (int i = 0; i < 5; i++){
+  vis = 0.0;
+  float s = 2.5, af = 0.76;                                     /* s — 1/длина, м⁻¹; первая длина 40 см */
+  for (int i = 0; i < 8; i++){
     float wgt = 1.0 - smoothstep(0.12, 0.35, s * fp);
     if (wgt <= 0.0) break;
     float kw = 6.2831853 * s;                                   /* волновое число волны длиной 1/s */
     float c = sqrt(9.81 / kw + 7.4e-5 * kw);                    /* капиллярно-гравитационная фазовая скорость, м/с */
-    vec2 x = (q - c * wq) * s;                                  /* сдвиг D + c·W в метрах до растяжения 1,6 */
-    x = Rot * x + vec2(float(i) * 11.3, float(i) * 5.7);
-    /* высота уровня wgt*a*n(x)/s, dx/dp = s*Rot*Mq: градиент wgt*a*(Rot*Mq)^T*grad n — наклон у уровней одинаковый */
+    vec2 x = Rot * ((q - c * wq) * s) + vec2(float(i) * 11.3, float(i) * 5.7);   /* сдвиг D + c·W в метрах до растяжения */
+    /* высота уровня wgt*n(x)/s, dx/dp = s*Rot*Mq: градиент wgt*(Rot*Mq)^T*grad n */
     vec3 nd = gnoiseD(x);
-    vec2 gl = wgt * a * (nd.yz * RM);
+    vec2 gl = wgt * (nd.yz * (Rot * Mq));
     g += gl;
-    orb += vec3(gl / kw, 6.2831853 * wgt * a * nd.x);
-    s *= 2.35;
-    a *= 0.85;
+    orb += af * vec3(gl / kw, 6.2831853 * wgt * nd.x);
+    vis += 0.93 * wgt * wgt;
+    Rot = Rs * Rot;
+    s *= 1.6;
+    af *= 0.9143;                                               /* 0,85^(ln 1,6 / ln 2,35) */
   }
   return g;
 }
@@ -1502,6 +1642,111 @@ vec2 raft(vec2 p, float fp, vec3 Hl){
   return vec2(a.x + b.x, max(a.y, b.y));
 }
 
+/* Неполяризованный коэффициент отражения Френеля: ci — косинус падения, eta — n падающей / n прошедшей среды;
+   1 при полном внутреннем отражении. */
+float fresnelD(float ci, float eta){
+  float k = 1.0 - eta * eta * (1.0 - ci * ci);
+  if (k <= 0.0) return 1.0;
+  float ct = sqrt(k);
+  float rs = (eta * ci - ct) / max(eta * ci + ct, 1e-5), rp = (eta * ct - ci) / max(eta * ct + ci, 1e-5);
+  return 0.5 * (rs * rs + rp * rp);
+}
+/* Искры блика вдали: конечное число бликующих точек в пикселе. Гладкий лепесток GGX считает, что их в пикселе
+   бесконечно много, и дорожка вдали — ровное молоко. Счёт — по схеме Deliot, Belcour 2023 («Real-Time Rendering of
+   Glinty Appearances using Distributed Binomial Laws on Anisotropic Grids», ур. 3–4; Zirr, Kaplanyan 2016): яркость
+   лепестка D·число/λ, число — случайное со средним λ, среднее то же, что у гладкого лепестка. Отличие от статьи —
+   λ не ручной множитель, а плотность бликующих точек по формуле Каца — Райса: точек, где наклон равен ζ, на площади A
+   в среднем A·p(ζ)·E|det H|, H — вторые производные высоты; для узкой полосы волн E|det H| = 0,29·k²·σ² (σ² —
+   её дисперсия наклонов; коэффициент посчитан в numpy). Яркость точки ∝ 1/|det H|, поэтому видимые искры дают
+   волны чуть мельче пикселя (k ≈ 2π/(2,2·сторона пикселя)), а мельче — много тусклых точек, ровный фон. Полоса
+   искр — одна октава насыщенного спектра (дисперсия поровну на октаву) из log2(2,2·сторона/1,7 см) октав
+   невидимых волн: её доля лепестка — искры, остальное — ровный лепесток. В пикселе от неё λ = 2,4·p(ζ)·σ²,
+   p(ζ) — гауссова плотность наклонов, от расстояния не зависит. Выборка — точная пуассоновская при λ ≤ 12 (гауссово приближение
+   статьи, ур. 16–18, смещает среднее до 10 %, проверено в numpy). Случайные числа лежат на сетке клеток в
+   координатах воды (едут с ней); λ разнесено по двум уровням клеток и четырём соседним клеткам с весами
+   билинейного распределения: сумма пуассоновских — пуассоновская, статистика не зависит от разбиения. */
+const float GLINT_CELL = 0.005;     /* сторона клетки нулевого уровня, м */
+const float GLINT_HZ = 6.0;         /* смена случайных чисел клетки, раз в секунду, со своей фазой — оценка */
+float poissonCount(float lam, float u, float u2){
+  if (lam > 12.0){
+    float z = (pow(u2, 0.135) - pow(1.0 - u2, 0.135)) / 0.1975;   /* обратная нормальная (приближение Тьюки) */
+    return max(floor(lam + sqrt(lam) * z + 0.5), 0.0);
+  }
+  float pk = exp(-lam), cdf = pk, k = 0.0;
+  for (int j = 0; j < 24; j++){
+    if (u <= cdf) break;
+    k += 1.0;
+    pk *= lam / k;
+    cdf += pk;
+  }
+  return k;
+}
+/* Число бликующих точек в следе пикселя (p — координаты воды, side — сторона следа, м, lam — среднее на пиксель).
+   Счёт — один раз на клетку ~2×2 пикселя с плавной интерполяцией между клетками (Zirr, Kaplanyan 2016): искра
+   мельче пикселя у камеры и глаза расплывается на несколько пикселей с меньшим пиком; без этого каждая искра —
+   один пиксель с жёстким краем, одинаково яркий у лодки и у горизонта. Среднее на пиксель — lam: клетка площади
+   a·side² получает a·lam, вклад клетки делится на a. Случайные числа клетки сменяются GLINT_HZ раз в секунду
+   (своя фаза), между сменами — плавно. */
+float glintCount(vec2 p, float side, float lam, float time){
+  float sd = max(side, 1e-5);
+  float lv = max(log2(2.0 * sd / GLINT_CELL), 0.0);
+  float l0 = floor(lv), tl = lv - l0;
+  float c = 0.0;
+  for (int L = 0; L < 2; L++){
+    float lev = l0 + float(L);
+    float cs = GLINT_CELL * exp2(lev);
+    float wl = (L == 0) ? 1.0 - tl : tl;
+    float a = (cs * cs) / (sd * sd);
+    vec2 x = p / cs - 0.5;
+    vec2 i = floor(x), fr = x - i;
+    for (int k = 0; k < 4; k++){
+      vec2 o = vec2(float(k & 1), float(k >> 1));
+      vec2 w2 = mix(1.0 - fr, fr, o);
+      vec2 cell = i + o;
+      float ph = time * GLINT_HZ + hash22(cell + vec2(lev * 131.0, 17.0)).x;
+      float s0 = floor(ph), ft = ph - s0;
+      vec2 r0 = hash22(cell + vec2(s0 * 7.0 + lev * 57.0, s0 * 3.0 + 91.0));
+      vec2 r1 = hash22(cell + vec2((s0 + 1.0) * 7.0 + lev * 57.0, (s0 + 1.0) * 3.0 + 91.0));
+      float cc = mix(poissonCount(lam * a, r0.x, r0.y), poissonCount(lam * a, r1.x, r1.y), smoothstep(0.0, 1.0, ft));
+      c += wl * w2.x * w2.y * cc / a;
+    }
+  }
+  return c;
+}
+/* Небо без диска солнца: солнце на воде — блик GGX, в отражении неба его не должно быть второй раз */
+vec3 skyNoSun(vec3 d, vec3 S){
+  return skyCol(d, S) - sunDir(S) * 60.0 * exp2(-11542.4 * (1.0 - max(dot(d, S), 0.0)));
+}
+/* Небо в отражённом луче d; луч ниже горизонта снова встречает воду: небо по Френелю, остальное — толща Lsea */
+vec3 reflSky(vec3 d, vec3 S, vec3 Lsea){
+  d = normalize(d);
+  if (d.y >= 0.0) return skyNoSun(d, S);
+  float F2 = 0.02 + 0.98 * pow(1.0 + d.y, 5.0);
+  return skyNoSun(vec3(d.x, -d.y, d.z), S) * F2 + Lsea * (1.0 - F2);
+}
+/* Насколько точка p выше нарисованной воды, м (> 0 — над водой). Точка покоя над p — два шага по смещению
+   волн, второй со сдвигом козырька; высота — смещение волн минус опускание козырьком (как в water.vert, без
+   ограничения сжатия). Только textureLod: зовётся в ветвлении. wd — направление ветра. */
+float waterRayGap(vec3 p, vec2 wd, float l1, float l2){
+  vec2 q = p.xz - (textureLod(uDisp1, p.xz / uL1, l1).xz + textureLod(uDisp2, p.xz / uL2, l2).xz);
+  vec3 d = textureLod(uDisp1, q / uL1, l1).xyz + textureLod(uDisp2, q / uL2, l2).xyz;
+  vec3 jc = textureLod(uJac, q / uL1, l1).xyz;
+  float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
+  float lip = uBreak * (1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z))
+            * hp * hp * (0.25 * uHs + 0.2);
+  q = p.xz - d.xz - wd * lip;
+  d = textureLod(uDisp1, q / uL1, l1).xyz + textureLod(uDisp2, q / uL2, l2).xyz;
+  return p.y - (d.y - 0.25 * lip * clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5));
+}
+/* Нормаль воды над мировой точкой p (по наклонам и якобиану, как в main; без козырька). */
+vec3 waterNormalAt(vec3 p, float l1, float l2){
+  vec2 q = p.xz - (textureLod(uDisp1, p.xz / uL1, l1).xz + textureLod(uDisp2, p.xz / uL2, l2).xz);
+  vec4 m1 = textureLod(uNrm1, q / uL1, l1), m2 = textureLod(uNrm2, q / uL2, l2);
+  float cc = textureLod(uDisp1, q / uL1, l1).w + textureLod(uDisp2, q / uL2, l2).w;
+  float sx = m1.x + m2.x, sz = m1.y + m2.y, aa = m1.z + m2.z, bb = m1.w + m2.w;
+  return normalize(vec3(-(cc * sz + (1.0 - bb) * sx), max((1.0 - aa) * (1.0 - bb) - cc * cc, 0.15), -(cc * sx + (1.0 - aa) * sz)));
+}
+
 void main(){
   /* Режим сетки: линии красятся по высоте (впадина тёмная, гребень светлый), оранжевым — зона обрушения */
   if (uWire > 0.5){
@@ -1542,6 +1787,10 @@ void main(){
   }
   vec2 qB = rest + wdL * (lam * vLipW);   /* точка узора пены: см. pT ниже */
   float fpx = length(fwidth(qB));   /* метров на пиксель (по узору пены); считаем вне ветвлений */
+  /* Размер пикселя для ряби и блика: большая ось следа пикселя на воде. fwidth складывает модули производных
+     по двум осям экрана и завышает след в 1,4–2 раза: уровни ряби гасли раньше, чем мельче ~3 пикселей,
+     а с ними и искры блика у лодки. Детали пены, шум и дно по-прежнему идут по fpx. */
+  float fpR = max(length(dFdx(qB)), length(dFdy(qB)));
 
   /* Нормаль и якобиан из двух каскадов FFT */
   vec2 uv1 = rest / uL1, uv2 = rest / uL2;
@@ -1582,12 +1831,17 @@ void main(){
 
   /* Рябь: нормаль из аналитического градиента высоты ряби; без производных и текстур — ветвь безопасна */
   vec2 ripOff = vec2(0.0);   /* смещение пены рябью, м */
+  float ripVar = 0.0;        /* дисперсия показанного наклона ряби */
   float ripJ = 1.0;          /* сжатие поверхности рябью: меньше 1 — пена гуще */
   if (uRipple > 0.0){
     vec2 wdR = vec2(cos(uWindAng), sin(uWindAng));
     vec3 orbR;
-    vec2 gR = rippleG(qB, wdR, fpx, orbR);   /* рябь, как и узор пены, без растяжения козырьком */
-    N = normalize(N + vec3(-gR.x, 0.0, -gR.y) * 0.06 * uRipple);
+    float visR;
+    vec2 gR = rippleG(qB, wdR, fpR, orbR, visR);   /* рябь, как и узор пены, без растяжения козырьком */
+    /* Одна нормаль для блика и для отражения неба: одни и те же грани дают и искры солнца, и игру неба.
+       Нормали с разной рябью давали искры только в дорожке солнца, а остальная вода выглядела гладким сатином. */
+    ripVar = uRipAmp * uRipAmp * visR;
+    N = normalize(N + vec3(-gR.x, 0.0, -gR.y) * uRipAmp);
     /* Пена качается на ряби: смещение по орбите Герстнера (радиус орбиты равен высоте ряби), сжатие
        поверхности J = 1 + div смещения, в пределах 0,5–2 (крутая рябь при ползунке 1 сжимала бы сильнее).
        Смещение колеблется около нуля и составляет сантиметры: пена не уезжает с места, а движется
@@ -1597,7 +1851,27 @@ void main(){
     ripJ = clamp(1.0 - 0.06 * uRipple * orbR.z, 0.5, 2.0);
   }
 
-  N = normalize(mix(N, vec3(0.0, 1.0, 0.0), clamp(1.0 - exp(-dist * 0.0025), 0.0, 0.6)));
+  /* Шероховатость блика солнца α² — дисперсия наклонов волн, которые в этом пикселе не видны как грани:
+     - волны FFT короче пикселя (lostF, по спектру: spectrum.js);
+     - то, что рябь не показала: остаток по Коксу и Манку uRipR (σ² = 0,003 + 0,00512·U минус волны FFT) за
+       вычетом показанной ряби ripVar — уровни ряби гаснут по размеру пикселя, и их дисперсия уходит сюда.
+       Вблизи рябь показана вся — лепесток узкий, блик рассыпается на искры по граням ряби; вдали она уходит
+       в шероховатость — дорожка широкая и не мерцает; на любом расстоянии сумма — полная дисперсия моря;
+     - разброс нормали внутри пикселя (иначе грань, у которой нормаль меняется за пиксель, мерцает);
+     - малый пол. */
+  float lm = clamp(log2(max(fpR, 1e-4) / 0.05), 0.0, 15.0);
+  int li = int(floor(lm));
+  float lostF = mix(uLostVar[li], uLostVar[min(li + 1, 15)], lm - float(li));
+  vec2 fwN = fwidth(N.xz);
+  vec2 dQx = dFdx(qB), dQy = dFdy(qB);
+  float aPx = abs(dQx.x * dQy.y - dQx.y * dQy.x);   /* площадь следа пикселя на воде, м² */
+  /* Разброс наклонов, которые пиксель не показывает: волны FFT мельче пикселя, погашенные уровни ряби, разброс
+     нормали внутри пикселя. Для нормали, меняющейся по пикселю линейно, дисперсия внутри пикселя — перепад²/12;
+     по производным dFdx, dFdy это (|dN/dx|² + |dN/dy|²)/12 (fwidth складывает модули и дал бы до 6 раз больше).
+     Одна дисперсия для блика (alpha2) и для отражения неба (varU). */
+  vec2 dNx = dFdx(N.xz), dNy = dFdy(N.xz);
+  float varU = lostF + max(uRipR - ripVar, 0.0) + (dot(dNx, dNx) + dot(dNy, dNy)) / 12.0;
+  float alpha2 = clamp(varU + 0.0005, 0.0005, 0.5);
 
   /* Выборки с неявным mip-уровнем (texture() внутри foamDens) и производные для jacLow — здесь, до ветви взгляда снизу:
      она завершается return по условию от varying, и после неё производные на границе не определены.
@@ -1665,21 +1939,60 @@ void main(){
   float nv = dot(N, V);
   if (nv < 0.02) N = normalize(N + V * (0.02 - nv));
 
-  /* Френель и отражение неба */
+  /* Френель и отражение неба по шероховатой поверхности (Bruneton, Neyret, Holzschuch 2010, «Real-time Realistic
+     Ocean Lighting using Seamless Transitions from Geometry to BRDF»). Наклоны, которые пиксель не показывает
+     (волны и рябь мельче пикселя, разброс нормали в пикселе: дисперсия varU, та же, что у блика), учитываются и
+     в отражении неба: средний Френель — подгонка уравнения 26 статьи, σv — разброс наклонов в сторону взгляда
+     (изотропно: половина полной дисперсии); небо — среднее по распределению наклонов (уравнение 22), четыре
+     направления отражения от граней с наклонами ±√2·σv по двум осям (они дают ту же дисперсию, что и гауссово
+     распределение); свет толщи — с пропусканием 1 − F̄ (уравнение 28). Где рябь показана, σv мал и это обычный
+     Френель по Шлику; где она гаснет по размеру пикселя, её вклад в среднюю яркость переходит сюда без скачка.
+     Проверено в numpy: подгонка совпадает со средним Френелем по видимым граням в пределах ~10 %. */
+  float sigV = sqrt(0.5 * varU);
   float cosv = clamp(dot(N, V), 0.0, 1.0);
-  float F = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
+  float F = 0.02 + 0.98 * pow(1.0 - cosv, 5.0 * exp(-2.69 * sigV)) / (1.0 + 22.7 * sigV * sqrt(sigV));
   vec3 R = reflect(-V, N);
-  R.y = max(R.y, 0.01);
-  vec3 refl = skyCol(normalize(R), S);
+  /* диск солнца в отражении убран: солнце на воде даёт блик GGX ниже, с шероховатостью alpha2.
+     Луч, отражённый ниже горизонта, снова встречает воду (как сказано у Bruneton и др.: иначе при скользящем
+     взгляде лишний свет): отражает небо ещё раз по Френелю, остальное — тёмная толща. Прежде такой луч брал
+     небо у самого горизонта — самое яркое, — и вода при взгляде от солнца мутнела. */
+  vec3 Lsea = waterLinf(vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0), S, WATER_T, uScatK);
+  vec3 refl;
+  if (sigV > 0.01){
+    float dz = 1.41421 * sigV;
+    refl = vec3(0.0);
+    for (int k = 0; k < 4; k++){
+      vec2 z = (k < 2) ? vec2(k == 0 ? dz : -dz, 0.0) : vec2(0.0, k == 2 ? dz : -dz);
+      refl += reflSky(reflect(-V, normalize(N - vec3(z.x, 0.0, z.y))), S, Lsea);
+    }
+    refl *= 0.25;
+  } else refl = reflSky(R, S, Lsea);
 
-  /* Преломление: толща воды и дно */
+  /* Толща воды и дно. Модель воды — common/lighting.glsl: поглощение и рассеяние типа Jerlov выбранного моря,
+     из них ослабление изображения cT, отражение толщи R_rs и диффузное ослабление. Количество частиц меняется
+     по морю медленным шумом «массы воды» (пятна ~180, ~48 и ~9 м), который едет с течением. */
   float sunI = clamp(S.y + 0.2, 0.0, 1.0) * mix(1.0, 0.4, uStorm);
   vec3 T = refract(-V, N, 0.75);
-  vec3 under;
   float depthHere = 1000.0;
+  float hN = clamp(vWorld.y / (0.5 * uHs + 0.3), -1.0, 1.0) * 0.5 + 0.5;
+  vec2 xM = rest - uDriftPos;
+  float massN = (0.5 + 0.7 * gnoise(xM / 180.0 + vec2(3.1, 7.7))
+               + 0.6 * (0.5 + 0.7 * gnoise(xM / 48.0 + vec2(11.3, 1.9)))
+               + 0.3 * (0.5 + 0.7 * gnoise(xM / 9.0 + vec2(5.3, 17.1))) * (1.0 - smoothstep(0.12, 0.35, fpx / 9.0))) / 1.9;
+  float mass = (massN - 0.5) * 1.35;
+  float massT = mass / (abs(mass) + 0.55) * 0.5 + 0.5;   /* пятна воды: 0 — частиц больше, 1 — меньше */
+  vec3 cT = waterCt(massT);
+  /* Яркость глубокой толщи — то, что видно в воде без дна и без просвета: r_rs этой воды × освещённость
+     горизонтальной площадки (солнце по S.y и небо). Не по наклону грани N·S: свет из толщи рассеян на глубине
+     метров и десятков метров и вошёл через всю поверхность вокруг, а r_rs (QAA, Lee) отнесено к освещённости
+     горизонтали. Грань задаёт только направление преломлённого луча T и пропускание 1 − F. Освещённость по N·S
+     красила толщу как матовый предмет — склон к солнцу светлее, — и эта рябь гасила рябь отражения неба: вода
+     вблизи выглядела матовой. Ползунок «Свет в толще» — множитель солнечной части. */
+  vec3 Linf = waterLinf(T, vec3(0.0, 1.0, 0.0), S, massT, uScatK);
+  vec3 under = Linf;
   /* Дно выше поверхности (дно на -35 м и ниже, так практически не бывает): точка считается водой без
      видимого дна. Без discard: discard в шейдере может заставить драйвер проверять глубину после шейдера. */
-  float hFloor = (uBottom > 0.5) ? vWorld.y - floorH(vWorld.xz) : 0.0;
+  float hFloor = (uBottom > 0.5) ? vWorld.y - vFloorY : 0.0;
   if (hFloor > 0.0){
     depthHere = hFloor;
     float ty = max(-T.y, 0.1);
@@ -1694,21 +2007,124 @@ void main(){
     vec3 fc = floorColorFar(p, S);
     if (dist < 400.0)
       fc = mix(floorColor(p, S, t, fpx * (1.0 + len / dist), FLOOR_BLUR_K * len, true), fc, smoothstep(150.0, 400.0, dist));
-    vec3 absV = exp(-(ABSORB + SCATTER_FLOOR) * len);   /* рассеяние тоже ослабляет дно, иначе оно видно на сотни метров */
-    vec3 scat = vec3(0.02, 0.16, 0.19) * (0.25 + 0.75 * sunI);
-    under = fc * absV + scat * (1.0 - exp(-SCATTER_FLOOR * len));
-  } else {
-    under = vec3(0.004, 0.03, 0.06) * (0.4 + 0.6 * sunI);
+    /* изображение дна ослабляется на пути, рассеянный свет толщи растёт с путём — как у underFog снизу */
+    vec3 trF = exp(-cT * len);
+    under = fc * trF + Linf * (1.0 - trF);
   }
 
-  /* Подповерхностное рассеяние: свет сквозь гребни, ярче против солнца. Горизонтальная часть взгляда
-     не нормируется: при крутом взгляде член гаснет, потому что свет сквозь гребень виден вдоль воды,
-     а не сверху (и под камерой нет клина, который поворачивается вокруг точки под ней). */
-  float hN = clamp(vWorld.y / (0.5 * uHs + 0.3), -1.0, 1.0) * 0.5 + 0.5;
-  float back = pow(clamp(dot(-V.xz, normalize(S.xz + 1e-4)), 0.0, 1.0), 4.0);
-  under += vec3(0.03, 0.38, 0.33) * hN * hN * (0.2 + 1.3 * back) * sunI;
+  /* Толщина гребня для рассеяния: насколько точка выше воды вокруг неё — высота минус высота, усреднённая на
+     ~5 м (mip-уровни смещения); наибольшая у кромки, ноль на пологом валу, меньше нуля во впадине. Кромка
+     обрушения — самая тонкая вода: сдвиг козырька lam в долях его наибольшего сдвига поднимает толщину до неё. */
+  float crestRel = 0.0;
+  {
+    float lS1 = log2(max(fpx / tC1, 1.0)), lS2 = log2(max(fpx / tC2, 1.0));
+    crestRel = textureLod(uDisp1, uv1, lS1).y - textureLod(uDisp1, uv1, max(lS1, log2(5.0 / tC1))).y
+             + textureLod(uDisp2, uv2, lS2).y - textureLod(uDisp2, uv2, max(lS2, log2(5.0 / tC2))).y;
+  }
+  float cN = crestRel / 0.8;
+  float cP = 0.5 * (cN + sqrt(cN * cN + 0.0225));
+  float thinP = cP / (cP + 0.7);
+  if (uBreak > 0.0) thinP = max(thinP, clamp(lam / (0.25 * uHs + 0.2), 0.0, 1.0));
+
+  /* Просвет гребня. Преломлённый луч взгляда T идёт в толщу и ищет выход из воды до ~22 м (13 шагов с ростом
+     1,45 и 4 деления пополам у выхода). Высота воды в точке луча — смещение волн с двумя шагами поиска точки
+     покоя и козырьком (waterRayGap). На выходе — преломление по нормали задней стороны (из воды в воздух,
+     η = 1,33) с точным Френелем; при полном внутреннем отражении свет уходит обратно в толщу. За гребнем —
+     небо, если луч идёт вверх, или дальняя поверхность моря (отражение неба по Френелю и толща), если вниз.
+     Толща между входом и выходом: изображение ослабляется exp(−cT·d), рассеянный свет толщи растёт как
+     1 − exp(−cT·d) — непрозрачность нарастает с путём постепенно. Луч, не вышедший за 22 м, ушёл в глубину:
+     там видна толща Linf. Только ближе 300 м и на возвышениях; при взгляде круто вниз луч не выходит. */
+  if (dist < 300.0 && T.y > -0.66 && thinP > 0.02){
+    float lS1 = log2(max(fpx / tC1, 1.0)), lS2 = log2(max(fpx / tC2, 1.0));
+    float tPrev = 0.0, tExit = -1.0, tt = 0.25;
+    for (int i = 0; i < 13; i++){
+      /* ниже −1,6·Hs воды над лучом всегда больше: выхода нет, итог — та же толща Linf (сумма минимумов
+         высоты двух каскадов на замере — не ниже −1,44·Hs при ветре 8–100 м/с) */
+      if (vWorld.y + T.y * tt < -1.6 * uHs) break;
+      if (waterRayGap(vWorld + T * tt, wd, lS1, lS2) > 0.0){ tExit = tt; break; }
+      tPrev = tt; tt *= 1.45;   /* 0,25 … 21 м */
+    }
+    if (tExit > 0.0){
+      float ta = tPrev, tb = tExit;
+      for (int k = 0; k < 4; k++){
+        float tm = 0.5 * (ta + tb);
+        if (waterRayGap(vWorld + T * tm, wd, lS1, lS2) > 0.0) tb = tm; else ta = tm;
+      }
+      float dW = 0.5 * (ta + tb);
+      vec3 Ne = waterNormalAt(vWorld + T * dW, lS1, lS2);
+      vec3 behind = Linf;   /* полное внутреннее отражение: свет уходит обратно в толщу */
+      float ci = clamp(dot(T, Ne), 0.0, 1.0);
+      vec3 dOut = refract(T, -Ne, 1.33);
+      if (dot(dOut, dOut) > 1e-4){
+        float Tout = 1.0 - fresnelD(ci, 1.33);
+        if (dOut.y >= 0.0) behind = skyCol(normalize(dOut), S);
+        else {
+          float Ff = fresnelD(-dOut.y, 1.0 / 1.33);
+          vec3 rr = reflect(dOut, vec3(0.0, 1.0, 0.0));
+          behind = skyCol(normalize(vec3(rr.x, max(rr.y, 0.01), rr.z)), S) * Ff
+                 + waterLinf(refract(dOut, vec3(0.0, 1.0, 0.0), 0.75), vec3(0.0, 1.0, 0.0), S, massT, uScatK) * (1.0 - Ff);
+        }
+        behind *= Tout;
+      }
+      vec3 trW = exp(-cT * dW);
+      under = behind * trW + Linf * (1.0 - trW);
+    }
+  }
+
+  /* Подповерхностное рассеяние сквозь гребень (свет вошёл в задний склон и вышел к глазу) — три множителя:
+     вход — внешняя нормаль заднего склона −N: cosIn = −N·S (на склоне, освещённом спереди, 0), минус
+     отражённое по точному Френелю; выход — фазовая функция толщи (Хеньи — Гринстейн, g = 0,62, нормирована на
+     пик) по углу между взглядом и солнцем, без нормали; толщина thinP — путь света 0,6–3 м с преломлением
+     взгляда и цвет exp(−μ·путь), μ — диффузное ослабление этой воды (waterMuD): тонкая кромка светлее. */
+  float cosIn = clamp(-dot(N, S), 0.0, 1.0);
+  float Tin;   /* пропускание из воздуха в воду: 1 − точный неполяризованный Френель, η = 1/1,33 */
+  {
+    float ct = sqrt(max(1.0 - 0.5653 * (1.0 - cosIn * cosIn), 0.0));
+    float rs = (0.7519 * cosIn - ct) / max(0.7519 * cosIn + ct, 1e-5);
+    float rp = (0.7519 * ct - cosIn) / max(0.7519 * ct + cosIn, 1e-5);
+    Tin = 1.0 - 0.5 * (rs * rs + rp * rp);
+  }
+  float hgR = 0.1444 / max(1.3844 - 1.24 * clamp(dot(-V, S), -1.0, 1.0), 1e-4);   /* (1−g)² / (1 + g² − 2g·cos) */
+  float fwd = hgR * sqrt(hgR);
+  float NoVs = clamp(dot(N, V), 0.0, 1.0);
+  float cosTs = sqrt(max(1.0 - 0.5653 * (1.0 - NoVs * NoVs), 0.0));   /* 0,5653 = (1/1,33)² */
+  float lipD = mix(3.0, 0.6, thinP) / max(cosTs, 0.1);
+  vec3 Tvol = exp(-waterMuD(massT) * lipD);
+  float sssI = fwd * cosIn * Tin * thinP * (0.25 + 0.9 * hN) * 1.7;
+  under += Tvol * sunColor(S) * smoothstep(-0.05, 0.1, S.y) * (sssI / (sssI + 1.0)) * 0.75 * 0.5 * uScatK;
 
   vec3 col = under * (1.0 - F) + refl * F;
+
+  /* Блик солнца: лепесток GGX, видимость по Смиту, Френель по Шлику. Освещённость солнца — sunColor, та же,
+     что входит в толщу (waterEd) и освещает пену: одна единица света на весь шейдер. Нормаль N уже с рябью,
+     шероховатость alpha2 — только то, чего рябь и волны в пикселе не показывают. */
+  float NoL = dot(N, S), NoVg = max(dot(N, V), 1e-3);
+  if (NoL > 0.0 && S.y > -0.05){
+    vec3 Hs = normalize(S + V);
+    float NoH = max(dot(N, Hs), 0.0), VoH = max(dot(V, Hs), 0.0);
+    float dg = NoH * NoH * (alpha2 - 1.0) + 1.0;
+    float Dg = alpha2 / (3.14159265 * dg * dg);
+    /* Искры: доля лепестка от невидимых волн (varU) у полосы чуть мельче пикселя заменяется счётом точек; где
+       лепесток задан только размером солнечного диска (пол 0,0005), волны нарисованы рябью и счёта нет. */
+    float sideP = sqrt(aPx);
+    float nOct = max(log2(2.2 * sideP / 0.017), 1.0);
+    float sigC = varU / nOct;
+    /* Искры — отражение прямого солнца: облака и туман его закрывают, и искры гаснут вместе с ним. */
+    float sG = uGlint * varU / (varU + 0.0005) / nOct * (1.0 - uStorm) * (1.0 - smoothstep(0.0, 0.5, uFog));
+    /* Вероятность искры — по гауссову распределению наклонов той же дисперсии (наклоны моря по Коксу и Манку
+       почти гауссовы), а не по GGX: у GGX тяжёлые хвосты, и редкие искры сыпались по всей воде вне дорожки. */
+    float nh2 = NoH * NoH;
+    float pG = exp(-(1.0 - nh2) / max(nh2, 1e-4) / alpha2) / (3.14159265 * alpha2);   /* плотность наклонов p(ζ) */
+    float lamG = 2.4 * pG * sigC;
+    if (sG > 0.0 && Dg > 1e-3){
+      float cntR = (lamG < 50.0) ? glintCount(pT, sideP, lamG, t) / max(lamG, 1e-7) : 1.0;
+      Dg = mix(Dg, pG / max(nh2 * nh2, 1e-4) * cntR, sG);   /* D = p(ζ)/cos⁴θh */
+    }
+    float Vg = 0.5 / (NoL * sqrt(NoVg * NoVg * (1.0 - alpha2) + alpha2) + NoVg * sqrt(NoL * NoL * (1.0 - alpha2) + alpha2));
+    float Fs = 0.02 + 0.98 * pow(1.0 - VoH, 5.0);
+    vec3 Esun = sunDir(S) * sunFogK(S) * smoothstep(-0.05, 0.1, S.y);   /* прямой луч, как диск в небе: облака и туман */
+    col += Esun * (Dg * Vg * Fs * NoL);
+  }
 
   /* Белая вода сползает по переднему склону (выборки обрушения ww и склон front — выше, до ветви взгляда снизу).
      Склон — по крупной волне: крупный каскад целиком, мелкий с уровня LODJ (детали крупнее ~12 м), без ряби.
@@ -1868,7 +2284,7 @@ void main(){
   float fw = length(fwidth(vWorld.xz));   /* производные берём до любых ветвлений */
   /* вдали под водой дно уже скрыто толщей: сначала облегчённый расчёт, дальше только средний цвет */
   vec3 col = dist > 160.0 ? floorColorFar(vWorld, uSun)
-                          : floorColor(vWorld, uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);
+                          : floorColor(vec3(vWorld.x, floorH(vWorld.xz), vWorld.z), uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);   /* высота вершин интерполирована: точная — для наклона */
   vec3 dir = normalize(vWorld - uCam);
   if (rayStartsUnder(dir)) col = underFog(col, dir, dist, uSun);   /* луч начинается под водой: вместо пыли и тумана — толща */
   else {
@@ -2926,8 +3342,15 @@ function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
   const D = c > 0 ? 0.1 / Math.PI + 0.9 * (2 / Math.PI) * c * c : 0;
   return S * D * dwdkJS(k, h) / k;
 }
+/* Дисперсия наклонов волн FFT, которые пиксель размера fp не показывает (усреднены mip-уровнями):
+   волны с k > π/fp. Таблица по fp = LOST_FP0·2^m, m = 0..LOST_N−1; шероховатость блика солнца (water.frag). */
+const LOST_N = 16, LOST_FP0 = 0.05;
+const lostVarTab = new Float32Array(LOST_N);
+let slopeVarFFT = 0;   /* полная дисперсия наклонов обоих каскадов */
 /* Дисперсия высоты и Σk²S для каждого каскада (зависит только от спектра) */
 function spectrumStats(U, F, wang, depth){
+  const hist = new Float64Array(LOST_N + 1);
+  slopeVarFFT = 0;
   for (const c of cascades){
     const dk = 2 * Math.PI / c.L;
     let s0 = 0, s2 = 0, s2l = 0;
@@ -2940,6 +3363,10 @@ function spectrumStats(U, F, wang, depth){
         const S = spectrumJS(kx, kz, U, F, wang, c.kmin, c.kmax, depth);
         if (S > 0){
           s0 += S; s2 += (kx * kx + kz * kz) * S;
+          /* волна потеряна при fp_m > π/k: первый такой m — в корзину гистограммы */
+          const k2 = kx * kx + kz * kz;
+          const b = Math.max(0, Math.floor(Math.log2(Math.PI / (Math.sqrt(k2) * LOST_FP0))) + 1);
+          if (b <= LOST_N) hist[Math.min(b, LOST_N)] += k2 * S * dk * dk;
           /* то же для сглаженного поля: прямоугольный фильтр шириной wLow по обеим осям */
           const ax = 0.5 * kx * c.wLow, az = 0.5 * kz * c.wLow;
           const fx = ax === 0 ? 1 : Math.sin(ax) / ax, fz = az === 0 ? 1 : Math.sin(az) / az;
@@ -2950,7 +3377,10 @@ function spectrumStats(U, F, wang, depth){
     c.var = s0 * dk * dk;
     c.k2sum = Math.sqrt(s2) * dk;
     c.k2low = Math.sqrt(s2l) * dk;
+    slopeVarFFT += s2 * dk * dk;
   }
+  let acc = 0;
+  for (let m = 0; m < LOST_N; m++){ acc += hist[m]; lostVarTab[m] = acc; }
 }
 /* Обратная функция нормального распределения (Acklam) */
 function invNorm(p){
@@ -2963,6 +3393,83 @@ function invNorm(p){
   if (p > 1 - pl){ const q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
   const q = p - 0.5, r = q * q;
   return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+
+/* ===== js/ocean/seas.js ===== */
+/* Моря: тип воды, дно и значения ползунков по умолчанию.
+
+   Свойства воды — поглощение a и рассеяние b типов Jerlov из таблиц 4–6 Solonenko, Mobley 2015 (Applied
+   Optics 54(17)), на 600/550/450 нм (каналы R/G/B). Тип I почти без частиц: его b — рассеяние самой морской
+   воды b_w; сверх него — рассеяние частицами b_p. Обратное рассеяние: у воды доля 0,5, у частиц 0,0183
+   (по Петцольду). Тип воды для моря — по измерениям:
+   - Тихий океан, открытый: I — южнотихоокеанский круговорот, самая чистая природная вода (Morel и др. 2007);
+   - Средиземное море: I — «очень чистая» и тип 1 на станциях северо-востока (диссертация METU, табл. 10);
+   - Чёрное море: III — тип 5 (= Jerlov III) в западной части, много растворённой органики (там же);
+   - Карибский бассейн: IA — бедные планктоном синие воды (Kd(490) от 0,03 м⁻¹, NOAA, Zhao и др. 2013);
+     бирюза — от мелкого карбонатного песка;
+   - Сурин, Андаманское море: II — прозрачность по белому диску 8–15 м на рифах юга моря (SJST); для самого
+     Сурина измерений нет, тип — оценка. */
+const JERLOV = {
+  I:   { a: [0.228, 0.062, 0.018],    b: [0.00122, 0.0017, 0.00381] },
+  IA:  { a: [0.228, 0.0622, 0.0221],  b: [0.00283, 0.00354, 0.00631] },
+  IB:  { a: [0.2278, 0.0623, 0.0235], b: [0.0488, 0.0536, 0.068] },
+  II:  { a: [0.228, 0.0622, 0.0241],  b: [0.309, 0.358, 0.504] },
+  III: { a: [0.229, 0.0646, 0.0388],  b: [0.845, 0.980, 1.38] },
+};
+const WATER_BW = JERLOV.I.b;
+/* Поглощение чистой воды, 1/м, на 600/550/450 нм (Pope, Fry 1997, Applied Optics 36: 0,002224 / 0,000565 / 0,0000922
+   1/см). Сверх него — примеси: частицы и растворённая органика; их и меняет ползунок «Прозрачность». */
+const WATER_AW = [0.2224, 0.0565, 0.0092];
+/* floor: 0 — песок с лугами водорослей, 1 — белый карбонатный песок, 2 — кораллы с песком, 3 — тёмный ил */
+const SEAS = {
+  pacific: { type: 'I',   floor: 0, floorDepth: 35 },
+  med:     { type: 'I',   floor: 0, floorDepth: 20 },
+  black:   { type: 'III', floor: 3, floorDepth: 15 },
+  carib:   { type: 'IA',  floor: 1, floorDepth: 8 },
+  surin:   { type: 'II',  floor: 2, floorDepth: 10 },
+};
+
+/* Обратное рассеяние b_b и доля воды в нём η_w по каналам */
+function waterBb(t){
+  const J = JERLOV[t];
+  return J.b.map((b, i) => {
+    const bp = Math.max(b - WATER_BW[i], 0), bbw = 0.5 * WATER_BW[i];
+    return { bb: bbw + 0.0183 * bp, eta: bbw / (bbw + 0.0183 * bp) };
+  });
+}
+/* Kd по Lee и др. 2005, 2013: (1 + 0,005·θ)·a + 4,259·(1 − 0,265·η_w)·(1 − 0,52·e^(−10,8·a))·b_b; θ — зенитный угол
+   солнца, градусы */
+function kdLee(a, bb, eta, theta){
+  return (1 + 0.005 * theta) * a + 4.259 * (1 - 0.265 * eta) * (1 - 0.52 * Math.exp(-10.8 * a)) * bb;
+}
+/* Глубина видимости белого диска (Секки), м, по Lee и др. 2015: ln(|0,14 − R_rs|/0,013) / (2,5·min Kd), R_rs —
+   над водой, в канале с наименьшим Kd: r_rs = 0,089·u + 0,125·u² под водой и R_rs = 0,52·r_rs/(1 − 1,7·r_rs)
+   (QAA, Lee и др. 2002). Солнце на 30° от зенита. */
+function secchiIOP(a, bp){
+  let best = -1, kdB = 0, rB = 0;
+  for (let i = 0; i < 3; i++){
+    const bbw = 0.5 * WATER_BW[i], bb = bbw + 0.0183 * bp[i], eta = bbw / bb;
+    const kd = kdLee(a[i], bb, eta, 30);
+    if (best < 0 || kd < kdB){ best = i; kdB = kd; const u = bb / (a[i] + bb); rB = 0.089 * u + 0.125 * u * u; }
+  }
+  const Rrs = 0.52 * rB / (1 - 1.7 * rB);
+  return Math.log(Math.abs(0.14 - Rrs) / 0.013) / (2.5 * kdB);
+}
+/* Свойства воды типа t при множителе примесей k: a = a_w + k·(a − a_w), b_p = k·b_p; рассеяние самой воды b_w — то же */
+function waterIOP(t, k){
+  const J = JERLOV[t];
+  return { a: J.a.map((v, i) => WATER_AW[i] + k * Math.max(v - WATER_AW[i], 0)),
+           bp: J.b.map((v, i) => k * Math.max(v - WATER_BW[i], 0)) };
+}
+function secchiOf(t){ const w = waterIOP(t, 1); return secchiIOP(w.a, w.bp); }
+/* Множитель примесей k, при котором видимость диска равна s, м (делением пополам по ln k; видимость падает с k).
+   Чище чистой морской воды не бывает: при s выше её видимости k = 0. */
+function clarityK(t, s){
+  const sec = k => { const w = waterIOP(t, k); return secchiIOP(w.a, w.bp); };
+  if (s >= sec(0)) return 0;
+  let lo = Math.log(1e-4), hi = Math.log(1e4);
+  for (let i = 0; i < 40; i++){ const m = 0.5 * (lo + hi); if (sec(Math.exp(m)) > s) lo = m; else hi = m; }
+  return Math.exp(0.5 * (lo + hi));
 }
 
 /* ===== js/ocean/simulate.js ===== */
@@ -3322,15 +3829,33 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','brk','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', brk:'vBrk', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+['amp','fetch','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','scat','el','az','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', scat:'vScat', el:'vEl', az:'vAz', cloud:'vCloud', fog:'vFog', mist:'vMist' };
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = ui[k].value;
 }
 let specDirty = true;
 ['amp','fetch','wind','bottom'].forEach(id => ui[id].addEventListener('input', () => { specDirty = true; }));
+/* Смена моря сбрасывает настройки к значениям по умолчанию (из разметки), кроме ветра (скорость и направление)
+   и переключателей вида (камера на лодке, солнце само, сетка). Своё у моря — прозрачность: видимость диска его
+   типа воды (seas.js). Дно выключено: его включают галкой. Дно меняет глубину, а с ней дисперсию волн. */
+const SEA_KEEP = ['amp', 'wind', 'sea', 'boat', 'auto', 'wire'];
+function applySea(){
+  const s = SEAS[ui.sea.value];
+  for (const k in ui){
+    if (SEA_KEEP.includes(k)) continue;
+    const e = ui[k];
+    if (e.type === 'checkbox') e.checked = e.defaultChecked;
+    else if (e.type === 'range') e.value = e.defaultValue;
+  }
+  ui.clar.value = Math.round(secchiOf(s.type) * 2) / 2;
+  specDirty = true;
+  refreshLabels();
+}
+ui.sea.addEventListener('change', applySea);
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
+applySea();
 
 /* Короткий набор форматов и опций, выбранных видеокартой, внизу развёрнутой панели. */
 {
@@ -3419,7 +3944,8 @@ const CAM_NEAR = 0.1;   /* ближняя плоскость проекции, �
    на 1–3 кадра позже. Замер (30 кадров/с, обрушение 1, лодка и низкая камера): высота над камерой меняется
    за 3 кадра до 0,07·Hs, на складке козырька при 100 м/с — скачком до 0,14·Hs; запас — вдвое. */
 const WL_MARGIN = h => 0.3 + 0.25 * h;
-let probeEye = [0, 100, 0];   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
+let probeEye = [0, 100, 0];
+const clarCache = { s: -1, t: '', k: 1 };   /* множитель примесей под ползунок «Прозрачность»: считается при его смене */   /* камера прошлого кадра: над ней зонд ищет высоту поверхности (начало — высоко над водой) */
 let radPhi = Math.PI;
 
 /* Цель тумана брызг: половина размера холста, RGBA8 с предумноженной альфой; пересоздаётся при смене размера.
@@ -3489,11 +4015,29 @@ function frame(now){
     foamBreakup: parseFloat(ui.foamBreakup.value),   /* распад пены: 0 — сплошная до таяния, 0,5 — как прежде, 1 — сразу клочья */
     sprayAmt: parseFloat(ui.sprayAmt.value),      /* количество брызг; 0 — ни шлейфов, ни тумана */
     brk: parseFloat(ui.brk.value),
-    depth: bottom ? 35 : 2000,
+    depth: bottom ? SEAS[ui.sea.value].floorDepth : 2000,
   };
+  /* Вода выбранного моря: чистая вода (поглощение Pope, Fry 1997, рассеяние b_w) и примеси типа Jerlov, умноженные
+     на k — так, чтобы видимость диска (Lee 2015) равнялась ползунку «Прозрачность» (seas.js, clarityK). Мутность
+     дают примеси, а не сама вода, и цвет толщи меняется по их составу: у типов II–III это рассеивающие частицы —
+     мутнее значит светлее и зеленее; у типов I–IA — в основном поглощающая растворённая органика — мутнее значит
+     темнее. Прежде ползунок масштабировал и саму воду, отношение рассеяния к поглощению не менялось, и в открытом
+     море прозрачность картинку почти не меняла. */
+  const sea = SEAS[ui.sea.value];
+  const clarS = parseFloat(ui.clar.value);
+  if (clarS !== clarCache.s || sea.type !== clarCache.t){ clarCache.s = clarS; clarCache.t = sea.type; clarCache.k = clarityK(sea.type, clarS); }
+  const wIOP = waterIOP(sea.type, clarCache.k);
+  const waterA = wIOP.a;
+  const waterBp = wIOP.bp;
+  const waterBw = WATER_BW;
+  /* пена на поверхности отражает часть света, в толщу его входит меньше: доля пены по Монахану,
+     W = 3,84·10⁻⁶·U^3,41, альбедо пены ~0,5 */
+  const surfLoss = 0.5 * Math.min(3.84e-6 * Math.pow(P.U, 3.41), 1);
   const storm = parseFloat(ui.cloud.value);   /* облачность — отдельно от ветра */
-  /* дно на -35 м; при волнах выше ~20 м опускается, чтобы впадины не доставали до песка (hs — с прошлого кадра) */
-  const floorDrop = Math.max(0, 1.3 * hs - 26);
+  /* дно на глубине моря; при высоких волнах опускается, чтобы впадины не доставали до песка (hs — с прошлого
+     кадра): запас 9 м, как прежде при дне на 35 м и волнах от ~20 м */
+  const floorDepth = sea.floorDepth;
+  const floorDrop = Math.max(0, 1.3 * hs - (floorDepth - 9));
   const fog = parseFloat(ui.fog.value);
   const mistAmt = parseFloat(ui.mist.value) * smooth(12, 30, P.U);   /* водяная пыль — только при сильном ветре */
 
@@ -3600,6 +4144,13 @@ function frame(now){
     gl.uniform1f(p.u('uMist'), mistAmt);
     gl.uniform1f(p.u('uBottom'), bottom);
     gl.uniform1f(p.u('uFloorDrop'), floorDrop);
+    gl.uniform1f(p.u('uFloorDepth'), floorDepth);
+    gl.uniform1f(p.u('uFloorType'), sea.floor);
+    gl.uniform3fv(p.u('uWaterA'), waterA);
+    gl.uniform3fv(p.u('uWaterBp'), waterBp);
+    gl.uniform3fv(p.u('uWaterBw'), waterBw);
+    gl.uniform1f(p.u('uSurfLoss'), surfLoss);
+    gl.uniform1f(p.u('uScatK'), parseFloat(ui.scat.value));   /* ползунок «Свет в толще» */
     gl.uniform3fv(p.u('uSun'), sun);
     gl.uniform1f(p.u('uUnder'), under ? 1 : 0);
     gl.uniform1f(p.u('uCamDepth'), camDepth);
@@ -3651,7 +4202,7 @@ function frame(now){
 
   /* 1. дно: над водой — сетка только в режиме сетки (в обычном режиме цвет дна считает шейдер воды);
      под водой дно видно прямо, рисуется и в обычном режиме, со своей подгонкой сетки: камера на высоте
-     над плоскостью дна (-35 - floorDrop, гряды до 5 м), не отражённая */
+     над плоскостью дна (−floorDepth − floorDrop, гряды до 5 м), не отражённая */
   if (bottom && (wire || under || nearSurf)){
     gl.useProgram(progFloor);
     scene(progFloor);
@@ -3662,7 +4213,7 @@ function frame(now){
     gl.uniform1f(progFloor.u('uL1'), L1);
     gl.uniform1f(progFloor.u('uL2'), L2);
     gl.uniform1f(progFloor.u('uWire'), wire ? 1 : 0);
-    const floorFp = (under || nearSurf) ? radFootprint([eye[0], eye[1] + 35 + floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
+    const floorFp = (under || nearSurf) ? radFootprint([eye[0], eye[1] + floorDepth + floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
     radUniforms(progFloor, floorFp);
     drawRad(wire);
   }
@@ -3699,7 +4250,21 @@ function frame(now){
   gl.uniform1f(progWater.u('uHoleOn'), smooth(0, 0.5, bu));
   gl.uniform2f(progWater.u('uDriftPos'), driftPosX, driftPosZ);   /* накопленный дрейф D, м: узор пены и рябь */
   gl.uniform2f(progWater.u('uWindTime'), windTimeX, windTimeZ);   /* накопленное время ветра W, с: фаза ряби */
-  gl.uniform1f(progWater.u('uRipple'), parseFloat(ui.rip.value) * smooth(1, 10, P.U));   /* в штиль ряби нет, с 10 м/с — в полную силу */
+  /* качание пены на ряби — в прежнем масштабе (0,6 — прежнее значение ползунка по умолчанию); в штиль ряби нет */
+  gl.uniform1f(progWater.u('uRipple'), 0.6 * parseFloat(ui.rip.value) * smooth(1, 10, P.U));
+  /* Рябь и шероховатость блика: остаток дисперсии наклонов по Коксу и Манку (чистая вода, ветер U) сверх волн FFT
+     несёт рябь, 8 уровней поровну (water.frag, rippleG); погашенное по размеру пикселя уходит в шероховатость.
+     Ползунок «Рябь» — множитель наклона: 0,6 (по умолчанию) — ровно остаток Кокса и Манка. */
+  /* Ползунок «Рябь» — доля остатка: 1 — море по Коксу и Манку, 0 — наклонов ряби нет нигде (ни в нормали, ни
+     в шероховатости), вода отражает небо как зеркало. Выше 1 не бывает: больше наклонов, чем в природе, расширяло
+     лепесток блика и гасило дорожку. Ветер — не выше 14 м/с: данные Кокса и Манка (1954) кончаются на 14 м/с,
+     продолжение формулы дальше давало при 100 м/с дисперсию 0,5 — грани до ±45°. */
+  const ripG = parseFloat(ui.rip.value);
+  const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - slopeVarFFT, 0);
+  gl.uniform1f(progWater.u('uRipR'), ripR * ripG * ripG);
+  gl.uniform1f(progWater.u('uGlint'), parseFloat(ui.glint.value));   /* ползунок «Искры на воде»: доля искр, 0 — нет совсем */
+  gl.uniform1f(progWater.u('uRipAmp'), ripG * Math.sqrt(ripR / (8 * 0.93)));
+  gl.uniform1fv(progWater.u('uLostVar'), lostVarTab);
   gl.uniform3fv(progWater.u('uCam'), eye);
   gl.uniform1f(progWater.u('uWire'), wire ? 1 : 0);
   radUniforms(progWater, radFp);

@@ -16,7 +16,7 @@ src/shaders/           one GLSL file per shader or shared chunk
 src/js/config.js       model constants
 src/js/engine/         WebGL plumbing: context, programs, textures, math, draw helpers
 src/js/ocean/          the model: programs, render targets, radial water mesh, spectrum, simulation
-                       (FFT, Jacobian, foam, spray plumes), boat
+                       (FFT, Jacobian, foam, spray plumes), boat, seas (water types, floor, slider defaults)
 src/js/app/            controls and the frame loop
 ```
 
@@ -81,8 +81,9 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   then by rendering the page and judging the overall picture (section 7).
 - GLSL ES 3.00 rejects a second declaration of the same uniform in one shader. Before declaring a
   uniform in a shader file, check the chunks it prepends: `common/scene.glsl` declares `uTime`,
-  `uWindAng`, `uStorm`, `uBottom`, `uFog`, `uMist`, `uSun`, `uFloorDrop`; `common/lighting.glsl`
-  declares `uNrm1`, `uNrm2`, `uL1`, `uL2`, `uUnder`, `uCamDepth`; `common/spectrum.glsl` declares
+  `uWindAng`, `uStorm`, `uBottom`, `uFog`, `uMist`, `uSun`, `uFloorDrop`, `uFloorDepth`, `uFloorType`;
+  `common/lighting.glsl` declares `uNrm1`, `uNrm2`, `uL1`, `uL2`, `uUnder`, `uCamDepth`, `uWaterA`,
+  `uWaterBp`, `uWaterBw`, `uScatK`, `uSurfLoss`; `common/spectrum.glsl` declares
   `uL`, `uDepth`; `common/waterheight.glsl` declares `uDisp1`, `uDisp2`, `uJac`, `uL1`, `uL2`, `uJT`,
   `uBreak`, `uHs`; `common/waterline.glsl` declares `uWaterline`, `uCamF`, `uCamR`, `uCamU`,
   `uNearSurf`.
@@ -110,10 +111,43 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   (about two texels long) do not pulse in place. From 1 m, 1 mm of surface movement is about one
   pixel.
 - **The underwater view is the same water seen from the other side.** `underFog` uses the same
-  attenuation and scattering as the view of the floor from above (`scene/water.frag`); keep them
-  equal, or the floor looks darker from below than from above.
+  attenuation (`waterCt`) and the same water radiance (`waterRad`) as the view of the floor from above
+  (`scene/water.frag`); keep them equal, or the floor looks darker from below than from above.
+- **Water optics come from measured inherent optical properties, one model for every view.** The sea
+  (`js/ocean/seas.js`) picks a Jerlov type: absorption a and scattering b at 600/550/450 nm from
+  Solonenko and Mobley 2015 (tables 4–6); b of type I is the scattering of sea water itself (b_w), the
+  rest is particle scattering b_p; backscatter fraction 0.5 for water, 0.0183 for particles, particle
+  mean cosine 0.924 (Petzold). `common/lighting.glsl` derives everything from these: image attenuation
+  `waterCt = a + b_w + b_p·(1 − 0.924)`, `waterKd` by Lee et al. 2005/2013 (it already contains the sun
+  angle: do not divide the path by the refracted sun direction again), below-surface reflectance
+  `waterRrs = 0.089·u + 0.125·u²` (QAA), one radiance by view direction `waterRad` (down `r_rs·E`,
+  up `E/π`, shape `((1 + v.y)/2)^2.5`, fitted, not measured), the water seen from above `waterLinf`
+  divided by n² = 1.7689 and by `1 − 1.7·r_rs` on the way out (`R_rs = 0.52·r_rs/(1 − 1.7·r_rs)`).
+  Every radiance is in the same unit: water `waterRad`, floor `albedo·E/π` (measured albedos of
+  Maritorena, Morel, Gentili 1994; mud and living coral are estimates). Image and in-scattered light
+  mix as `L·exp(−c·d) + L_water·(1 − exp(−c·d))` for the floor path, the crest see-through and
+  `underFog`, so water turns opaque gradually with the path. The slider «Прозрачность» is the Secchi
+  depth (Lee et al. 2015 from the type, at 30° sun) and scales a and b; «Свет в толще» multiplies the
+  sun light entering the water. Surface foam (Monahan coverage × albedo 0.5, `uSurfLoss`) reduces the
+  light entering. A change to these numbers is checked against the cited tables, not by eye.
+- **One sun irradiance for the whole shader.** `sunColor` (cloud dimming included) is the sun
+  irradiance for the GGX glint, the light entering the water and the floor. The sun disc is removed
+  from the mirror sky reflection, or it would be counted twice. The glint roughness α² is the slope
+  variance the pixel does not resolve as facets: FFT waves shorter than the pixel (`lostVarTab` by
+  footprint, `spectrum.js`), ripple levels faded by footprint, and the Cox–Munk remainder
+  (`0.003 + 0.00512·U` minus FFT and ripple) only in the share `ln(2·fpx/0.017)/ln(0.82/0.017)`
+  (saturation range: equal slope variance per octave), plus the normal spread within the pixel. Do not
+  give the whole remainder to the roughness at every distance: near water then turns matte. Do not
+  flatten the normal toward vertical with distance: the roughness does that job.
+- **Crest light is computed, partly by a heuristic.** The refracted view ray searches for its exit
+  from the water up to ~22 m (13 steps, 4 bisections), with the lip in the water height
+  (`waterRayGap`), refracts out by the back face normal with exact Fresnel and total internal
+  reflection, and sees the sky or the far sea. The light that entered the back face and scattered to
+  the eye follows Poseidon's scheme (entry by `−N·S`, Henyey–Greenstein g = 0.62, path from the crest
+  thickness, colour by `waterMuD`) with fitted gains: it is a heuristic, not a scattering integral.
 - **A slider at zero switches its effect off completely.** This holds for foam, spray (also its
-  checkbox), foam texture, foam breakup, ripples, breaking, cloud cover, fog and water mist. The foam
+  checkbox), foam texture, foam breakup, ripples, breaking, light in water, cloud cover, fog and water
+  mist. The transparency slider (Secchi depth) starts at 1 m, not 0: zero visibility has no meaning. The foam
   decay slider stops at 0.2, not 0: at 0 foam would never decay. One deliberate exception: with fog at zero a
   faint aerial haze (`0.0012` per metre in `common/lighting.glsl`) remains, because it hides the
   edge of the water mesh.

@@ -17,6 +17,7 @@
     "js/ocean/targets.js",
     "js/ocean/radial.js",
     "js/ocean/spectrum.js",
+    "js/ocean/seas.js",
     "js/ocean/simulate.js",
     "js/ocean/boat.js",
     "js/app/controls.js",
@@ -186,9 +187,11 @@
     {
       "name": "WATER_VS",
       "file": "shaders/scene/water.vert",
-      "about": "Вода: смещение вершин по текстурам FFT и козырёк обрушения.",
+      "about": "Вода: смещение вершин по текстурам FFT и козырёк обрушения; высота дна под вершиной.",
       "prepend": [
         "HDR",
+        "NOISE",
+        "SCENE",
         "CUBIC"
       ],
       "trailingNewline": false

@@ -1,49 +1,50 @@
 uniform float uTime, uWindAng, uStorm, uBottom, uFog, uMist;   /* облачность, туман, водяная пыль */
 uniform vec3  uSun;
 
-/* Высота дна. Вода в покое на y = 0. Дно целиком под водой: около -35 м, без пляжа и скал.
+/* Высота дна. Вода в покое на y = 0. Дно целиком под водой: около −uFloorDepth, без пляжа и скал.
    uFloorDrop опускает его ещё ниже, когда волны выше ~20 м, чтобы впадины не доставали до песка. */
 uniform float uFloorDrop;
+uniform float uFloorDepth;   /* глубина дна выбранного моря, м */
+uniform float uFloorType;    /* 0 — песок с лугами водорослей, 1 — белый карбонатный песок, 2 — кораллы с песком, 3 — тёмный ил */
+/* Коралловые головы (тип дна 2): в клетке 4 м с вероятностью 0,55 — голова в случайной точке, радиус 0,6–1,8 м,
+   высота 0,3–1,2 м, гладкий купол H·(1 − r²)² (r — до центра в долях радиуса). Итог: x — высота, yz — её
+   градиент, w — доля головы (0 — песок между головами, 1 — коралл): для цвета дна. */
+vec4 coralHeads(vec2 p){
+  vec2 x = p / 4.0;
+  vec2 i = floor(x), f = x - i;
+  vec4 r = vec4(0.0);
+  for (int yy = -1; yy <= 1; yy++){
+    for (int xx = -1; xx <= 1; xx++){
+      vec2 c = vec2(float(xx), float(yy));
+      vec2 rk = hash22(i + c + vec2(71.0, 29.0));
+      if (rk.y > 0.55) continue;
+      float R = mix(0.15, 0.45, rk.x);
+      float H = mix(0.3, 1.2, hash22(i + c + vec2(13.0, 91.0)).x);
+      vec2 d = (f - c - hash22(i + c)) / R;
+      float s = 1.0 - dot(d, d);
+      if (s <= 0.0) continue;
+      r.x += H * s * s;
+      r.yz += H * 2.0 * s * (-2.0 * d) / (4.0 * R);
+      r.w = max(r.w, smoothstep(0.0, 0.25, s));
+    }
+  }
+  return r;
+}
+/* Сила гряд по типу дна: у ила рельеф гладкий, между кораллами песок тоньше */
+float floorDuneK(){ return uFloorType > 2.5 ? 0.25 : (uFloorType > 1.5 ? 0.6 : 1.0); }
 float floorH(vec2 p){
   float env = vnoise(p * 0.05);
   float basin = 3.0 * vnoise(p * 0.012) + 1.2 * env;
-  /* гряды изогнуты: направление медленно поворачивается по дну, фаза искажена шумом */
-  vec2 w = p + 2.4 * vec2(vnoise(p * 0.07), vnoise(p * 0.07 + 17.3));
-  float ang = 0.45 + 0.9 * (vnoise(p * 0.03 + 5.0) - 0.5);
-  vec2 dir = vec2(cos(ang), sin(ang));
+  /* Гряды изогнуты: одно среднее направление, а изгибает их плавное искривление координат (25 м, пятна ~40 м),
+     фаза ещё искажена шумом. Поворот самого направления по дну (угол как функция точки) умножался на мировую
+     координату: гряды учащались с удалением от начала координат (в 200–400 м — до 7 раз). Искривление даёт
+     длину гряд 0,6–1,5 от средней и направление ±30° одинаково на любом расстоянии (проверено в numpy). */
+  vec2 w = p + 2.4 * vec2(vnoise(p * 0.07), vnoise(p * 0.07 + 17.3))
+             + 25.0 * vec2(vnoise(p * 0.025 + 3.1), vnoise(p * 0.025 + 9.4));
+  const vec2 dir = vec2(0.9004471, 0.4349655);   /* (cos 0,45, sin 0,45) */
   float dunes = 0.32 * sin(dot(w, dir) * 0.45 + 2.0 * vnoise(p * 0.12)) * env
               + 0.12 * sin(dot(w, vec2(-dir.y, dir.x)) * 1.15 + 3.0 * vnoise(p * 0.32)) * (0.5 + 0.5 * env)
               + 0.06 * vnoise(p * 2.0);
-  return -35.0 - uFloorDrop + basin + dunes;
-}
-/* Высота дна и её градиент аналитически: vec3(h, dh/dx, dh/dz) — те же формулы, что floorH,
-   производная по цепочке через искажение w, угол ang, синусы и огибающую env. Для нормали дна. */
-vec3 floorHD(vec2 p){
-  vec3 en = vnoiseD(p * 0.05);
-  float env = en.x;
-  vec2 genv = 0.05 * en.yz;
-  vec3 bn = vnoiseD(p * 0.012);
-  float basin = 3.0 * bn.x + 1.2 * env;
-  vec2 gbasin = 0.036 * bn.yz + 1.2 * genv;
-  vec3 wa = vnoiseD(p * 0.07), wb = vnoiseD(p * 0.07 + 17.3);
-  vec2 w = p + 2.4 * vec2(wa.x, wb.x);
-  vec2 jwx = vec2(1.0, 0.0) + 0.168 * wa.yz;   /* градиент w.x */
-  vec2 jwy = vec2(0.0, 1.0) + 0.168 * wb.yz;   /* градиент w.y */
-  vec3 an = vnoiseD(p * 0.03 + 5.0);
-  float ang = 0.45 + 0.9 * (an.x - 0.5);
-  vec2 gang = 0.027 * an.yz;
-  float ca = cos(ang), sa = sin(ang);
-  vec3 n1 = vnoiseD(p * 0.12), n2 = vnoiseD(p * 0.32), n3 = vnoiseD(p * 2.0);
-  float d1 = w.x * ca + w.y * sa;              /* dot(w, dir) */
-  float d2 = -w.x * sa + w.y * ca;             /* dot(w, перпендикуляр к dir) */
-  vec2 gd1 = jwx * ca + jwy * sa + d2 * gang;
-  vec2 gd2 = -jwx * sa + jwy * ca - d1 * gang;
-  float ph1 = d1 * 0.45 + 2.0 * n1.x, ph2 = d2 * 1.15 + 3.0 * n2.x;
-  vec2 gph1 = 0.45 * gd1 + 0.24 * n1.yz, gph2 = 1.15 * gd2 + 0.96 * n2.yz;
-  float e2 = 0.5 + 0.5 * env;
-  float dunes = 0.32 * sin(ph1) * env + 0.12 * sin(ph2) * e2 + 0.06 * n3.x;
-  vec2 gdunes = 0.32 * (cos(ph1) * env * gph1 + sin(ph1) * genv)
-              + 0.12 * (cos(ph2) * e2 * gph2 + 0.5 * sin(ph2) * genv)
-              + 0.12 * n3.yz;
-  return vec3(-35.0 - uFloorDrop + basin + dunes, gbasin + gdunes);
+  float heads = (uFloorType > 1.5 && uFloorType < 2.5) ? coralHeads(p).x : 0.0;
+  return -uFloorDepth - uFloorDrop + basin + dunes * floorDuneK() + heads;
 }
