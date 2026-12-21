@@ -1,5 +1,6 @@
 uniform sampler2D uDisp1, uFoamTex, uDisp2;   /* uNrm1, uNrm2, uL1, uL2 are declared in LIGHTING */
 uniform sampler2D uJac;   /* components of the smoothed Jacobian (A, B, C) on the coarse cascade tile */
+uniform sampler2D uBreakM;   /* breaking mask with mip levels (simulation/breakmask.frag) */
 uniform float uCamAbove;   /* camera height above the water under it, m (probe, ≥ 0): the near end of the haze layer */
 uniform float uMassOn;   /* 1 — the water has particle scattering (water mass patches change the colour), 0 — it does not */
 uniform float uFoamK, uHs, uJT, uBreak, uTex;   /* uTex: the «Foam texture» slider; uJT — foam birth Jacobian threshold (downwind) */
@@ -29,8 +30,6 @@ uniform float uLostVar[16];   /* its part averaged by a pixel of size 0.05·2^m 
 in vec3 vWorld;
 in vec2 vRest;
 in vec2 vLip;   /* lip horizontal shift, m (water.vert) */
-in float vLipW;   /* lip stretch 0..1 (water.vert) */
-in float vLipK;   /* lip compression limit multiplier (water.vert) */
 in float vBreak;
 in float vFloorY;   /* floor height under the vertex (water.vert): initial estimate of the path to the floor */
 out vec4 frag;
@@ -136,14 +135,10 @@ float breakAt(vec2 p, float fp, vec2 gx, vec2 gy){
   return 1.0 - smoothstep(uJT - 0.15, uJT + 0.02, jacLow(p, fp, gx, gy));
 }
 
-/* Lip shift at rest point p (m, along the wave) — the same formula as in water.vert; textureLod fetches only:
-   the function is called in a branch. lod1, lod2 — cascade levels by pixel size; near the camera
-   (lod1 < 0.5) the Jacobian is a B-spline, as in the vertices. */
-float lipAtRest(vec2 p, float lod1, float lod2){
-  float b = lipMask(uJac, p / uL1, lod1, uJT);   /* the same mask as in water.vert (common/lipmask.glsl) */
-  float h = textureLod(uDisp1, p / uL1, lod1).y + textureLod(uDisp2, p / uL2, lod2).y;
-  float hp = clamp(h / (0.5 * uHs + 0.3), 0.0, 1.5);
-  return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
+/* Breaking shift length at rest point p (m, along the breaking direction n) — the same as in water.vert; textureLod
+   fetches only at fixed levels: the function is called in a branch. */
+float lipAtRest(vec2 p){
+  return breakLam(uBreakM, p / uL1, breakH(uDisp1, uDisp2, p, uL1, uL2), uBreak, uHs);   /* the same shift as in water.vert (common/breakfield.glsl) */
 }
 
 /* Accumulated foam density: bicubic up close (texture cells do not show), normal mip sampling far away.
@@ -164,6 +159,41 @@ vec2 foamWarp(vec2 p, vec2 wd){
   vec2 q = vec2(dot(p, wd) / 1.15, dot(p, vec2(-wd.y, wd.x)));
   return q + 0.9  * vec2(gnoise(q * 0.23), gnoise(q * 0.23 + vec2(31.7, 11.3)))
            + 0.25 * vec2(gnoise(q * 0.9 + vec2(5.1, 0.0)), gnoise(q * 0.9 + vec2(17.9, 7.7)));
+}
+
+/* Local frame of the foam pattern at rest point p: S = √G, G = HᵀH + ∇z∇zᵀ — the metric of the drawn surface in rest
+   coordinates (H = I − [[A, C], [C, B]] + n·∇lamᵀ — the horizontal Jacobian of the wave displacement and the breaking
+   shift, ∇z — the height slope in rest coordinates). A metre of rest coordinates along a direction d is |S·d| metres of surface. Smooth fields at fixed
+   levels (jacTex level 1, ~7.8 m; slopes of the coarse cascade at level 1 and of the fine one at LODJ): the frame
+   depends only on the water point, not on the mesh or the camera. The stretch is limited to 0.3–4 (folds and walls).
+   smax — the largest stretch: the pixel footprint on the pattern grows by it. */
+const float FOAM_CELL = 4.0;   /* cell of the local frames, m of the pattern coordinates */
+mat2 foamFrame(vec2 p, out float smax){
+  vec3 c = textureLod(uJac, p / uL1, 1.0).xyz;
+  vec2 sl = textureLod(uNrm1, p / uL1, 1.0).xy + textureLod(uNrm2, p / uL2, LODJ).xy;
+  mat2 H = mat2(1.0 - c.x, -c.z, -c.z, 1.0 - c.y);
+  /* the breaking shift n·lam(p) and the drop of the leaning top, as in the normal (main): H' = H + n·∇lamᵀ,
+     ∇z += −0.25·(q·∇lam + lam·∇q) */
+  if (uBreak > 0.0){
+    float hsB = 0.5 * uHs + 0.3;
+    float qR = max(breakH(uDisp1, uDisp2, p, uL1, uL2) / hsB, 0.0);
+    if (qR > 0.0){
+      float K = uBreak * (0.25 * uHs + 0.2) * BRK_GAIN * breakAmp(uBreakM, p / uL1);
+      vec2 gq = sl / hsB, gL = K * breakPhiD(qR) * gq;
+      vec2 n = breakDir(uJac, p / uL1, vec2(cos(uWindAng), sin(uWindAng)));
+      H += outerProduct(n, gL);
+      sl -= 0.25 * (qR * gL + K * breakPhi(qR) * gq);
+    }
+  }
+  mat2 G = transpose(H) * H + outerProduct(sl, sl);
+  float h = 0.5 * (G[0][0] - G[1][1]), r = sqrt(h * h + G[0][1] * G[0][1]), m = 0.5 * (G[0][0] + G[1][1]);
+  vec2 v1 = vec2(G[0][1], m + r - G[0][0]), v2 = vec2(m + r - G[1][1], G[0][1]);   /* two forms of one eigenvector */
+  vec2 e = dot(v1, v1) > dot(v2, v2) ? v1 : v2;
+  e = dot(e, e) > 1e-12 ? normalize(e) : vec2(1.0, 0.0);
+  float s1 = sqrt(clamp(m + r, 0.09, 16.0)), s2 = sqrt(clamp(m - r, 0.09, 16.0));
+  smax = max(s1, s2);
+  vec2 f = vec2(-e.y, e.x);
+  return s1 * outerProduct(e, e) + s2 * outerProduct(f, f);
 }
 
 /* Foam appearance by density dens (0..1). The formula was checked on images in numpy before porting here.
@@ -402,30 +432,27 @@ void main(){
      break at edges and creep when vertices shift. The lip is known as a function of the rest point
      (lipAtRest) and points along the wave, so the rest point is found in the pixel: from the point without the lip
      qL = vRest + vLip (its interpolation is almost exact: only wave displacement remains in it, smooth at cell
-     scale) solve lam = lip(qL − wd·lam) (with the same compression limit vLipK as in the vertices), two secant
+     scale) solve lam = lip(qL − n·lam) along the breaking direction n at qL (smooth: constant over the solve), two secant
      steps from the interpolated shift. At a fold the solution nearest to it is taken. The found point
      rest replaces vRest in all fetches below. Where there is no lip, rest = vRest. */
-  vec2 wdL = vec2(cos(uWindAng), sin(uWindAng));
   vec2 qL = vRest + vLip;
-  float fq = 0.0;
-  if (uBreak > 0.0) fq = length(fwidth(qL));   /* branch by uniform: derivatives are defined */
+  vec2 wdL = breakDir(uJac, qL / uL1, vec2(cos(uWindAng), sin(uWindAng)));   /* direction of the breaking shift */
   vec2 rest = vRest;
   float lam = dot(vLip, wdL);
   if (uBreak > 0.0 && lam > 1e-3){
-    float l1 = log2(max(fq / (uL1 / uTexN), 1.0)), l2 = log2(max(fq / (uL2 / uTexN), 1.0));
-    float la = lam, ga = la - vLipK * lipAtRest(qL - wdL * la, l1, l2);
-    float lb = la - ga, gb = lb - vLipK * lipAtRest(qL - wdL * lb, l1, l2);
+    float la = lam, ga = la - lipAtRest(qL - wdL * la);
+    float lb = la - ga, gb = lb - lipAtRest(qL - wdL * lb);
     for (int i = 0; i < 2; i++){
       float den = gb - ga;
       if (abs(den) < 1e-5) break;
       float lc = clamp(lb - gb * (lb - la) / den, 0.0, 2.0 * lam + 1.0);
       la = lb; ga = gb;
-      lb = lc; gb = lb - vLipK * lipAtRest(qL - wdL * lb, l1, l2);
+      lb = lc; gb = lb - lipAtRest(qL - wdL * lb);
     }
     lam = lb;
     rest = qL - wdL * lam;
   }
-  vec2 qB = rest + wdL * (lam * vLipW);   /* foam pattern point: see pT below */
+  vec2 qB = rest;   /* foam pattern and ripple point: the rest point (the stretch of the surface — in the local frames, foamFrame) */
   float fpx = length(fwidth(qB));   /* metres per pixel (along the foam pattern); computed outside branches */
   /* Pixel size for ripples and glint: the major axis of the pixel footprint on the water. fwidth adds the moduli of the derivatives
      along the two screen axes and overstates the footprint 1.4–2 times: ripple levels faded earlier than ~3 pixels,
@@ -460,25 +487,30 @@ void main(){
   float c  = c1 + c2;
   float sx = n1.x + n2.x, sz = n1.y + n2.y, a = n1.z + n2.z, b = n1.w + n2.w;
   float J  = (1.0 - a) * (1.0 - b) - c * c;
-  vec3 N = normalize(vec3(-(c * sz + (1.0 - b) * sx), max(J, 0.15), -(c * sx + (1.0 - a) * sz)));
+  /* Normal of the drawn surface: the slopes are in rest coordinates and go through the horizontal Jacobian H' of the map
+     rest point → drawn point: N ∝ (−adj(H')ᵀ·∇z, det H'). H' = I − [[a, c], [c, b]] for the waves; the breaking shift
+     n·lam(p) adds n·∇lamᵀ, and the drop of the leaning top −0.25·lam·q adds to the height slope ∇z. ∇lam — from the
+     smooth fields (common/breakfield.glsl): the slope of the large wave and dφ/dq; the mask gradient is neglected.
+     Formerly the leaning front took the flat normal of the triangle (one per triangle): over the wide smooth breaking
+     field the mesh triangles showed in the glitter as a comb. */
+  float h00 = 1.0 - a, h01 = -c, h10 = -c, h11 = 1.0 - b;   /* H': rows x, z of the drawn point, columns x, z of rest */
+  vec2 zc = vec2(0.0);                                      /* added height slope (drop of the leaning top) */
+  if (uBreak > 0.0 && lam > 1e-3){
+    float hsB = 0.5 * uHs + 0.3;
+    vec2 sB = textureLod(uNrm1, rest / uL1, 0.0).xy + textureLod(uNrm2, rest / uL2, LODJ).xy;   /* slope of the large wave */
+    float qR = max(breakH(uDisp1, uDisp2, rest, uL1, uL2) / hsB, 0.0);
+    vec2 gq = qR > 0.0 ? sB / hsB : vec2(0.0);
+    vec2 gL = uBreak * (0.25 * uHs + 0.2) * BRK_GAIN * breakAmp(uBreakM, rest / uL1) * breakPhiD(qR) * gq;   /* ∇lam */
+    h00 += wdL.x * gL.x; h01 += wdL.x * gL.y; h10 += wdL.y * gL.x; h11 += wdL.y * gL.y;
+    zc = -0.25 * (qR * gL + lam * gq);
+  }
+  float Jn = h00 * h11 - h01 * h10;
+  vec3 N = normalize(vec3(-(h11 * (sx + zc.x) - h10 * (sz + zc.y)), max(Jn, 0.15), -(h00 * (sz + zc.y) - h01 * (sx + zc.x))));
 
   vec3 V = uCam - vWorld;
   float dist = length(V);
   V /= dist;
 
-  /* Geometric normal of the triangle (independent of interpolation), rotated upward.
-     Derivatives are computed here, outside branches; below it is needed both for the view from below and for the lip.
-     If the triangle is seen edge-on, the derivatives are collinear and their product is zero:
-     normalize would give NaN, the whole colour would become NaN, and tone() would output pure black. Then the wave
-     normal N is taken. */
-  vec3 dWx = dFdx(vWorld), dWy = dFdy(vWorld);
-  vec3 NgUp = N;
-  if (vBreak > 0.0){   /* needed only where the lip shifts vertices (below, mixing with N) */
-    vec3 cG = cross(dWx, dWy);
-    float lcG = length(cG);
-    if (lcG > 1e-3 * length(dWx) * length(dWy) && lcG > 1e-12) NgUp = cG / lcG;
-    if (NgUp.y < 0.0) NgUp = -NgUp;
-  }
 
   /* Ripples: normal from the analytic gradient of the ripple height; no derivatives and no textures — the branch is safe */
   vec2 ripOff = vec2(0.0);   /* foam shift by ripples, m */
@@ -490,8 +522,15 @@ void main(){
     vec2 gR = rippleG(qB, fpR, orbR, visR);   /* ripples, like the foam pattern, without lip stretch */
     /* One normal for the glint and for the sky reflection: the same facets give both sun sparkles and sky play.
        Normals with different ripples gave sparkles only in the sun path, and the rest of the water looked satin-matte. */
-    ripVar = uRipAmp * uRipAmp * visR;
-    N = normalize(N + vec3(-gR.x, 0.0, -gR.y) * uRipAmp);
+    /* The ripple height lives in rest coordinates, so its slope reaches the drawn surface through the same Jacobian as
+       the FFT slopes (the adjugate of H in N above): where a wave stretches the surface (back slope, trough) ripples are
+       longer and flatter, where it compresses it (crest) — shorter and steeper. Added to the FFT slopes in rest
+       coordinates they stretched into streaks along the wind where the surface is stretched. The shown variance
+       changes by the mean squared stretch of H⁻¹. */
+    vec2 rS = gR * uRipAmp;
+    float sxr = sx + rS.x, szr = sz + rS.y, Jr = max(J, 0.3);
+    N = normalize(vec3(-(h11 * (sxr + zc.x) - h10 * (szr + zc.y)), max(Jn, 0.15), -(h00 * (szr + zc.y) - h01 * (sxr + zc.x))));
+    ripVar = uRipAmp * uRipAmp * visR * ((1.0 - a) * (1.0 - a) + (1.0 - b) * (1.0 - b) + 2.0 * c * c) / (2.0 * Jr * Jr);
     /* Foam rocks on the ripples: Gerstner orbital displacement (orbit radius equals ripple height), surface
        compression J = 1 + div displacement, within 0.5–2 (steep ripples at slider 1 would compress stronger).
        The displacement oscillates around zero and is centimetres: foam does not drift away, it moves
@@ -534,9 +573,10 @@ void main(){
      fetch itself — at rest + wp1. Wind speed and angle enter D through the integral, not through the current U·t.
      Ripples rock the foam: both the pattern and the density fetch are taken at the point from which the orbital
      shift ripOff brought the foam (centimetres, around zero — not drift), and the density is divided by the compression ripJ. */
-  /* Foam density (where it lies) is taken at the exact rest point rest and moves with the crest, while the pattern — at qB:
-     where the lip stretches the surface (vLipW), the pattern point shifts toward qL, that is, where it would
-     lie without the lip, and the pattern does not stretch. Without stretch qB = rest. */
+  /* Foam density and pattern are both at the exact rest point; how the waves and the breaking shift stretch the surface
+     there is taken into account by the local frames of the pattern (foamFrame, below). A pattern point pulled toward the
+     unshifted position by a per-vertex weight jumped by metres where that weight changed, and stretched the pattern
+     behind the crest. */
   vec2 pT = qB - ripOff - uDriftPos;
   /* Texture at zero (uTex = 0) is switched off completely: neither shape noise nor contour warp. */
   float rampU = smoothstep(0.0, 0.1, uTex);
@@ -594,11 +634,6 @@ void main(){
     cU *= 1.0 - 0.55 * clamp(uFoamAmt * textureLod(uFoamTex, rest / uL1, 0.0).r, 0.0, 1.0);
     frag = vec4(tone(underFog(cU, I, dist, S)), 1.0);
     return;
-  }
-  /* breaking lip: where vertices are shifted, the normal is taken from the real geometry (NgUp, toward the camera) */
-  if (vBreak > 0.0){
-    vec3 Ng = dot(NgUp, V) < 0.0 ? -NgUp : NgUp;
-    N = normalize(mix(N, Ng, clamp(vBreak * 1.5, 0.0, 1.0) * 0.6));
   }
   float nv = dot(N, V);
   if (nv < 0.02) N = normalize(N + V * (0.02 - nv));
@@ -781,18 +816,60 @@ void main(){
      By the full normal, fine waves and ripples running at their own speed would cut spots out of the strip,
      and its edge would twitch. */
   float wwF = uBreak * front * ww;                       /* white water strip without the ragged edge */
+  /* Local frames of the foam pattern. The pattern is laid out in rest coordinates (pT: it moves with the water), but the
+     wave displacement stretches the surface against them (back slope, trough: up to 1.5–3 times along the wave) and
+     compresses it on a crest, where a near-vertical breaking front adds its height: fibres, lace and bubbles stretched
+     into streaks. The pattern coordinates are split into cells of FOAM_CELL; in each the pattern is evaluated in its
+     own frame q = c + S·(pT − c) with S = foamFrame at the cell centre c, so a metre of the pattern is a metre of
+     surface; the four neighbouring cells are blended with smooth weights (a single cell over 70 % of each axis). The
+     coverage (density) stays in rest coordinates: a stretched surface stretches a foam patch too. With S = I every
+     cell gives the same pT. Only where white water or foam with texture is drawn. */
+  vec2 fq[4], fw[4];
+  float fwt[4], ffp[4];
+  for (int k = 0; k < 4; k++){ fq[k] = pT; fw[k] = vec2(0.0); fwt[k] = 0.0; ffp[k] = fpx; }
+  fwt[0] = 1.0;
+  float fpxP = fpx;   /* pixel footprint on the pattern (weighted over the cells) */
+  int kMax = 0;       /* the cell with the largest weight: the near-camera raft */
+  if (uFoamK > 0.0 && (wwF > 0.0 || (rampU > 0.0 && fPers > 1e-3))){
+    vec2 cg = pT / FOAM_CELL - 0.5, ci = floor(cg), sw = smoothstep(0.3, 0.7, cg - ci);
+    float wBest = 0.0;
+    fpxP = 0.0;
+    for (int k = 0; k < 4; k++){
+      vec2 o = vec2(float(k & 1), float(k >> 1));
+      float w = mix(1.0 - sw.x, sw.x, o.x) * mix(1.0 - sw.y, sw.y, o.y);
+      fwt[k] = w;
+      if (w <= 0.0) continue;
+      vec2 cc = (ci + o + 0.5) * FOAM_CELL;
+      float sm;
+      mat2 Sf = foamFrame(cc + uDriftPos, sm);
+      fq[k] = cc + Sf * (pT - cc);
+      ffp[k] = fpx * sm;
+      fpxP += w * ffp[k];
+      if (w > wBest){ wBest = w; kMax = k; }
+    }
+  }
+
   /* Ragged front edge: at the crest white water is solid, toward the front edge of the strip (where ww is smaller) it tears
-     into tongues running down the slope. The threshold is shifted by gradient noise in water coordinates pT, stretched
-     4× along the wave (a tongue ~0.4 m wide and ~1.6 m long, the second level half as fine). The pattern
+     into tongues running down the slope. The threshold is shifted by gradient noise in the pattern coordinates (local
+     frames), swirl-warped (foamWarp) and stretched 1.5× along the wave (a tongue ~0.4 m wide and ~0.6 m long, the second
+     level half as fine). The former 4× stretch without the warp was tuned when crest compression shortened the tongues
+     in rest coordinates; at the true surface scale it lined them up into an even comb of streaks. The pattern
      is fixed in the water, like foam, and the strip moves with the crest. The levels fade with pixel size: far away the edge
      is the former, smooth one. The strip is no wider than before: tongues only cut white water out, not add it. */
-  vec2 qT = vec2(dot(pT, wd) * 0.25, dot(pT, vec2(-wd.y, wd.x)));
-  float wT1 = 1.0 - smoothstep(0.12, 0.35, fpx / 0.4), wT2 = 1.0 - smoothstep(0.12, 0.35, fpx / 0.2);
   float whiteWater = 0.0;
   if (wwF > 0.0){   /* tongue noise — only where white water exists */
-    float nT = 0.0;
-    if (wT1 > 0.0) nT += wT1 * gnoise(qT / 0.4 + vec2(4.3, 8.1));
-    if (wT2 > 0.0) nT += 0.5 * wT2 * gnoise(qT / 0.2 + vec2(1.9, 3.7));
+    float nT = 0.0, wT1 = 0.0;
+    for (int k = 0; k < 4; k++){
+      if (fwt[k] <= 0.0) continue;
+      vec2 fT = foamWarp(fq[k], wd);
+      vec2 qT = vec2(fT.x * (1.15 / 1.5), fT.y);   /* foamWarp stretches 1.15 along the wave: replaced by 1.5 */
+      float a1 = 1.0 - smoothstep(0.12, 0.35, ffp[k] / 0.4), a2 = 1.0 - smoothstep(0.12, 0.35, ffp[k] / 0.2);
+      float n = 0.0;
+      if (a1 > 0.0) n += a1 * gnoise(qT / 0.4 + vec2(4.3, 8.1));
+      if (a2 > 0.0) n += 0.5 * a2 * gnoise(qT / 0.2 + vec2(1.9, 3.7));
+      nT += fwt[k] * n;
+      wT1 += fwt[k] * a1;
+    }
     whiteWater = wwF * mix(1.0, smoothstep(0.25, 0.55, ww + 0.6 * nT), wT1);
   }
 
@@ -800,16 +877,15 @@ void main(){
   float thick = clamp(fPers - 1.0, 0.0, 3.0) / 3.0;      /* foam excess at the breaking point */
   float dens = max(min(fPers, 1.0), whiteWater);
   float age = 1.0 - smoothstep(0.7 * uAgeK, 1.6 * uAgeK, max(fPers, whiteWater * 2.0));   /* 0 fresh, 1 melting */
-  /* pattern — in drifting coordinates pT (above, at the density fetch) */
-  /* Three tiers by pixel size fpx, with smooth transitions:
-     far (fpx from ~0.5 m) — coverage share only, even matte whiteness, no noise;
+  /* pattern — in the local frames fq of the pattern coordinates pT (above) */
+  /* Three tiers by pixel size on the pattern fpxP, with smooth transitions:
+     far (from ~0.5 m) — coverage share only, even matte whiteness, no noise;
      middle (~1–50 cm) — fibres and ragged edges, clumps, lace holes in melting foam;
      near (up to ~1–2 cm) — bubbles: a raft of fine bubbles in fresh foam, burst ones in melting foam, glints on domes. */
-  float wTex = 1.0 - smoothstep(0.3, 0.6, fpx);           /* weight of the middle and near tiers */
+  float wTex = 1.0 - smoothstep(0.3, 0.6, fpxP);           /* weight of the middle and near tiers */
   float wT = wTex * rampU;                                /* the same with texture strength: at uTex = 0 noise is off */
   vec3 fl = vec3(0.0, 1.0, 0.5);
   float foam = 0.0;
-  vec2 fw0 = vec2(0.0);
   /* The foam look is computed only where there is foam; foamLook noise — only in the middle and near tiers.
      foamLook uses no derivatives, so the branch is safe; fl.y and fl.z go further only into terms
      that are multiplied by foam (or by sh, which is zero at sea depth ~35 m). */
@@ -818,8 +894,13 @@ void main(){
     /* at density up to 0.0401 the foam look foamLook is 0 exactly (checked in numpy): no noise needed; fl.y and fl.z
        go further only into surf foam (with the floor) */
     if (wT > 0.0 && (dens > 0.0401 || uBottom > 0.5)){
-      fw0 = foamWarp(pT, wd);
-      fl = mix(fl, foamLook(pT, fw0, dens, fpx), wT);
+      vec3 flL = vec3(0.0);
+      for (int k = 0; k < 4; k++){
+        if (fwt[k] <= 0.0) continue;
+        fw[k] = foamWarp(fq[k], wd);
+        flL += fwt[k] * foamLook(fq[k], fw[k], dens, ffp[k]);
+      }
+      fl = mix(fl, flL, wT);
     }
     foam = clamp(fl.x * uFoamK, 0.0, 1.0);
   }
@@ -827,13 +908,19 @@ void main(){
   /* Texture inside foam (slider uTex, 0 = even matte foam): fresh foam on the crest is almost even white;
      as it melts behind the crest, clumps appear, lace holes open, burst bubbles
      leave round bluish gaps with a thin light wall. Up close fresh foam is a raft of fine
-     bubbles with weak sun glints on the domes. */
+     bubbles with weak sun glints on the domes. Every term — in the local frames, blended. */
   float foamShade = 1.0;
   vec3 foamTint = vec3(1.0);
   float glint = 0.0;
   if (uTex > 0.0 && foam > 0.0 && wTex > 0.0){
-    float wC;
-    vec3 hc = foamClumpsD(fw0, fpx, wC);
+    float wC = 0.0;
+    vec3 hc = vec3(0.0);
+    for (int k = 0; k < 4; k++){
+      if (fwt[k] <= 0.0) continue;
+      float wCk;
+      hc += fwt[k] * foamClumpsD(fw[k], ffp[k], wCk);
+      wC += fwt[k] * wCk;
+    }
     /* clump gradient in world axes: dq/dp of foamWarp (stretch along the wind; swirls not included) */
     vec2 gW = vec2(hc.y * wd.x / 1.15 - hc.z * wd.y, hc.y * wd.y / 1.15 + hc.z * wd.x);
     float k = uTex * wTex * wC * mix(0.25, 1.0, age);        /* fresh foam — weak texture */
@@ -842,33 +929,47 @@ void main(){
        (stretch 1.1 along the wind; two levels of gradient noise, ~1.25 m and ~0.5 m, with their own grain) —
        not by the stretched fibres, otherwise the holes line up like a comb. The threshold grows with age
        and with falling density; soft edge. In fresh foam (age 0) there are no holes. The levels fade with pixel size. */
-    vec2 qL = vec2(dot(pT, wd) / 1.1, dot(pT, vec2(-wd.y, wd.x)));
-    float wL1 = 1.0 - smoothstep(0.12, 0.35, 0.8 * fpx), wL2 = 1.0 - smoothstep(0.12, 0.35, 2.0 * fpx);
     if (age > 0.0 && uHoleOn > 0.0){   /* fresh foam and «Foam breakup» 0 have no lace */
       float nL = 0.0;
-      if (wL1 > 0.0) nL += 0.65 * wL1 * gnoise(qL * 0.8 + vec2(13.7, 4.1));
-      if (wL2 > 0.0) nL += 0.35 * wL2 * gnoise(qL * 2.0 + vec2(2.9, 21.3));
+      for (int j = 0; j < 4; j++){
+        if (fwt[j] <= 0.0) continue;
+        vec2 qL = vec2(dot(fq[j], wd) / 1.1, dot(fq[j], vec2(-wd.y, wd.x)));
+        float wL1 = 1.0 - smoothstep(0.12, 0.35, 0.8 * ffp[j]), wL2 = 1.0 - smoothstep(0.12, 0.35, 2.0 * ffp[j]);
+        float n = 0.0;
+        if (wL1 > 0.0) n += 0.65 * wL1 * gnoise(qL * 0.8 + vec2(13.7, 4.1));
+        if (wL2 > 0.0) n += 0.35 * wL2 * gnoise(qL * 2.0 + vec2(2.9, 21.3));
+        nL += fwt[j] * n;
+      }
       float tL = clamp(0.5 + 1.1 * nL, 0.0, 1.0);
       float holeTh = age * (0.2 + 0.35 * (1.0 - min(dens, 1.0))) * uLaceK;
       float lace = (1.0 - smoothstep(holeTh - 0.08, holeTh + 0.04, tL)) * smoothstep(0.0, 0.15, age);
       foam *= 1.0 - uTex * wTex * lace * uHoleOn;
     }
-    /* bubbles: the same current and swirls as the fibres; the 1.15 stretch along the wind is removed — sizes in metres */
-    vec2 pb = fw0 * vec2(1.15, 1.0);
     /* Strength of burst bubbles — without the clump weight wC: holes and walls fade in the distance together, by their own layer.
        Age enters once: in fresh foam bubbles are weaker (a quarter of the strength), in melting foam — full strength.
-       The threshold by coverage foam (before holes) cuts off only the thinnest veil. */
+       The threshold by coverage foam (before holes) cuts off only the thinnest veil. Bubbles: the same current and
+       swirls as the fibres; the 1.15 stretch along the wind is removed — sizes in metres. */
     float kb = uTex * mix(0.25, 1.0, age) * smoothstep(0.08, 0.3, foam);
-    vec2 bb = (kb > 0.0) ? bubbles(pb, fpx) : vec2(0.0);   /* at kb = 0 bubbles enter with weight 0 */
+    vec2 bb = vec2(0.0);   /* at kb = 0 bubbles enter with weight 0 */
+    if (kb > 0.0){
+      for (int j = 0; j < 4; j++){
+        if (fwt[j] <= 0.0) continue;
+        bb += fwt[j] * bubbles(fw[j] * vec2(1.15, 1.0), ffp[j]);
+      }
+    }
     foamShade = 1.0 + k * (0.2 * side + 0.14 * (hc.x - 0.5)) + 0.20 * kb * bb.y * uHoleOn;   /* light bubble wall: with holes, at «Foam breakup» 0 it is absent */
     foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), kb * bb.x * 0.8 * uHoleOn);   /* bluish holes */
     foam *= 1.0 - kb * bb.x * uHoleOn;                       /* burst bubbles: soft round holes */
-    /* raft of fine bubbles of fresh foam and glints — only in the near tier (cells 4–9 mm are visible at fpx < ~3 mm) */
-    if (fpx < 0.0032){
+    /* raft of fine bubbles of fresh foam and glints — only in the near tier (cells 4–9 mm are visible at fpx < ~3 mm);
+       in the cell with the largest weight */
+    if (fpxP < 0.0032){
       vec3 Hw = normalize(S + V);
       vec3 Hl = vec3(dot(Hw.xz, wd), Hw.y, dot(Hw.xz, vec2(-wd.y, wd.x)));
       float wR = uTex * (1.0 - age) * smoothstep(0.3, 0.7, foam);
-      vec2 rf = (wR > 0.0) ? raft(pb, fpx, Hl) : vec2(0.0);
+      vec2 rf = vec2(0.0);
+      if (wR > 0.0){
+        for (int j = 0; j < 4; j++) if (j == kMax) rf = raft(fw[j] * vec2(1.15, 1.0), ffp[j], Hl);
+      }
       foamShade += wR * rf.x;
       glint = wR * rf.y;
     }

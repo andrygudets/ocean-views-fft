@@ -50,6 +50,10 @@ const simFBOut = gpuTarget([cascades[0].disp, cascades[0].nrm, cascades[1].disp,
    read by foam (foam.frag), breaking (water.frag) and the lip (water.vert) — one sample instead of four. */
 const jacTex = gpuTex(mipRGBAKey, { mips: true });
 const jacFB = gpuTarget([jacTex], N, N);
+/* Breaking mask (R8, N x N with mip levels, 64 KiB + mips): its level BRK_LOD is the smooth breaking field of
+   common/breakfield.glsl; 8 bits are enough for a 0..1 mask averaged over boxes of ~23 m. */
+const breakTex = gpuTexTile('r8', N);
+const breakFB = gpuTarget([breakTex], N, N);
 
 /* Accumulated foam (R16F) and the spray field (R8): two 1024x1024 textures each in turn (read the previous one, write the new one).
    One channel: the GPU is integrated, every texture lives in shared memory. One index foamCur swaps both pairs.

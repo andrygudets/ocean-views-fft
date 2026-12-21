@@ -6,11 +6,10 @@ uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
 uniform vec2 uEyeXZ, uGrid;                  /* fan vertex in the xz plane, slightly behind the camera; (RAD_COLS, RAD_ROWS) */
 uniform sampler2D uDisp1, uDisp2;
 uniform sampler2D uJac;                      /* components of the smoothed Jacobian (A, B, C) on a coarse cascade tile */
+uniform sampler2D uBreakM;                   /* breaking mask with mip levels (simulation/breakmask.frag) */
 out vec3 vWorld;
 out vec2 vRest;
 out vec2 vLip;                               /* horizontal shift of the lip, m */
-out float vLipW;                             /* stretching by the lip: 0 — none, 1 — strong; the foam pattern is taken without the shift by this share */
-out float vLipK;                             /* multiplier of the lip limit (no folds), for finding the rest point in water.frag */
 out float vBreak;
 out float vFloorY;                           /* height of the floor under the vertex, m (if the floor is on) */
 
@@ -46,14 +45,6 @@ vec4 bspline(sampler2D tex, vec2 uv){
   return mix(mix(s3, s2, s.x), mix(s1, s0, s.x), s.z);   /* s.x + s.y = 1, s.z + s.w = 1: B-spline pair weights */
 }
 
-/* Lip shift (x) and wave displacement along the wave direction (y) at rest point p, with ordinary samples from levels
-   lod1, lod2: to estimate the lip stretching from neighbouring points. */
-vec2 lipAlong(vec2 p, float lod1, float lod2, vec2 wd){
-  vec3 d = textureLod(uDisp1, p / uL1, lod1).xyz + textureLod(uDisp2, p / uL2, lod2).xyz;
-  float b = lipMask(uJac, p / uL1, lod1, uJT);
-  float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
-  return vec2(uBreak * b * hp * hp * (0.25 * uHs + 0.2), dot(d.xz, wd));
-}
 
 void main(){
   float az  = uYaw0 + (aPos.x - 0.5) * 2.0 * uPhi;
@@ -73,50 +64,19 @@ void main(){
   if (lod2 < 1.0) d2 = mix(bspline(uDisp2, p0 / uL2), d2, smoothstep(0.5, 1.0, lod2));
   vec3 d = d1.xyz + d2.xyz;
 
-  /* Breaking (whitecap): where the crest collapses harder than the foam birth threshold (the same uJT as in foam.frag,
-     a soft ramp), the top moves forward along the wave. The shift ~ the square of the height above mean level:
-     only the top moves, the slope overhangs. */
-  /* the fine cascade in jacTex — with LODJ: ripples do not break the crest; one level coarser and a B-spline near the camera
-     (common/lipmask.glsl) */
-  float b = lipMask(uJac, p0 / uL1, lod1, uJT);
-  float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
-  float lip = uBreak * b * hp * hp * (0.25 * uHs + 0.2);
+  /* Breaking: the front of a breaking wave leans forward along its own direction n, the top more than the slope
+     (common/breakfield.glsl): smooth fields in world coordinates and the height of the large wave, so neighbouring
+     vertices along a crest get close shifts and the shape does not depend on the mesh or the camera. */
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
+  vec2 nB = breakDir(uJac, p0 / uL1, wd);
+  float mB = breakAmp(uBreakM, p0 / uL1);
+  float qB = max(breakH(uDisp1, uDisp2, p0, uL1, uL2) / (0.5 * uHs + 0.3), 0.0);   /* height of the large wave */
+  float lip = uBreak * (0.25 * uHs + 0.2) * BRK_GAIN * mB * breakPhi(qB);
 
-  /* Stretching by the lip along the wave: by how much the lip stretches (or compresses) the surface
-     beyond the wave displacement, from neighbouring points one cell apart. It is computed at the vertices and interpolated
-     smoothly: from derivatives in the fragment it would be constant within a triangle and break at the edges.
-     The compression is limited to a share of 0.3: a stronger lip would fold the grid — a row of vertices would pass
-     over its neighbour, triangles would turn inside out or stand edge-on, and a dark
-     jagged band would run at the crest. The lip at this vertex shrinks by lipK times; the overhang becomes a steep wall. */
-  vLipW = 0.0;
-  float lipK = 1.0;
-  if (uBreak > 0.0){
-    float e = max(s, 0.3);
-    vec2 fA = lipAlong(p0 + wd * e, lod1, lod2, wd), fB = lipAlong(p0 - wd * e, lod1, lod2, wd);
-    float base = 1.0 + (fA.y - fB.y) / (2.0 * e);
-    float dl = (fA.x - fB.x) / (2.0 * e);
-    float dmin = -0.7 * max(base, 0.05);
-    if (dl < dmin) lipK = dmin / dl;
-    /* Across the wind (along the crest) the lip may exceed the lower of its two neighbours by at most 0.5 m per metre:
-       without it the mask switched between neighbouring vertices along the crest, their lips differed by metres and the
-       lip ribbon came out as teeth and folds one triangle wide. The limit only lowers the lip at a tooth. */
-    if (lip * lipK > 0.0){
-      vec2 wp = vec2(-wd.y, wd.x);
-      float lC = lipAlong(p0 + wp * e, lod1, lod2, wd).x, lD = lipAlong(p0 - wp * e, lod1, lod2, wd).x;
-      float lipMax = min(lC, lD) + 0.5 * e;
-      if (lip * lipK > lipMax) lipK *= max(lipMax, 0.0) / (lip * lipK);
-    }
-    float sig = (base + lipK * dl) / max(base, 0.05);
-    vLipW = smoothstep(0.1, 0.5, abs(log(max(sig, 0.05))));
-  }
-  lip *= lipK;
-
-  vWorld = vec3(p0.x + d.x + wd.x * lip, d.y - 0.25 * lip * hp, p0.y + d.z + wd.y * lip);
+  vWorld = vec3(p0.x + d.x + nB.x * lip, d.y - 0.25 * lip * qB, p0.y + d.z + nB.y * lip);
   vRest = p0;
-  vLip = wd * lip;
-  vLipK = lipK;
-  vBreak = uBreak * b;
+  vLip = nB * lip;
+  vBreak = uBreak * mB;
   /* The floor height — at the vertices, not in every pixel: in the fragment it is only the initial estimate of the ray path to the floor
      (three steps over the exact height refine it) and the threshold of surf foam, and the floor of every sea lies deeper than 1 m under the water. */
   vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;

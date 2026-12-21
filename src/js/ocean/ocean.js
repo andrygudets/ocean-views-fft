@@ -24,6 +24,7 @@ const ocean = {
   get nrm1(){ return cascades[0].nrm; },
   get nrm2(){ return cascades[1].nrm; },
   get jac(){ return jacTex; },
+  get breakMask(){ return breakTex; },   /* breaking mask with mip levels: the smooth breaking field (common/breakfield.glsl) */
   get foam(){ return foamTex[foamCur]; },
   get plume(){ return plumeTex[plumeCur]; },
 

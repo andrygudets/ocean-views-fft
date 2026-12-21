@@ -23,7 +23,7 @@ function probeSurface(cam, time, wind, brk){
     } else if (probeRead.pending()) return;   /* the GPU has not got there yet — wait for the next frame */
   }
   gpuPass({ prog: progProbe, target: probeFB,
-    tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm, uJac: jacTex },
+    tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm, uJac: jacTex, uBreakM: breakTex },
     uni: { uJT: jFoam, uBreak: brk, uHs: hs, uWd: [Math.cos(wind), Math.sin(wind)], uL1: L1, uL2: L2,
            uP: [0, 0], uCamP: [cam[0], cam[2]] } });
   probeRead.request();

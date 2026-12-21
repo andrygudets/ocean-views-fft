@@ -68,13 +68,13 @@ function gpuFree(target){
 }
 function gpuMips(tex){ genMips(tex); }
 
-/* Tile n × n (n is a power of two) with a full mip chain: format 'rgb10a2' or 'rgba8' (both are renderable
+/* Tile n × n (n is a power of two) with a full mip chain: format 'rgb10a2', 'rgba8' or 'r8' (all are renderable
    and filterable in the WebGL2 core), trilinear filter, repeat at the edges. Level 0 is drawn as a target (gpuTarget),
    the rest — by gpuMips after drawing. */
 function gpuTexTile(key, n){
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texStorage2D(gl.TEXTURE_2D, Math.round(Math.log2(n)) + 1, key === 'rgb10a2' ? gl.RGB10_A2 : gl.RGBA8, n, n);
+  gl.texStorage2D(gl.TEXTURE_2D, Math.round(Math.log2(n)) + 1, { rgb10a2: gl.RGB10_A2, rgba8: gl.RGBA8, r8: gl.R8 }[key], n, n);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);

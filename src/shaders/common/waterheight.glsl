@@ -1,5 +1,6 @@
 uniform sampler2D uDisp1, uDisp2;   /* surface displacement of the two cascades */
-uniform sampler2D uJac;             /* components of the smoothed Jacobian (A, B, C): breaking mask for the lip */
+uniform sampler2D uJac;             /* components of the smoothed Jacobian (A, B, C): direction of the breaking shift */
+uniform sampler2D uBreakM;          /* breaking mask with mip levels (simulation/breakmask.frag) */
 uniform float uL1, uL2;             /* cascade sizes, m */
 uniform float uJT, uBreak, uHs;     /* foam birth Jacobian threshold, «Crest breaking» slider, Hs, m */
 
@@ -18,25 +19,23 @@ vec4 bilinF(sampler2D tex, vec2 uv){
   return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
 }
 
-/* Lip shift at rest point q at wave height h above the level — the same formula as in water.vert
-   (without the limits over neighbouring vertices: compression along the wind, teeth along the crest). */
-float lipAtQ(vec2 q, float h){
-  float b = lipMask(uJac, q / uL1, 0.0, uJT);   /* the same mask as in water.vert (common/lipmask.glsl) */
-  float hp = clamp(h / (0.5 * uHs + 0.3), 0.0, 1.5);
-  return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
+/* Breaking shift at rest point q — the same as in water.vert (common/breakfield.glsl): a vector
+   along the breaking direction. */
+vec2 lipAtQ(vec2 q, vec2 wd){
+  return breakDir(uJac, q / uL1, wd) * breakLam(uBreakM, q / uL1, breakH(uDisp1, uDisp2, q, uL1, uL2), uBreak, uHs);
 }
 
 /* Height of the drawn water above world point P (xz), wd — wind direction: rest point q from which
-   wave displacement and lip bring to P — three steps q = P − displacement(q).xz − wd · lip(q) (one step
-   is not enough on a steep crest, where displacement changes by metres); height — wave displacement minus the lip
-   drop, as in water.vert. texelFetch only: can be called in a branch. */
+   wave displacement and the breaking shift bring to P — three steps q = P − displacement(q).xz − shift(q) (one step
+   is not enough on a steep crest, where displacement changes by metres); height — wave displacement minus the drop
+   of the leaning top, as in water.vert. Fetches without derivatives only: can be called in a branch. */
 float waterHeightAt(vec2 P, vec2 wd){
   vec2 q = P;
   for (int i = 0; i < 3; i++){
     vec3 d = bilinF(uDisp1, q / uL1).xyz + bilinF(uDisp2, q / uL2).xyz;
-    q = P - d.xz - wd * lipAtQ(q, d.y);
+    q = P - d.xz - lipAtQ(q, wd);
   }
   vec3 d = bilinF(uDisp1, q / uL1).xyz + bilinF(uDisp2, q / uL2).xyz;
-  float lip = lipAtQ(q, d.y);
-  return d.y - 0.25 * lip * clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
+  float hB = breakH(uDisp1, uDisp2, q, uL1, uL2);
+  return d.y - 0.25 * breakLam(uBreakM, q / uL1, hB, uBreak, uHs) * max(hB / (0.5 * uHs + 0.3), 0.0);
 }

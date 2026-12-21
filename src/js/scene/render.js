@@ -126,7 +126,7 @@ function renderScene(v, env, P, time){
   /* 0. waterline on the near plane: once per frame if the near plane may touch the water */
   if (nearSurf || warm){
     gpuPass({ prog: progWaterline, target: wlFB,
-      tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uJac: ocean.jac },
+      tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uJac: ocean.jac, uBreakM: ocean.breakMask },
       uni: Object.assign({ uCam: eye, uNear: CAM_NEAR, uWd: [Math.cos(P.wind), Math.sin(P.wind)], uGridN: WL_N,
                            uL1: ocean.L1, uL2: ocean.L2, uHs: hs, uJT: ocean.jT, uBreak: P.brk }, camFrame) });
   }
@@ -168,7 +168,8 @@ function renderScene(v, env, P, time){
   const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
   gpuPass({ prog: progWater, target: null, viewport: screen, state: { blend: 'alpha', depth: true },
     tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uNrm2: ocean.nrm2,
-           uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and lip (vertices) */
+           uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and the direction of the breaking shift */
+           uBreakM: ocean.breakMask,   /* breaking mask: the size of the breaking shift (common/breakfield.glsl) */
            uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uCloudTex: cloudTex },
     uni: Object.assign({}, sceneUni, {
       uVP: GPU.m4(v.VP), uTexN: ocean.N, uFoamN: ocean.foamN,

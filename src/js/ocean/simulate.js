@@ -109,6 +109,12 @@ function simulate(time, dt, P){
     tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm },
     uni: { uL1: L1, uL2: L2, uJacNrm: jacNrmU, uJacDisp: jacDispU } });
   gpuMips(jacTex);
+  /* breaking mask after the Jacobian: the same threshold jFoam as foam birth (above); with «Crest breaking» 0 the
+     field is not read */
+  if (P.brk > 0){
+    gpuPass({ prog: progBreakMask, target: breakFB, tex: { uJac: jacTex }, uni: { uJT: jFoam } });
+    gpuMips(breakTex);
+  }
 
   const jW = Math.max(0.8 * sigma, 1e-3);   /* width of the Jacobian threshold for foam */
   const jB = coverD > 1e-4 ? 1 - invNorm(1 - 0.35 * coverD) * sigma : -10;   /* breaking foam threshold */

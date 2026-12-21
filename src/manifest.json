@@ -140,6 +140,15 @@
       "trailingNewline": false
     },
     {
+      "name": "BREAKMASK_FS",
+      "file": "shaders/simulation/breakmask.frag",
+      "about": "Breaking mask on the coarse cascade tile: the soft foam birth threshold on the smoothed Jacobian; its mip levels are the smooth breaking field.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "PLUME_FS",
       "file": "shaders/simulation/plume.frag",
       "about": "Sea spray plumes on the coarse cascade tile: drift downwind, strong scattering and decay, injection from the spray field.",
@@ -170,9 +179,9 @@
       "about": "Lighting: absorption in water, sky, fog, sea spray haze, tone mapping, light on the floor from waves, floor colour."
     },
     {
-      "name": "LIPMASK",
-      "file": "shaders/common/lipmask.glsl",
-      "about": "Breaking mask of the lip: smoothed Jacobian one mip level coarser, B-spline near the camera; shared by every copy of the lip formula.",
+      "name": "BREAKFIELD",
+      "file": "shaders/common/breakfield.glsl",
+      "about": "Breaking shift of a crest: smooth mask and direction fields in world coordinates, the height profile φ; shared by the water vertices, the rest-point solve, the waterline and the probe.",
       "trailingNewline": false
     },
     {
@@ -193,8 +202,7 @@
       "about": "Waterline at the lens once per frame: height of near-plane points above the water on a 64×64 grid.",
       "prepend": [
         "HDR",
-        "CUBIC",
-        "LIPMASK",
+        "BREAKFIELD",
         "WATERHEIGHT"
       ],
       "trailingNewline": false
@@ -208,7 +216,7 @@
         "NOISE",
         "SCENE",
         "CUBIC",
-        "LIPMASK"
+        "BREAKFIELD"
       ],
       "trailingNewline": false
     },
@@ -223,7 +231,7 @@
         "LIGHTING",
         "WATERLINE",
         "CUBIC",
-        "LIPMASK"
+        "BREAKFIELD"
       ],
       "trailingNewline": false
     },
@@ -323,8 +331,7 @@
       "about": "Surface probe under the boat: pixel 0 — displacement, pixel 1 — slopes; pixel 2 — height of the drawn water above the camera.",
       "prepend": [
         "HDR",
-        "CUBIC",
-        "LIPMASK",
+        "BREAKFIELD",
         "WATERHEIGHT"
       ],
       "trailingNewline": false

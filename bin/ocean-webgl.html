@@ -725,6 +725,16 @@ void main(){
   float c = texelFetch(uDisp1, ij, 0).w + c2;
   frag = vec4(n1.z + n2.z, n1.w + n2.w, c, 0.0);
 }`;
+const BREAKMASK_FS = HDR + `
+uniform sampler2D uJac;
+uniform float uJT;    
+out vec4 frag;
+
+
+void main(){
+  vec3 c = texelFetch(uJac, ivec2(gl_FragCoord.xy), 0).xyz;
+  frag = vec4(1.0 - smoothstep(uJT - 0.15, uJT + 0.02, (1.0 - c.x) * (1.0 - c.y) - c.z * c.z), 0.0, 0.0, 1.0);
+}`;
 const PLUME_FS = HDR + PLUME_COMMON + `
 uniform sampler2D uPrev;         
 uniform sampler2D uSprayTex;     
@@ -1301,34 +1311,48 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   return alb * E * 0.31831;
 }
 `;
-const LIPMASK = `
+const BREAKFIELD = `
 
 
 
 
 
 
-float lipMask(sampler2D jac, vec2 uv, float lod, float jT){
-  vec3 jc = textureLod(jac, uv, lod + 1.0).xyz;
-  if (lod < 1.0){
-    vec2 size = vec2(textureSize(jac, 1));
-    vec2 x = uv * size - 0.5;
-    vec2 f = fract(x);
-    x -= f;
-    vec4 xc = cubicW(f.x), yc = cubicW(f.y);
-    vec4 c = x.xxyy + vec2(-0.5, 1.5).xyxy;
-    vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
-    vec4 o = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
-    vec3 b0 = textureLod(jac, o.xz, 1.0).xyz, b1 = textureLod(jac, o.yz, 1.0).xyz;
-    vec3 b2 = textureLod(jac, o.xw, 1.0).xyz, b3 = textureLod(jac, o.yw, 1.0).xyz;
-    vec3 bs = mix(mix(b3, b2, s.x), mix(b1, b0, s.x), s.z);    
-    jc = mix(bs, jc, smoothstep(0.5, 1.0, lod));
-  }
-  return 1.0 - smoothstep(jT - 0.15, jT + 0.02, (1.0 - jc.x) * (1.0 - jc.y) - jc.z * jc.z);
+
+
+
+
+
+
+
+const float BRK_LOD = 2.6, BRK_NORM = 0.35, BRK_GAIN = 2.0;
+float breakAmp(sampler2D msk, vec2 uv){ return clamp(textureLod(msk, uv, BRK_LOD).r / BRK_NORM, 0.0, 1.0); }
+vec2 breakDir(sampler2D jac, vec2 uv, vec2 wd){
+  vec3 c = textureLod(jac, uv, BRK_LOD).xyz;
+  float h = 0.5 * (c.x - c.y), lmax = 0.5 * (c.x + c.y) + sqrt(h * h + c.z * c.z);
+  vec2 v1 = vec2(c.z, lmax - c.x), v2 = vec2(lmax - c.y, c.z);    
+  vec2 v = dot(v1, v1) > dot(v2, v2) ? v1 : v2;
+  if (dot(v, v) < 1e-12) return wd;
+  v = normalize(v);
+  return dot(v, wd) < 0.0 ? -v : v;
+}
+
+
+
+
+float breakH(sampler2D disp1, sampler2D disp2, vec2 p, float l1, float l2){
+  return textureLod(disp1, p / l1, 0.0).y + textureLod(disp2, p / l2, LODJ).y;
+}
+float breakPhi(float q){ q = max(q, 0.0); return q * q / (1.0 + q * q / 2.25); }
+float breakPhiD(float q){ q = max(q, 0.0); float d = 1.0 + q * q / 2.25; return 2.0 * q / (d * d); }    
+ 
+float breakLam(sampler2D msk, vec2 uv, float h, float brk, float hs){
+  return brk * (0.25 * hs + 0.2) * BRK_GAIN * breakAmp(msk, uv) * breakPhi(h / (0.5 * hs + 0.3));
 }`;
 const WATERHEIGHT = `
 uniform sampler2D uDisp1, uDisp2;    
 uniform sampler2D uJac;              
+uniform sampler2D uBreakM;           
 uniform float uL1, uL2;              
 uniform float uJT, uBreak, uHs;      
 
@@ -1349,10 +1373,8 @@ vec4 bilinF(sampler2D tex, vec2 uv){
 
 
 
-float lipAtQ(vec2 q, float h){
-  float b = lipMask(uJac, q / uL1, 0.0, uJT);    
-  float hp = clamp(h / (0.5 * uHs + 0.3), 0.0, 1.5);
-  return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
+vec2 lipAtQ(vec2 q, vec2 wd){
+  return breakDir(uJac, q / uL1, wd) * breakLam(uBreakM, q / uL1, breakH(uDisp1, uDisp2, q, uL1, uL2), uBreak, uHs);
 }
 
 
@@ -1363,11 +1385,11 @@ float waterHeightAt(vec2 P, vec2 wd){
   vec2 q = P;
   for (int i = 0; i < 3; i++){
     vec3 d = bilinF(uDisp1, q / uL1).xyz + bilinF(uDisp2, q / uL2).xyz;
-    q = P - d.xz - wd * lipAtQ(q, d.y);
+    q = P - d.xz - lipAtQ(q, wd);
   }
   vec3 d = bilinF(uDisp1, q / uL1).xyz + bilinF(uDisp2, q / uL2).xyz;
-  float lip = lipAtQ(q, d.y);
-  return d.y - 0.25 * lip * clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
+  float hB = breakH(uDisp1, uDisp2, q, uL1, uL2);
+  return d.y - 0.25 * breakLam(uBreakM, q / uL1, hB, uBreak, uHs) * max(hB / (0.5 * uHs + 0.3), 0.0);
 }`;
 const WATERLINE = `
 uniform sampler2D uWaterline;        
@@ -1393,7 +1415,7 @@ bool rayStartsUnder(vec3 rd){
   float t01 = texelFetch(uWaterline, ivec2(a.x, b.y), 0).r, t11 = texelFetch(uWaterline, b, 0).r;
   return mix(mix(t00, t10, fr.x), mix(t01, t11, fr.x), fr.y) < 0.0;
 }`;
-const WATERLINE_FS = HDR + CUBIC + LIPMASK + WATERHEIGHT + `
+const WATERLINE_FS = HDR + BREAKFIELD + WATERHEIGHT + `
 uniform vec3 uCam;           
 uniform vec3 uCamF;          
 uniform vec3 uCamR, uCamU;   
@@ -1412,7 +1434,7 @@ void main(){
   vec3 s0 = uCam + uNear * (uCamF + ndc.x * uCamR + ndc.y * uCamU);
   frag = vec4(s0.y - waterHeightAt(s0.xz, uWd), 0.0, 0.0, 1.0);
 }`;
-const WATER_VS = HDR + NOISE + SCENE + CUBIC + LIPMASK + `
+const WATER_VS = HDR + NOISE + SCENE + CUBIC + BREAKFIELD + `
 layout(location = 0) in vec2 aPos;           
 uniform mat4 uVP;
 uniform float uL1, uL2, uJT, uBreak, uHs;    
@@ -1421,11 +1443,10 @@ uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
 uniform vec2 uEyeXZ, uGrid;                   
 uniform sampler2D uDisp1, uDisp2;
 uniform sampler2D uJac;                       
+uniform sampler2D uBreakM;                    
 out vec3 vWorld;
 out vec2 vRest;
 out vec2 vLip;                                
-out float vLipW;                              
-out float vLipK;                              
 out float vBreak;
 out float vFloorY;                            
 
@@ -1462,14 +1483,6 @@ vec4 bspline(sampler2D tex, vec2 uv){
 }
 
 
-
-vec2 lipAlong(vec2 p, float lod1, float lod2, vec2 wd){
-  vec3 d = textureLod(uDisp1, p / uL1, lod1).xyz + textureLod(uDisp2, p / uL2, lod2).xyz;
-  float b = lipMask(uJac, p / uL1, lod1, uJT);
-  float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
-  return vec2(uBreak * b * hp * hp * (0.25 * uHs + 0.2), dot(d.xz, wd));
-}
-
 void main(){
   float az  = uYaw0 + (aPos.x - 0.5) * 2.0 * uPhi;
   float psi = mix(uPsiHi, uPsiLo, aPos.y);                           
@@ -1491,55 +1504,25 @@ void main(){
   
 
 
-  
-
-  float b = lipMask(uJac, p0 / uL1, lod1, uJT);
-  float hp = clamp(d.y / (0.5 * uHs + 0.3), 0.0, 1.5);
-  float lip = uBreak * b * hp * hp * (0.25 * uHs + 0.2);
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
+  vec2 nB = breakDir(uJac, p0 / uL1, wd);
+  float mB = breakAmp(uBreakM, p0 / uL1);
+  float qB = max(breakH(uDisp1, uDisp2, p0, uL1, uL2) / (0.5 * uHs + 0.3), 0.0);    
+  float lip = uBreak * (0.25 * uHs + 0.2) * BRK_GAIN * mB * breakPhi(qB);
 
-  
-
-
-
-
-
-  vLipW = 0.0;
-  float lipK = 1.0;
-  if (uBreak > 0.0){
-    float e = max(s, 0.3);
-    vec2 fA = lipAlong(p0 + wd * e, lod1, lod2, wd), fB = lipAlong(p0 - wd * e, lod1, lod2, wd);
-    float base = 1.0 + (fA.y - fB.y) / (2.0 * e);
-    float dl = (fA.x - fB.x) / (2.0 * e);
-    float dmin = -0.7 * max(base, 0.05);
-    if (dl < dmin) lipK = dmin / dl;
-    
-
-
-    if (lip * lipK > 0.0){
-      vec2 wp = vec2(-wd.y, wd.x);
-      float lC = lipAlong(p0 + wp * e, lod1, lod2, wd).x, lD = lipAlong(p0 - wp * e, lod1, lod2, wd).x;
-      float lipMax = min(lC, lD) + 0.5 * e;
-      if (lip * lipK > lipMax) lipK *= max(lipMax, 0.0) / (lip * lipK);
-    }
-    float sig = (base + lipK * dl) / max(base, 0.05);
-    vLipW = smoothstep(0.1, 0.5, abs(log(max(sig, 0.05))));
-  }
-  lip *= lipK;
-
-  vWorld = vec3(p0.x + d.x + wd.x * lip, d.y - 0.25 * lip * hp, p0.y + d.z + wd.y * lip);
+  vWorld = vec3(p0.x + d.x + nB.x * lip, d.y - 0.25 * lip * qB, p0.y + d.z + nB.y * lip);
   vRest = p0;
-  vLip = wd * lip;
-  vLipK = lipK;
-  vBreak = uBreak * b;
+  vLip = nB * lip;
+  vBreak = uBreak * mB;
   
 
   vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
-const WATER_FS = HDR + NOISE + SCENE + LIGHTING + WATERLINE + CUBIC + LIPMASK + `
+const WATER_FS = HDR + NOISE + SCENE + LIGHTING + WATERLINE + CUBIC + BREAKFIELD + `
 uniform sampler2D uDisp1, uFoamTex, uDisp2;    
 uniform sampler2D uJac;    
+uniform sampler2D uBreakM;    
 uniform float uCamAbove;    
 uniform float uMassOn;    
 uniform float uFoamK, uHs, uJT, uBreak, uTex;    
@@ -1569,8 +1552,6 @@ uniform float uLostVar[16];
 in vec3 vWorld;
 in vec2 vRest;
 in vec2 vLip;    
-in float vLipW;    
-in float vLipK;    
 in float vBreak;
 in float vFloorY;    
 out vec4 frag;
@@ -1678,12 +1659,8 @@ float breakAt(vec2 p, float fp, vec2 gx, vec2 gy){
 
 
 
-
-float lipAtRest(vec2 p, float lod1, float lod2){
-  float b = lipMask(uJac, p / uL1, lod1, uJT);    
-  float h = textureLod(uDisp1, p / uL1, lod1).y + textureLod(uDisp2, p / uL2, lod2).y;
-  float hp = clamp(h / (0.5 * uHs + 0.3), 0.0, 1.5);
-  return uBreak * b * hp * hp * (0.25 * uHs + 0.2);
+float lipAtRest(vec2 p){
+  return breakLam(uBreakM, p / uL1, breakH(uDisp1, uDisp2, p, uL1, uL2), uBreak, uHs);    
 }
 
 
@@ -1704,6 +1681,41 @@ vec2 foamWarp(vec2 p, vec2 wd){
   vec2 q = vec2(dot(p, wd) / 1.15, dot(p, vec2(-wd.y, wd.x)));
   return q + 0.9  * vec2(gnoise(q * 0.23), gnoise(q * 0.23 + vec2(31.7, 11.3)))
            + 0.25 * vec2(gnoise(q * 0.9 + vec2(5.1, 0.0)), gnoise(q * 0.9 + vec2(17.9, 7.7)));
+}
+
+
+
+
+
+
+
+const float FOAM_CELL = 4.0;    
+mat2 foamFrame(vec2 p, out float smax){
+  vec3 c = textureLod(uJac, p / uL1, 1.0).xyz;
+  vec2 sl = textureLod(uNrm1, p / uL1, 1.0).xy + textureLod(uNrm2, p / uL2, LODJ).xy;
+  mat2 H = mat2(1.0 - c.x, -c.z, -c.z, 1.0 - c.y);
+  
+
+  if (uBreak > 0.0){
+    float hsB = 0.5 * uHs + 0.3;
+    float qR = max(breakH(uDisp1, uDisp2, p, uL1, uL2) / hsB, 0.0);
+    if (qR > 0.0){
+      float K = uBreak * (0.25 * uHs + 0.2) * BRK_GAIN * breakAmp(uBreakM, p / uL1);
+      vec2 gq = sl / hsB, gL = K * breakPhiD(qR) * gq;
+      vec2 n = breakDir(uJac, p / uL1, vec2(cos(uWindAng), sin(uWindAng)));
+      H += outerProduct(n, gL);
+      sl -= 0.25 * (qR * gL + K * breakPhi(qR) * gq);
+    }
+  }
+  mat2 G = transpose(H) * H + outerProduct(sl, sl);
+  float h = 0.5 * (G[0][0] - G[1][1]), r = sqrt(h * h + G[0][1] * G[0][1]), m = 0.5 * (G[0][0] + G[1][1]);
+  vec2 v1 = vec2(G[0][1], m + r - G[0][0]), v2 = vec2(m + r - G[1][1], G[0][1]);    
+  vec2 e = dot(v1, v1) > dot(v2, v2) ? v1 : v2;
+  e = dot(e, e) > 1e-12 ? normalize(e) : vec2(1.0, 0.0);
+  float s1 = sqrt(clamp(m + r, 0.09, 16.0)), s2 = sqrt(clamp(m - r, 0.09, 16.0));
+  smax = max(s1, s2);
+  vec2 f = vec2(-e.y, e.x);
+  return s1 * outerProduct(e, e) + s2 * outerProduct(f, f);
 }
 
 
@@ -1945,27 +1957,24 @@ void main(){
 
 
 
-  vec2 wdL = vec2(cos(uWindAng), sin(uWindAng));
   vec2 qL = vRest + vLip;
-  float fq = 0.0;
-  if (uBreak > 0.0) fq = length(fwidth(qL));    
+  vec2 wdL = breakDir(uJac, qL / uL1, vec2(cos(uWindAng), sin(uWindAng)));    
   vec2 rest = vRest;
   float lam = dot(vLip, wdL);
   if (uBreak > 0.0 && lam > 1e-3){
-    float l1 = log2(max(fq / (uL1 / uTexN), 1.0)), l2 = log2(max(fq / (uL2 / uTexN), 1.0));
-    float la = lam, ga = la - vLipK * lipAtRest(qL - wdL * la, l1, l2);
-    float lb = la - ga, gb = lb - vLipK * lipAtRest(qL - wdL * lb, l1, l2);
+    float la = lam, ga = la - lipAtRest(qL - wdL * la);
+    float lb = la - ga, gb = lb - lipAtRest(qL - wdL * lb);
     for (int i = 0; i < 2; i++){
       float den = gb - ga;
       if (abs(den) < 1e-5) break;
       float lc = clamp(lb - gb * (lb - la) / den, 0.0, 2.0 * lam + 1.0);
       la = lb; ga = gb;
-      lb = lc; gb = lb - vLipK * lipAtRest(qL - wdL * lb, l1, l2);
+      lb = lc; gb = lb - lipAtRest(qL - wdL * lb);
     }
     lam = lb;
     rest = qL - wdL * lam;
   }
-  vec2 qB = rest + wdL * (lam * vLipW);    
+  vec2 qB = rest;    
   float fpx = length(fwidth(qB));    
   
 
@@ -2000,25 +2009,30 @@ void main(){
   float c  = c1 + c2;
   float sx = n1.x + n2.x, sz = n1.y + n2.y, a = n1.z + n2.z, b = n1.w + n2.w;
   float J  = (1.0 - a) * (1.0 - b) - c * c;
-  vec3 N = normalize(vec3(-(c * sz + (1.0 - b) * sx), max(J, 0.15), -(c * sx + (1.0 - a) * sz)));
-
-  vec3 V = uCam - vWorld;
-  float dist = length(V);
-  V /= dist;
-
   
 
 
 
 
-  vec3 dWx = dFdx(vWorld), dWy = dFdy(vWorld);
-  vec3 NgUp = N;
-  if (vBreak > 0.0){    
-    vec3 cG = cross(dWx, dWy);
-    float lcG = length(cG);
-    if (lcG > 1e-3 * length(dWx) * length(dWy) && lcG > 1e-12) NgUp = cG / lcG;
-    if (NgUp.y < 0.0) NgUp = -NgUp;
+
+  float h00 = 1.0 - a, h01 = -c, h10 = -c, h11 = 1.0 - b;    
+  vec2 zc = vec2(0.0);                                       
+  if (uBreak > 0.0 && lam > 1e-3){
+    float hsB = 0.5 * uHs + 0.3;
+    vec2 sB = textureLod(uNrm1, rest / uL1, 0.0).xy + textureLod(uNrm2, rest / uL2, LODJ).xy;    
+    float qR = max(breakH(uDisp1, uDisp2, rest, uL1, uL2) / hsB, 0.0);
+    vec2 gq = qR > 0.0 ? sB / hsB : vec2(0.0);
+    vec2 gL = uBreak * (0.25 * uHs + 0.2) * BRK_GAIN * breakAmp(uBreakM, rest / uL1) * breakPhiD(qR) * gq;    
+    h00 += wdL.x * gL.x; h01 += wdL.x * gL.y; h10 += wdL.y * gL.x; h11 += wdL.y * gL.y;
+    zc = -0.25 * (qR * gL + lam * gq);
   }
+  float Jn = h00 * h11 - h01 * h10;
+  vec3 N = normalize(vec3(-(h11 * (sx + zc.x) - h10 * (sz + zc.y)), max(Jn, 0.15), -(h00 * (sz + zc.y) - h01 * (sx + zc.x))));
+
+  vec3 V = uCam - vWorld;
+  float dist = length(V);
+  V /= dist;
+
 
    
   vec2 ripOff = vec2(0.0);    
@@ -2030,8 +2044,15 @@ void main(){
     vec2 gR = rippleG(qB, fpR, orbR, visR);    
     
 
-    ripVar = uRipAmp * uRipAmp * visR;
-    N = normalize(N + vec3(-gR.x, 0.0, -gR.y) * uRipAmp);
+    
+
+
+
+
+    vec2 rS = gR * uRipAmp;
+    float sxr = sx + rS.x, szr = sz + rS.y, Jr = max(J, 0.3);
+    N = normalize(vec3(-(h11 * (sxr + zc.x) - h10 * (szr + zc.y)), max(Jn, 0.15), -(h00 * (szr + zc.y) - h01 * (sxr + zc.x))));
+    ripVar = uRipAmp * uRipAmp * visR * ((1.0 - a) * (1.0 - a) + (1.0 - b) * (1.0 - b) + 2.0 * c * c) / (2.0 * Jr * Jr);
     
 
 
@@ -2075,6 +2096,7 @@ void main(){
 
 
   
+
 
 
   vec2 pT = qB - ripOff - uDriftPos;
@@ -2134,11 +2156,6 @@ void main(){
     cU *= 1.0 - 0.55 * clamp(uFoamAmt * textureLod(uFoamTex, rest / uL1, 0.0).r, 0.0, 1.0);
     frag = vec4(tone(underFog(cU, I, dist, S)), 1.0);
     return;
-  }
-   
-  if (vBreak > 0.0){
-    vec3 Ng = dot(NgUp, V) < 0.0 ? -NgUp : NgUp;
-    N = normalize(mix(N, Ng, clamp(vBreak * 1.5, 0.0, 1.0) * 0.6));
   }
   float nv = dot(N, V);
   if (nv < 0.02) N = normalize(N + V * (0.02 - nv));
@@ -2326,13 +2343,55 @@ void main(){
 
 
 
-  vec2 qT = vec2(dot(pT, wd) * 0.25, dot(pT, vec2(-wd.y, wd.x)));
-  float wT1 = 1.0 - smoothstep(0.12, 0.35, fpx / 0.4), wT2 = 1.0 - smoothstep(0.12, 0.35, fpx / 0.2);
+
+
+
+  vec2 fq[4], fw[4];
+  float fwt[4], ffp[4];
+  for (int k = 0; k < 4; k++){ fq[k] = pT; fw[k] = vec2(0.0); fwt[k] = 0.0; ffp[k] = fpx; }
+  fwt[0] = 1.0;
+  float fpxP = fpx;    
+  int kMax = 0;        
+  if (uFoamK > 0.0 && (wwF > 0.0 || (rampU > 0.0 && fPers > 1e-3))){
+    vec2 cg = pT / FOAM_CELL - 0.5, ci = floor(cg), sw = smoothstep(0.3, 0.7, cg - ci);
+    float wBest = 0.0;
+    fpxP = 0.0;
+    for (int k = 0; k < 4; k++){
+      vec2 o = vec2(float(k & 1), float(k >> 1));
+      float w = mix(1.0 - sw.x, sw.x, o.x) * mix(1.0 - sw.y, sw.y, o.y);
+      fwt[k] = w;
+      if (w <= 0.0) continue;
+      vec2 cc = (ci + o + 0.5) * FOAM_CELL;
+      float sm;
+      mat2 Sf = foamFrame(cc + uDriftPos, sm);
+      fq[k] = cc + Sf * (pT - cc);
+      ffp[k] = fpx * sm;
+      fpxP += w * ffp[k];
+      if (w > wBest){ wBest = w; kMax = k; }
+    }
+  }
+
+  
+
+
+
+
+
+
   float whiteWater = 0.0;
   if (wwF > 0.0){    
-    float nT = 0.0;
-    if (wT1 > 0.0) nT += wT1 * gnoise(qT / 0.4 + vec2(4.3, 8.1));
-    if (wT2 > 0.0) nT += 0.5 * wT2 * gnoise(qT / 0.2 + vec2(1.9, 3.7));
+    float nT = 0.0, wT1 = 0.0;
+    for (int k = 0; k < 4; k++){
+      if (fwt[k] <= 0.0) continue;
+      vec2 fT = foamWarp(fq[k], wd);
+      vec2 qT = vec2(fT.x * (1.15 / 1.5), fT.y);    
+      float a1 = 1.0 - smoothstep(0.12, 0.35, ffp[k] / 0.4), a2 = 1.0 - smoothstep(0.12, 0.35, ffp[k] / 0.2);
+      float n = 0.0;
+      if (a1 > 0.0) n += a1 * gnoise(qT / 0.4 + vec2(4.3, 8.1));
+      if (a2 > 0.0) n += 0.5 * a2 * gnoise(qT / 0.2 + vec2(1.9, 3.7));
+      nT += fwt[k] * n;
+      wT1 += fwt[k] * a1;
+    }
     whiteWater = wwF * mix(1.0, smoothstep(0.25, 0.55, ww + 0.6 * nT), wT1);
   }
 
@@ -2345,11 +2404,10 @@ void main(){
 
 
 
-  float wTex = 1.0 - smoothstep(0.3, 0.6, fpx);            
+  float wTex = 1.0 - smoothstep(0.3, 0.6, fpxP);            
   float wT = wTex * rampU;                                 
   vec3 fl = vec3(0.0, 1.0, 0.5);
   float foam = 0.0;
-  vec2 fw0 = vec2(0.0);
   
 
 
@@ -2358,8 +2416,13 @@ void main(){
     
 
     if (wT > 0.0 && (dens > 0.0401 || uBottom > 0.5)){
-      fw0 = foamWarp(pT, wd);
-      fl = mix(fl, foamLook(pT, fw0, dens, fpx), wT);
+      vec3 flL = vec3(0.0);
+      for (int k = 0; k < 4; k++){
+        if (fwt[k] <= 0.0) continue;
+        fw[k] = foamWarp(fq[k], wd);
+        flL += fwt[k] * foamLook(fq[k], fw[k], dens, ffp[k]);
+      }
+      fl = mix(fl, flL, wT);
     }
     foam = clamp(fl.x * uFoamK, 0.0, 1.0);
   }
@@ -2372,8 +2435,14 @@ void main(){
   vec3 foamTint = vec3(1.0);
   float glint = 0.0;
   if (uTex > 0.0 && foam > 0.0 && wTex > 0.0){
-    float wC;
-    vec3 hc = foamClumpsD(fw0, fpx, wC);
+    float wC = 0.0;
+    vec3 hc = vec3(0.0);
+    for (int k = 0; k < 4; k++){
+      if (fwt[k] <= 0.0) continue;
+      float wCk;
+      hc += fwt[k] * foamClumpsD(fw[k], ffp[k], wCk);
+      wC += fwt[k] * wCk;
+    }
      
     vec2 gW = vec2(hc.y * wd.x / 1.15 - hc.z * wd.y, hc.y * wd.y / 1.15 + hc.z * wd.x);
     float k = uTex * wTex * wC * mix(0.25, 1.0, age);         
@@ -2382,33 +2451,47 @@ void main(){
 
 
 
-    vec2 qL = vec2(dot(pT, wd) / 1.1, dot(pT, vec2(-wd.y, wd.x)));
-    float wL1 = 1.0 - smoothstep(0.12, 0.35, 0.8 * fpx), wL2 = 1.0 - smoothstep(0.12, 0.35, 2.0 * fpx);
     if (age > 0.0 && uHoleOn > 0.0){    
       float nL = 0.0;
-      if (wL1 > 0.0) nL += 0.65 * wL1 * gnoise(qL * 0.8 + vec2(13.7, 4.1));
-      if (wL2 > 0.0) nL += 0.35 * wL2 * gnoise(qL * 2.0 + vec2(2.9, 21.3));
+      for (int j = 0; j < 4; j++){
+        if (fwt[j] <= 0.0) continue;
+        vec2 qL = vec2(dot(fq[j], wd) / 1.1, dot(fq[j], vec2(-wd.y, wd.x)));
+        float wL1 = 1.0 - smoothstep(0.12, 0.35, 0.8 * ffp[j]), wL2 = 1.0 - smoothstep(0.12, 0.35, 2.0 * ffp[j]);
+        float n = 0.0;
+        if (wL1 > 0.0) n += 0.65 * wL1 * gnoise(qL * 0.8 + vec2(13.7, 4.1));
+        if (wL2 > 0.0) n += 0.35 * wL2 * gnoise(qL * 2.0 + vec2(2.9, 21.3));
+        nL += fwt[j] * n;
+      }
       float tL = clamp(0.5 + 1.1 * nL, 0.0, 1.0);
       float holeTh = age * (0.2 + 0.35 * (1.0 - min(dens, 1.0))) * uLaceK;
       float lace = (1.0 - smoothstep(holeTh - 0.08, holeTh + 0.04, tL)) * smoothstep(0.0, 0.15, age);
       foam *= 1.0 - uTex * wTex * lace * uHoleOn;
     }
-     
-    vec2 pb = fw0 * vec2(1.15, 1.0);
     
 
 
+
     float kb = uTex * mix(0.25, 1.0, age) * smoothstep(0.08, 0.3, foam);
-    vec2 bb = (kb > 0.0) ? bubbles(pb, fpx) : vec2(0.0);    
+    vec2 bb = vec2(0.0);    
+    if (kb > 0.0){
+      for (int j = 0; j < 4; j++){
+        if (fwt[j] <= 0.0) continue;
+        bb += fwt[j] * bubbles(fw[j] * vec2(1.15, 1.0), ffp[j]);
+      }
+    }
     foamShade = 1.0 + k * (0.2 * side + 0.14 * (hc.x - 0.5)) + 0.20 * kb * bb.y * uHoleOn;    
     foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), kb * bb.x * 0.8 * uHoleOn);    
     foam *= 1.0 - kb * bb.x * uHoleOn;                        
-     
-    if (fpx < 0.0032){
+    
+
+    if (fpxP < 0.0032){
       vec3 Hw = normalize(S + V);
       vec3 Hl = vec3(dot(Hw.xz, wd), Hw.y, dot(Hw.xz, vec2(-wd.y, wd.x)));
       float wR = uTex * (1.0 - age) * smoothstep(0.3, 0.7, foam);
-      vec2 rf = (wR > 0.0) ? raft(pb, fpx, Hl) : vec2(0.0);
+      vec2 rf = vec2(0.0);
+      if (wR > 0.0){
+        for (int j = 0; j < 4; j++) if (j == kMax) rf = raft(fw[j] * vec2(1.15, 1.0), ffp[j], Hl);
+      }
       foamShade += wR * rf.x;
       glint = wR * rf.y;
     }
@@ -2667,7 +2750,7 @@ in vec2 vUV;
 out vec4 frag;
  
 void main(){ frag = texture(uFog, vUV * 0.5 + 0.5); }`;
-const PROBE_FS = HDR + CUBIC + LIPMASK + WATERHEIGHT + `
+const PROBE_FS = HDR + BREAKFIELD + WATERHEIGHT + `
 uniform sampler2D uNrm1, uNrm2;    
 uniform vec2 uWd;    
 uniform vec2 uP;
@@ -3412,7 +3495,7 @@ function gpuMips(tex){ genMips(tex); }
 function gpuTexTile(key, n){
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texStorage2D(gl.TEXTURE_2D, Math.round(Math.log2(n)) + 1, key === 'rgb10a2' ? gl.RGB10_A2 : gl.RGBA8, n, n);
+  gl.texStorage2D(gl.TEXTURE_2D, Math.round(Math.log2(n)) + 1, { rgb10a2: gl.RGB10_A2, rgba8: gl.RGBA8, r8: gl.R8 }[key], n, n);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
@@ -3527,6 +3610,7 @@ const progFFTFirst = program('fft-first', FS_VS, FFT_FIRST_FS);
 const progFFT   = program('fft',     FS_VS, FFT_FS);
 const progFFTLast  = program('fft-last',  FS_VS, FFT_LAST_FS);     
 const progJac   = program('jac',     FS_VS, JAC_FS);    
+const progBreakMask = program('breakmask', FS_VS, BREAKMASK_FS);    
 const progFoam  = program('foam',    FS_VS, FOAM_FS);
 const progProbe = program('boat-probe',   FS_VS, PROBE_FS);
 const progPlume = program('plume',   FS_VS, PLUME_FS);                 
@@ -3583,6 +3667,10 @@ const simFBOut = gpuTarget([cascades[0].disp, cascades[0].nrm, cascades[1].disp,
 
 const jacTex = gpuTex(mipRGBAKey, { mips: true });
 const jacFB = gpuTarget([jacTex], N, N);
+
+
+const breakTex = gpuTexTile('r8', N);
+const breakFB = gpuTarget([breakTex], N, N);
 
 
 
@@ -3884,6 +3972,12 @@ function simulate(time, dt, P){
     tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm },
     uni: { uL1: L1, uL2: L2, uJacNrm: jacNrmU, uJacDisp: jacDispU } });
   gpuMips(jacTex);
+  
+
+  if (P.brk > 0){
+    gpuPass({ prog: progBreakMask, target: breakFB, tex: { uJac: jacTex }, uni: { uJT: jFoam } });
+    gpuMips(breakTex);
+  }
 
   const jW = Math.max(0.8 * sigma, 1e-3);    
   const jB = coverD > 1e-4 ? 1 - invNorm(1 - 0.35 * coverD) * sigma : -10;    
@@ -3953,7 +4047,7 @@ function probeSurface(cam, time, wind, brk){
     } else if (probeRead.pending()) return;    
   }
   gpuPass({ prog: progProbe, target: probeFB,
-    tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm, uJac: jacTex },
+    tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm, uJac: jacTex, uBreakM: breakTex },
     uni: { uJT: jFoam, uBreak: brk, uHs: hs, uWd: [Math.cos(wind), Math.sin(wind)], uL1: L1, uL2: L2,
            uP: [0, 0], uCamP: [cam[0], cam[2]] } });
   probeRead.request();
@@ -3986,6 +4080,7 @@ const ocean = {
   get nrm1(){ return cascades[0].nrm; },
   get nrm2(){ return cascades[1].nrm; },
   get jac(){ return jacTex; },
+  get breakMask(){ return breakTex; },    
   get foam(){ return foamTex[foamCur]; },
   get plume(){ return plumeTex[plumeCur]; },
 
@@ -4376,7 +4471,7 @@ function renderScene(v, env, P, time){
    
   if (nearSurf || warm){
     gpuPass({ prog: progWaterline, target: wlFB,
-      tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uJac: ocean.jac },
+      tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uJac: ocean.jac, uBreakM: ocean.breakMask },
       uni: Object.assign({ uCam: eye, uNear: CAM_NEAR, uWd: [Math.cos(P.wind), Math.sin(P.wind)], uGridN: WL_N,
                            uL1: ocean.L1, uL2: ocean.L2, uHs: hs, uJT: ocean.jT, uBreak: P.brk }, camFrame) });
   }
@@ -4419,6 +4514,7 @@ function renderScene(v, env, P, time){
   gpuPass({ prog: progWater, target: null, viewport: screen, state: { blend: 'alpha', depth: true },
     tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uNrm2: ocean.nrm2,
            uJac: ocean.jac,    
+           uBreakM: ocean.breakMask,    
            uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uCloudTex: cloudTex },
     uni: Object.assign({}, sceneUni, {
       uVP: GPU.m4(v.VP), uTexN: ocean.N, uFoamN: ocean.foamN,
