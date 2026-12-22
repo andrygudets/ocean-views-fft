@@ -5419,7 +5419,7 @@ function skyState(c, storm, fog){
     moon: c.moon, moonAx: ax, moonPh: [Math.abs(Math.sin(c.elong)), -Math.cos(c.elong)],    
     moonC: tint.map((v, i) => v * Math.sqrt(v) * [1, 0.96, 0.88][i] * (0.6 + 0.4 * smoothJS(0, 15, eM)) * (0.6 + 0.8 * night) * smoothJS(-0.02, 0.02, c.moon[1])),
     moonQ: discM, moonG: tint.map((v, i) => v * [1, 0.98, 0.94][i] * 0.22 * lit * night * smoothJS(-0.01, 0.03, c.moon[1]) * (1 - 0.8 * storm)),
-    bioK: 1 - smoothJS(-9, -1, e),    
+    bioK: 1 - smoothJS(-12, -6, e),    
     stars: (1 - smoothJS(-14, -6, e)) * (1 - 0.5 * moonK), eq: c.eq,
   };
 }
@@ -5527,7 +5527,8 @@ function sceneEnv(P, time){
     plkQ: [sig, row, P.plk > 0 || P.cocco > 0 || bio > 0 ? 1 : 0, 0.5 * sig * sig * PLK_VAR * (1.755 + row * row)],
      
     bioS: 0.5 * smooth(0.02, 0.4, 1.2e-3 * (0.8 + 0.065 * P.U) * P.U * P.U),
-    bio, bioC: [0.02, 0.30, 0.85],    
+    bio, bioC: [0.005, 0.075, 0.2125],   
+
     sea, sun, sky: k, edSky, edUp,
     lsea: lseaJS(aAll, bbp, WATER_BW, edUp),
     kdT: kdJS(aAll, bbp, WATER_BW, kdS),

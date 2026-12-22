@@ -101,7 +101,8 @@ function sceneEnv(P, time){
     plkQ: [sig, row, P.plk > 0 || P.cocco > 0 || bio > 0 ? 1 : 0, 0.5 * sig * sig * PLK_VAR * (1.755 + row * row)],
     /* wind stress on the skin of the water, Pa: ρ·Cd·U² with Cd = (0.8 + 0.065·U)·10⁻³ (Wu 1982), against the thresholds of the cells, 0.02–0.3 Pa; the largest share is by eye */
     bioS: 0.5 * smooth(0.02, 0.4, 1.2e-3 * (0.8 + 0.065 * P.U) * P.U * P.U),
-    bio, bioC: [0.02, 0.30, 0.85],   /* flashes of ~475 nm; the brightness is by eye, as the night of the scene is brighter than in nature */
+    bio, bioC: [0.005, 0.075, 0.2125],   /* flashes of ~475 nm. Fully shaken water of mean density is about as bright as foam under the full moon: an estimate for a strong bloom,
+                                        10⁶–10⁷ cells/l of 10⁸ photons each, against 0.05–0.2 lx of the moon */
     sea, sun, sky: k, edSky, edUp,
     lsea: lseaJS(aAll, bbp, WATER_BW, edUp),
     kdT: kdJS(aAll, bbp, WATER_BW, kdS),

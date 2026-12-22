@@ -114,7 +114,7 @@ function skyState(c, storm, fog){
     moon: c.moon, moonAx: ax, moonPh: [Math.abs(Math.sin(c.elong)), -Math.cos(c.elong)],   /* the axis looks to the sun, for a waning moon (elong > π) too */
     moonC: tint.map((v, i) => v * Math.sqrt(v) * [1, 0.96, 0.88][i] * (0.6 + 0.4 * smoothJS(0, 15, eM)) * (0.6 + 0.8 * night) * smoothJS(-0.02, 0.02, c.moon[1])),
     moonQ: discM, moonG: tint.map((v, i) => v * [1, 0.98, 0.94][i] * 0.22 * lit * night * smoothJS(-0.01, 0.03, c.moon[1]) * (1 - 0.8 * storm)),
-    bioK: 1 - smoothJS(-9, -1, e),   /* plankton glows only at night: by day the cells are inhibited */
+    bioK: 1 - smoothJS(-12, -6, e),   /* plankton glows only at night, from the end of civil twilight: by day the cells are inhibited. At 0 nothing of it is computed */
     stars: (1 - smoothJS(-14, -6, e)) * (1 - 0.5 * moonK), eq: c.eq,
   };
 }
