@@ -61,7 +61,9 @@ function skyState(c, storm, fog){
   const all = 1 + (0.35 - 1) * storm, beam = (1 - 0.5 * storm) * (1 - smoothJS(0.5, 0.95, storm));
 
   /* sky: horizon and zenith */
-  const hor0 = mixJS([0.45, 0.62, 0.85], [0.95, 0.5, 0.3], sf * 0.65), zen0 = [0.05, 0.15, 0.45].map(v => v * (1 + (0.35 - 1) * sf));
+  /* low — the sun by the horizon: the sky and the glow dim, as for a camera that adapts to the sun in the frame, or the disc has nothing to be brighter than (by eye) */
+  const low = 1 - smoothJS(1, 10, e);
+  const hor0 = mixJS([0.45, 0.62, 0.85], [0.95, 0.5, 0.3], sf * 0.65).map(v => v * (1 - 0.35 * low)), zen0 = [0.05, 0.15, 0.45].map(v => v * (1 + (0.35 - 1) * sf));
   let hor = keyLog([[0, hor0], [-4, [0.42, 0.30, 0.36]], [-8, [0.11, 0.11, 0.17]], [-12, [0.035, 0.045, 0.075]], [-18, [0.011, 0.017, 0.029]]], e);
   let zen = keyLog([[0, zen0], [-4, [0.018, 0.045, 0.13]], [-8, [0.010, 0.022, 0.065]], [-12, [0.005, 0.011, 0.032]], [-18, [0.0035, 0.006, 0.015]]], e);
   hor = hor.map((v, i) => v + moonK * [0.010, 0.016, 0.028][i]);
@@ -78,7 +80,7 @@ function skyState(c, storm, fog){
   const lit3 = (col, k, w) => col.map((v, i) => v * k * K[i] * w[i]);
   /* the disc by day blinds, near the horizon the eye can look at it: a red disc. Its colour is purer than that of the light, which also comes from
      the glow around */
-  const discL = keyLog([[10, [120]], [5, [30]], [3, [8]], [1, [2.2]], [0, [1.4]]], e)[0];
+  const discL = keyLog([[10, [120]], [5, [30]], [3, [8]], [1, [4.5]], [0, [3.5]]], e)[0];
   const glareL = keyLog([[10, [6]], [5, [2]], [3, [0.9]], [1, [0.45]], [0, [0.3]]], e)[0] * beam * smoothJS(-0.05, 0.01, Sy);
   /* twilight glow at the horizon over the place where the sun is, from +3° to −16° */
   const tw = (1 - smoothJS(-3, 3, e)) * smoothJS(-16, -4, e) * (1 - 0.85 * storm), sl = Math.max(Math.hypot(c.sun[0], c.sun[2]), 1e-3);
@@ -93,7 +95,7 @@ function skyState(c, storm, fog){
     sunB: E.map(v => v * beam * sunFogJS(y, fog)),      /* the glint on the water */
     disc: base.map(v => v * v * discL), discQ: [discS[0], discS[1], beam * smoothJS(-0.06, -0.04, Sy)],
     glare: base.map(v => v * glareL),
-    halo: dayK ? base.map(v => 2 * v * all * smoothJS(-0.08, 0, Sy)) : moonE.map(v => v * all),
+    halo: dayK ? base.map(v => 2 * v * all * (1 - 0.6 * low) * smoothJS(-0.08, 0, Sy)) : moonE.map(v => v * all),
     warmC: mixJS([1, 1, 1], [1, 0.76, 0.46], warm),
     cloudC: lit3([0.9, 0.9, 0.9], (0.45 + 0.7 * up) * (1 - 0.5 * storm), wC),
     fogC: lit3([0.62, 0.66, 0.70], (0.3 + 0.9 * up) * (1 - 0.45 * storm), wF),

@@ -178,11 +178,13 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   from the sky reflection (`skySun` has no disc, `addSun` puts it on), or it would be counted twice. The water never calls `skySun`: it reads the
   sky map of the frame (`skyAt`, `scene/skymap.frag`; A is `cloudA`), whose mapping is linear in √y at the horizon — a plain one blurs the horizon gradient. The water fragment shader has 14 samplers of the 16 that WebGL2 promises. The moon disc and the stars are drawn only in `scene/sky.frag`.
 - **The discs look as the eye sees them, not as measured.** `discShape` (`celestial.js`): 1.7 times the real 0.53° high in the sky, 1.5 times more at the
-  horizon (the moon illusion, on purpose), flattened by refraction up to 1/7. `addSun` (`common/lighting.glsl`) replaces the sky by the disc: added to it,
-  a low red sun turns white. Around it are the glare, a golden sky at sunset (`uWarmC`), and in clouds and fog a wide bright patch; the moon has a
+  horizon (the moon illusion, on purpose), flattened by refraction up to 1/7. `addSun` (`common/lighting.glsl`) adds the disc to the sky: drawn in place
+  of the sky, a low sun came out darker than the sky beside it and looked like an orange stuck on. So that it neither turns white nor drowns, the sky and the glow dim while the sun is low (`low`, `skyState`):
+  after a change check that the disc is brighter than the sky beside it in every channel. Around it are the glare, a golden sky at sunset (`uWarmC`), and in clouds and fog a wide bright patch; the moon has a
   glow and a corona in thin clouds. `lightTint` is the transmission of the air; clouds, fog and haze take the colour of the reddened light.
 - **The horizon is soft, and the haze colour has no sun disc.** Near the edge of the mesh `water.frag` passes into the colour the sky pass gives there, by the
-  angle from the edge. The haze colour comes from `skySun`: with the disc in it a low sun drew a vertical stripe over the water.
+  angle from the edge. The haze colour comes from `skySun`: with the disc in it a low sun drew a vertical stripe over the water. The edge takes the glow of the sun
+  without the disc (`addSun` with `px` 0): the lower rim of a setting sun was smeared down the water as a dark leg.
 - **Night is brighter than in nature.** The light falls ~60 times, not 10⁵–10⁶, as for a camera that adapts (`keyLog` keys in `celestial.js`, by
   eye). Check a change of the keys over a whole day: the mean brightness must have no jumps. The sky gets ±half a level of noise
   against bands of the dark gradient.

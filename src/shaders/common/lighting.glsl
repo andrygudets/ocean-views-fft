@@ -98,17 +98,18 @@ vec3 discOff(vec3 d, vec3 S, float q){
 /* Glow around a disc of radius r: 1 at the centre, falls about as the square of the angle, like the glare in the eye */
 float glareAt(float t2, float r){ return pow(1.0 + t2 / (2.2 * r * r), -1.3); }
 /* Sky c with the disc of the sun and the light around it. px — angle of a pixel; A — cover of the clouds here (cloudA); w — share of the fog here.
-   The disc replaces the sky and is not added to it, or a low red sun would turn white. Clouds and fog hide the disc, then its glow, and scatter
-   the light forward into a wide bright patch in place of the sun */
+   The light of the disc is added to that of the sky: the air in front of the sun shines too, and a disc drawn in place of the sky came out darker than
+   the sky beside it. Clouds and fog hide the disc, then its glow, and scatter the light forward into a wide bright patch in place of the sun.
+   px 0 — the glow without the disc */
 vec3 addSun(vec3 c, vec3 d, vec3 S, float px, float A, float w){
   if (uDiscQ.z + uHaloC.r <= 0.0) return c;
   vec3 e = discOff(d, S, uDiscQ.y);
   float t2 = dot(e, e), r = sqrt(t2) / uDiscQ.x, tau = 8.0 * A + 20.0 * w * uFog;
-  float in1 = 1.0 - smoothstep(-0.8, 0.8, (r - 1.0) * uDiscQ.x / px);
+  float in1 = px > 0.0 ? 1.0 - smoothstep(-0.8, 0.8, (r - 1.0) * uDiscQ.x / px) : 0.0;
   float limb = 0.55 + 0.45 * sqrt(max(1.0 - r * r, 0.0));   /* the edge of the sun is darker */
   c += uGlareC * glareAt(t2, uDiscQ.x) * exp(-0.4 * tau)
      + uHaloC * (exp(-20.0 * t2) * A * (1.0 - A) * 1.2 + exp(-12.0 * t2) * w * (1.0 - 0.6 * w) * 0.6);
-  return mix(c, uDiscC * limb, in1 * uDiscQ.z * exp(-tau));
+  return c + uDiscC * (limb * in1 * uDiscQ.z * exp(-tau));
 }
 
 /* π · mean sky radiance (zenith and horizon against the sun equally) · 0.94 · (1 − uSurfLoss) — computed by JS

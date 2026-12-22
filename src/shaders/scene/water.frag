@@ -1100,8 +1100,8 @@ void main(){
   float farK = dist / (0.96 * uFarR);
   if (farK > 0.03){
     float aH = max(uCam.y, 1.0) * max(1.0 / dist - 1.0 / (0.96 * uFarR), 0.0);
-    vec3 dE = normalize(vec3(dH.x, -uCam.y / (0.96 * uFarR), dH.z));   /* to the edge of the mesh: the sun sets behind it */
-    vec3 edge = min(addSun(mix(hazeC, uFogC, uFog), dE, S, uPixAng, 0.0, uFog), vec3(2.0));
+    vec3 dE = normalize(vec3(dH.x, -uCam.y / (0.96 * uFarR), dH.z));   /* to the edge of the mesh. Without the disc: it sets behind the edge, and its lower rim was smeared down the water as a dark leg */
+    vec3 edge = min(addSun(mix(hazeC, uFogC, uFog), dE, S, 0.0, 0.0, uFog), vec3(2.0));
     if (uMist > 0.0) edge = mix(edge, uMistC, 1.0 - exp(-3.0 * uMist * exp(-max(uCam.y, 0.0) / 4.0)));
     col = mix(col, edge, exp(-aH / 0.006) * smoothstep(0.03, 0.3, farK));
   }
