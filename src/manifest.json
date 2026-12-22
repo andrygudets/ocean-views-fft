@@ -1,9 +1,4 @@
 {
-  "output": "../bin/ocean-webgl.html",
-  "template": "index.html",
-  "styles": [
-    "css/style.css"
-  ],
   "core": [
     "js/config.js",
     "@shaders",
@@ -35,14 +30,44 @@
     "js/scene/render.js",
     "js/api.js"
   ],
-  "scripts": [
-    "js/engine/math.js",
-    "js/app/i18n.js",
-    "@core",
-    "js/app/page.js",
-    "js/app/controls.js",
-    "js/app/main.js"
+  "pages": [
+    {
+      "output": "../bin/ocean-webgl.html",
+      "template": "index.html",
+      "styles": ["css/style.css"],
+      "libs": [],
+      "scripts": [
+        "js/engine/math.js",
+        "js/app/i18n.js",
+        "@core",
+        "js/app/page.js",
+        "js/app/controls.js",
+        "js/app/main.js"
+      ]
+    },
+    {
+      "output": "../bin/ocean-three.html",
+      "template": "index.html",
+      "styles": ["css/style.css"],
+      "libs": ["THREE"],
+      "scripts": [
+        "js/engine/math.js",
+        "js/app/i18n.js",
+        "@core",
+        "js/three/adapter.js",
+        "js/app/page-three.js",
+        "js/app/controls.js",
+        "js/app/main.js"
+      ]
+    }
   ],
+  "libs": {
+    "THREE": {
+      "about": "three.js r188, https://threejs.org",
+      "license": "../lib/three/LICENSE",
+      "modules": ["../lib/three/three.core.js", "../lib/three/three.module.js"]
+    }
+  },
   "shaders": [
     {
       "name": "HDR",

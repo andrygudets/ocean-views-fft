@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""Build the demo: one self-contained page bin/ocean-webgl.html from the sources in src/.
+"""Build the demo: self-contained pages in bin/ from the sources in src/ (pages in src/manifest.json).
 
 Usage:
     python3 build.py            build
     python3 build.py --check    build in memory and compare with what is in bin/ (no file changes)
     python3 build.py --gzip-own    compress our scripts (code and shaders)
     python3 build.py --gzip-lib    compress third-party libraries: the blocks <script data-lib> of the page
-                                   The two go together or apart, also with --check; the page is bin/<name>.gz.html
+                                   The two go together or apart, also with --check; the page is bin/<name>.gz.html.
+                                   A page without libraries is skipped by --gzip-lib alone
 
-What the build does (order and contents come from src/manifest.json):
-  1. Takes the page template (template) with the marks {{STYLE}} and {{SCRIPT}}.
+What the build does for each page (order and contents come from src/manifest.json):
+  1. Takes the page template (template) with the marks {{STYLE}}, {{LIBS}} and {{SCRIPT}}.
   2. Puts the styles (styles) in place of {{STYLE}}.
   3. Puts the scripts (scripts) in place of {{SCRIPT}}, one after another, in list order.
      The "@core" entry is the ocean itself: the files of the list core as the body of one function
      createOcean(gl, host), which returns the API object of js/api.js. The "@shaders" entry of that
      list is where the shaders go.
+     Third-party libraries (libs) go before our scripts, each in its own <script data-lib>. Their ES
+     modules are joined into one constant (bundle), for modules do not load from file://.
   4. Turns each shader (shaders) into a JavaScript constant:
          const NAME = PART1 + PART2 + `file text`;
      The parts (prepend) are the names of earlier declared shader constants, shared code.
@@ -247,7 +250,29 @@ def shader_constant(entry):
     return f"const {name} = {prepend}`{lead}{text}`;\n"
 
 
+def bundle(name, lib):
+    """ES modules (lib["modules"], a module after the ones it takes from) as one classic script: const <name> = { exports of the last }."""
+    pairs = lambda text: [(p + p)[:2] if len(p) == 1 else p for p in ([x.strip() for x in item.split(" as ")] for item in text.split(",") if item.strip())]
+    take = re.compile(r"^import \{([^}]*)\} from '\./([^']*)';$", re.M)
+    pass_on = re.compile(r"^export \{([^}]*)\} from '\./([^']*)';$", re.M)
+    give = re.compile(r"^export \{([^}]*)\};$", re.M)
+    known, out = {}, [f'/* {lib["about"]}\n{read(lib["license"]).strip()} */\n']
+    for k, rel in enumerate(lib["modules"]):
+        text, var = strip_js(read(rel)), name if k == len(lib["modules"]) - 1 else f"{name}_{k}"
+        head = "".join("const { " + ", ".join(f"{a}: {b}" for a, b in pairs(m.group(1))) + f" }} = {known[m.group(2)]};\n" for m in take.finditer(text))
+        items = [f"{b}: {known[m.group(2)]}.{a}" for m in pass_on.finditer(text) for a, b in pairs(m.group(1))]
+        items += [f"{b}: {a}" for m in give.finditer(text) for a, b in pairs(m.group(1))]
+        for pattern in (take, pass_on, give):
+            text = pattern.sub("", text)
+        if re.search(r"^(import|export)\b", text, re.M):
+            sys.exit(f"{rel}: форма import или export, которую сборка не умеет")
+        out.append(f"const {var} = (function(){{\n'use strict';\n{head}{text}\nreturn {{ {', '.join(items)} }};\n}})();\n")
+        known[Path(rel).name] = var
+    return re.sub(r"\n{2,}", "\n", "".join(out))
+
+
 def build():
+    """Every page of the manifest: [(output path, text, summary), …]"""
     manifest = json.loads(read("manifest.json"))
 
     declared = set()
@@ -260,23 +285,25 @@ def build():
         declared.add(entry["name"])
     shaders = "".join(shader_chunks)
 
-    def joined(key, mark, text):
-        if mark not in manifest[key]:
-            sys.exit(f'В списке {key} нет записи "{mark}"')
-        return "\n".join(text if rel == mark else strip_js(read(rel)) for rel in manifest[key])
+    def joined(where, names, mark, text):
+        if mark not in names:
+            sys.exit(f'В списке {where} нет записи "{mark}"')
+        return "\n".join(text if rel == mark else strip_js(read(rel)) for rel in names)
 
-    core = "function createOcean(gl, host){\n" + joined("core", "@shaders", shaders) + "\nreturn API;\n}\n"
-    scripts = joined("scripts", "@core", core)
-
-    styles = "".join(strip_css(read(rel)) for rel in manifest["styles"])
-
-    page = read(manifest["template"])
-    for mark, text in (("{{STYLE}}\n", styles), ("{{SCRIPT}}\n", scripts)):
-        if page.count(mark) != 1:
-            sys.exit(f'В шаблоне {manifest["template"]} метка {mark.strip()} должна стоять один раз, на своей строке')
-        page = page.replace(mark, text)
-
-    return (SRC / manifest["output"]).resolve(), page, manifest
+    core = "function createOcean(gl, host){\n" + joined("core", manifest["core"], "@shaders", shaders) + "\nreturn API;\n}\n"
+    pages = []
+    for entry in manifest["pages"]:
+        page = read(entry["template"])
+        libs = "".join(f"<script data-lib>\n{bundle(name, manifest['libs'][name])}</script>\n" for name in entry["libs"])
+        styles = "".join(strip_css(read(rel)) for rel in entry["styles"])
+        scripts = joined(f'scripts ({entry["output"]})', entry["scripts"], "@core", core)
+        for mark, text in (("{{STYLE}}\n", styles), ("{{LIBS}}\n", libs), ("{{SCRIPT}}\n", scripts)):
+            if page.count(mark) != 1:
+                sys.exit(f'В шаблоне {entry["template"]} метка {mark.strip()} должна стоять один раз, на своей строке')
+            page = page.replace(mark, text)
+        count = len(set(manifest["core"] + entry["scripts"])) - 2
+        pages.append(((SRC / entry["output"]).resolve(), page, f'{count} скриптов, {len(manifest["shaders"])} шейдеров'))
+    return pages
 
 
 SCRIPT = re.compile(r"<script( data-lib)?>\n(.*?)</script>\n", re.S)
@@ -317,8 +344,6 @@ def pack(page, own, lib):
             return f"{WAIT}{kind} data-gzip>{data}</script>\n"
         return f"{WAIT}{kind}>\n{m.group(2)}</script>\n" if packed else m.group(0)
 
-    if lib and not any(m.group(1) for m in SCRIPT.finditer(page)):
-        sys.exit("--gzip-lib: в странице нет сторонних библиотек (<script data-lib>)")
     page = SCRIPT.sub(one, page)
     end = page.rindex("</script>\n") + len("</script>\n")
     return page[:end] + LOADER + page[end:]
@@ -335,24 +360,31 @@ def unpack(page):
 
 
 def main():
-    out, page, manifest = build()
-    same = lambda text: text == page
     own, lib = "--gzip-own" in sys.argv[1:], "--gzip-lib" in sys.argv[1:]
-    if own or lib:
-        plain, page = page, pack(page, own, lib)
-        out = out.with_suffix(".gz.html")
-        shape = lambda text: re.findall(r"<script[^>]*>", text)   # which scripts are compressed
-        same = lambda text: unpack(text) == plain and shape(text) == shape(page)
-    summary = (f'{len(set(manifest["core"] + manifest["scripts"])) - 2} скриптов, {len(manifest["shaders"])} шейдеров, '
-               f'{len(page.encode("utf-8"))} байт')
-    if "--check" in sys.argv[1:]:
-        if out.is_file() and same(out.read_text(encoding="utf-8")):
-            print(f"Совпадает: {out} ({summary})")
-            return
-        sys.exit(f"Не совпадает со сборкой: {out}")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(page, encoding="utf-8")
-    print(f"Собрано: {out} ({summary})")
+    check = "--check" in sys.argv[1:]
+    failed = False
+    for out, page, summary in build():
+        same = lambda text: text == page
+        has_lib = any(m.group(1) for m in SCRIPT.finditer(page))
+        if own or lib:
+            if not own and not has_lib:
+                print(f"Пропущено: {out.name}, сторонних библиотек нет")
+                continue
+            plain, page = page, pack(page, own, lib)
+            out = out.with_suffix(".gz.html")
+            shape = lambda text: re.findall(r"<script[^>]*>", text)   # which scripts are compressed
+            same = lambda text: unpack(text) == plain and shape(text) == shape(page)
+        summary += f', {len(page.encode("utf-8"))} байт'
+        if check:
+            ok = out.is_file() and same(out.read_text(encoding="utf-8"))
+            failed |= not ok
+            print(f'{"Совпадает" if ok else "Не совпадает со сборкой"}: {out} ({summary})')
+            continue
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(page, encoding="utf-8")
+        print(f"Собрано: {out} ({summary})")
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

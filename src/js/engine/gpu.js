@@ -185,6 +185,7 @@ function gpuMesh(verts, comps, tri, line){
   gl.bindVertexArray(prevVAO);
   gl.bindBuffer(gl.ARRAY_BUFFER, prevBuf);
   return {
+    src: { verts, comps, tri, line },   /* for a host that draws the mesh itself */
     draw(wire){
       gl.bindVertexArray(vTri);
       if (!wire){ gl.drawElements(gl.TRIANGLES, nTri, gl.UNSIGNED_INT, 0); return; }
