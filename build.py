@@ -4,6 +4,9 @@
 Usage:
     python3 build.py            build
     python3 build.py --check    build in memory and compare with what is in bin/ (no file changes)
+    python3 build.py --gzip-own    compress our scripts (code and shaders)
+    python3 build.py --gzip-lib    compress third-party libraries: the blocks <script data-lib> of the page
+                                   The two go together or apart, also with --check; the page is bin/<name>.gz.html
 
 What the build does (order and contents come from src/manifest.json):
   1. Takes the page template (template) with the marks {{STYLE}} and {{SCRIPT}}.
@@ -18,13 +21,21 @@ What the build does (order and contents come from src/manifest.json):
      alone. Line numbers are kept: a block comment is replaced by the same number of newlines.
      The build writes no comment markers of its own into the page.
 
+A compressed <script> is stored as gzip in base64; a short loader (LOADER) at the end unpacks it with
+DecompressionStream. Order of dependencies: the loader runs the scripts one by one in the order of the
+page, in the same global scope, and a script that was left uncompressed after a compressed one waits for
+its turn too. The page opens from disk as well; its scripts start a moment later.
+
 The page opens from disk (file://), so ES modules are not used: all scripts are concatenated
 into one <script> tag and share one global scope. The order of the files matters where code runs
 at load time: a constant must be declared above the place that needs it.
 
 Python 3 only, no third-party libraries.
 """
+import base64
+import gzip
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -267,12 +278,74 @@ def build():
     return (SRC / manifest["output"]).resolve(), page, manifest
 
 
+SCRIPT = re.compile(r"<script( data-lib)?>\n(.*?)</script>\n", re.S)
+# Scripts that wait for the loader. The browser does not run the type text/plain; a script the page adds itself runs at once, as a classic
+# one: its const and function names are seen by the next ones.
+WAIT = '<script type="text/plain"'
+LOADER = """<script>
+(async () => {
+  try {
+    for (const e of document.querySelectorAll('script[type="text/plain"]')){
+      const run = document.createElement('script');
+      if ('gzip' in e.dataset){
+        const bytes = Uint8Array.from(atob(e.textContent), c => c.charCodeAt(0));
+        run.textContent = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      } else run.textContent = e.textContent;
+      e.replaceWith(run);
+    }
+  } catch (x){
+    const box = document.getElementById('err');
+    box.style.display = 'flex';
+    box.textContent = 'The page could not be unpacked. \u0421\u0442\u0440\u0430\u043d\u0438\u0446\u0443 \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0440\u0430\u0441\u043f\u0430\u043a\u043e\u0432\u0430\u0442\u044c. ' + x;
+  }
+})();
+</script>
+"""
+
+
+def pack(page, own, lib):
+    """The page with its scripts compressed (own — ours, lib — third-party ones) and the loader after the last script."""
+    packed = 0
+
+    def one(m):
+        nonlocal packed
+        kind = m.group(1) or ""
+        if lib if kind else own:
+            packed += 1
+            data = base64.b64encode(gzip.compress(m.group(2).encode("utf-8"), 9, mtime=0)).decode("ascii")
+            return f"{WAIT}{kind} data-gzip>{data}</script>\n"
+        return f"{WAIT}{kind}>\n{m.group(2)}</script>\n" if packed else m.group(0)
+
+    if lib and not any(m.group(1) for m in SCRIPT.finditer(page)):
+        sys.exit("--gzip-lib: в странице нет сторонних библиотек (<script data-lib>)")
+    page = SCRIPT.sub(one, page)
+    end = page.rindex("</script>\n") + len("</script>\n")
+    return page[:end] + LOADER + page[end:]
+
+
+def unpack(page):
+    """The reverse of pack: pages are compared by content, the bytes of gzip depend on the version of zlib."""
+    def one(m):
+        text = gzip.decompress(base64.b64decode(m.group(2))).decode("utf-8")
+        return f'<script{m.group(1) or ""}>\n{text}</script>\n'
+    page = page.replace(LOADER, "")
+    page = re.sub(re.escape(WAIT) + r"( data-lib)? data-gzip>([A-Za-z0-9+/=]*)</script>\n", one, page)
+    return page.replace(WAIT, "<script")
+
+
 def main():
     out, page, manifest = build()
+    same = lambda text: text == page
+    own, lib = "--gzip-own" in sys.argv[1:], "--gzip-lib" in sys.argv[1:]
+    if own or lib:
+        plain, page = page, pack(page, own, lib)
+        out = out.with_suffix(".gz.html")
+        shape = lambda text: re.findall(r"<script[^>]*>", text)   # which scripts are compressed
+        same = lambda text: unpack(text) == plain and shape(text) == shape(page)
     summary = (f'{len(manifest["scripts"]) - 1} скриптов, {len(manifest["shaders"])} шейдеров, '
                f'{len(page.encode("utf-8"))} байт')
     if "--check" in sys.argv[1:]:
-        if out.is_file() and out.read_text(encoding="utf-8") == page:
+        if out.is_file() and same(out.read_text(encoding="utf-8")):
             print(f"Совпадает: {out} ({summary})")
             return
         sys.exit(f"Не совпадает со сборкой: {out}")
