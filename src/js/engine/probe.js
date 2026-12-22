@@ -392,7 +392,7 @@ function probeGPU(){
   gl.deleteFramebuffer(out8FB); gl.deleteTexture(out8Tex);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0, 0, Math.max(1, canvas.width), Math.max(1, canvas.height));
+  gl.viewport(0, 0, Math.max(1, gl.drawingBufferWidth), Math.max(1, gl.drawingBufferHeight));
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.useProgram(null);

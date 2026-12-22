@@ -150,22 +150,22 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
       </div>
       <div class="row">
         <label for="amp" data-i18n="amp">Wind speed, m/s</label>
-        <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
+        <input type="range" id="amp" min="3" max="100" step="0.5">
         <span class="val" id="vAmp"></span>
       </div>
       <div class="row">
         <label for="wind" title="0 — to the east, 90 — to the south" data-i18n-title="windTip" data-i18n="wind">Wind direction, °</label>
-        <input type="range" id="wind" min="-180" max="180" step="1" value="0">
+        <input type="range" id="wind" min="-180" max="180" step="1">
         <span class="val" id="vWind"></span>
       </div>
       <div class="row">
         <label for="fetch" title="Distance over which the wind raises the waves" data-i18n-title="fetchTip" data-i18n="fetch">Fetch, km</label>
-        <input type="range" id="fetch" min="10" max="800" step="10" value="100">
+        <input type="range" id="fetch" min="10" max="800" step="10">
         <span class="val" id="vFetch"></span>
       </div>
       <div class="row">
         <label for="swell" title="Height of the waves that came from afar" data-i18n-title="swellTip" data-i18n="swell">Swell, m</label>
-        <input type="range" id="swell" min="0" max="5" step="0.1" value="0">
+        <input type="range" id="swell" min="0" max="5" step="0.1">
         <span class="val" id="vSwell"></span>
       </div>
     </div>
@@ -185,22 +185,22 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
         <div class="section-title" data-i18n="secWaves">Water surface</div>
         <div class="row">
           <label for="chop" data-i18n="chop">Crest sharpness</label>
-          <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
+          <input type="range" id="chop" min="0.5" max="1.8" step="0.05">
           <span class="val" id="vChop"></span>
         </div>
         <div class="row">
           <label for="brk" data-i18n="brk">Crest breaking</label>
-          <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
+          <input type="range" id="brk" min="0" max="1" step="0.01">
           <span class="val" id="vBrk"></span>
         </div>
         <div class="row">
           <label for="rip" data-i18n="rip">Ripples</label>
-          <input type="range" id="rip" min="0" max="1" step="0.01" value="1">
+          <input type="range" id="rip" min="0" max="1" step="0.01">
           <span class="val" id="vRip"></span>
         </div>
         <div class="row">
           <label for="glint" data-i18n="glint">Sun glitter</label>
-          <input type="range" id="glint" min="0" max="1" step="0.01" value="1">
+          <input type="range" id="glint" min="0" max="1" step="0.01">
           <span class="val" id="vGlint"></span>
         </div>
       </div>
@@ -208,32 +208,32 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
         <div class="section-title" data-i18n="secFoam">Foam and spray</div>
         <div class="row">
           <label for="foam" data-i18n="foam">Foam amount</label>
-          <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
+          <input type="range" id="foam" min="0" max="0.03" step="0.0001">
           <span class="val" id="vFoam"></span>
         </div>
         <div class="row">
           <label for="ftex" data-i18n="ftex">Foam texture</label>
-          <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+          <input type="range" id="ftex" min="0" max="1" step="0.01">
           <span class="val" id="vFtex"></span>
         </div>
         <div class="row">
           <label for="foamBreakup" title="How fast the foam tears into shreds" data-i18n-title="foamBreakupTip" data-i18n="foamBreakup">Foam breakup</label>
-          <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
+          <input type="range" id="foamBreakup" min="0" max="1" step="0.01">
           <span class="val" id="vFoamBreakup"></span>
         </div>
         <div class="row">
           <label for="foamDecay" data-i18n="foamDecay">Foam decay, 1/s</label>
-          <input type="range" id="foamDecay" min="0.2" max="2" step="0.01" value="0.7">
+          <input type="range" id="foamDecay" min="0.2" max="2" step="0.01">
           <span class="val" id="vFoamDecay"></span>
         </div>
         <div class="row">
           <label for="sprayAmt" data-i18n="sprayAmt">Spray</label>
-          <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
+          <input type="range" id="sprayAmt" min="0" max="1" step="0.01">
           <span class="val" id="vSprayAmt"></span>
         </div>
         <div class="row">
           <label for="mist" title="In wind from 12 m/s" data-i18n-title="mistTip" data-i18n="mist">Sea spray haze</label>
-          <input type="range" id="mist" min="0" max="1" step="0.01" value="0.2">
+          <input type="range" id="mist" min="0" max="1" step="0.01">
           <span class="val" id="vMist"></span>
         </div>
       </div>
@@ -241,32 +241,32 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
         <div class="section-title" data-i18n="secWater">Water body</div>
         <div class="row">
           <label for="clar" title="Depth at which a white (Secchi) disc disappears" data-i18n-title="clarTip" data-i18n="clar">Clarity, m</label>
-          <input type="range" id="clar" min="1" max="60" step="0.5" value="38">
+          <input type="range" id="clar" min="1" max="60" step="0.5">
           <span class="val" id="vClar"></span>
         </div>
         <div class="row">
           <label for="scat" data-i18n="scat">Light in water</label>
-          <input type="range" id="scat" min="0" max="4" step="0.05" value="1">
+          <input type="range" id="scat" min="0" max="4" step="0.05">
           <span class="val" id="vScat"></span>
         </div>
         <div class="row">
           <label for="glow" data-i18n="glow">Crest glow</label>
-          <input type="range" id="glow" min="0" max="4" step="0.05" value="1">
+          <input type="range" id="glow" min="0" max="4" step="0.05">
           <span class="val" id="vGlow"></span>
         </div>
         <div class="row">
           <label for="glowFrom" title="Where on the wave the crest glow starts: −1 — trough, 0 — mid-wave" data-i18n-title="glowFromTip" data-i18n="glowFrom">Glow from height</label>
-          <input type="range" id="glowFrom" min="-1" max="1.5" step="0.05" value="-0.25">
+          <input type="range" id="glowFrom" min="-1" max="1.5" step="0.05">
           <span class="val" id="vGlowFrom"></span>
         </div>
         <div class="row">
           <label for="rays" title="Seen from under water; by themselves they follow the height of the sun or the moon and by clouds. −1 — none, 1 — stronger" data-i18n-title="raysTip" data-i18n="rays">Shafts of light</label>
-          <input type="range" id="rays" min="-1" max="1" step="0.05" value="0">
+          <input type="range" id="rays" min="-1" max="1" step="0.05">
           <span class="val" id="vRays"></span>
         </div>
         <div class="row">
           <label for="snow" title="Seen from under water" data-i18n-title="snowTip" data-i18n="snow">Particles</label>
-          <input type="range" id="snow" min="0" max="1" step="0.01" value="1">
+          <input type="range" id="snow" min="0" max="1" step="0.01">
           <span class="val" id="vSnow"></span>
         </div>
       </div>
@@ -274,22 +274,22 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
         <div class="section-title" data-i18n="secPlk">Plankton</div>
         <div class="row">
           <label for="plk" title="Amount of plankton: the water turns green and murky" data-i18n-title="plkTip" data-i18n="plk">Chlorophyll, mg/m³</label>
-          <input type="range" id="plk" min="0" max="1" step="0.01" value="0">
+          <input type="range" id="plk" min="0" max="1" step="0.01">
           <span class="val" id="vPlk"></span>
         </div>
         <div class="row">
           <label for="plkVar" title="0 — spread evenly, 1 — clouds and rows along the wind" data-i18n-title="plkVarTip" data-i18n="plkVar">Patches</label>
-          <input type="range" id="plkVar" min="0" max="1" step="0.05" value="1">
+          <input type="range" id="plkVar" min="0" max="1" step="0.05">
           <span class="val" id="vPlkVar"></span>
         </div>
         <div class="row">
           <label for="cocco" title="Coccolithophores, million cells per litre" data-i18n-title="coccoTip" data-i18n="cocco">Turquoise bloom</label>
-          <input type="range" id="cocco" min="0" max="20" step="0.5" value="0">
+          <input type="range" id="cocco" min="0" max="20" step="0.5">
           <span class="val" id="vCocco"></span>
         </div>
         <div class="row">
           <label for="bio" title="Plankton flashes where the water is shaken" data-i18n-title="bioTip" data-i18n="bio">Glow at night</label>
-          <input type="range" id="bio" min="0" max="2" step="0.05" value="0">
+          <input type="range" id="bio" min="0" max="2" step="0.05">
           <span class="val" id="vBio"></span>
         </div>
       </div>
@@ -301,7 +301,7 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
         </div>
         <div class="row">
           <label for="silt" title="Only with the floor on" data-i18n-title="siltTip" data-i18n="silt">Silt from waves</label>
-          <input type="range" id="silt" min="0" max="3" step="0.05" value="1">
+          <input type="range" id="silt" min="0" max="3" step="0.05">
           <span class="val" id="vSilt"></span>
         </div>
       </div>
@@ -309,21 +309,21 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
         <div class="section-title" data-i18n="secSky">Time and sky</div>
         <div class="row">
           <label for="hour" title="Local solar time" data-i18n-title="hourTip" data-i18n="hour">Time of day</label>
-          <input type="range" id="hour" min="0" max="24" step="0.05" value="16.5">
+          <input type="range" id="hour" min="0" max="24" step="0.05">
           <span class="val" id="vHour"></span>
         </div>
         <div class="row">
           <label for="auto" title="Sun, moon and stars move" data-i18n-title="autoTip" data-i18n="auto">Time runs</label>
-          <input type="checkbox" id="auto" checked>
+          <input type="checkbox" id="auto">
         </div>
         <div class="row">
           <label for="speed" data-i18n="speed">Speed of time</label>
-          <input type="range" id="speed" min="1" max="24" step="1" value="8">
+          <input type="range" id="speed" min="1" max="24" step="1">
           <span class="val" id="vSpeed"></span>
         </div>
         <div class="row">
           <label for="cloud" data-i18n="cloud">Cloud cover</label>
-          <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
+          <input type="range" id="cloud" min="0" max="1" step="0.01">
           <span class="val" id="vCloud"></span>
         </div>
       </div>
@@ -339,12 +339,12 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
         </div>
         <div class="row">
           <label for="moonH" data-i18n="moonH" title="Above the horizon; moving it switches the moon to manual" data-i18n-title="moonHTip">Height, °</label>
-          <input type="range" id="moonH" min="-20" max="90" step="1" value="30">
+          <input type="range" id="moonH" min="-20" max="90" step="1">
           <span class="val" id="vMoonH"></span>
         </div>
         <div class="row">
           <label for="moonPh" data-i18n="moonPh" title="0 — new moon, 1 — full; moving it switches the moon to manual" data-i18n-title="moonPhTip">Phase</label>
-          <input type="range" id="moonPh" min="0" max="1" step="0.01" value="1">
+          <input type="range" id="moonPh" min="0" max="1" step="0.01">
           <span class="val" id="vMoonPh"></span>
         </div>
       </div>
@@ -363,6 +363,39 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
 
 <script>
 'use strict';
+
+ 
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0]/l, a[1]/l, a[2]/l]; };
+function perspective(fov, asp, n, f){
+  const t = 1 / Math.tan(fov / 2), m = new Array(16).fill(0);    
+  m[0] = t / asp; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f);
+  return m;
+}
+function lookAt(eye, c, up){
+  const z = norm(sub(eye, c)), x = norm(cross(up, z)), y = cross(z, x);
+  return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+                           -dot(x,eye), -dot(y,eye), -dot(z,eye), 1];
+}
+function mul(a, b){
+  const o = new Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++){
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k*4 + r] * b[c*4 + k];
+    o[c*4 + r] = s;
+  }
+  return o;
+}
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+ 
+function tiltToNormal(v, n){
+  const s = Math.hypot(n[2], n[0]);                      
+  if (s < 1e-6) return v;
+  const k = [n[2] / s, 0, -n[0] / s], c = n[1];
+  const kv = cross(k, v), kd = dot(k, v);
+  return [v[0]*c + kv[0]*s + k[0]*kd*(1-c), v[1]*c + kv[1]*s + k[1]*kd*(1-c), v[2]*c + kv[2]*s + k[2]*kd*(1-c)];
+}
 
 
 
@@ -479,6 +512,7 @@ function applyLang(){
 }
 applyLang();
 
+function createOcean(gl, host){
  
 const N = 256, G = 9.81;
 
@@ -3620,6 +3654,19 @@ void main(){
     frag = vec4(waterHeightAt(uCamP, uWd), 0.0, 0.0, 1.0);
   }
 }`;
+const HEIGHTS_FS = HDR + CUBIC + BREAKFIELD + WATERHEIGHT + `
+const int HEIGHTS_N = 64;        
+uniform vec2 uPts[HEIGHTS_N];    
+uniform vec2 uWd;                
+out vec4 frag;
+ 
+void main(){
+  vec2 p = uPts[int(gl_FragCoord.x)];
+  float h = waterHeightAt(p, uWd);
+  frag = vec4(h, waterHeightAt(p + vec2(0.25, 0.0), uWd) - waterHeightAt(p - vec2(0.25, 0.0), uWd),
+                 waterHeightAt(p + vec2(0.0, 0.25), uWd) - waterHeightAt(p - vec2(0.0, 0.25), uWd), 1.0);
+  frag.yz /= 0.5;
+}`;
 const PROBE_WRITE_FS = HDR + `
 uniform int uMode;           
 uniform vec4 uColor;
@@ -3694,15 +3741,12 @@ void main(){
   else frag = textureLod(uTex, uv, uLod);
 }`;
 
- 
-const canvas = document.getElementById('c');
-const errBox = document.getElementById('err');
-function fail(msg){ errBox.style.display = 'flex'; errBox.textContent = msg; throw new Error(msg); }
 
 
 
-const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: false });
-if (!gl) fail(L('WebGL2 is not available in this browser.', 'WebGL2 недоступен в этом браузере.'));
+const L = host.L || (en => en);
+function fail(msg){ if (host.fail) host.fail(msg); throw new Error(msg); }
+
 if (!gl.getExtension('EXT_color_buffer_float'))
   fail(L('No EXT_color_buffer_float extension: the GPU or driver cannot render to float textures, the FFT ocean cannot run.',
          'Нет расширения EXT_color_buffer_float: видеокарта или драйвер не рендерят во float-текстуры, FFT-океан не запустится.'));
@@ -3727,6 +3771,7 @@ function program(name, vs, fs, varyings){
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail(L('Link error "', 'Ошибка линковки «') + name + L('":\n', '»:\n') + gl.getProgramInfoLog(p));
   p.loc = {};
+  p.src = { vs, fs };    
   p.u = n => (n in p.loc) ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
   return p;
 }
@@ -3797,17 +3842,17 @@ const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
 const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
 const norm = a => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0]/l, a[1]/l, a[2]/l]; };
 function perspective(fov, asp, n, f){
-  const t = 1 / Math.tan(fov / 2), m = new Float32Array(16);
+  const t = 1 / Math.tan(fov / 2), m = new Array(16).fill(0);    
   m[0] = t / asp; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f);
   return m;
 }
 function lookAt(eye, c, up){
   const z = norm(sub(eye, c)), x = norm(cross(up, z)), y = cross(z, x);
-  return new Float32Array([x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
-                           -dot(x,eye), -dot(y,eye), -dot(z,eye), 1]);
+  return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+                           -dot(x,eye), -dot(y,eye), -dot(z,eye), 1];
 }
 function mul(a, b){
-  const o = new Float32Array(16);
+  const o = new Array(16);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++){
     let s = 0; for (let k = 0; k < 4; k++) s += a[k*4 + r] * b[c*4 + k];
     o[c*4 + r] = s;
@@ -4237,7 +4282,7 @@ function probeGPU(){
   gl.deleteFramebuffer(out8FB); gl.deleteTexture(out8Tex);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0, 0, Math.max(1, canvas.width), Math.max(1, canvas.height));
+  gl.viewport(0, 0, Math.max(1, gl.drawingBufferWidth), Math.max(1, gl.drawingBufferHeight));
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.useProgram(null);
@@ -4900,6 +4945,63 @@ function planktonIOP(chl, cocco){
 }
 
  
+ 
+const SETTINGS = {
+  sea: 'pacific',
+  amp: 20,               
+  wind: 0,               
+  fetch: 100,            
+  swell: 0,              
+  chop: 1.3, brk: 0.6, rip: 1, glint: 1,                                      
+  foam: 0.015, ftex: 0.6, foamBreakup: 0.5, foamDecay: 0.7, sprayAmt: 0.3, mist: 0.2,
+  clar: 38,              
+  scat: 1, glow: 1, glowFrom: -0.25, rays: 0, snow: 1,                        
+  plk: 0, plkVar: 1, cocco: 0, bio: 0,                                        
+  bottom: false, silt: 1,
+  hour: 16.5, day: 0,    
+  cloud: 0,
+  moon: 'auto', moonH: 30, moonPh: 1,                                         
+  wire: false,
+};
+ 
+function settingsFor(id){
+  const s = SEAS[id];
+  return { ...SETTINGS, ...s.set, sea: id, clar: s.secchi || Math.round(secchiOf(s.type) * 2) / 2 };
+}
+
+
+function chlOf(plk){ return 10 * Math.pow(plk, 3); }
+
+
+function frameParams(S){
+  const sea = SEAS[S.sea];
+  return {
+    U: S.amp,                                  
+    F: S.fetch * 1000,                         
+    swell: S.swell,                            
+    swellT: swellPeriod(sea, S.swell), swellDir: sea.swell[1] * Math.PI / 180,
+    chop: S.chop,
+    wind: S.wind * Math.PI / 180,              
+    foam: S.foam,
+     
+    foamDecay: S.foamDecay,
+    foamBreakup: S.foamBreakup,                
+    sprayAmt: S.sprayAmt,                      
+    brk: S.brk,
+    depth: S.bottom ? floorDepthAt(S.amp, S.fetch * 1000, S.swell, sea.floorDepth) : 2000,
+    ftex: S.ftex, rip: S.rip, glint: S.glint, scat: S.scat, glow: S.glow, glowFrom: S.glowFrom,
+    sea: S.sea, clar: S.clar, silt: S.silt,
+    moon: { mode: S.moon, h: S.moonH, lit: S.moonPh },
+    hour: S.hour, day: S.day,                  
+    cloud: S.cloud, mist: S.mist,
+    rays: S.rays > 0 ? 1 + 2 * S.rays : 1 + S.rays,    
+    snow: S.snow,                              
+    plk: chlOf(S.plk), plkVar: S.plkVar, cocco: S.cocco, bio: S.bio,    
+    bottom: S.bottom, wire: S.wire,
+  };
+}
+
+ 
 let hs = 0, hsWind = 0, sigma = 0, jFoam = -10, foamAmt = 0;
 const SPRAY_FADE = 2.5;    
 
@@ -5158,6 +5260,42 @@ const ocean = {
 
 
 
+const HEIGHTS_N = 64;    
+let heightsProg = null;
+
+
+
+function heightQuery(){
+  if (!heightsProg) heightsProg = program('heights', FS_VS, HEIGHTS_FS);
+  const fb = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: [HEIGHTS_N, 1] })], HEIGHTS_N, 1), back = gpuReadback(fb, HEIGHTS_N, 1);
+  const raw = new Float32Array(HEIGHTS_N * 4), pts = new Float32Array(HEIGHTS_N * 2);
+  let asked = null, answer = null;
+  const take = () => {
+    if (!asked || !back.poll(raw)) return;
+    const n = asked.points.length, col = k => Array.from({ length: n }, (_, i) => raw[4 * i + k]);
+    answer = { ...asked, y: col(0), sx: col(1), sz: col(2) };
+    asked = null;
+  };
+  return {
+    ask(points, P, time){
+      if (points.length > HEIGHTS_N) fail('heightQuery: ' + points.length + ' > ' + HEIGHTS_N);
+      take();
+      if (back.pending()) return false;
+      points.forEach((p, i) => { pts[2 * i] = p[0] - world.ox; pts[2 * i + 1] = p[1] - world.oz; });
+      gpuPass({ prog: heightsProg, target: fb, viewport: [0, 0, Math.max(points.length, 1), 1],
+        tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac, uBreakM: ocean.breakMask },
+        uni: { uPts: GPU.v2a(pts), uWd: [Math.cos(P.wind), Math.sin(P.wind)], uL1: L1, uHs: hs, uHsW: hsWind, uJT: jFoam, uBreak: P.brk } });
+      back.request();
+      asked = { time, points: points.map(p => [p[0], p[1]]) };
+      return true;
+    },
+    read(){ take(); return answer; },
+    free(){ gpuFree(fb); },
+  };
+}
+
+
+
 
 
 
@@ -5175,14 +5313,12 @@ const PLK_ROW_PER = [64 * 240, 64 * 21];
 const worldAcc = { base: [0, 0], row: [0, 0], gust: [0, 0], at: [0, 0], wet: [0, 0] };
 
  
-function worldMove(tx, tz, k, dt){
-  const w = world, f = 1 - Math.exp(-k * dt);
-  w.vx += (tx - w.vx) * f; w.vz += (tz - w.vz) * f;
-  if (tx === 0 && tz === 0 && Math.hypot(w.vx, w.vz) < 0.01) w.vx = w.vz = 0;
-  w.x += w.vx * dt; w.z += w.vz * dt;
+function worldPlace(x, z, vx, vz){
+  const w = world;
+  w.x = x; w.z = z; w.vx = vx; w.vz = vz;
    
-  if (Math.abs(w.x - w.ox) > 0.75 * L1) w.ox = Math.round(w.x / L1) * L1;
-  if (Math.abs(w.z - w.oz) > 0.75 * L1) w.oz = Math.round(w.z / L1) * L1;
+  if (Math.abs(x - w.ox) > 0.75 * L1) w.ox = Math.round(x / L1) * L1;
+  if (Math.abs(z - w.oz) > 0.75 * L1) w.oz = Math.round(z / L1) * L1;
 }
 
  
@@ -5270,8 +5406,8 @@ function radUniforms(fp){
 
 
 
-function radFootprint(eye, Fw, Rt, Ut, fov, asp, amp){
-  const th = Math.tan(fov / 2), m = 1.15;    
+function radFootprint(eye, Fw, Rt, Ut, th, asp, amp){
+  const m = 1.15;    
   const PI = Math.PI;
   const wrap = x => { while (x > PI) x -= 2 * PI; while (x <= -PI) x += 2 * PI; return x; };
 
@@ -5824,20 +5960,21 @@ function underLight(o, env, P){
 }
 
  
-function underSnow(o, env, P, target, viewport){
+function underSnow(o, env, P){
   const nSnow = Math.min(Math.round(60000 * P.snow * (1 + 0.1 * P.plk)), 100000), nBio = env.bio > 0 ? 4000 : 0;
-  if (nSnow + nBio === 0) return;
+  if (nSnow + nBio === 0) return null;
   const B = SNOW_BOX_JS, dr = world.drift, off = [dr[0], 0, dr[1]].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
-  gpuPass({ prog: progSnow, target, viewport, state: { blend: 'premul', depth: true, depthMask: false },
+  return { name: 'snow', prog: progSnow, state: { blend: 'premul', depth: true, depthMask: false },
     tex: { uShaft: shaftFB.tex[0], uWaterline: wlTex },
     uni: Object.assign({}, o.uni, { uVP: GPU.m4(o.VP), uCam: o.eye, uSnowO: off, uPixAng: o.pix, uSnowN: nSnow, uBio: env.bio, uBioC: env.bioC, uBioH: 0.5 + 0.5 * ocean.hsWind }),
-    mesh: snowPoints.of(nSnow + nBio) });
+    mesh: snowPoints.of(nSnow + nBio) };
 }
 
 
 
 
-const CAM_NEAR = 0.1;    
+
+
 
 
 
@@ -5887,20 +6024,27 @@ const GLINT_CELL_JS = 0.005, GLINT_HZ_JS = 6;
 
 
 
-function sceneView(eye, Fw, Up, fov, W, H){
-  const asp = W / H;
-  const Rt = norm(cross(Fw, Up)), Ut = cross(Rt, Fw);
-  const VP = mul(perspective(fov, asp, CAM_NEAR, 4000),
-                 lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
-  return { eye, Fw, Rt, Ut, Up, fov, asp, th: Math.tan(fov / 2), W, H, VP, sway: [0, 0, 0] };
+
+function sceneView(projection, view, W, H, sway = [0, 0, 0]){
+  const p = projection, m = view, Rt = [m[0], m[4], m[8]], Ut = [m[1], m[5], m[9]], Bk = [m[2], m[6], m[10]];
+  return { projection, view, W, H, sway, Rt, Ut, Fw: Bk.map(a => -a),
+           eye: [0, 1, 2].map(i => -(Rt[i] * m[12] + Ut[i] * m[13] + Bk[i] * m[14])),
+           th: 1 / p[5], asp: p[5] / p[0], near: p[14] / (p[10] - 1), VP: mul(p, m) };
+}
+ 
+function withFar(p, near, far){
+  const q = [...p];
+  q[10] = (far + near) / (near - far); q[14] = 2 * far * near / (near - far);
+  return q;
 }
 
-function renderScene(v, env, P, time){
+ 
+function scenePrepare(v, env, P, time){
   sceneFrameNo++;
   worldShift(P.wind, ocean.drift, ocean.gustPos);
-  const { eye, Fw, Rt, Ut, fov, asp, th, W, H } = v;
+  const { eye, Fw, Rt, Ut, near, asp, th, W, H } = v;
   const wire = P.wire;    
-  const hs = ocean.hs, hsW = ocean.hsWind;
+  const hs = ocean.hs;
 
    
   const camSurfY = ocean.camSurfY;
@@ -5916,10 +6060,10 @@ function renderScene(v, env, P, time){
 
 
 
-  const nearY = CAM_NEAR * (Math.abs(Fw[1]) + th * asp * Math.abs(Rt[1]) + th * Math.abs(Ut[1]));
+  const nearY = near * (Math.abs(Fw[1]) + th * asp * Math.abs(Rt[1]) + th * Math.abs(Ut[1]));
   const nearSurf = Math.abs(eye[1] - camSurfY) < nearY + WL_MARGIN(hs) + 0.02 * Math.hypot(world.vx, world.vz);    
-  const fpUp = radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), fov, asp, amp);
-  const fpDown = radFootprint(eye, Fw, Rt, Ut, fov, asp, amp);
+  const fpUp = radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), th, asp, amp);
+  const fpDown = radFootprint(eye, Fw, Rt, Ut, th, asp, amp);
   const radFp = nearSurf ? { ...fpDown, phi: Math.max(fpUp.phi, fpDown.phi),
                              psiLo: Math.min(fpUp.psiLo, fpDown.psiLo), psiHi: Math.max(fpUp.psiHi, fpDown.psiHi) }
                          : (under ? fpUp : fpDown);
@@ -5927,7 +6071,7 @@ function renderScene(v, env, P, time){
   
 
   const range = underRange(env);
-  const VP = under && !nearSurf ? mul(perspective(fov, asp, CAM_NEAR, range), lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], v.Up)) : v.VP;
+  const VP = under && !nearSurf ? mul(withFar(v.projection, near, range), v.view) : v.VP;
 
    
   const camR = Rt.map(a => a * th * asp), camU = Ut.map(a => a * th);
@@ -5944,7 +6088,6 @@ function renderScene(v, env, P, time){
     uL1: ocean.L1,    
     uNearSurf: nearSurf ? 1 : 0,
   }, camFrame);
-  const screen = [0, 0, W, H];
   if (env.storm > 0){    
     const ct = time * (0.01 + 0.02 * env.storm);
     gpuPass({ prog: progClouds, target: cloudFB, uni: { uCloudT: [ct, ct], uCloudN: CLOUD_N } });
@@ -5967,7 +6110,7 @@ function renderScene(v, env, P, time){
   if (nearSurf || warm){
     gpuPass({ prog: progWaterline, target: wlFB,
       tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac, uBreakM: ocean.breakMask },
-      uni: Object.assign({ uCam: eye, uNear: CAM_NEAR, uWd: [Math.cos(P.wind), Math.sin(P.wind)], uGridN: WL_N,
+      uni: Object.assign({ uCam: eye, uNear: near, uWd: [Math.cos(P.wind), Math.sin(P.wind)], uGridN: WL_N,
                            uL1: ocean.L1, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk }, camFrame) });
   }
 
@@ -5981,25 +6124,42 @@ function renderScene(v, env, P, time){
   if (wet && !shaftFB) shaftTarget(W, H);    
   const shaftTex = shaftFB ? shaftFB.tex[0] : noiseTex;
 
-  frameTarget(W, H);
-  gpuClear(frameFB, wire ? [0.02, 0.03, 0.05, 1] : [0, 0, 0, 1], true);
-
-  
-
-  const floorOn = env.bottom && (wire || under || nearSurf);
-  if (floorOn || warm){
-    const floorY = 2 - env.floorDepth - env.floorDrop;    
-    const draws = floorOn ? floorPieces(v, env.sea.floor, floorY, under || nearSurf ? range : FL_RANGE_DRY)
-                          : [{ mesh: floorKit(0)[0][0], uni: { uPiece: [eye[0], eye[2]] } }];
-    gpuPass({ prog: progFloor, target: frameFB, viewport: screen, state: { depth: true },
-      scissor: floorOn ? null : [0, 0, 1, 1],    
-      tex: { uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uWaterline: wlTex,    
-             uFloorA: ftA, uFloorB: ftB, uCloudTex: cloudTex, uShaft: shaftTex },
-      uni: Object.assign({}, sceneUni, { uVP: GPU.m4(VP), uCam: eye, uWire: wire ? 1 : 0 }),
-      draws, wire });
-  }
-
    
+  const spray = P.sprayAmt > 0 && (!under || nearSurf);
+  if (spray){
+    fogTarget(W, H);
+    gpuPass({ prog: progFog, target: fogFB, state: { depthMask: false },
+      tex: { uAux1: ocean.aux1, uAux2: ocean.aux2, uPlume: ocean.plume, uWaterline: wlTex, uCloudTex: cloudTex },
+      uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye,
+        uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: hs,
+        uJit: sceneFrameNo % 4096, uWindSpd: P.U }) });
+  }
+  return { v, env, P, time, wire, warm, under, nearSurf, wet, spray, camSurfY, range, VP, camR, camU, radFp, uw, uni: sceneUni, floorTex: [ftA, ftB], shaftTex };
+}
+
+
+
+const WARM = [0, 0, 1, 1];
+function sceneParts(F){ return [floorPart(F), ...waterParts(F), skyPart(F), sprayPart(F), snowPart(F)].filter(Boolean); }
+
+
+
+function floorPart(F){
+  const { v, env, wire, warm, under, nearSurf } = F, eye = v.eye;
+  const floorOn = env.bottom && (wire || under || nearSurf);
+  if (!floorOn && !warm) return null;
+  const floorY = 2 - env.floorDepth - env.floorDrop;    
+  const draws = floorOn ? floorPieces(v, env.sea.floor, floorY, under || nearSurf ? F.range : FL_RANGE_DRY)
+                        : [{ mesh: floorKit(0)[0][0], uni: { uPiece: [eye[0], eye[2]] } }];
+  return { name: 'floor', prog: progFloor, state: { depth: true }, scissor: floorOn ? null : WARM, wire, draws,
+    tex: { uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uWaterline: wlTex,    
+           uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uCloudTex: cloudTex, uShaft: F.shaftTex },
+    uni: { ...F.uni, uVP: GPU.m4(F.VP), uCam: eye, uWire: wire ? 1 : 0 } };
+}
+
+ 
+function waterParts(F){
+  const { v, env, P, time, wire, radFp, camSurfY } = F, { eye, th, H } = v, hs = ocean.hs, hsW = ocean.hsWind;
   
 
 
@@ -6017,15 +6177,15 @@ function renderScene(v, env, P, time){
   const glD = world.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
-  const waterPass = (prog, scissor) => gpuPass({ prog, scissor, target: frameFB, viewport: screen, state: { blend: 'alpha', depth: true },
+  const part = (prog, scissor) => ({ name: 'water', prog, scissor, state: { blend: 'alpha', depth: true },
     tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3,
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,    
            uBreakM: ocean.breakMask,    
-           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex, uRipM: ripTex, uShaft: shaftTex },
-    uni: Object.assign({}, sceneUni, {
+           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: F.shaftTex },
+    uni: Object.assign({}, F.uni, {
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,    
-      uVP: GPU.m4(VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
+      uVP: GPU.m4(F.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,    
       uHs: hs, uHsW: hsW,
       uJT: ocean.jT,    
@@ -6058,42 +6218,96 @@ function renderScene(v, env, P, time){
     }, radUniforms(radFp)),
     mesh: radMeshOf(radFp), wire });
 
-  if (warm) waterPass(progWaterF, [0, 0, 1, 1]);    
-  waterPass(under || nearSurf || env.plkQ[2] > 0 ? progWaterF : progWater, null);
+  const p = part(F.under || F.nearSurf || env.plkQ[2] > 0 ? progWaterF : progWater, null);
+  return F.warm ? [part(progWaterF, WARM), p] : [p];    
+}
 
-  
 
 
-  if (!wire){
-    gpuPass({ prog: progSky, target: frameFB, viewport: screen, state: { depth: true, depthMask: false, depthRange: [1, 1] },
-      tex: { uWaterline: wlTex, uCloudTex: cloudTex, uShaft: shaftTex },
-      uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye, uPixAng: 2 * th / H,
-        uMoon: env.sky.moon, uMoonAx: env.sky.moonAx, uMoonC: env.sky.moonC, uMoonPh: env.sky.moonPh, uMoonQ: env.sky.moonQ, uMoonG: env.sky.moonG,
-        uStarK: env.sky.stars, uEqX: env.sky.eq[0], uEqY: env.sky.eq[1], uEqZ: env.sky.eq[2] }) });
-  }
 
-  
+function skyPart(F){
+  if (F.wire) return null;
+  const { v, env } = F;
+  return { name: 'sky', prog: progSky, state: { depth: true, depthMask: false, depthRange: [1, 1] },
+    tex: { uWaterline: wlTex, uCloudTex: cloudTex, uShaft: F.shaftTex },
+    uni: { ...F.uni, uF: v.Fw, uR: F.camR, uU: F.camU, uCam: v.eye, uPixAng: 2 * v.th / v.H,
+      uMoon: env.sky.moon, uMoonAx: env.sky.moonAx, uMoonC: env.sky.moonC, uMoonPh: env.sky.moonPh, uMoonQ: env.sky.moonQ, uMoonG: env.sky.moonG,
+      uStarK: env.sky.stars, uEqX: env.sky.eq[0], uEqY: env.sky.eq[1], uEqZ: env.sky.eq[2] } };
+}
+ 
+function sprayPart(F){
+  return F.spray ? { name: 'spray', prog: progFogComp, state: { blend: 'premul', depthMask: false }, tex: { uFog: fogFB.tex[0] } } : null;
+}
+ 
+function snowPart(F){ return F.wet || F.warm ? underSnow(F.uw, F.env, F.P) : null; }
 
-  if (P.sprayAmt > 0 && (!under || nearSurf)){
-    fogTarget(W, H);
-    gpuPass({ prog: progFog, target: fogFB, state: { depthMask: false },
-      tex: { uAux1: ocean.aux1, uAux2: ocean.aux2, uPlume: ocean.plume, uWaterline: wlTex, uCloudTex: cloudTex },
-      uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye,
-        uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: hs,
-        uJit: sceneFrameNo % 4096, uWindSpd: P.U }) });
-    gpuPass({ prog: progFogComp, target: frameFB, viewport: screen, state: { blend: 'premul', depthMask: false },    
-      tex: { uFog: fogFB.tex[0] } });
-  }
-
+ 
+function sceneDraw(F, target = null){
+  const { W, H } = F.v, viewport = [0, 0, W, H];
+  frameTarget(W, H);
+  gpuClear(frameFB, F.wire ? [0.02, 0.03, 0.05, 1] : [0, 0, 0, 1], true);
+  for (const p of sceneParts(F)) gpuPass({ ...p, target: frameFB, viewport });
    
-  if (wet || warm) underSnow(uw, env, P, frameFB, screen);
-
-   
-  gpuPass({ prog: progAA, target: null, viewport: screen, tex: { uFrame: frameFB.tex[0], uDepthT: frameFB.depth },
-    uni: { uAll: wire ? 1 : 0 } });
-
+  gpuPass({ prog: progAA, target, viewport, tex: { uFrame: frameFB.tex[0], uDepthT: frameFB.depth }, uni: { uAll: F.wire ? 1 : 0 } });
   gpuEndFrame();
 }
+
+ 
+const API = {
+   
+  seas: SEAS, settingsFor, params: frameParams, chlorophyll: chlOf,
+   
+  sky(S){
+    const s = SEAS[S.sea], c = placeMoon(celestial(s.lat, s.doy, S.day, S.hour), { mode: S.moon, h: S.moonH, lit: S.moonPh });
+    return { sun: c.sun, moon: c.moon, lit: moonLit(c) };
+  },
+
+  
+
+  place: worldPlace,
+  origin: world,    
+
+   
+  update(time, dt, P, at, cam, still){
+    env = sceneEnv(P, time);    
+    ocean.update(time, dt, P, at, cam, still);
+  },
+  takeSample: ocean.takeSample,
+  get hs(){ return ocean.hs; },    
+   
+  floorLimit: (P, x, z) => P.bottom ? -P.depth + floorUnder(x, z, SEAS[P.sea].floor) + FLOOR_CLEAR : -Infinity,
+
+   
+  heightQuery,
+
+  
+
+  view: sceneView,
+  prepare: (view, P, time) => scenePrepare(view, env, P, time),
+  parts: sceneParts,
+  draw(view, P, time, target = null){ sceneDraw(scenePrepare(view, env, P, time), target); },
+
+   
+  gpu: { ...gpu, used: { disp: dispKey, norm: mipRGBAKey, foam: foamKey, spray: sprayKey, plume: plumeKey, plumeEnc, plumeManual } },
+};
+let env = null;    
+
+return API;
+}
+
+ 
+const canvas = document.getElementById('c');
+const errBox = document.getElementById('err');
+function showError(msg){ errBox.style.display = 'flex'; errBox.textContent = msg; }
+
+
+
+const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: false });
+if (!gl){
+  showError(L('WebGL2 is not available in this browser.', 'WebGL2 недоступен в этом браузере.'));
+  throw new Error('WebGL2');
+}
+const ocean = createOcean(gl, { fail: showError, L });
 
  
  
@@ -6245,20 +6459,24 @@ const ui = {};
 ['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
 const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
  
-const clock = { hour: parseFloat(ui.hour.value), day: 0 };
+const PAGE_SETTINGS = { boat: false, auto: true, speed: 8 };
+function fill(S, keep = []){
+  for (const k in ui) if (k in S && !keep.includes(k)) ui[k][ui[k].type === 'checkbox' ? 'checked' : 'value'] = S[k];
+}
+ 
+const clock = { hour: 0, day: 0 };
 function hourText(h){
   const m = Math.floor(h * 60 + 0.01) % 1440;
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 }
+clock.hour = ocean.settingsFor('pacific').hour;
+fill({ ...ocean.settingsFor('pacific'), ...PAGE_SETTINGS });
  
-function skyNow(){
-  const s = SEAS[ui.sea.value], c = celestial(s.lat, s.doy, clock.day, clock.hour);
-  return placeMoon(c, { mode: ui.moon.value, h: parseFloat(ui.moonH.value), lit: parseFloat(ui.moonPh.value) });
-}
+function skyNow(){ return ocean.sky(readSettings()); }
  
 function moonShow(){
   if (ui.moon.value !== 'auto') return;
-  const c = skyNow(), h = Math.round(Math.asin(c.moon[1]) * 180 / Math.PI), l = +moonLit(c).toFixed(2);
+  const c = skyNow(), h = Math.round(Math.asin(c.moon[1]) * 180 / Math.PI), l = +c.lit.toFixed(2);
   if (+ui.moonPh.value !== l || moonShow.h !== h){
     ui.moonH.value = moonShow.h = h;
     ui.moonPh.value = l;
@@ -6276,13 +6494,10 @@ function clockStep(dt){
   const t = hourText(clock.hour), el = document.getElementById(labels.hour);
   if (el.textContent !== t) el.textContent = t;
 }
-
-
-function chlOf(){ return 10 * Math.pow(parseFloat(ui.plk.value), 3); }
  
 function valueText(k){
   if (k === 'hour') return hourText(clock.hour);
-  const v = k === 'plk' ? chlOf() : parseFloat(ui[k].value) / (k === 'foam' ? 0.015 : 1);
+  const v = k === 'plk' ? ocean.chlorophyll(parseFloat(ui.plk.value)) : parseFloat(ui[k].value) / (k === 'foam' ? 0.015 : 1);
   return String(+v.toFixed(2)) + (k === 'speed' ? '×' : '');
 }
 function refreshLabels(){
@@ -6290,49 +6505,18 @@ function refreshLabels(){
   moonShow.h = NaN;
   moonShow();
 }
-
-
-function readParams(){
-  const f = id => parseFloat(ui[id].value);
-  const bottom = ui.bottom.checked;
-  return {
-    U: f('amp'),                               
-    F: f('fetch') * 1000,                      
-    swell: f('swell'),                         
-    swellT: swellPeriod(SEAS[ui.sea.value], f('swell')), swellDir: SEAS[ui.sea.value].swell[1] * Math.PI / 180,
-    chop: f('chop'),
-    wind: ui.wind.value * Math.PI / 180,       
-    foam: f('foam'),
-     
-    foamDecay: f('foamDecay'),
-    foamBreakup: f('foamBreakup'),    
-    sprayAmt: f('sprayAmt'),          
-    brk: f('brk'),
-    depth: bottom ? floorDepthAt(f('amp'), f('fetch') * 1000, f('swell'), SEAS[ui.sea.value].floorDepth) : 2000,
-    ftex: f('ftex'), rip: f('rip'), glint: f('glint'), scat: f('scat'), glow: f('glow'), glowFrom: f('glowFrom'),
-    sea: ui.sea.value, clar: f('clar'), silt: f('silt'),
-    moon: { mode: ui.moon.value, h: f('moonH'), lit: f('moonPh') },
-    hour: clock.hour, day: clock.day,          
-    cloud: f('cloud'), mist: f('mist'),
-    rays: f('rays') > 0 ? 1 + 2 * f('rays') : 1 + f('rays'),    
-    snow: f('snow'),                           
-    plk: chlOf(), plkVar: f('plkVar'), cocco: f('cocco'), bio: f('bio'),    
-    bottom, wire: ui.wire.checked,
-  };
+ 
+function readSettings(){
+  const S = { ...clock };
+  for (const k in ui) if (k !== 'hour') S[k] = ui[k].type === 'checkbox' ? ui[k].checked : ui[k].type === 'range' ? parseFloat(ui[k].value) : ui[k].value;
+  return S;
 }
 
 
 
 const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire'];
 function applySea(){
-  const s = SEAS[ui.sea.value];
-  for (const k in ui){
-    if (SEA_KEEP.includes(k)) continue;
-    const e = ui[k], v = s.set[k];
-    if (e.type === 'checkbox') e.checked = v !== undefined ? v : e.defaultChecked;
-    else if (e.type === 'range') e.value = v !== undefined ? v : e.defaultValue;
-  }
-  ui.clar.value = s.secchi || Math.round(secchiOf(s.type) * 2) / 2;
+  fill(ocean.settingsFor(ui.sea.value), SEA_KEEP);
   const c = skyNow();
   const b = c.sun[1] > -0.1 ? c.sun : (c.moon[1] > 0 ? c.moon : null);
   if (b){
@@ -6355,22 +6539,22 @@ function showGpuInfo(){
   const el = document.getElementById('gpuinfo');
   if (!el) return;
   const names = { rgba32f: 'RGBA32F', rgba16f: 'RGBA16F', rg16f: 'RG16F', r16f: 'R16F', rgba8: 'RGBA8', r8: 'R8' };
-  const cap = gpu.formats;
+  const gpu = ocean.gpu, cap = gpu.formats, used = gpu.used;
   const yes = v => v ? L('yes', 'да') : L('no', 'нет');
   const noMip = k => cap[k].mip ? '' : L(' (no mip)', ' (без mip)');
   const aniso = ['rgba32f', 'rgba16f', 'r16f'].some(k => cap[k].aniso);
-  const plume = names[plumeKey] + (plumeEnc ? L(' (8 bit)', ' (8 бит)') : (plumeManual ? L(' (manual)', ' (вручную)') : ''));
+  const plume = names[used.plume] + (used.plumeEnc ? L(' (8 bit)', ' (8 бит)') : (used.plumeManual ? L(' (manual)', ' (вручную)') : ''));
   const bits = k => (cap[k].render ? 1 : 0) + '' + (cap[k].linear ? 1 : 0) + '' +
     (cap[k].mip ? 1 : 0) + '' + (cap[k].aniso ? 1 : 0);
   const test = [['rgba32f', '32F'], ['rgba16f', '16F'], ['rg16f', 'RG16F'],
     ['r16f', 'R16F'], ['rgba8', 'RGBA8'], ['r8', 'R8']].map(([k, n]) => n + ' ' + bits(k)).join(' · ');
   el.textContent = [
-    L('Displacement: ', 'Смещение: ') + names[dispKey] + noMip(dispKey) +
-      L(' · Normals: ', ' · Нормали: ') + names[mipRGBAKey] + noMip(mipRGBAKey) +
-      L(' · Foam: ', ' · Пена: ') + names[foamKey] + noMip(foamKey) +
-      L(' · Spray: ', ' · Брызги: ') + names[sprayKey] +
+    L('Displacement: ', 'Смещение: ') + names[used.disp] + noMip(used.disp) +
+      L(' · Normals: ', ' · Нормали: ') + names[used.norm] + noMip(used.norm) +
+      L(' · Foam: ', ' · Пена: ') + names[used.foam] + noMip(used.foam) +
+      L(' · Spray: ', ' · Брызги: ') + names[used.spray] +
       L(' · Plumes: ', ' · Шлейфы: ') + plume,
-    'Mip: ' + yes(cap[dispKey].mip && cap[mipRGBAKey].mip && cap[foamKey].mip) +
+    'Mip: ' + yes(cap[used.disp].mip && cap[used.norm].mip && cap[used.foam].mip) +
       L(' · Anisotropy: ', ' · Анизотропия: ') + (aniso ? '8×' : L('no', 'нет')),
     L('Test (render/filter/mip/aniso): ', 'Тест (рендер/фильтр/mip/аниз): ') + test +
       L(' · 32F linear: ', ' · 32F лин: ') + yes(gpu.floatLinear) +
@@ -6458,6 +6642,17 @@ let probeOff = [0, 100, 0];
 const PROBE_LEAD = 0.05;       
 
  
+const trip = { x: 0, z: 0, vx: 0, vz: 0 };
+ 
+function travel(tx, tz, k, dt){
+  const w = trip, f = 1 - Math.exp(-k * dt);
+  w.vx += (tx - w.vx) * f; w.vz += (tz - w.vz) * f;
+  if (tx === 0 && tz === 0 && Math.hypot(w.vx, w.vz) < 0.01) w.vx = w.vz = 0;
+  w.x += w.vx * dt; w.z += w.vz * dt;
+  ocean.place(w.x, w.z, w.vx, w.vz);
+}
+
+ 
 const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
                vx: 0, vy: 0, vz: 0, vsx: 0, vsz: 0,    
                ux: 0, uy: 0, uz: 0, usx: 0, usz: 0,    
@@ -6476,9 +6671,9 @@ function waterCarry(d){
 const SETTLE = 10;
 const still = { view: '', world: '', viewN: 0, worldN: 0, moved: false };    
 function stillStep(P, W, H){
-  if (world.vx !== 0 || world.vz !== 0) still.moved = true;
+  if (trip.vx !== 0 || trip.vz !== 0) still.moved = true;
   const set = JSON.stringify(P);
-  const view = set + JSON.stringify([W, H, cam, boatCam, ui.boat.checked, world.x, world.z,
+  const view = set + JSON.stringify([W, H, cam, boatCam, ui.boat.checked, trip,
     still.moved ? [boat.x, boat.y, boat.z, boat.sx, boat.sz].map(v => v.toFixed(2)) : 0]);    
   if (still.world !== '' && set !== still.world) still.worldN = 3;    
   if (view !== still.view) still.viewN = SETTLE;
@@ -6499,18 +6694,17 @@ function frame(now){
   if (ui.auto.checked) clockStep(dt);
   const time = (now - t0) / 1000;
 
-  worldMove(...moveWish(), ui.boat.checked ? 1 : 4, dtCam);    
+  travel(...moveWish(), ui.boat.checked ? 1 : 4, dtCam);    
 
-  const P = readParams();
+  const P = ocean.params(readSettings());
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
     if (!stillStep(P, W, H)){ requestAnimationFrame(frame); return; }
   } else if (still.view !== ''){
     still.view = still.world = ''; still.viewN = still.worldN = 0; still.moved = false; frames = 0; fpsT = now;
   }
-  const env = sceneEnv(P, time);    
    
-  const px = world.x - world.ox, pz = world.z - world.oz, lx = world.vx * PROBE_LEAD, lz = world.vz * PROBE_LEAD;
+  const px = trip.x - ocean.origin.ox, pz = trip.z - ocean.origin.oz, lx = trip.vx * PROBE_LEAD, lz = trip.vz * PROBE_LEAD;
    
   ocean.update(time, dt, P, [px, pz], [px + probeOff[0] + lx, probeOff[1], pz + probeOff[2] + lz], paused && still.worldN < 0);
 
@@ -6551,7 +6745,7 @@ function frame(now){
   spring('sx', 'usx', boat.tsx + boat.vsx * ahead, 2.5);
   spring('sz', 'usz', boat.tsz + boat.vsz * ahead, 2.5);
 
-  const fov = 60 * Math.PI / 180;
+  const fov = 60 * Math.PI / 180, near = 0.1, far = 4000;    
   let eye, Fw, Up, sway = [0, 0, 0];
   if (ui.boat.checked){
      
@@ -6584,12 +6778,11 @@ function frame(now){
     Up = [0, 1, 0];
   }
    
-  if (P.bottom) eye[1] = Math.max(eye[1], -P.depth + floorUnder(eye[0] + lx, eye[2] + lz, SEAS[P.sea].floor) + FLOOR_CLEAR);
+  eye[1] = Math.max(eye[1], ocean.floorLimit(P, eye[0] + lx, eye[2] + lz));
   probeOff = [eye[0] - px, eye[1], eye[2] - pz];
 
-  const view = sceneView(eye, Fw, Up, fov, W, H);
-  view.sway = sway;
-  renderScene(view, env, P, time);
+  const camera = lookAt(eye, eye.map((v, i) => v + Fw[i]), Up);
+  ocean.draw(ocean.view(perspective(fov, W / H, near, far), camera, W, H, sway), P, time);
 
   frames++;
   if (!paused && now - fpsT > 500){

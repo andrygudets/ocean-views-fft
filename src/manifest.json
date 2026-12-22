@@ -4,8 +4,7 @@
   "styles": [
     "css/style.css"
   ],
-  "scripts": [
-    "js/app/i18n.js",
+  "core": [
     "js/config.js",
     "@shaders",
     "js/engine/context.js",
@@ -19,9 +18,11 @@
     "js/ocean/targets.js",
     "js/ocean/spectrum.js",
     "js/ocean/seas.js",
+    "js/ocean/settings.js",
     "js/ocean/simulate.js",
     "js/ocean/boat.js",
     "js/ocean/ocean.js",
+    "js/ocean/heights.js",
     "js/scene/world.js",
     "js/scene/programs.js",
     "js/scene/radial.js",
@@ -32,6 +33,13 @@
     "js/scene/ripples.js",
     "js/scene/underwater.js",
     "js/scene/render.js",
+    "js/api.js"
+  ],
+  "scripts": [
+    "js/engine/math.js",
+    "js/app/i18n.js",
+    "@core",
+    "js/app/page.js",
     "js/app/controls.js",
     "js/app/main.js"
   ],
@@ -463,6 +471,18 @@
       "name": "PROBE_FS",
       "file": "shaders/boat/probe.frag",
       "about": "Surface probe under the boat: pixel 0 — displacement, pixel 1 — slopes; pixel 2 — height of the drawn water above the camera.",
+      "prepend": [
+        "HDR",
+        "CUBIC",
+        "BREAKFIELD",
+        "WATERHEIGHT"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "HEIGHTS_FS",
+      "file": "shaders/boat/heights.frag",
+      "about": "Height and slope of the water at many points.",
       "prepend": [
         "HDR",
         "CUBIC",

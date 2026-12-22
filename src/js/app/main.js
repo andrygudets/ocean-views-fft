@@ -6,6 +6,17 @@ let probeOff = [0, 100, 0];   /* the camera of the previous frame relative to th
                                 surface height (it starts high above the water) */
 const PROBE_LEAD = 0.05;      /* answers of the probes come 1–3 frames later: they are asked for the place the camera reaches by then, s */
 
+/* The journey: the point the camera circles, or the rest point of the boat, m, and its velocity, m/s; in the world, double precision */
+const trip = { x: 0, z: 0, vx: 0, vz: 0 };
+/* One frame of it: the velocity goes to (tx, tz), m/s, at the rate k, 1/s; dt — real time, s */
+function travel(tx, tz, k, dt){
+  const w = trip, f = 1 - Math.exp(-k * dt);
+  w.vx += (tx - w.vx) * f; w.vz += (tz - w.vz) * f;
+  if (tx === 0 && tz === 0 && Math.hypot(w.vx, w.vz) < 0.01) w.vx = w.vz = 0;
+  w.x += w.vx * dt; w.z += w.vz * dt;
+  ocean.place(w.x, w.z, w.vx, w.vz);
+}
+
 /* Boat: the target is the surface sample under it (ocean.takeSample), the position is smoothing springs (hull inertia). */
 const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
                vx: 0, vy: 0, vz: 0, vsx: 0, vsz: 0,   /* target velocities from the last two samples, 1/s */
@@ -25,9 +36,9 @@ function waterCarry(d){
 const SETTLE = 10;
 const still = { view: '', world: '', viewN: 0, worldN: 0, moved: false };   /* moved — the camera has travelled since the pause */
 function stillStep(P, W, H){
-  if (world.vx !== 0 || world.vz !== 0) still.moved = true;
+  if (trip.vx !== 0 || trip.vz !== 0) still.moved = true;
   const set = JSON.stringify(P);
-  const view = set + JSON.stringify([W, H, cam, boatCam, ui.boat.checked, world.x, world.z,
+  const view = set + JSON.stringify([W, H, cam, boatCam, ui.boat.checked, trip,
     still.moved ? [boat.x, boat.y, boat.z, boat.sx, boat.sz].map(v => v.toFixed(2)) : 0]);   /* until the boat has settled on the wave it came to */
   if (still.world !== '' && set !== still.world) still.worldN = 3;   /* the floor drop takes Hs of the previous step */
   if (view !== still.view) still.viewN = SETTLE;
@@ -48,18 +59,17 @@ function frame(now){
   if (ui.auto.checked) clockStep(dt);
   const time = (now - t0) / 1000;
 
-  worldMove(...moveWish(), ui.boat.checked ? 1 : 4, dtCam);   /* the boat gains and loses speed slowly */
+  travel(...moveWish(), ui.boat.checked ? 1 : 4, dtCam);   /* the boat gains and loses speed slowly */
 
-  const P = readParams();
+  const P = ocean.params(readSettings());
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
     if (!stillStep(P, W, H)){ requestAnimationFrame(frame); return; }
   } else if (still.view !== ''){
     still.view = still.world = ''; still.viewN = still.worldN = 0; still.moved = false; frames = 0; fpsT = now;
   }
-  const env = sceneEnv(P, time);   /* before the simulation step: the floor drop uses the Hs of the previous frame */
   /* The place in local coordinates; (lx, lz) — how far it goes until the answers of the probes come */
-  const px = world.x - world.ox, pz = world.z - world.oz, lx = world.vx * PROBE_LEAD, lz = world.vz * PROBE_LEAD;
+  const px = trip.x - ocean.origin.ox, pz = trip.z - ocean.origin.oz, lx = trip.vx * PROBE_LEAD, lz = trip.vz * PROBE_LEAD;
   /* this frame's camera is not known yet: the probe takes the previous one, moved on */
   ocean.update(time, dt, P, [px, pz], [px + probeOff[0] + lx, probeOff[1], pz + probeOff[2] + lz], paused && still.worldN < 0);
 
@@ -100,7 +110,7 @@ function frame(now){
   spring('sx', 'usx', boat.tsx + boat.vsx * ahead, 2.5);
   spring('sz', 'usz', boat.tsz + boat.vsz * ahead, 2.5);
 
-  const fov = 60 * Math.PI / 180;
+  const fov = 60 * Math.PI / 180, near = 0.1, far = 4000;   /* m */
   let eye, Fw, Up, sway = [0, 0, 0];
   if (ui.boat.checked){
     /* the eyes at height eyeH above the water along the normal; the horizon tilts with the roll */
@@ -133,12 +143,11 @@ function frame(now){
     Up = [0, 1, 0];
   }
   /* no camera ever goes under the floor */
-  if (P.bottom) eye[1] = Math.max(eye[1], -P.depth + floorUnder(eye[0] + lx, eye[2] + lz, SEAS[P.sea].floor) + FLOOR_CLEAR);
+  eye[1] = Math.max(eye[1], ocean.floorLimit(P, eye[0] + lx, eye[2] + lz));
   probeOff = [eye[0] - px, eye[1], eye[2] - pz];
 
-  const view = sceneView(eye, Fw, Up, fov, W, H);
-  view.sway = sway;
-  renderScene(view, env, P, time);
+  const camera = lookAt(eye, eye.map((v, i) => v + Fw[i]), Up);
+  ocean.draw(ocean.view(perspective(fov, W / H, near, far), camera, W, H, sway), P, time);
 
   frames++;
   if (!paused && now - fpsT > 500){

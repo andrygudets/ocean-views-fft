@@ -36,22 +36,22 @@
       </div>
       <div class="row">
         <label for="amp" data-i18n="amp">Wind speed, m/s</label>
-        <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
+        <input type="range" id="amp" min="3" max="100" step="0.5">
         <span class="val" id="vAmp"></span>
       </div>
       <div class="row">
         <label for="wind" title="0 — to the east, 90 — to the south" data-i18n-title="windTip" data-i18n="wind">Wind direction, °</label>
-        <input type="range" id="wind" min="-180" max="180" step="1" value="0">
+        <input type="range" id="wind" min="-180" max="180" step="1">
         <span class="val" id="vWind"></span>
       </div>
       <div class="row">
         <label for="fetch" title="Distance over which the wind raises the waves" data-i18n-title="fetchTip" data-i18n="fetch">Fetch, km</label>
-        <input type="range" id="fetch" min="10" max="800" step="10" value="100">
+        <input type="range" id="fetch" min="10" max="800" step="10">
         <span class="val" id="vFetch"></span>
       </div>
       <div class="row">
         <label for="swell" title="Height of the waves that came from afar" data-i18n-title="swellTip" data-i18n="swell">Swell, m</label>
-        <input type="range" id="swell" min="0" max="5" step="0.1" value="0">
+        <input type="range" id="swell" min="0" max="5" step="0.1">
         <span class="val" id="vSwell"></span>
       </div>
     </div>
@@ -71,22 +71,22 @@
         <div class="section-title" data-i18n="secWaves">Water surface</div>
         <div class="row">
           <label for="chop" data-i18n="chop">Crest sharpness</label>
-          <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
+          <input type="range" id="chop" min="0.5" max="1.8" step="0.05">
           <span class="val" id="vChop"></span>
         </div>
         <div class="row">
           <label for="brk" data-i18n="brk">Crest breaking</label>
-          <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
+          <input type="range" id="brk" min="0" max="1" step="0.01">
           <span class="val" id="vBrk"></span>
         </div>
         <div class="row">
           <label for="rip" data-i18n="rip">Ripples</label>
-          <input type="range" id="rip" min="0" max="1" step="0.01" value="1">
+          <input type="range" id="rip" min="0" max="1" step="0.01">
           <span class="val" id="vRip"></span>
         </div>
         <div class="row">
           <label for="glint" data-i18n="glint">Sun glitter</label>
-          <input type="range" id="glint" min="0" max="1" step="0.01" value="1">
+          <input type="range" id="glint" min="0" max="1" step="0.01">
           <span class="val" id="vGlint"></span>
         </div>
       </div>
@@ -94,32 +94,32 @@
         <div class="section-title" data-i18n="secFoam">Foam and spray</div>
         <div class="row">
           <label for="foam" data-i18n="foam">Foam amount</label>
-          <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
+          <input type="range" id="foam" min="0" max="0.03" step="0.0001">
           <span class="val" id="vFoam"></span>
         </div>
         <div class="row">
           <label for="ftex" data-i18n="ftex">Foam texture</label>
-          <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+          <input type="range" id="ftex" min="0" max="1" step="0.01">
           <span class="val" id="vFtex"></span>
         </div>
         <div class="row">
           <label for="foamBreakup" title="How fast the foam tears into shreds" data-i18n-title="foamBreakupTip" data-i18n="foamBreakup">Foam breakup</label>
-          <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
+          <input type="range" id="foamBreakup" min="0" max="1" step="0.01">
           <span class="val" id="vFoamBreakup"></span>
         </div>
         <div class="row">
           <label for="foamDecay" data-i18n="foamDecay">Foam decay, 1/s</label>
-          <input type="range" id="foamDecay" min="0.2" max="2" step="0.01" value="0.7">
+          <input type="range" id="foamDecay" min="0.2" max="2" step="0.01">
           <span class="val" id="vFoamDecay"></span>
         </div>
         <div class="row">
           <label for="sprayAmt" data-i18n="sprayAmt">Spray</label>
-          <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
+          <input type="range" id="sprayAmt" min="0" max="1" step="0.01">
           <span class="val" id="vSprayAmt"></span>
         </div>
         <div class="row">
           <label for="mist" title="In wind from 12 m/s" data-i18n-title="mistTip" data-i18n="mist">Sea spray haze</label>
-          <input type="range" id="mist" min="0" max="1" step="0.01" value="0.2">
+          <input type="range" id="mist" min="0" max="1" step="0.01">
           <span class="val" id="vMist"></span>
         </div>
       </div>
@@ -127,32 +127,32 @@
         <div class="section-title" data-i18n="secWater">Water body</div>
         <div class="row">
           <label for="clar" title="Depth at which a white (Secchi) disc disappears" data-i18n-title="clarTip" data-i18n="clar">Clarity, m</label>
-          <input type="range" id="clar" min="1" max="60" step="0.5" value="38">
+          <input type="range" id="clar" min="1" max="60" step="0.5">
           <span class="val" id="vClar"></span>
         </div>
         <div class="row">
           <label for="scat" data-i18n="scat">Light in water</label>
-          <input type="range" id="scat" min="0" max="4" step="0.05" value="1">
+          <input type="range" id="scat" min="0" max="4" step="0.05">
           <span class="val" id="vScat"></span>
         </div>
         <div class="row">
           <label for="glow" data-i18n="glow">Crest glow</label>
-          <input type="range" id="glow" min="0" max="4" step="0.05" value="1">
+          <input type="range" id="glow" min="0" max="4" step="0.05">
           <span class="val" id="vGlow"></span>
         </div>
         <div class="row">
           <label for="glowFrom" title="Where on the wave the crest glow starts: −1 — trough, 0 — mid-wave" data-i18n-title="glowFromTip" data-i18n="glowFrom">Glow from height</label>
-          <input type="range" id="glowFrom" min="-1" max="1.5" step="0.05" value="-0.25">
+          <input type="range" id="glowFrom" min="-1" max="1.5" step="0.05">
           <span class="val" id="vGlowFrom"></span>
         </div>
         <div class="row">
           <label for="rays" title="Seen from under water; by themselves they follow the height of the sun or the moon and by clouds. −1 — none, 1 — stronger" data-i18n-title="raysTip" data-i18n="rays">Shafts of light</label>
-          <input type="range" id="rays" min="-1" max="1" step="0.05" value="0">
+          <input type="range" id="rays" min="-1" max="1" step="0.05">
           <span class="val" id="vRays"></span>
         </div>
         <div class="row">
           <label for="snow" title="Seen from under water" data-i18n-title="snowTip" data-i18n="snow">Particles</label>
-          <input type="range" id="snow" min="0" max="1" step="0.01" value="1">
+          <input type="range" id="snow" min="0" max="1" step="0.01">
           <span class="val" id="vSnow"></span>
         </div>
       </div>
@@ -160,22 +160,22 @@
         <div class="section-title" data-i18n="secPlk">Plankton</div>
         <div class="row">
           <label for="plk" title="Amount of plankton: the water turns green and murky" data-i18n-title="plkTip" data-i18n="plk">Chlorophyll, mg/m³</label>
-          <input type="range" id="plk" min="0" max="1" step="0.01" value="0">
+          <input type="range" id="plk" min="0" max="1" step="0.01">
           <span class="val" id="vPlk"></span>
         </div>
         <div class="row">
           <label for="plkVar" title="0 — spread evenly, 1 — clouds and rows along the wind" data-i18n-title="plkVarTip" data-i18n="plkVar">Patches</label>
-          <input type="range" id="plkVar" min="0" max="1" step="0.05" value="1">
+          <input type="range" id="plkVar" min="0" max="1" step="0.05">
           <span class="val" id="vPlkVar"></span>
         </div>
         <div class="row">
           <label for="cocco" title="Coccolithophores, million cells per litre" data-i18n-title="coccoTip" data-i18n="cocco">Turquoise bloom</label>
-          <input type="range" id="cocco" min="0" max="20" step="0.5" value="0">
+          <input type="range" id="cocco" min="0" max="20" step="0.5">
           <span class="val" id="vCocco"></span>
         </div>
         <div class="row">
           <label for="bio" title="Plankton flashes where the water is shaken" data-i18n-title="bioTip" data-i18n="bio">Glow at night</label>
-          <input type="range" id="bio" min="0" max="2" step="0.05" value="0">
+          <input type="range" id="bio" min="0" max="2" step="0.05">
           <span class="val" id="vBio"></span>
         </div>
       </div>
@@ -187,7 +187,7 @@
         </div>
         <div class="row">
           <label for="silt" title="Only with the floor on" data-i18n-title="siltTip" data-i18n="silt">Silt from waves</label>
-          <input type="range" id="silt" min="0" max="3" step="0.05" value="1">
+          <input type="range" id="silt" min="0" max="3" step="0.05">
           <span class="val" id="vSilt"></span>
         </div>
       </div>
@@ -195,21 +195,21 @@
         <div class="section-title" data-i18n="secSky">Time and sky</div>
         <div class="row">
           <label for="hour" title="Local solar time" data-i18n-title="hourTip" data-i18n="hour">Time of day</label>
-          <input type="range" id="hour" min="0" max="24" step="0.05" value="16.5">
+          <input type="range" id="hour" min="0" max="24" step="0.05">
           <span class="val" id="vHour"></span>
         </div>
         <div class="row">
           <label for="auto" title="Sun, moon and stars move" data-i18n-title="autoTip" data-i18n="auto">Time runs</label>
-          <input type="checkbox" id="auto" checked>
+          <input type="checkbox" id="auto">
         </div>
         <div class="row">
           <label for="speed" data-i18n="speed">Speed of time</label>
-          <input type="range" id="speed" min="1" max="24" step="1" value="8">
+          <input type="range" id="speed" min="1" max="24" step="1">
           <span class="val" id="vSpeed"></span>
         </div>
         <div class="row">
           <label for="cloud" data-i18n="cloud">Cloud cover</label>
-          <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
+          <input type="range" id="cloud" min="0" max="1" step="0.01">
           <span class="val" id="vCloud"></span>
         </div>
       </div>
@@ -225,12 +225,12 @@
         </div>
         <div class="row">
           <label for="moonH" data-i18n="moonH" title="Above the horizon; moving it switches the moon to manual" data-i18n-title="moonHTip">Height, °</label>
-          <input type="range" id="moonH" min="-20" max="90" step="1" value="30">
+          <input type="range" id="moonH" min="-20" max="90" step="1">
           <span class="val" id="vMoonH"></span>
         </div>
         <div class="row">
           <label for="moonPh" data-i18n="moonPh" title="0 — new moon, 1 — full; moving it switches the moon to manual" data-i18n-title="moonPhTip">Phase</label>
-          <input type="range" id="moonPh" min="0" max="1" step="0.01" value="1">
+          <input type="range" id="moonPh" min="0" max="1" step="0.01">
           <span class="val" id="vMoonPh"></span>
         </div>
       </div>

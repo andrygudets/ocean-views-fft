@@ -1,5 +1,5 @@
 /* Camera, mouse, touch gestures, sliders and labels. */
-/* The orbit around the point world.x, world.z (js/scene/world.js). Zooming in past the nearest distance lowers its centre under the water: sinkTo — the depth asked for, m, sink — the smoothed one (main.js) */
+/* The orbit around the point trip.x, trip.z (main.js). Zooming in past the nearest distance lowers its centre under the water: sinkTo — the depth asked for, m, sink — the smoothed one (main.js) */
 const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45, sink: 0, sinkTo: 0 };
 const CAM_DIST0 = 1.5, SINK_MAX = 10, SINK_RATE = 8;   /* nearest distance, m; deepest point; metres per e times of zoom */
 const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* on the boat: we look downwind (+x) */
@@ -147,21 +147,25 @@ canvas.addEventListener('wheel', e => {
 const ui = {};
 ['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
 const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
+/* The panel is filled with settings (js/ocean/settings.js), the markup has only the ranges; the view toggles and the speed of time belong to the page */
+const PAGE_SETTINGS = { boat: false, auto: true, speed: 8 };
+function fill(S, keep = []){
+  for (const k in ui) if (k in S && !keep.includes(k)) ui[k][ui[k].type === 'checkbox' ? 'checked' : 'value'] = S[k];
+}
 /* Local solar time of the scene: hour — 0…24, day — whole days since the start (phase of the moon, stars). The slider shows it rounded. */
-const clock = { hour: parseFloat(ui.hour.value), day: 0 };
+const clock = { hour: 0, day: 0 };
 function hourText(h){
   const m = Math.floor(h * 60 + 0.01) % 1440;
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 }
+clock.hour = ocean.settingsFor('pacific').hour;
+fill({ ...ocean.settingsFor('pacific'), ...PAGE_SETTINGS });
 /* Sun and moon now, for the sea chosen; the moon as the panel sets it */
-function skyNow(){
-  const s = SEAS[ui.sea.value], c = celestial(s.lat, s.doy, clock.day, clock.hour);
-  return placeMoon(c, { mode: ui.moon.value, h: parseFloat(ui.moonH.value), lit: parseFloat(ui.moonPh.value) });
-}
+function skyNow(){ return ocean.sky(readSettings()); }
 /* By the calendar the sliders of the moon only show where it is, as the slider of the time does; touched, they take over (below) */
 function moonShow(){
   if (ui.moon.value !== 'auto') return;
-  const c = skyNow(), h = Math.round(Math.asin(c.moon[1]) * 180 / Math.PI), l = +moonLit(c).toFixed(2);
+  const c = skyNow(), h = Math.round(Math.asin(c.moon[1]) * 180 / Math.PI), l = +c.lit.toFixed(2);
   if (+ui.moonPh.value !== l || moonShow.h !== h){
     ui.moonH.value = moonShow.h = h;
     ui.moonPh.value = l;
@@ -179,13 +183,10 @@ function clockStep(dt){
   const t = hourText(clock.hour), el = document.getElementById(labels.hour);
   if (el.textContent !== t) el.textContent = t;
 }
-/* Chlorophyll of the slider «Plankton», mg/m³: the cube of its position, 10 at the end. The colour of the water changes most at the lowest values, and
-   a linear slider turned the water green at its first steps */
-function chlOf(){ return 10 * Math.pow(parseFloat(ui.plk.value), 3); }
 /* Text of a value: no more than two decimals. Foam is shown to its usual amount (0.015 of the slider): 1 — usual, 2 — twice as much */
 function valueText(k){
   if (k === 'hour') return hourText(clock.hour);
-  const v = k === 'plk' ? chlOf() : parseFloat(ui[k].value) / (k === 'foam' ? 0.015 : 1);
+  const v = k === 'plk' ? ocean.chlorophyll(parseFloat(ui.plk.value)) : parseFloat(ui[k].value) / (k === 'foam' ? 0.015 : 1);
   return String(+v.toFixed(2)) + (k === 'speed' ? '×' : '');
 }
 function refreshLabels(){
@@ -193,49 +194,18 @@ function refreshLabels(){
   moonShow.h = NaN;
   moonShow();
 }
-/* Frame parameters — the only thing the rest of the code knows about the panel. The spectrum recomputes
-   itself when the wind, the fetch, the direction, the swell or the depth change (ocean/simulate.js). */
-function readParams(){
-  const f = id => parseFloat(ui[id].value);
-  const bottom = ui.bottom.checked;
-  return {
-    U: f('amp'),                              /* wind, m/s */
-    F: f('fetch') * 1000,                     /* fetch, m */
-    swell: f('swell'),                        /* swell height, m; its period and direction belong to the sea (seas.js) */
-    swellT: swellPeriod(SEAS[ui.sea.value], f('swell')), swellDir: SEAS[ui.sea.value].swell[1] * Math.PI / 180,
-    chop: f('chop'),
-    wind: ui.wind.value * Math.PI / 180,      /* wind direction, rad */
-    foam: f('foam'),
-    /* foam decay, 1/s; the slider starts at 0.2, not 0: at 0 foam would never decay and would pile up forever */
-    foamDecay: f('foamDecay'),
-    foamBreakup: f('foamBreakup'),   /* foam breakup: 0 — solid until it decays, 0.5 — as before, 1 — clumps at once */
-    sprayAmt: f('sprayAmt'),         /* amount of spray; 0 — no plumes and no haze */
-    brk: f('brk'),
-    depth: bottom ? floorDepthAt(f('amp'), f('fetch') * 1000, f('swell'), SEAS[ui.sea.value].floorDepth) : 2000,
-    ftex: f('ftex'), rip: f('rip'), glint: f('glint'), scat: f('scat'), glow: f('glow'), glowFrom: f('glowFrom'),
-    sea: ui.sea.value, clar: f('clar'), silt: f('silt'),
-    moon: { mode: ui.moon.value, h: f('moonH'), lit: f('moonPh') },
-    hour: clock.hour, day: clock.day,         /* local solar time: sun, moon and stars (scene/celestial.js) */
-    cloud: f('cloud'), mist: f('mist'),
-    rays: f('rays') > 0 ? 1 + 2 * f('rays') : 1 + f('rays'),   /* shafts of light under water: −1 — none, 0 — by the light, 1 — three times stronger */
-    snow: f('snow'),                          /* particles under water */
-    plk: chlOf(), plkVar: f('plkVar'), cocco: f('cocco'), bio: f('bio'),   /* plankton: chlorophyll, patches, chalk bloom, night glow */
-    bottom, wire: ui.wire.checked,
-  };
+/* Settings as the panel shows them — the only thing the ocean knows about the panel */
+function readSettings(){
+  const S = { ...clock };
+  for (const k in ui) if (k !== 'hour') S[k] = ui[k].type === 'checkbox' ? ui[k].checked : ui[k].type === 'range' ? parseFloat(ui[k].value) : ui[k].value;
+  return S;
 }
-/* Choosing a sea loads its profile: a typical summer day there (seas.js: set, clarity), the other settings return to the defaults of the
-   markup. Kept are the time, its speed, the moon and the view toggles (boat camera, moving sun, wire). The camera turns to the light, 25° aside from the
+/* Choosing a sea loads its profile: a typical summer day there (seas.js: set, clarity), the other settings return to their
+   defaults (settings.js). Kept are the time, its speed, the moon and the view toggles (boat camera, moving sun, wire). The camera turns to the light, 25° aside from the
    sun (or the moon at night), so that every sea opens with the same light. */
 const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire'];
 function applySea(){
-  const s = SEAS[ui.sea.value];
-  for (const k in ui){
-    if (SEA_KEEP.includes(k)) continue;
-    const e = ui[k], v = s.set[k];
-    if (e.type === 'checkbox') e.checked = v !== undefined ? v : e.defaultChecked;
-    else if (e.type === 'range') e.value = v !== undefined ? v : e.defaultValue;
-  }
-  ui.clar.value = s.secchi || Math.round(secchiOf(s.type) * 2) / 2;
+  fill(ocean.settingsFor(ui.sea.value), SEA_KEEP);
   const c = skyNow();
   const b = c.sun[1] > -0.1 ? c.sun : (c.moon[1] > 0 ? c.moon : null);
   if (b){
@@ -258,22 +228,22 @@ function showGpuInfo(){
   const el = document.getElementById('gpuinfo');
   if (!el) return;
   const names = { rgba32f: 'RGBA32F', rgba16f: 'RGBA16F', rg16f: 'RG16F', r16f: 'R16F', rgba8: 'RGBA8', r8: 'R8' };
-  const cap = gpu.formats;
+  const gpu = ocean.gpu, cap = gpu.formats, used = gpu.used;
   const yes = v => v ? L('yes', 'да') : L('no', 'нет');
   const noMip = k => cap[k].mip ? '' : L(' (no mip)', ' (без mip)');
   const aniso = ['rgba32f', 'rgba16f', 'r16f'].some(k => cap[k].aniso);
-  const plume = names[plumeKey] + (plumeEnc ? L(' (8 bit)', ' (8 бит)') : (plumeManual ? L(' (manual)', ' (вручную)') : ''));
+  const plume = names[used.plume] + (used.plumeEnc ? L(' (8 bit)', ' (8 бит)') : (used.plumeManual ? L(' (manual)', ' (вручную)') : ''));
   const bits = k => (cap[k].render ? 1 : 0) + '' + (cap[k].linear ? 1 : 0) + '' +
     (cap[k].mip ? 1 : 0) + '' + (cap[k].aniso ? 1 : 0);
   const test = [['rgba32f', '32F'], ['rgba16f', '16F'], ['rg16f', 'RG16F'],
     ['r16f', 'R16F'], ['rgba8', 'RGBA8'], ['r8', 'R8']].map(([k, n]) => n + ' ' + bits(k)).join(' · ');
   el.textContent = [
-    L('Displacement: ', 'Смещение: ') + names[dispKey] + noMip(dispKey) +
-      L(' · Normals: ', ' · Нормали: ') + names[mipRGBAKey] + noMip(mipRGBAKey) +
-      L(' · Foam: ', ' · Пена: ') + names[foamKey] + noMip(foamKey) +
-      L(' · Spray: ', ' · Брызги: ') + names[sprayKey] +
+    L('Displacement: ', 'Смещение: ') + names[used.disp] + noMip(used.disp) +
+      L(' · Normals: ', ' · Нормали: ') + names[used.norm] + noMip(used.norm) +
+      L(' · Foam: ', ' · Пена: ') + names[used.foam] + noMip(used.foam) +
+      L(' · Spray: ', ' · Брызги: ') + names[used.spray] +
       L(' · Plumes: ', ' · Шлейфы: ') + plume,
-    'Mip: ' + yes(cap[dispKey].mip && cap[mipRGBAKey].mip && cap[foamKey].mip) +
+    'Mip: ' + yes(cap[used.disp].mip && cap[used.norm].mip && cap[used.foam].mip) +
       L(' · Anisotropy: ', ' · Анизотропия: ') + (aniso ? '8×' : L('no', 'нет')),
     L('Test (render/filter/mip/aniso): ', 'Тест (рендер/фильтр/mip/аниз): ') + test +
       L(' · 32F linear: ', ' · 32F лин: ') + yes(gpu.floatLinear) +

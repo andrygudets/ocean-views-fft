@@ -40,11 +40,11 @@ function radUniforms(fp){
 }
 
 /* Fit of the angle ranges to the view frustum, once per frame.
-   Fw, Rt, Ut — unit camera vectors forward, right, up; amp — the largest expected displacement
+   Fw, Rt, Ut — unit camera vectors forward, right, up; th — tangent of half the vertical angle, asp — width to height; amp — the largest expected displacement
    of the surface from y = 0. Result: yaw0 — azimuth of the sector axis, phi — half-width in azimuth, psiLo and
    psiHi — below-horizon angles of the far and near edge, hm — the height the rings are placed by. */
-function radFootprint(eye, Fw, Rt, Ut, fov, asp, amp){
-  const th = Math.tan(fov / 2), m = 1.15;   /* margin 15 % */
+function radFootprint(eye, Fw, Rt, Ut, th, asp, amp){
+  const m = 1.15;   /* margin 15 % */
   const PI = Math.PI;
   const wrap = x => { while (x > PI) x -= 2 * PI; while (x <= -PI) x += 2 * PI; return x; };
 

@@ -12,7 +12,9 @@ What the build does (order and contents come from src/manifest.json):
   1. Takes the page template (template) with the marks {{STYLE}} and {{SCRIPT}}.
   2. Puts the styles (styles) in place of {{STYLE}}.
   3. Puts the scripts (scripts) in place of {{SCRIPT}}, one after another, in list order.
-     The "@shaders" entry in that list is where the shaders go.
+     The "@core" entry is the ocean itself: the files of the list core as the body of one function
+     createOcean(gl, host), which returns the API object of js/api.js. The "@shaders" entry of that
+     list is where the shaders go.
   4. Turns each shader (shaders) into a JavaScript constant:
          const NAME = PART1 + PART2 + `file text`;
      The parts (prepend) are the names of earlier declared shader constants, shared code.
@@ -27,7 +29,7 @@ page, in the same global scope, and a script that was left uncompressed after a 
 its turn too. The page opens from disk as well; its scripts start a moment later.
 
 The page opens from disk (file://), so ES modules are not used: all scripts are concatenated
-into one <script> tag and share one global scope. The order of the files matters where code runs
+into one <script> tag; the files of the core share the scope of createOcean, the rest the global one. The order of the files matters where code runs
 at load time: a constant must be declared above the place that needs it.
 
 Python 3 only, no third-party libraries.
@@ -258,19 +260,18 @@ def build():
         declared.add(entry["name"])
     shaders = "".join(shader_chunks)
 
-    scripts = []
-    for rel in manifest["scripts"]:
-        if rel == "@shaders":
-            scripts.append(shaders)
-        else:
-            scripts.append(strip_js(read(rel)))
-    if "@shaders" not in manifest["scripts"]:
-        sys.exit('В списке scripts нет записи "@shaders"')
+    def joined(key, mark, text):
+        if mark not in manifest[key]:
+            sys.exit(f'В списке {key} нет записи "{mark}"')
+        return "\n".join(text if rel == mark else strip_js(read(rel)) for rel in manifest[key])
+
+    core = "function createOcean(gl, host){\n" + joined("core", "@shaders", shaders) + "\nreturn API;\n}\n"
+    scripts = joined("scripts", "@core", core)
 
     styles = "".join(strip_css(read(rel)) for rel in manifest["styles"])
 
     page = read(manifest["template"])
-    for mark, text in (("{{STYLE}}\n", styles), ("{{SCRIPT}}\n", "\n".join(scripts))):
+    for mark, text in (("{{STYLE}}\n", styles), ("{{SCRIPT}}\n", scripts)):
         if page.count(mark) != 1:
             sys.exit(f'В шаблоне {manifest["template"]} метка {mark.strip()} должна стоять один раз, на своей строке')
         page = page.replace(mark, text)
@@ -342,7 +343,7 @@ def main():
         out = out.with_suffix(".gz.html")
         shape = lambda text: re.findall(r"<script[^>]*>", text)   # which scripts are compressed
         same = lambda text: unpack(text) == plain and shape(text) == shape(page)
-    summary = (f'{len(manifest["scripts"]) - 1} скриптов, {len(manifest["shaders"])} шейдеров, '
+    summary = (f'{len(set(manifest["core"] + manifest["scripts"])) - 2} скриптов, {len(manifest["shaders"])} шейдеров, '
                f'{len(page.encode("utf-8"))} байт')
     if "--check" in sys.argv[1:]:
         if out.is_file() and same(out.read_text(encoding="utf-8")):

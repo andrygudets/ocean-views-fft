@@ -15,6 +15,7 @@ function program(name, vs, fs, varyings){
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail(L('Link error "', 'Ошибка линковки «') + name + L('":\n', '»:\n') + gl.getProgramInfoLog(p));
   p.loc = {};
+  p.src = { vs, fs };   /* for a host that draws the part itself (js/scene/render.js, sceneParts) */
   p.u = n => (n in p.loc) ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
   return p;
 }

@@ -16,15 +16,13 @@ const PLK_ROW_PER = [64 * 240, 64 * 21];   /* periods of the rows of plankton (c
 /* accumulated: base of the foam pattern; the camera in the coordinates of the rows and of the gusts; the previous place of the camera, in the world and in the water */
 const worldAcc = { base: [0, 0], row: [0, 0], gust: [0, 0], at: [0, 0], wet: [0, 0] };
 
-/* One frame of movement: the velocity goes to (tx, tz), m/s, at the rate k, 1/s; dt — real time, s */
-function worldMove(tx, tz, k, dt){
-  const w = world, f = 1 - Math.exp(-k * dt);
-  w.vx += (tx - w.vx) * f; w.vz += (tz - w.vz) * f;
-  if (tx === 0 && tz === 0 && Math.hypot(w.vx, w.vz) < 0.01) w.vx = w.vz = 0;
-  w.x += w.vx * dt; w.z += w.vz * dt;
+/* The place for this frame: world coordinates, m, and velocity, m/s. The host moves it as it likes, also at once to another place */
+function worldPlace(x, z, vx, vz){
+  const w = world;
+  w.x = x; w.z = z; w.vx = vx; w.vz = vz;
   /* 750, not 500: at the border the origin does not jump back and forth */
-  if (Math.abs(w.x - w.ox) > 0.75 * L1) w.ox = Math.round(w.x / L1) * L1;
-  if (Math.abs(w.z - w.oz) > 0.75 * L1) w.oz = Math.round(w.z / L1) * L1;
+  if (Math.abs(x - w.ox) > 0.75 * L1) w.ox = Math.round(x / L1) * L1;
+  if (Math.abs(z - w.oz) > 0.75 * L1) w.oz = Math.round(z / L1) * L1;
 }
 
 /* Shifts of the patterns for this frame, after the movement and the simulation step. D — drift of the current, m; gustPos — path of the gusts, m */

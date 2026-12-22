@@ -1,7 +1,8 @@
-/* Scene passes per frame: waterline on the near plane, floor, water, sky, spray fog. Input — view (camera),
-   environment (sceneEnv), frame parameters and simulation (ocean); drawing — only through the GPU backend. */
+/* The scene per frame, in three steps. scenePrepare — everything that does not land in the frame itself: clouds, sky map, ripples, waterline, light under
+   water, spray fog; it returns the frame F. sceneParts — the parts of the frame as descriptions (program, textures, uniforms, mesh, state), nothing is drawn.
+   sceneDraw — draws them into a target of our own and smooths the edges. A host with an engine takes the first two and draws the parts itself.
+   Input — view (camera), environment (sceneEnv), frame parameters and simulation (ocean); drawing — only through the GPU backend. */
 
-const CAM_NEAR = 0.1;   /* near projection plane, m: the view ray starts from it (water.frag) */
 /* Margin for the lag of the height-above-camera probe, m, by Hs: the measurement is from the previous frame and
    previous camera, read 1–3 frames later. Measured (30 frames/s, breaking 1, boat and low camera): the height
    above the camera changes up to 0.07·Hs in 3 frames, on a lip fold at 100 m/s — by a jump of up to 0.14·Hs;
@@ -49,22 +50,29 @@ const skyMapFB = gpuTarget([skyMapTex], SKYMAP_N, SKYMAP_N);
 
 const GLINT_CELL_JS = 0.005, GLINT_HZ_JS = 6;   /* same as GLINT_CELL and GLINT_HZ in water.frag */
 
-/* View: eye — the eye, in local coordinates (js/scene/world.js); Fw, Rt, Ut — unit vectors forward, right, up; fov — vertical angle, rad;
-   W, H — frame size; VP — view and projection matrix. */
-function sceneView(eye, Fw, Up, fov, W, H){
-  const asp = W / H;
-  const Rt = norm(cross(Fw, Up)), Ut = cross(Rt, Fw);
-  const VP = mul(perspective(fov, asp, CAM_NEAR, 4000),
-                 lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
-  return { eye, Fw, Rt, Ut, Up, fov, asp, th: Math.tan(fov / 2), W, H, VP, sway: [0, 0, 0] };
+/* View by the matrices of the host, column-major, as in WebGL, three.js: projection — symmetric perspective; view — from local coordinates (js/scene/world.js)
+   to the camera, which looks along −z; W, H — frame size, pixels; sway — shift of the water by the waves at the camera, m. Result: eye — the eye; Fw, Rt, Ut —
+   unit vectors forward, right, up; th — tangent of half the vertical angle; near — the near plane, from which the view ray starts (water.frag). */
+function sceneView(projection, view, W, H, sway = [0, 0, 0]){
+  const p = projection, m = view, Rt = [m[0], m[4], m[8]], Ut = [m[1], m[5], m[9]], Bk = [m[2], m[6], m[10]];
+  return { projection, view, W, H, sway, Rt, Ut, Fw: Bk.map(a => -a),
+           eye: [0, 1, 2].map(i => -(Rt[i] * m[12] + Ut[i] * m[13] + Bk[i] * m[14])),
+           th: 1 / p[5], asp: p[5] / p[0], near: p[14] / (p[10] - 1), VP: mul(p, m) };
+}
+/* The same projection with another far plane */
+function withFar(p, near, far){
+  const q = [...p];
+  q[10] = (far + near) / (near - far); q[14] = 2 * far * near / (near - far);
+  return q;
 }
 
-function renderScene(v, env, P, time){
+/* v — view (sceneView), env — environment (sceneEnv), P — frame parameters, time, s */
+function scenePrepare(v, env, P, time){
   sceneFrameNo++;
   worldShift(P.wind, ocean.drift, ocean.gustPos);
-  const { eye, Fw, Rt, Ut, fov, asp, th, W, H } = v;
+  const { eye, Fw, Rt, Ut, near, asp, th, W, H } = v;
   const wire = P.wire;   /* wire mode */
-  const hs = ocean.hs, hsW = ocean.hsWind;
+  const hs = ocean.hs;
 
   /* camera underwater: a wave covered it or it is below the surface (surface height — from the probe) */
   const camSurfY = ocean.camSurfY;
@@ -80,10 +88,10 @@ function renderScene(v, env, P, time){
      and the mesh covers both the downward and the upward view — the union of the normal and mirrored fits.
      Water height above the camera — from the probe (with the lip, as drawn), but from the previous frame and
      previous camera: WL_MARGIN is the margin for that lag; nearY — how far the near plane departs from the eye in height. */
-  const nearY = CAM_NEAR * (Math.abs(Fw[1]) + th * asp * Math.abs(Rt[1]) + th * Math.abs(Ut[1]));
+  const nearY = near * (Math.abs(Fw[1]) + th * asp * Math.abs(Rt[1]) + th * Math.abs(Ut[1]));
   const nearSurf = Math.abs(eye[1] - camSurfY) < nearY + WL_MARGIN(hs) + 0.02 * Math.hypot(world.vx, world.vz);   /* a moving camera is over other water by then */
-  const fpUp = radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), fov, asp, amp);
-  const fpDown = radFootprint(eye, Fw, Rt, Ut, fov, asp, amp);
+  const fpUp = radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), th, asp, amp);
+  const fpDown = radFootprint(eye, Fw, Rt, Ut, th, asp, amp);
   const radFp = nearSurf ? { ...fpDown, phi: Math.max(fpUp.phi, fpDown.phi),
                              psiLo: Math.min(fpUp.psiLo, fpDown.psiLo), psiHi: Math.max(fpUp.psiHi, fpDown.psiHi) }
                          : (under ? fpUp : fpDown);
@@ -91,7 +99,7 @@ function renderScene(v, env, P, time){
   /* Under water nothing is seen beyond the range of sight: the far plane stands there, and the water and the floor behind it are not drawn (the sky pass
      paints the body of the water in their place). Not while a wave may cross the lens: half of the frame looks through air. */
   const range = underRange(env);
-  const VP = under && !nearSurf ? mul(perspective(fov, asp, CAM_NEAR, range), lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], v.Up)) : v.VP;
+  const VP = under && !nearSurf ? mul(withFar(v.projection, near, range), v.view) : v.VP;
 
   /* camera frame: view direction and half-sizes of the frame at distance 1 */
   const camR = Rt.map(a => a * th * asp), camU = Ut.map(a => a * th);
@@ -108,7 +116,6 @@ function renderScene(v, env, P, time){
     uL1: ocean.L1,   /* side of the coarse tile (LIGHTING): set for all passes */
     uNearSurf: nearSurf ? 1 : 0,
   }, camFrame);
-  const screen = [0, 0, W, H];
   if (env.storm > 0){   /* cloud shift by wind: time × (0.01 + 0.02·cloud cover), for cloudA */
     const ct = time * (0.01 + 0.02 * env.storm);
     gpuPass({ prog: progClouds, target: cloudFB, uni: { uCloudT: [ct, ct], uCloudN: CLOUD_N } });
@@ -131,7 +138,7 @@ function renderScene(v, env, P, time){
   if (nearSurf || warm){
     gpuPass({ prog: progWaterline, target: wlFB,
       tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac, uBreakM: ocean.breakMask },
-      uni: Object.assign({ uCam: eye, uNear: CAM_NEAR, uWd: [Math.cos(P.wind), Math.sin(P.wind)], uGridN: WL_N,
+      uni: Object.assign({ uCam: eye, uNear: near, uWd: [Math.cos(P.wind), Math.sin(P.wind)], uGridN: WL_N,
                            uL1: ocean.L1, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk }, camFrame) });
   }
 
@@ -145,25 +152,42 @@ function renderScene(v, env, P, time){
   if (wet && !shaftFB) shaftTarget(W, H);   /* the particles name it even when it is not read */
   const shaftTex = shaftFB ? shaftFB.tex[0] : noiseTex;
 
-  frameTarget(W, H);
-  gpuClear(frameFB, wire ? [0.02, 0.03, 0.05, 1] : [0, 0, 0, 1], true);
-
-  /* 1. floor: above water — mesh only in wire mode (in normal mode the water shader computes the floor colour);
-     underwater the floor is seen directly, drawn also in normal mode, from pieces that stand still in the world (js/scene/floormesh.js) */
-  const floorOn = env.bottom && (wire || under || nearSurf);
-  if (floorOn || warm){
-    const floorY = 2 - env.floorDepth - env.floorDrop;   /* the relief is ~2 m high on the mean */
-    const draws = floorOn ? floorPieces(v, env.sea.floor, floorY, under || nearSurf ? range : FL_RANGE_DRY)
-                          : [{ mesh: floorKit(0)[0][0], uni: { uPiece: [eye[0], eye[2]] } }];
-    gpuPass({ prog: progFloor, target: frameFB, viewport: screen, state: { depth: true },
-      scissor: floorOn ? null : [0, 0, 1, 1],   /* warm-up — one pixel */
-      tex: { uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uWaterline: wlTex,   /* wave slopes: they are used to compute the light on the floor */
-             uFloorA: ftA, uFloorB: ftB, uCloudTex: cloudTex, uShaft: shaftTex },
-      uni: Object.assign({}, sceneUni, { uVP: GPU.m4(VP), uCam: eye, uWire: wire ? 1 : 0 }),
-      draws, wire });
+  /* 0b. spray fog: volumetric plumes, a ray at half resolution; laid over the frame by the part «spray». By the "Spray" slider; not drawn underwater */
+  const spray = P.sprayAmt > 0 && (!under || nearSurf);
+  if (spray){
+    fogTarget(W, H);
+    gpuPass({ prog: progFog, target: fogFB, state: { depthMask: false },
+      tex: { uAux1: ocean.aux1, uAux2: ocean.aux2, uPlume: ocean.plume, uWaterline: wlTex, uCloudTex: cloudTex },
+      uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye,
+        uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: hs,
+        uJit: sceneFrameNo % 4096, uWindSpd: P.U }) });
   }
+  return { v, env, P, time, wire, warm, under, nearSurf, wet, spray, camSurfY, range, VP, camR, camU, radFp, uw, uni: sceneUni, floorTex: [ftA, ftB], shaftTex };
+}
 
-  /* 2. water */
+/* Parts of the frame F in the order of drawing: { name, prog, tex, uni, mesh or draws, state, wire, scissor } as gpuPass takes them, without the target.
+   prog.src holds the shaders. A part that has nothing to draw is absent. scissor of one pixel — only a warm-up of the pipeline in the first frame. */
+const WARM = [0, 0, 1, 1];
+function sceneParts(F){ return [floorPart(F), ...waterParts(F), skyPart(F), sprayPart(F), snowPart(F)].filter(Boolean); }
+
+/* Floor: above water — mesh only in wire mode (in normal mode the water shader computes the floor colour);
+   underwater the floor is seen directly, drawn also in normal mode, from pieces that stand still in the world (js/scene/floormesh.js) */
+function floorPart(F){
+  const { v, env, wire, warm, under, nearSurf } = F, eye = v.eye;
+  const floorOn = env.bottom && (wire || under || nearSurf);
+  if (!floorOn && !warm) return null;
+  const floorY = 2 - env.floorDepth - env.floorDrop;   /* the relief is ~2 m high on the mean */
+  const draws = floorOn ? floorPieces(v, env.sea.floor, floorY, under || nearSurf ? F.range : FL_RANGE_DRY)
+                        : [{ mesh: floorKit(0)[0][0], uni: { uPiece: [eye[0], eye[2]] } }];
+  return { name: 'floor', prog: progFloor, state: { depth: true }, scissor: floorOn ? null : WARM, wire, draws,
+    tex: { uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uWaterline: wlTex,   /* wave slopes: they are used to compute the light on the floor */
+           uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uCloudTex: cloudTex, uShaft: F.shaftTex },
+    uni: { ...F.uni, uVP: GPU.m4(F.VP), uCam: eye, uWire: wire ? 1 : 0 } };
+}
+
+/* Water */
+function waterParts(F){
+  const { v, env, P, time, wire, radFp, camSurfY } = F, { eye, th, H } = v, hs = ocean.hs, hsW = ocean.hsWind;
   /* Foam breakup b (0..1), smooth mappings; at b = 0.5 — the previous numbers exactly:
      age threshold x 2^(2b-1) (0.5 / 1 / 2): with larger b foam "ages" at higher density;
      lace gap threshold x 2^(1.2(b-0.5)) (0.66 / 1 / 1.52): with larger b holes grow faster;
@@ -181,15 +205,15 @@ function renderScene(v, env, P, time){
   const glD = world.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
-  const waterPass = (prog, scissor) => gpuPass({ prog, scissor, target: frameFB, viewport: screen, state: { blend: 'alpha', depth: true },
+  const part = (prog, scissor) => ({ name: 'water', prog, scissor, state: { blend: 'alpha', depth: true },
     tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3,
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and the direction of the breaking shift */
            uBreakM: ocean.breakMask,   /* breaking mask: the size of the breaking shift (common/breakfield.glsl) */
-           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex, uRipM: ripTex, uShaft: shaftTex },
-    uni: Object.assign({}, sceneUni, {
+           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: F.shaftTex },
+    uni: Object.assign({}, F.uni, {
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,   /* per-frame constants (scene/env.js) */
-      uVP: GPU.m4(VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
+      uVP: GPU.m4(F.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,   /* 0 — no foam at all (including at the shore) */
       uHs: hs, uHsW: hsW,
       uJT: ocean.jT,   /* breaking threshold — the same as for foam birth */
@@ -222,39 +246,36 @@ function renderScene(v, env, P, time){
     }, radUniforms(radFp)),
     mesh: radMeshOf(radFp), wire });
 
-  if (warm) waterPass(progWaterF, [0, 0, 1, 1]);   /* the pipeline is built at load, not at the first dive */
-  waterPass(under || nearSurf || env.plkQ[2] > 0 ? progWaterF : progWater, null);
+  const p = part(F.under || F.nearSurf || env.plkQ[2] > 0 ? progWaterF : progWater, null);
+  return F.warm ? [part(progWaterF, WARM), p] : [p];   /* the pipeline is built at load, not at the first dive */
+}
 
-  /* 3. sky — after water and floor: drawn only where nothing is drawn (depth after clear is 1).
-     The depth range [1, 1] puts every sky fragment on the far plane, LEQUAL passes it only over the cleared
-     depth; depth writing is off. The sky is no longer painted over by water in vain. */
-  if (!wire){
-    gpuPass({ prog: progSky, target: frameFB, viewport: screen, state: { depth: true, depthMask: false, depthRange: [1, 1] },
-      tex: { uWaterline: wlTex, uCloudTex: cloudTex, uShaft: shaftTex },
-      uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye, uPixAng: 2 * th / H,
-        uMoon: env.sky.moon, uMoonAx: env.sky.moonAx, uMoonC: env.sky.moonC, uMoonPh: env.sky.moonPh, uMoonQ: env.sky.moonQ, uMoonG: env.sky.moonG,
-        uStarK: env.sky.stars, uEqX: env.sky.eq[0], uEqY: env.sky.eq[1], uEqZ: env.sky.eq[2] }) });
-  }
+/* Sky — after water and floor: drawn only where nothing is drawn (depth after clear is 1).
+   The depth range [1, 1] puts every sky fragment on the far plane, LEQUAL passes it only over the cleared
+   depth; depth writing is off. The sky is no longer painted over by water in vain. */
+function skyPart(F){
+  if (F.wire) return null;
+  const { v, env } = F;
+  return { name: 'sky', prog: progSky, state: { depth: true, depthMask: false, depthRange: [1, 1] },
+    tex: { uWaterline: wlTex, uCloudTex: cloudTex, uShaft: F.shaftTex },
+    uni: { ...F.uni, uF: v.Fw, uR: F.camR, uU: F.camU, uCam: v.eye, uPixAng: 2 * v.th / v.H,
+      uMoon: env.sky.moon, uMoonAx: env.sky.moonAx, uMoonC: env.sky.moonC, uMoonPh: env.sky.moonPh, uMoonQ: env.sky.moonQ, uMoonG: env.sky.moonG,
+      uStarK: env.sky.stars, uEqX: env.sky.eq[0], uEqY: env.sky.eq[1], uEqZ: env.sky.eq[2] } };
+}
+/* Spray fog over the frame, premultiplied alpha */
+function sprayPart(F){
+  return F.spray ? { name: 'spray', prog: progFogComp, state: { blend: 'premul', depthMask: false }, tex: { uFog: fogFB.tex[0] } } : null;
+}
+/* Particles in the water around the camera (js/scene/underwater.js) */
+function snowPart(F){ return F.wet || F.warm ? underSnow(F.uw, F.env, F.P) : null; }
 
-  /* 4. spray fog: volumetric plumes, ray at half resolution, then compositing over the frame.
-     By the "Spray" slider; not drawn underwater. */
-  if (P.sprayAmt > 0 && (!under || nearSurf)){
-    fogTarget(W, H);
-    gpuPass({ prog: progFog, target: fogFB, state: { depthMask: false },
-      tex: { uAux1: ocean.aux1, uAux2: ocean.aux2, uPlume: ocean.plume, uWaterline: wlTex, uCloudTex: cloudTex },
-      uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye,
-        uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: hs,
-        uJit: sceneFrameNo % 4096, uWindSpd: P.U }) });
-    gpuPass({ prog: progFogComp, target: frameFB, viewport: screen, state: { blend: 'premul', depthMask: false },   /* premultiplied alpha */
-      tex: { uFog: fogFB.tex[0] } });
-  }
-
-  /* 4a. particles in the water around the camera */
-  if (wet || warm) underSnow(uw, env, P, frameFB, screen);
-
-  /* 5. edge smoothing of the finished frame, onto the canvas */
-  gpuPass({ prog: progAA, target: null, viewport: screen, tex: { uFrame: frameFB.tex[0], uDepthT: frameFB.depth },
-    uni: { uAll: wire ? 1 : 0 } });
-
+/* The whole frame by our own means: target null — the canvas */
+function sceneDraw(F, target = null){
+  const { W, H } = F.v, viewport = [0, 0, W, H];
+  frameTarget(W, H);
+  gpuClear(frameFB, F.wire ? [0.02, 0.03, 0.05, 1] : [0, 0, 0, 1], true);
+  for (const p of sceneParts(F)) gpuPass({ ...p, target: frameFB, viewport });
+  /* edge smoothing of the finished frame, onto the canvas */
+  gpuPass({ prog: progAA, target, viewport, tex: { uFrame: frameFB.tex[0], uDepthT: frameFB.depth }, uni: { uAll: F.wire ? 1 : 0 } });
   gpuEndFrame();
 }
