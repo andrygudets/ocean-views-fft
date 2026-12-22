@@ -1,6 +1,6 @@
 /* The ocean inside three.js (WebGLRenderer). The simulation and everything that is not drawn into the frame run by our own passes in the WebGL2 context of the
    renderer; the parts of the frame (js/scene/render.js, sceneParts) become objects of three.js with our shaders and our textures. Only documented means of three.js:
-   renderer.getContext, resetState, ExternalTexture, RawShaderMaterial.
+   renderer.getContext, resetState, ExternalTexture, RawShaderMaterial, ShaderMaterial, onBeforeRender.
    THREE — the module of three.js, renderer — a WebGLRenderer, host — as in createOcean. Checked with three.js r188. */
 function createThreeOcean(THREE, renderer, host = {}){
   const gl = renderer.getContext();
@@ -15,72 +15,137 @@ function createThreeOcean(THREE, renderer, host = {}){
       renderer.setRenderTarget(target, face, level);
     }
   }
-  const core = ours(() => createOcean(gl, host));
+  const core = ours(() => createOcean(gl, { ...host, engine: true }));
 
   /* A texture of ours for three.js: the same WebGL texture, no copy. Its filters and wrapping are already set, three.js does not touch them */
   const textures = new WeakMap();
   function textureOf(t){
+    if (t.isTexture) return t;
     if (!textures.has(t)) textures.set(t, new THREE.ExternalTexture(t));
     return textures.get(t);
   }
   /* The core wraps values whose type a number or an array does not tell (int, matrix, array of vectors): { t, v }; three.js takes the type from the shader */
   const valueOf = v => typeof v === 'object' && 'v' in v ? v.v : v;
 
-  /* Meshes of the core keep their vertices in the attribute aPos, which are not positions: the bounds are set by hand, or three.js counts them from it */
-  const geometries = new WeakMap();
-  function geometryOf(mesh){
-    if (!geometries.has(mesh)){
-      const g = new THREE.BufferGeometry(), { verts, comps, tri } = mesh.src;
-      g.setAttribute('aPos', new THREE.BufferAttribute(verts, comps));
-      g.setIndex(new THREE.BufferAttribute(tri, 1));
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
-      geometries.set(mesh, g);
+  /* Meshes of the core keep their vertices in the attribute aPos, which are not positions: the bounds are set by hand, or three.js counts them from it.
+     lines — the edges of the mesh, for the wire mode; no mesh — a rectangle over the whole frame; points have no vertices, only their number */
+  const geometries = new WeakMap(), QUAD = {}, POINTS = {};
+  function geometryNew(src, lines){
+    const g = new THREE.BufferGeometry();
+    if (src.verts){
+      g.setAttribute('aPos', new THREE.BufferAttribute(src.verts, src.comps));
+      g.setIndex(new THREE.BufferAttribute(lines ? src.line : src.tri, 1));
     }
-    return geometries.get(mesh);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
+    return g;
+  }
+  function geometryOf(mesh, lines){
+    const key = !mesh ? QUAD : mesh.src.points ? POINTS : mesh;
+    if (!geometries.has(key)) geometries.set(key, {});
+    const g = geometries.get(key), k = lines ? 'line' : 'fill';
+    if (!g[k]){
+      g[k] = geometryNew(mesh ? mesh.src : { verts: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), comps: 2, tri: new Uint16Array([0, 1, 2, 2, 1, 3]) }, lines);
+      if (!mesh) g[k].setAttribute('aUV', g[k].getAttribute('aPos'));
+    }
+    if (mesh && mesh.src.points) g[k].setDrawRange(0, mesh.src.points);
+    return g[k];
   }
 
-  /* One material per program; its shaders are those of the core without the first line (#version), which three.js writes itself */
+  /* One material per program; its shaders are those of the core without the first line (#version), which three.js writes itself.
+     kind: 'fill'; in the wire mode 'depth' — the triangles into the depth only, so that far lines do not show through near crests — and then 'line'.
+     The kinds share the uniforms */
   const BLEND = { alpha: THREE.SrcAlphaFactor, premul: THREE.OneFactor };
-  const materials = new Map();
-  function materialOf(part){
-    if (!materials.has(part.prog)){
-      const { vs, fs } = part.prog.src, s = part.state || {}, cut = t => t.replace(/^#version 300 es\n/, '');
-      const m = new THREE.RawShaderMaterial({ name: 'ocean: ' + part.name, glslVersion: THREE.GLSL3, vertexShader: cut(vs), fragmentShader: cut(fs), uniforms: {},
+  const materials = new Map(), cut = t => t.replace(/^#version 300 es\n/, '');
+  function materialOf(part, kind){
+    if (!materials.has(part.prog)) materials.set(part.prog, { uniforms: {} });
+    const all = materials.get(part.prog);
+    if (!all[kind]){
+      const { vs, fs } = part.prog.src, s = part.state || {};
+      const m = all[kind] = new THREE.RawShaderMaterial({ name: 'ocean: ' + part.name, glslVersion: THREE.GLSL3, vertexShader: cut(vs), fragmentShader: cut(fs),
         side: THREE.DoubleSide, forceSinglePass: true,   /* the water is seen from both sides, and drawn once */
         depthTest: !!s.depth, depthFunc: THREE.LessEqualDepth, depthWrite: s.depthMask !== false, toneMapped: false });
-      if (s.blend) Object.assign(m, { transparent: true, blending: THREE.CustomBlending, blendSrc: BLEND[s.blend], blendDst: THREE.OneMinusSrcAlphaFactor });
-      materials.set(part.prog, m);
+      m.uniforms = all.uniforms;
+      if (s.blend) Object.assign(m, { blending: THREE.CustomBlending, blendSrc: BLEND[s.blend], blendDst: THREE.OneMinusSrcAlphaFactor });
+      /* what is laid over the frame and leaves no depth goes after the transparent objects of the scene; the water counts as solid */
+      m.transparent = !!s.blend && s.depthMask === false;
+      if (kind === 'depth') Object.assign(m, { colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
     }
-    return materials.get(part.prog);
+    return all[kind];
   }
-  function feed(material, part){
-    const u = material.uniforms, set = (n, v) => { if (u[n]) u[n].value = v; else u[n] = { value: v }; };
-    for (const n in part.tex) set(n, textureOf(part.tex[n]));
-    for (const n in part.uni) set(n, valueOf(part.uni[n]));
+  function feed(uniforms, values, of){
+    for (const n in values){
+      const v = of(values[n]);
+      if (uniforms[n]) uniforms[n].value = v; else uniforms[n] = { value: v };
+    }
   }
 
   /* The parts of the frame as children of one group. They stand in the local coordinates of the core and carry their own matrix uVP, so the place of the group
-     means nothing; the camera of three.js and all other objects stand at their true place in the world */
-  const DRAWN = ['water'];
-  const group = new THREE.Group(), objects = {};
+     means nothing; the camera of three.js and all other objects stand at their true place in the world.
+     ORDER — renderOrder: the floor among the solid objects of the scene (0), the water and the sky after them — covered pixels are not counted; then
+     the transparent objects of the scene, then the spray and the particles */
+  const ORDER = { floor: 0, water: 1, sky: 2, spray: 1000, snow: 1001 };
+  const group = new THREE.Group(), pool = {};
   group.name = 'ocean';
-  function show(parts){
-    for (const n in objects) objects[n].visible = false;
-    parts.forEach((p, i) => {
-      if (!DRAWN.includes(p.name) || p.scissor) return;
-      const material = materialOf(p), geometry = geometryOf(p.mesh);
-      feed(material, p);
-      let o = objects[p.name];
-      if (!o){
-        o = objects[p.name] = new THREE.Mesh(geometry, material);
-        o.name = 'ocean: ' + p.name;
-        o.frustumCulled = false;   /* where the vertices stand only the shader knows; the core does not draw what is outside the frame anyway */
-        o.matrixAutoUpdate = false;
-        o.raycast = () => {};      /* the same: ask heightQuery instead */
-        group.add(o);
+  function objectOf(kind, type, i){
+    const list = pool[kind + type] || (pool[kind + type] = []);
+    if (!list[i]){
+      const o = list[i] = new THREE[type]();
+      o.frustumCulled = false;   /* where the vertices stand only the shader knows; the core does not give what is outside the frame anyway */
+      o.matrixAutoUpdate = false;
+      o.raycast = () => {};      /* the same: ask heightQuery instead */
+      /* several meshes share a material and differ by a uniform or two */
+      o.onBeforeRender = (r, s, c, g, material) => {
+        if (!o.userData.uni) return;
+        feed(material.uniforms, o.userData.uni, valueOf);
+        material.uniformsNeedUpdate = true;
+      };
+    }
+    return list[i];
+  }
+  function show(parts, parent){
+    const used = {};
+    for (const n in pool) for (const o of pool[n]) o.visible = false;
+    for (const p of parts){
+      for (const d of p.draws || [{ mesh: p.mesh }]){
+        const src = d.mesh && d.mesh.src, kinds = p.wire && src && src.line ? ['depth', 'line'] : ['fill'];
+        for (const kind of kinds){
+          const type = kind === 'line' ? 'LineSegments' : src && src.points ? 'Points' : 'Mesh', n = p.name + kind;
+          const o = objectOf(n, type, used[n] = (used[n] ?? -1) + 1), material = materialOf(p, kind);
+          feed(material.uniforms, p.tex, textureOf);
+          feed(material.uniforms, p.uni, valueOf);
+          if (d.uni) feed(material.uniforms, d.uni, valueOf);
+          o.name = 'ocean: ' + p.name;
+          o.userData.uni = d.uni;
+          o.geometry = geometryOf(d.mesh, kind === 'line'); o.material = material;
+          o.renderOrder = ORDER[p.name] + (kind === 'line' ? 0.5 : 0); o.visible = true;
+          if (o.parent !== parent) parent.add(o);
+        }
       }
-      o.geometry = geometry; o.material = material; o.renderOrder = i; o.visible = true;
-    });
+    }
+  }
+  /* The first frame also draws what the usual view does not have, into a target of one pixel: the pipelines are built at start, not at the first dive */
+  function warmUp(parts){
+    const scene = new THREE.Scene(), camera = new THREE.Camera();
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }), was = [renderer.getRenderTarget(), renderer.getActiveCubeFace(), renderer.getActiveMipmapLevel()];
+    show(parts, scene);
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(...was);
+    rt.dispose();
+  }
+
+  /* The last pass: edges of the finished frame (scene/aa.frag), then the tone mapping and the colour space of the renderer */
+  let edges = null, wire = false;
+  function edgesNew(){
+    const { vs, fs } = core.edges, main = 'void main(){';
+    if (fs.split(main).length !== 2) throw new Error('aa.frag: main');
+    const material = new THREE.ShaderMaterial({ name: 'ocean: edges', glslVersion: THREE.GLSL3, vertexShader: cut(vs), depthTest: false, depthWrite: false,
+      uniforms: { uFrame: { value: null }, uDepthT: { value: null }, uAll: { value: 0 } },
+      fragmentShader: '#define gl_FragColor frag\n' + cut(fs).replace(main, 'void smoothEdges(){') + '\nvoid main(){\n  smoothEdges();\n  #include <tonemapping_fragment>\n  #include <colorspace_fragment>\n}\n' });
+    const scene = new THREE.Scene(), mesh = new THREE.Mesh(geometryOf(null), material);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return { material, scene, camera: new THREE.Camera() };
   }
 
   /* Camera of three.js in the local coordinates of the core: the view matrix with the origin moved back in, in doubles */
@@ -106,8 +171,20 @@ function createThreeOcean(THREE, renderer, host = {}){
     prepare(camera, P, time, { W, H, sway } = {}){
       if (!W){ renderer.getDrawingBufferSize(size); W = size.x; H = size.y; }
       const view = viewOf(camera, W, H, sway), F = ours(() => core.prepare(view, P, time));
-      show(core.parts(F));
+      const parts = core.parts(F), warm = parts.filter(p => p.scissor);
+      if (warm.length) warmUp(warm);
+      show(parts.filter(p => !p.scissor), group);
+      wire = F.wire;
       return F;
+    },
+    /* The frame is linear brightness, with highlights far above 1: render the scene into a target of HalfFloatType with a depthTexture, then
+       smoothEdges(target) writes it to the current target with smooth edges, renderer.toneMapping and the colour space. A host with passes of its own
+       takes the target into them instead */
+    smoothEdges(target){
+      if (!edges) edges = edgesNew();
+      const u = edges.material.uniforms;
+      u.uFrame.value = target.texture; u.uDepthT.value = target.depthTexture; u.uAll.value = wire ? 1 : 0;
+      renderer.render(edges.scene, edges.camera);
     },
   };
 }

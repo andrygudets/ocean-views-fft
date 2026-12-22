@@ -536,7 +536,7 @@ const RAD_RMAX = 3500;
 const FOAM_LOD = 3;
 
 
-const TONE_OUT = 1;
+const TONE_OUT = host.engine ? 0 : 1;
 
 
 const FT_N = 512, FT_T = 128;
@@ -1227,6 +1227,44 @@ FloorPt floorAt(vec2 p, float fp){
   return f;
 }
 `;
+const TONE = `
+
+
+
+vec3 toneSafe(vec3 x){
+  x = mix(vec3(0.0), x, greaterThanEqual(x, vec3(0.0)));
+  return min(x, vec3(64.0));
+}
+ 
+vec3 toneCurve(vec3 x){
+  x = toneSafe(x);
+  x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+ 
+vec3 toneBack(vec3 c){
+  vec3 y = pow(clamp(c, 0.0, 1.0), vec3(2.2)), a = 2.51 - 2.43 * y, b = 0.03 - 0.59 * y;
+  return (sqrt(b * b + 0.56 * a * y) - b) / (2.0 * a);
+}
+vec3 tone(vec3 x){ return TONE_OUT < 0.5 ? toneSafe(x) : toneCurve(x); }
+ 
+vec3 toneOf(vec3 c){ return TONE_OUT < 0.5 ? toneBack(c) : c; }
+ 
+vec3 toneNoise(vec3 x, float n){
+  if (TONE_OUT > 0.5) return tone(x) + n;
+  vec3 c = toneCurve(x);
+  return max(toneSafe(x) + toneBack(c + n) - toneBack(c), vec3(0.0));
+}
+
+
+
+const float TONE_BG = 0.7;
+vec4 toneLay(vec4 q){
+  if (TONE_OUT > 0.5) return q;
+  vec3 P = toneBack(q.rgb), k = (toneBack(q.rgb + (1.0 - q.a) * TONE_BG) - P) / toneBack(vec3(TONE_BG));
+  return vec4(P, 1.0 - dot(k, vec3(1.0 / 3.0)));
+}
+`;
 const LIGHTING = `
 uniform sampler2D uNrm1, uNrm2, uNrm3;    
 uniform float uL1;
@@ -1398,16 +1436,6 @@ float mistDepth(float ye, float yp, float d){
 }
 vec3 applyMist(vec3 col, float ye, float yp, float d, vec3 S){
   return mix(col, uMistC, 1.0 - exp(-mistDepth(ye, yp, d)));
-}
-
-vec3 tone(vec3 x){
-  
-
-  x = mix(vec3(0.0), x, greaterThanEqual(x, vec3(0.0)));
-  x = min(x, vec3(64.0));
-  if (TONE_OUT < 0.5) return x;    
-  x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
-  return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
  
@@ -1881,7 +1909,7 @@ void main(){
   vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
-const WATER_FS = HDR + NOISE + SCENE + LIGHTING + PLANKTON + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + `
+const WATER_FS = HDR + NOISE + SCENE + TONE + LIGHTING + PLANKTON + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + `
 uniform sampler2D uAux1, uAux2, uAux3;    
 uniform sampler2D uSkyMap;                
 uniform sampler2D uFoamTex;    
@@ -2408,7 +2436,7 @@ void main(){
     float hW = clamp(vWorld.y / (0.5 * uHs + 0.3), -1.0, 1.0) * 0.5 + 0.5;
     vec3 cW = mix(vec3(0.10, 0.45, 0.60), vec3(0.75, 0.95, 1.00), hW);
     cW = mix(cW, vec3(1.0, 0.55, 0.15), clamp(vBreak * 1.5, 0.0, 1.0));
-    frag = vec4(cW, 1.0);
+    frag = vec4(toneOf(cW), 1.0);
     return;
   }
   float t = uTime;
@@ -3188,7 +3216,7 @@ vec4 layerSum(int l){
   return vec4((a.xy + b.xy + c.xy + d.xy) * (8.0 * 0.70710678 / 12.0) + 0.5, 0.5 * (2.0 * (a.z + 0.9143 * b.z + 0.8359 * c.z + 0.7643 * d.z)) + 0.5, 1.0);
 }
 void main(){ o0 = layerSum(0); o1 = layerSum(1); o2 = layerSum(2); o3 = layerSum(3); }`;
-const SKYMAP_FS = HDR + NOISE + SCENE + LIGHTING + `
+const SKYMAP_FS = HDR + NOISE + SCENE + TONE + LIGHTING + `
 
 
 
@@ -3268,13 +3296,13 @@ void main(){
   }
   frag = vec4(h, 0.0, 0.0, 1.0);
 }`;
-const FLOOR_FS = HDR + NOISE + SCENE + LIGHTING + UNDERWATER + WATERLINE + `
+const FLOOR_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
 uniform vec3 uCam;
 in vec3 vWorld;
 uniform float uWire;
 out vec4 frag;
 void main(){
-  if (uWire > 0.5){ frag = vec4(0.30, 0.25, 0.15, 1.0); return; }    
+  if (uWire > 0.5){ frag = vec4(toneOf(vec3(0.30, 0.25, 0.15)), 1.0); return; }    
   float dist = length(uCam - vWorld);
   float fw = length(fwidth(vWorld.xz));    
    
@@ -3301,7 +3329,7 @@ const SKY_VS = HDR + `
 layout(location = 0) in vec2 aUV;
 out vec2 vUV;
 void main(){ vUV = aUV; gl_Position = vec4(aUV, 1.0, 1.0); }`;
-const SKY_FS = HDR + NOISE + SCENE + LIGHTING + UNDERWATER + WATERLINE + `
+const SKY_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
 uniform vec3 uF, uR, uU, uCam;
 uniform float uPixAng;                  
 uniform vec3 uMoon, uMoonAx, uMoonC;    
@@ -3358,7 +3386,7 @@ void main(){
   vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
   if (rayStartsUnder(d)){
     underInit();
-    frag = vec4(tone(underBody(d, uCamDepth)) + (hash21(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
+    frag = vec4(toneNoise(underBody(d, uCamDepth), (hash21(gl_FragCoord.xy) - 0.5) / 255.0), 1.0);
     return;
   }    
   vec3 dU = vec3(d.x, max(d.y, 0.0), d.z);
@@ -3391,9 +3419,9 @@ void main(){
 
   if (d.y < -0.03) c = mix(c, underBody(d, uCamDepth), smoothstep(0.03, 0.08, -d.y));    
    
-  frag = vec4(tone(c) + (hash21(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
+  frag = vec4(toneNoise(c, (hash21(gl_FragCoord.xy) - 0.5) / 255.0), 1.0);
 }`;
-const SPRAYFOG_FS = HDR + NOISE + SCENE + LIGHTING + WATERLINE + PLUME_COMMON + `
+const SPRAYFOG_FS = HDR + NOISE + SCENE + TONE + LIGHTING + WATERLINE + PLUME_COMMON + `
 uniform vec3 uF, uR, uU, uCam;
 uniform sampler2D uAux1, uAux2;          
 uniform sampler2D uPlume;                
@@ -3466,12 +3494,12 @@ void main(){
   }
   float al = 1.0 - T;
   if (!(al > 1e-4) || !(al <= 1.0)){ frag = vec4(0.0); return; }
-  vec3 col = tone(L / al);
+  vec3 col = toneCurve(L / al);    
   col = mix(vec3(0.0), col, greaterThanEqual(col, vec3(0.0)));
   col = min(col, vec3(1.0));
   frag = vec4(col * al, al);
 }`;
-const SUNMAP_FS = HDR + NOISE + SCENE + LIGHTING + `
+const SUNMAP_FS = HDR + NOISE + SCENE + TONE + LIGHTING + `
 
 
 
@@ -3492,7 +3520,7 @@ void main(){
   float shade = 1.0 - 0.6 * clamp(uFoamAmt * textureLod(uFoamTex, x / uL1, 0.0).r, 0.0, 1.0);
   frag = vec4(focusAt(x, 1.5), focusAt(x, 4.5), focusAt(x, 13.5), focusAt(x, 40.5)) * (shade / 5.0);
 }`;
-const UNDERSHAFT_FS = HDR + NOISE + SCENE + LIGHTING + PLANKTON + UNDERWATER + WATERLINE + `
+const UNDERSHAFT_FS = HDR + NOISE + SCENE + TONE + LIGHTING + PLANKTON + UNDERWATER + WATERLINE + `
 
 
 
@@ -3544,7 +3572,7 @@ void main(){
     frag.g = (sP + restP) / max(sQ + restP, 1e-5);
   }
 }`;
-const SNOW_VS = HDR + NOISE + SCENE + LIGHTING + `
+const SNOW_VS = HDR + NOISE + SCENE + TONE + LIGHTING + `
 
 
 
@@ -3579,7 +3607,7 @@ void main(){
   gl_PointSize = min(2.0 * size + 1.0, 32.0);
   gl_Position = (fade <= 0.0 || (fly > 0.5 && fl < 0.01)) ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(uCam + rel, 1.0);
 }`;
-const SNOW_FS = HDR + NOISE + SCENE + LIGHTING + UNDERWATER + WATERLINE + `
+const SNOW_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
  
 in vec3 vRel;
 in vec3 vK;
@@ -3597,9 +3625,9 @@ void main(){
   a *= exp(-waterCt(0.5).g * dist);
   float al = a * vK.x, fl = a * vK.y;
    
-  frag = vec4(tone(underFog(L, d, dist)) * al + tone(uBioC * 4.0) * fl, al);
+  frag = toneLay(vec4(toneCurve(underFog(L, d, dist)) * al + toneCurve(uBioC * 4.0) * fl, al));
 }`;
-const AA_FS = HDR + `
+const AA_FS = HDR + TONE + `
 uniform sampler2D uFrame;     
 uniform sampler2D uDepthT;    
 uniform float uAll;           
@@ -3608,6 +3636,16 @@ out vec4 frag;
 
 
 
+ 
+vec3 seen(vec3 c){ return TONE_OUT < 0.5 ? toneCurve(c) : c; }
+vec3 at(vec2 uv){
+  if (TONE_OUT > 0.5) return textureLod(uFrame, uv, 0.0).rgb;
+  ivec2 m = textureSize(uFrame, 0) - 1;
+  vec2 q = uv * vec2(m + 1) - 0.5, f = fract(q);
+  ivec2 i = ivec2(floor(q)), o = ivec2(0), z = clamp(i, o, m), w = clamp(i + 1, o, m);
+  return mix(mix(seen(texelFetch(uFrame, z, 0).rgb), seen(texelFetch(uFrame, ivec2(w.x, z.y), 0).rgb), f.x),
+             mix(seen(texelFetch(uFrame, ivec2(z.x, w.y), 0).rgb), seen(texelFetch(uFrame, w, 0).rgb), f.x), f.y);
+}
 float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 float iz(ivec2 p, ivec2 m){ return 1.0 - texelFetch(uDepthT, clamp(p, ivec2(0), m), 0).r; }
 void main(){
@@ -3618,17 +3656,17 @@ void main(){
   float e = max(abs(zl + zr - 2.0 * z), abs(zd + zu - 2.0 * z)), zm = max(z, max(max(zl, zr), max(zd, zu)));
   if (uAll < 0.5 && e <= 0.02 * zm) return;
   vec2 r = 1.0 / vec2(m + 1), uv = gl_FragCoord.xy * r;
-  float a = luma(textureLod(uFrame, uv + r * vec2(-0.5, -0.5), 0.0).rgb), b = luma(textureLod(uFrame, uv + r * vec2(0.5, -0.5), 0.0).rgb);
-  float g = luma(textureLod(uFrame, uv + r * vec2(-0.5, 0.5), 0.0).rgb), h = luma(textureLod(uFrame, uv + r * vec2(0.5, 0.5), 0.0).rgb);
-  float l = luma(c), lo = min(l, min(min(a, b), min(g, h))), hi = max(l, max(max(a, b), max(g, h)));
+  float a = luma(at(uv + r * vec2(-0.5, -0.5))), b = luma(at(uv + r * vec2(0.5, -0.5)));
+  float g = luma(at(uv + r * vec2(-0.5, 0.5))), h = luma(at(uv + r * vec2(0.5, 0.5)));
+  float l = luma(seen(c)), lo = min(l, min(min(a, b), min(g, h))), hi = max(l, max(max(a, b), max(g, h)));
   if (hi - lo < max(0.03, 0.1 * hi)) return;
    
   vec2 d = vec2((g + h) - (a + b), (a + g) - (b + h));
   d = clamp(d / (min(abs(d.x), abs(d.y)) + max((a + b + g + h) * 0.03125, 0.0078)), -8.0, 8.0) * r;
-  vec3 A = 0.5 * (textureLod(uFrame, uv - d / 6.0, 0.0).rgb + textureLod(uFrame, uv + d / 6.0, 0.0).rgb);
-  vec3 B = 0.5 * A + 0.25 * (textureLod(uFrame, uv - 0.5 * d, 0.0).rgb + textureLod(uFrame, uv + 0.5 * d, 0.0).rgb);
+  vec3 A = 0.5 * (at(uv - d / 6.0) + at(uv + d / 6.0));
+  vec3 B = 0.5 * A + 0.25 * (at(uv - 0.5 * d) + at(uv + 0.5 * d));
   float lb = luma(B);
-  frag.rgb = (lb < lo || lb > hi) ? A : B;
+  frag.rgb = toneOf((lb < lo || lb > hi) ? A : B);
 }`;
 const NOISETILE_FS = HDR + NOISE + `
 out vec4 frag;
@@ -3644,12 +3682,12 @@ void main(){
                 gnoiseP(p + vec2(0.0, e), NT_CELLS) - gnoiseP(p - vec2(0.0, e), NT_CELLS)) / (2.0 * e);
   frag = vec4(0.5 * n + 0.5, g / 6.0 + 0.5, 1.0);
 }`;
-const FOGCOMP_FS = HDR + `
+const FOGCOMP_FS = HDR + TONE + `
 uniform sampler2D uFog;          
 in vec2 vUV;
 out vec4 frag;
  
-void main(){ frag = texture(uFog, vUV * 0.5 + 0.5); }`;
+void main(){ frag = toneLay(texture(uFog, vUV * 0.5 + 0.5)); }`;
 const PROBE_FS = HDR + CUBIC + BREAKFIELD + WATERHEIGHT + `
 uniform sampler2D uNrm1, uNrm2;    
 uniform vec2 uWd;    
@@ -4538,7 +4576,7 @@ function gpuMesh(verts, comps, tri, line){
  
 function gpuPoints(){
   const a = gl.createVertexArray();
-  return { of: n => ({ draw(){ gl.bindVertexArray(a); gl.drawArrays(gl.POINTS, 0, n); } }) };
+  return { of: n => ({ src: { points: n }, draw(){ gl.bindVertexArray(a); gl.drawArrays(gl.POINTS, 0, n); } }) };
 }
  
 function gpuEndFrame(){ gl.bindVertexArray(null); }
@@ -6135,7 +6173,8 @@ function scenePrepare(v, env, P, time){
   
 
   const range = underRange(env);
-  const VP = under && !nearSurf ? mul(withFar(v.projection, near, range), v.view) : v.VP;
+   
+  const VP = under && !nearSurf && !host.engine ? mul(withFar(v.projection, near, range), v.view) : v.VP;
 
    
   const camR = Rt.map(a => a * th * asp), camU = Ut.map(a => a * th);
@@ -6351,6 +6390,7 @@ const API = {
   view: sceneView,
   prepare: (view, P, time) => scenePrepare(view, env, P, time),
   parts: sceneParts,
+  edges: progAA.src,    
   draw(view, P, time, target = null){ sceneDraw(scenePrepare(view, env, P, time), target); },
 
    

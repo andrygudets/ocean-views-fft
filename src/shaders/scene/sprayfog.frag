@@ -70,7 +70,7 @@ void main(){
   }
   float al = 1.0 - T;
   if (!(al > 1e-4) || !(al <= 1.0)){ frag = vec4(0.0); return; }
-  vec3 col = tone(L / al);
+  vec3 col = toneCurve(L / al);   /* always as on the screen: linear brightness does not fit into 8 bits */
   col = mix(vec3(0.0), col, greaterThanEqual(col, vec3(0.0)));
   col = min(col, vec3(1.0));
   frag = vec4(col * al, al);

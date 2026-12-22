@@ -3,7 +3,7 @@ in vec3 vWorld;
 uniform float uWire;
 out vec4 frag;
 void main(){
-  if (uWire > 0.5){ frag = vec4(0.30, 0.25, 0.15, 1.0); return; }   /* wire mode: floor lines are dimmed so the water mesh reads above them */
+  if (uWire > 0.5){ frag = vec4(toneOf(vec3(0.30, 0.25, 0.15)), 1.0); return; }   /* wire mode: floor lines are dimmed so the water mesh reads above them */
   float dist = length(uCam - vWorld);
   float fw = length(fwidth(vWorld.xz));   /* take derivatives before any branches */
   /* far away under water the floor is already hidden by the water body: reduced computation first, then mean colour only */

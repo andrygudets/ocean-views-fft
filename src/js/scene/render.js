@@ -100,7 +100,8 @@ function scenePrepare(v, env, P, time){
   /* Under water nothing is seen beyond the range of sight: the far plane stands there, and the water and the floor behind it are not drawn (the sky pass
      paints the body of the water in their place). Not while a wave may cross the lens: half of the frame looks through air. */
   const range = underRange(env);
-  const VP = under && !nearSurf ? mul(withFar(v.projection, near, range), v.view) : v.VP;
+  /* An engine draws its own objects with the depth of its camera: there the far plane stays, the water beyond the range is only the colour of its body. */
+  const VP = under && !nearSurf && !host.engine ? mul(withFar(v.projection, near, range), v.view) : v.VP;
 
   /* camera frame: view direction and half-sizes of the frame at distance 1 */
   const camR = Rt.map(a => a * th * asp), camU = Ut.map(a => a * th);

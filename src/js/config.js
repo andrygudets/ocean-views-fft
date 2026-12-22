@@ -21,7 +21,7 @@ const RAD_RMAX = 3500;                     /* far radius of the mesh, m */
 const FOAM_LOD = 3;
 /* Scene shader output: 1 — tone mapping and gamma in the shader (tone(), the page's RGBA8 frame); 0 — linear
    HDR brightness with no curve: the host engine (three.js, Babylon.js) takes over tone mapping and colour space. */
-const TONE_OUT = 1;
+const TONE_OUT = host.engine ? 0 : 1;
 /* Floor tile (scene/floortex.js, scene/floortex.frag): FT_N x FT_N cells per period of FT_T m (cell 25 cm),
    repeats across the world and is read at three scales (common/scene.glsl). FT_N is a power of two. */
 const FT_N = 512, FT_T = 128;

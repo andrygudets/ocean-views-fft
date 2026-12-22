@@ -2,4 +2,4 @@ uniform sampler2D uFog;         /* spray fog at half resolution, alpha premultip
 in vec2 vUV;
 out vec4 frag;
 /* Compositing spray fog onto the frame: bilinear sampling, blending ONE, ONE_MINUS_SRC_ALPHA. */
-void main(){ frag = texture(uFog, vUV * 0.5 + 0.5); }
+void main(){ frag = toneLay(texture(uFog, vUV * 0.5 + 0.5)); }

@@ -15,5 +15,5 @@ void main(){
   a *= exp(-waterCt(0.5).g * dist);
   float al = a * vK.x, fl = a * vK.y;
   /* premultiplied: the flash only adds light */
-  frag = vec4(tone(underFog(L, d, dist)) * al + tone(uBioC * 4.0) * fl, al);
+  frag = toneLay(vec4(toneCurve(underFog(L, d, dist)) * al + toneCurve(uBioC * 4.0) * fl, al));
 }

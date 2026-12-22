@@ -170,16 +170,6 @@ vec3 applyMist(vec3 col, float ye, float yp, float d, vec3 S){
   return mix(col, uMistC, 1.0 - exp(-mistDepth(ye, yp, d)));
 }
 
-vec3 tone(vec3 x){
-  /* NaN and negative values (a comparison with NaN is false) are zeroed, infinity is limited:
-     otherwise in RGBA8 the driver turns them into an arbitrary colour per channel */
-  x = mix(vec3(0.0), x, greaterThanEqual(x, vec3(0.0)));
-  x = min(x, vec3(64.0));
-  if (TONE_OUT < 0.5) return x;   /* linear output for the host engine (js/config.js) */
-  x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
-  return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
-}
-
 /* Water surface slope (dh/dx, dh/dz) at point x, smoothed to the scale foot through mip levels */
 vec2 surfSlope(vec2 x, vec3 lod){
   return textureLod(uNrm1, x / uL1, lod.x).xy + textureLod(uNrm2, tile2(x), lod.y).xy + textureLod(uNrm3, tile3(x), lod.z).xy;

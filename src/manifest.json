@@ -213,6 +213,10 @@
       "about": "Shared by the scene: common uniform variables and the floor height."
     },
     {
+      "name": "TONE",
+      "file": "shaders/common/tone.glsl"
+    },
+    {
       "name": "LIGHTING",
       "file": "shaders/common/lighting.glsl",
       "about": "Lighting: absorption in water, sky, air haze, sea spray haze, tone mapping, light on the floor from waves, floor colour."
@@ -278,6 +282,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "TONE",
         "LIGHTING",
         "PLANKTON",
         "UNDERWATER",
@@ -324,6 +329,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "TONE",
         "LIGHTING"
       ],
       "trailingNewline": false
@@ -369,6 +375,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "TONE",
         "LIGHTING",
         "UNDERWATER",
         "WATERLINE"
@@ -392,6 +399,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "TONE",
         "LIGHTING",
         "UNDERWATER",
         "WATERLINE"
@@ -406,6 +414,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "TONE",
         "LIGHTING",
         "WATERLINE",
         "PLUME_COMMON"
@@ -420,6 +429,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "TONE",
         "LIGHTING"
       ],
       "trailingNewline": false
@@ -432,6 +442,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "TONE",
         "LIGHTING",
         "PLANKTON",
         "UNDERWATER",
@@ -447,6 +458,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "TONE",
         "LIGHTING"
       ],
       "trailingNewline": false
@@ -459,6 +471,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "TONE",
         "LIGHTING",
         "UNDERWATER",
         "WATERLINE"
@@ -470,7 +483,8 @@
       "file": "shaders/scene/aa.frag",
       "about": "Edge smoothing of the finished frame: FXAA where the depth has an edge.",
       "prepend": [
-        "HDR"
+        "HDR",
+        "TONE"
       ],
       "trailingNewline": false
     },
@@ -489,7 +503,8 @@
       "file": "shaders/scene/fogcomp.frag",
       "about": "Compositing the spray fog from half resolution onto the frame.",
       "prepend": [
-        "HDR"
+        "HDR",
+        "TONE"
       ],
       "trailingNewline": false
     },

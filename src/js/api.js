@@ -31,6 +31,7 @@ const API = {
   view: sceneView,
   prepare: (view, P, time) => scenePrepare(view, env, P, time),
   parts: sceneParts,
+  edges: progAA.src,   /* shaders of the last pass, which smooths the edges of the finished frame (scene/aa.frag) */
   draw(view, P, time, target = null){ sceneDraw(scenePrepare(view, env, P, time), target); },
 
   /* What the graphics card can do and what was picked */

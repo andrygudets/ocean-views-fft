@@ -203,7 +203,7 @@ function gpuMesh(verts, comps, tri, line){
 /* Points without vertex data: the shader places them by gl_VertexID. of(n) — a mesh of n points for gpuPass */
 function gpuPoints(){
   const a = gl.createVertexArray();
-  return { of: n => ({ draw(){ gl.bindVertexArray(a); gl.drawArrays(gl.POINTS, 0, n); } }) };
+  return { of: n => ({ src: { points: n }, draw(){ gl.bindVertexArray(a); gl.drawArrays(gl.POINTS, 0, n); } }) };
 }
 /* End of frame: unbind the mesh so the next frame starts from a clean state. */
 function gpuEndFrame(){ gl.bindVertexArray(null); }
