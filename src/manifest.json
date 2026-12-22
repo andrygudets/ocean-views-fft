@@ -27,6 +27,7 @@
     "js/scene/floortex.js",
     "js/scene/celestial.js",
     "js/scene/env.js",
+    "js/scene/ripples.js",
     "js/scene/render.js",
     "js/app/controls.js",
     "js/app/main.js"
@@ -244,6 +245,25 @@
       "prepend": [
         "HDR",
         "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "RIPFIELD_FS",
+      "file": "shaders/scene/ripfield.frag",
+      "about": "Ripple fields of four levels closed over their tile, drawn once at load.",
+      "prepend": [
+        "HDR",
+        "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "RIPMAP_FS",
+      "file": "shaders/scene/ripmap.frag",
+      "about": "Ripples of the frame: sums of the moving fields in four layers, once per frame.",
+      "prepend": [
+        "HDR"
       ],
       "trailingNewline": false
     },

@@ -47,30 +47,6 @@ const progSkyMap = program('skymap', FS_VS, SKYMAP_FS);
 const skyMapTex = gpuTex(mipRGBAKey, { size: SKYMAP_N, clamp: true });
 const skyMapFB = gpuTarget([skyMapTex], SKYMAP_N, SKYMAP_N);
 
-/* Ripple constants (water.frag, rippleG) in double. A level is two noise fields running at ±RIP_DIR to the wind: they cross, and the pattern
-   changes all the time and does not slide as one film. The noise lattice of field n at point p — x = A·p + f + I, A = s·Rot·Mq (own rotation
-   of the lattice, stretch 1.6 along the direction of travel, s — 1/length), shift −A·(D + c·W') + offset: D — current drift, W' — wind time turned to the
-   direction of the field, c — capillary-gravity phase speed. The integer part of the shift goes into the lattice as an integer, the fractional
-   part — as float: the pattern does not age in a long session. */
-const RIP_N = 16, RIP_DIR = 35 * Math.PI / 180;
-const ripA = new Float32Array(4 * RIP_N), ripF = new Float32Array(2 * RIP_N), ripI = new Int32Array(2 * RIP_N);
-function rippleLevels(wind, D, W){
-  for (let n = 0; n < RIP_N; n++){
-    const lv = n >> 1, turn = n & 1 ? RIP_DIR : -RIP_DIR, s = 2.5 * Math.pow(1.6, lv);   /* 1/length, m⁻¹; first length 40 cm */
-    const wx = Math.cos(wind + turn), wz = Math.sin(wind + turn), r = -0.6435 - 0.9 * lv - 0.45 * (n & 1);
-    const R = [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r)];   /* rotation of the lattice, its own for every field */
-    const Mq = [1.6 * wx, 1.6 * wz, -wz, wx];             /* by rows: shorter along the travel — crests across it */
-    const kw = 2 * Math.PI * s, c = Math.sqrt(9.81 / kw + 7.4e-5 * kw);
-    const a00 = s * (R[0] * Mq[0] + R[1] * Mq[2]), a01 = s * (R[0] * Mq[1] + R[1] * Mq[3]);
-    const a10 = s * (R[2] * Mq[0] + R[3] * Mq[2]), a11 = s * (R[2] * Mq[1] + R[3] * Mq[3]);
-    ripA[4 * n] = a00; ripA[4 * n + 1] = a10; ripA[4 * n + 2] = a01; ripA[4 * n + 3] = a11;   /* mat2 column-major */
-    const ct = Math.cos(turn), st = Math.sin(turn);
-    const ex = D[0] + c * (ct * W[0] - st * W[1]), ez = D[1] + c * (st * W[0] + ct * W[1]);
-    const bx = -(a00 * ex + a01 * ez) + 11.3 * n, bz = -(a10 * ex + a11 * ez) + 5.7 * n;
-    const ix = Math.floor(bx), iz = Math.floor(bz);
-    ripI[2 * n] = ix; ripI[2 * n + 1] = iz; ripF[2 * n] = bx - ix; ripF[2 * n + 1] = bz - iz;
-  }
-}
 const GLINT_CELL_JS = 0.005, GLINT_HZ_JS = 6;   /* same as GLINT_CELL and GLINT_HZ in water.frag */
 
 /* View: eye — the eye; Fw, Rt, Ut — unit vectors forward, right, up; fov — vertical angle, rad;
@@ -134,6 +110,8 @@ function renderScene(v, env, P, time){
 
   gpuPass({ prog: progSkyMap, target: skyMapFB, tex: { uCloudTex: cloudTex }, uni: Object.assign({}, sceneUni, { uSkyN: SKYMAP_N }) });
 
+  if (P.rip > 0) rippleFrame(P.wind, ocean.drift, ocean.windTime);   /* ripples of the frame (js/scene/ripples.js) */
+
   /* floor tile: drawn once when the floor is enabled (scene/floortex.js); floor off — stubs */
   const [ftA, ftB] = env.bottom ? floorTexUpdate(env.sea.floor) : floorTexDrop();
 
@@ -182,7 +160,6 @@ function renderScene(v, env, P, time){
      ripple band (ocean.rippleVar): with the floor on and the strongest wind the FFT waves alone exceed the total, and the
      ripples vanished with their slider. */
   const ripG = P.rip;
-  rippleLevels(P.wind, ocean.drift, ocean.windTime);
   const glD = ocean.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
@@ -191,7 +168,7 @@ function renderScene(v, env, P, time){
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and the direction of the breaking shift */
            uBreakM: ocean.breakMask,   /* breaking mask: the size of the breaking shift (common/breakfield.glsl) */
-           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex },
+           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex, uRipM: ripTex },
     uni: Object.assign({}, sceneUni, {
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,   /* per-frame constants (scene/env.js) */
       uVP: GPU.m4(v.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
@@ -208,10 +185,14 @@ function renderScene(v, env, P, time){
       uMassOn: Math.max(env.waterBp[0], env.waterBp[1], env.waterBp[2]) > 0 ? 1 : 0,   /* water mass patches — only for waters with particles */
       uAgeK: Math.pow(2, 2 * bu - 1), uLaceK: Math.pow(2, 1.2 * (bu - 0.5)), uHoleOn: smooth(0, 0.5, bu),
       uDriftPos: ocean.drift,   /* accumulated drift D, m: foam pattern */
-      uRipA: GPU.m2a(ripA), uRipF: GPU.v2a(ripF), uRipI: GPU.iv2a(ripI),
+      uRipL: GPU.v4a(ripL),
       uGlintDi: GPU.iv2(glDi), uGlintDf: glDf, uGlintTi: GPU.i(glTi), uGlintTf: glTf,
       /* foam rocking on ripples — at the previous scale (0.6 — the previous slider default); in calm there are no ripples */
       uRipple: 0.6 * P.rip * smooth(1, 10, P.U),
+      uAniso: GPU_ANISO,
+      /* a pixel seen at a grazing angle is long in depth. The anisotropic filter keeps the waves that run across the view: for a spectrum equal per octave and in
+         direction that is exactly one octave more than its long side allows */
+      uLostK: gpu.formats[mipRGBAKey].aniso ? 0.5 : 1,
       uRipR: ripR * ripG * ripG,
       uGust: [ocean.gustPos, 4.6 - 2.6 * smooth(4, 14, P.U)],   /* gusts: path, m; contrast — strongest in light wind (water.frag, gustK) */
       uGlint: P.glint,   /* "Sun glitter" slider: share of glints, 0 — none at all */

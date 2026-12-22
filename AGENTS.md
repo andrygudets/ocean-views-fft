@@ -20,7 +20,7 @@ src/js/engine/         WebGL plumbing: context, programs, textures, math, draw h
 src/js/ocean/          the model: programs, render targets, spectrum, simulation (FFT, Jacobian, breaking mask,
                        foam, spray plumes), boat probe, seas (water types, floor, slider defaults); ocean.js —
                        the one interface the scene reads (textures, Hs, thresholds, drift, slope variances)
-src/js/scene/          the frame passes: programs, radial water mesh, floor tile, sun, moon and sky light (celestial.js), per-frame
+src/js/scene/          the frame passes: programs, radial water mesh, floor tile, sun, moon and sky light (celestial.js), ripple tiles (ripples.js), per-frame
                        constants (env.js),
                        render.js (clouds, waterline, floor, water, sky, spray fog, edge smoothing)
 src/js/app/            interface language (i18n.js, the first script), controls and the frame loop
@@ -49,7 +49,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   without it `RGBA16F` (`js/ocean/targets.js`).
 - Memory is shared with the system (integrated GPU). Pick the smallest texture format that holds
   the data: foam with bubbles is `RG16F` 1024² with mips, the spray field `R8`, the spray plume field `RG16F` 512², the spray fog
-  target `RGBA8` at half the canvas size, the breaking mask `R8` N² with mips, the cloud field `R8` 256², the sky map `RGBA16F` 256², the floor
+  target `RGBA8` at half the canvas size, the breaking mask `R8` N² with mips, the cloud field `R8` 256², the sky map `RGBA16F` 256², the ripples 2 × `RGB10_A2` 1024² × 4 layers (38 MB), the floor
   tile `RGB10_A2` + `RGBA8` 512² with mips (only while the floor is on), the foam noise tile `RGB10_A2` 512²
   with mips, the scene target `RGBA8` + 24-bit depth at the canvas size. The FFT buffers: displacements 32-bit
   (16-bit made the surface near the camera jitter by 3–13 mm), slopes and Jacobian `RGBA16F`; the third cascade
@@ -120,7 +120,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - What can be integer is integer: hashes (`common/noise.glsl`, neighbour cells by adding the constants), the wave
   phase (frequency rounded to 2π/4096 rad/s, time in ticks of 1/4096 s modulo 2²⁴, drift modulo the tile as a fraction
   × 2²⁴, `fft_first.frag` and `simulate.js`), the ripple and glint lattices (integer parts computed in JavaScript in
-  double: `rippleLevels`, `uGlintDi`). A float phase or lattice offset loses precision over a long session.
+  double: `rippleFrame`, `uGlintDi`). A float phase or lattice offset loses precision over a long session.
 - Values that do not depend on the pixel are computed once per frame in JavaScript (`scene/env.js`: sky irradiance
   `uEdSky`, diffuse attenuation `uKdT`, irradiance that entered the water `uEdUp`, light of the sun or the moon `uSunE`, direct beam `uSunB`,
   sky at the horizon `uSkyAnti`, body of average water seen straight down `uLsea`) with copies of the GLSL
@@ -176,7 +176,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   (to 0 under overcast) and by fog (`sunFogJS`, `scene/env.js`, the same fog mix the sky gets at the elevation of the sun); the disc is dimmed by the
   clouds the same way (`uDiscQ.z`). `uSunE` (with the part clouds scatter) lights the water body, foam, floor and spray. The sun disc is removed
   from the sky reflection (`skySun` has no disc, `addSun` puts it on), or it would be counted twice. The water never calls `skySun`: it reads the
-  sky map of the frame (`skyAt`, `scene/skymap.frag`; A is `cloudA`), whose mapping is linear in √y at the horizon — a plain one blurs the horizon gradient. The water fragment shader has 14 samplers of the 16 that WebGL2 promises. The moon disc and the stars are drawn only in `scene/sky.frag`.
+  sky map of the frame (`skyAt`, `scene/skymap.frag`; A is `cloudA`), whose mapping is linear in √y at the horizon — a plain one blurs the horizon gradient. The water fragment shader has 15 samplers of the 16 that WebGL2 promises. The moon disc and the stars are drawn only in `scene/sky.frag`.
 - **The discs look as the eye sees them, not as measured.** `discShape` (`celestial.js`): 1.7 times the real 0.53° high in the sky, 1.5 times more at the
   horizon (the moon illusion, on purpose), flattened by refraction up to 1/7. `addSun` (`common/lighting.glsl`) adds the disc to the sky: drawn in place
   of the sky, a low sun came out darker than the sky beside it and looked like an orange stuck on. So that it neither turns white nor drowns, the sky and the glow dim while the sun is low (`low`, `skyState`):
@@ -200,8 +200,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   pixel does not resolve — FFT waves shorter than the pixel (`lostVarTab`, `spectrum.js`), ripple levels
   faded by footprint, and the in-pixel normal spread `(|∂N/∂x|² + |∂N/∂y|²)/12` — is `varU`: it is the
   GGX roughness α² and the rough-surface sky reflection (Bruneton et al. 2010: mean Fresnel of their
-  eq. 26 with σ = √(varU/2), sky averaged over four facet directions at ±√2·σ). Ripple levels fade by
-  the major axis of the pixel footprint (`fpR`), from ~5 to ~2.2 pixels per wavelength. One normal
+  eq. 26 with σ = √(varU/2), sky averaged over four facet directions at ±√2·σ). The ripples fade by
+  both sides of the pixel footprint (`ripKeep`), not by the long one alone: that turned the water matte from 30–50 m on. One normal
   serves glint and sky: a separate weak normal for the sky leaves sparkles only in the sun path and the
   rest of the water satin-matte. A reflected ray below the horizon hits the water again (sky by Fresnel
   plus the water body, `reflSky`); clamping it to the horizon lays a bright veil over the water. Do not
@@ -250,9 +250,12 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   Tile coordinates come only from `tile2` and `tile3` (`common/header.glsl`), never from `p / size`; the textures hold vectors in world axes. A tile is a pair of integers, so
   that it closes over 1000 m: the Jacobian, the foam and the breaking mask live on that period. In light wind nearly all the waves are below 25 m; in one 100 m tile along the
   axes they showed as rows up to the horizon.
-- **The ripples are crossing fields with gusts.** A level of `rippleG` is two noise fields at ±35° to the wind (`rippleLevels`, 16 fields): one field per level slid like a film
-  and was 2.4 times steeper along the wind than across it (Cox–Munk 1.1–1.4). The slope variance of a level is 1 at `RIP_SHARP` = 1.2: a change of the
+- **The ripples are crossing fields with gusts.** A level of `rippleG` is two noise fields at ±35° to the wind (16 fields): one field per level slid like a film
+  and was 2.4 times steeper along the wind than across it (Cox–Munk 1.1–1.4). The slope variance of a level is 1 at `RIP_SHARP` = 1.2 (`scene/ripfield.frag`): a change of the
   sharpness, the stretch or the angle needs a new count in numpy. `gustK` multiplies the ripple variance, shown and unresolved alike, and its mean must stay 1.
+- **The ripples come from tiles, not from noise in the pixel.** `js/scene/ripples.js`: four static levels, summed per frame into four layers (two bands × two directions) of an `RGB10_A2` 1024² array with mips, read with
+  the anisotropic filter; near the camera with a B-spline. With 16 noise fields read separately in the pixel the same picture cost 5–8 ms more at 2880×1620. The lattices are integer matrices, or the tile does not close. `RIP_GRAIN` amplifies fading ripples;
+  what is shown (`ripVar`) and what goes into the roughness must add up to `uRipR`.
 - **The swell is a separate narrow spectrum in the first cascade.** `swellOf` (`spectrum.js`) sets its gain from the sum over the grid, so its height is
   exactly the slider (`swell`, m; 0 — none); `swellJS` and `swell` in `init.frag` must match. Its phases are random, its amplitudes are not: a few waves
   carry all the energy. Period and direction come from `SEAS` (`swellPeriod` lengthens the period of a high swell). `hs` is the whole
@@ -385,8 +388,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   of the scene may draw to the canvas directly. It costs 0.3 ms against 1–2 ms and ~58 MB (calculated) for 4× multisampling.
 - **The foam pattern reads its noise from a tile.** `scene/noisetile.frag` writes gradient noise and its gradient once at load:
   64 × 64 cells, 8 texels per cell, closed over the period. `fnoise` and `fnoiseD` (`scene/water.frag`) take the size of a pixel in cells
-  and read the mip level by it; without mips the view from above was 2 ms slower. The ripples keep the computed noise
-  (`gnoiseDI`): bilinear kinks would show in their normals.
+  and read the mip level by it; without mips the view from above was 2 ms slower. The ripples have tiles of their own.
 - **The water mesh has 96 columns, or 192 when it is wide.** `radMeshOf` (`scene/radial.js`) takes the second mesh when the
   half-width in azimuth is above 1.5 rad (camera looking down), where 96 columns would be 3.75° wide. The shape error depends on the 240 rows:
   0.92 px against 0.85 at the 95th percentile in a storm (numpy).

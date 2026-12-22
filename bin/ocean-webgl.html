@@ -146,7 +146,7 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
       </div>
       <div class="field">
         <label for="glint"><span data-i18n="glint">Sun glitter</span> <span id="vGlint"></span></label>
-        <input type="range" id="glint" min="0" max="1" step="0.01" value="0.5">
+        <input type="range" id="glint" min="0" max="1" step="0.01" value="1">
       </div>
       <div class="field">
         <label for="brk"><span data-i18n="brk">Crest breaking</span> <span id="vBrk"></span></label>
@@ -344,6 +344,7 @@ const FT_N = 512, FT_T = 128;
 const HDR = `#version 300 es
 precision highp float;
 precision highp int;
+precision highp sampler2DArray;
 const float LODJ = ${FOAM_LOD.toFixed(1)};
  
 const float TILE1_M = ${L1.toFixed(1)}, TILE2_M = ${TILE_M[1].toFixed(6)}, TILE3_M = ${TILE_M[2].toFixed(6)};
@@ -1624,12 +1625,11 @@ uniform float uMassOn;
 uniform float uFoamK, uHs, uJT, uBreak, uTex;    
 uniform float uFoamAmt;    
 uniform vec2 uDriftPos;    
-
-
-
-uniform mat2 uRipA[16];
-uniform vec2 uRipF[16];
-uniform ivec2 uRipI[16];
+ 
+uniform sampler2DArray uRipM;
+uniform vec4 uRipL[4];
+uniform float uAniso;     
+uniform float uLostK;     
  
 uniform ivec2 uGlintDi;
 uniform vec2 uGlintDf;
@@ -1667,39 +1667,56 @@ out vec4 frag;
 
 
 
+float ripKeep(float m, float M){
+  return 1.0 / ((1.0 + pow(2.488 * m, 2.744)) * pow(1.0 + pow(1.684 * M, 2.528), 0.457));
+}
+const float RIP_GRAIN = 0.4;    
+const float RIP_SIDE = 1024.0;    
+ 
+vec3 ripLayer(int l, vec2 u, vec2 gx, vec2 gy, float wB){
+  vec3 a = vec3(0.0);
+  float z = float(l);
+  if (wB < 1.0) a = textureGrad(uRipM, vec3(u, z), gx, gy).rgb;
+  if (wB > 0.0){
+    vec2 x = u * RIP_SIDE - 0.5, f = fract(x);
+    x -= f;
+    vec4 xc = cubicW(f.x), yc = cubicW(f.y), c = x.xxyy + vec2(-0.5, 1.5).xyxy, s = vec4(xc.xz + xc.yw, yc.xz + yc.yw), o = (c + vec4(xc.yw, yc.yw) / s) / RIP_SIDE;
+    vec3 b = mix(mix(textureLod(uRipM, vec3(o.yw, z), 0.0).rgb, textureLod(uRipM, vec3(o.xw, z), 0.0).rgb, s.x),
+                 mix(textureLod(uRipM, vec3(o.yz, z), 0.0).rgb, textureLod(uRipM, vec3(o.xz, z), 0.0).rgb, s.x), s.z);
+    a = mix(a, b, wB);
+  }
+  return vec3(12.0 * (a.xy - 0.5), 2.0 * a.z - 1.0);
+}
 
 
 
 
-
-
-
-
-
-
-
-const float RIP_SHARP = 1.2;
-vec2 rippleG(vec2 p, float fp, out vec3 orb, out float vis){
+vec2 rippleG(vec2 p, vec2 dx, vec2 dy, out vec3 orb, out float vis, out float far){
   vec2 g = vec2(0.0);
   orb = vec3(0.0);
-  vis = 0.0;
-  float s = 2.5, af = 0.76;                                      
-  for (int i = 0; i < 8; i++){
-    
-
-    float wgt = 1.0 - smoothstep(0.2, 0.45, s * fp);
-    if (wgt <= 0.0) break;
-    float kw = 6.2831853 * s;                                    
+  vis = 0.0; far = 0.0;
+   
+  float e = 0.5 * (dot(dx, dx) + dot(dy, dy)), ar = abs(dx.x * dy.y - dx.y * dy.x);
+  float M = sqrt(e + sqrt(max(e * e - ar * ar, 0.0))), m = max(ar / max(M, 1e-9), M / uAniso);
+  for (int b = 0; b < 2; b++){
+    float s = 1.26 * (b == 0 ? 2.5 : 16.384);                     
      
-    for (int k = 2 * i; k < 2 * i + 2; k++){
-      vec3 nd = gnoiseDI(uRipA[k] * p + uRipF[k], uRipI[k]);
-      vec2 gl = 0.70710678 * wgt * (1.0 + RIP_SHARP * nd.x) * (nd.yz * uRipA[k]) / s;
+    float K = 0.5 * (ripKeep(1.26 * s * m, 1.26 * s * M) + ripKeep(3.24 * s * m, 3.24 * s * M));
+    float wT = smoothstep(0.01, 0.04, K);
+    if (wT <= 0.0) break;                                         
+    float wA = wT * pow(K, -0.5 * RIP_GRAIN), af = b == 0 ? 0.76 : 0.531, wB = 0.0;
+    for (int l = 2 * b; l < 2 * b + 2; l++){
+      vec4 L = uRipL[l];
+      mat2 A = mat2(L.x, -L.y, L.y, L.x) * L.z;                    
+      wB = 1.0 - smoothstep(0.5, 1.0, M * L.z * RIP_SIDE);
+      vec3 t = ripLayer(l, A * p, A * dx, A * dy, wB);
+      vec2 gl = wA * (L.xy * t.x + vec2(-L.y, L.x) * t.y);
       g += gl;
-      orb += af * vec3(gl / kw, 0.70710678 * 6.2831853 * wgt * nd.x);
+      orb += af * wT * vec3(gl / (8.0 * s), 4.4429 * t.z);         
     }
-    vis += wgt * wgt;
-    s *= 1.6;
-    af *= 0.9143;                                                
+    float v = 4.0 * K * wA * wA;
+    vis += v;
+    far += v * (1.0 - wB);
   }
   return g;
 }
@@ -2105,7 +2122,8 @@ void main(){
   
 
 
-  float fpR = max(length(dFdx(qB)), length(dFdy(qB)));
+  vec2 dQx = dFdx(qB), dQy = dFdy(qB);
+  float fpR = max(length(dQx), length(dQy));
 
    
   vec2 uv1 = rest / uL1, uv2 = tile2(rest), uv3 = tile3(rest);
@@ -2170,12 +2188,14 @@ void main(){
    
   vec2 ripOff = vec2(0.0);    
   float ripVar = 0.0;         
+  float inPix = 1.0;          
   float ripJ = 1.0;           
   float gust = uRipR > 0.0 ? gustK(rest, vec2(cos(uWindAng), sin(uWindAng)), fpx) : 1.0;    
   if (uRipple > 0.0){
     vec3 orbR;
-    float visR;
-    vec2 gR = rippleG(qB, fpR, orbR, visR);    
+    float visR, farR;
+    vec2 gR = rippleG(qB, dQx, dQy, orbR, visR, farR);
+    inPix = 1.0 - 0.75 * farR / max(visR, 1e-3);        
     
 
     
@@ -2204,17 +2224,16 @@ void main(){
 
 
 
-  float lm = clamp(log2(max(fpR, 1e-4) / 0.05), 0.0, 15.0);
+  float aPx = abs(dQx.x * dQy.y - dQx.y * dQy.x);    
+  float lm = clamp(log2(max(max(fpR * uLostK, aPx / max(fpR, 1e-6)), 1e-4) / 0.05), 0.0, 15.0);
   int li = int(floor(lm));
   float lostF = mix(uLostVar[li], uLostVar[min(li + 1, 15)], lm - float(li));
-  vec2 dQx = dFdx(qB), dQy = dFdy(qB);
-  float aPx = abs(dQx.x * dQy.y - dQx.y * dQy.x);    
   
 
 
 
   vec2 dNx = dFdx(N.xz), dNy = dFdy(N.xz);
-  float varU = lostF + max(gust * uRipR - ripVar, 0.0) + (dot(dNx, dNx) + dot(dNy, dNy)) / 12.0;
+  float varU = lostF + max(gust * uRipR - ripVar, 0.0) + inPix * (dot(dNx, dNx) + dot(dNy, dNy)) / 12.0;
   float alpha2 = clamp(varU + 0.0005, 0.0005, 0.5);
 
   
@@ -2721,6 +2740,56 @@ void main(){
   vec2 uv = (gl_FragCoord.xy / uCloudN) * 7.2 - 3.6 + uCloudT;
   frag = vec4(fbm(uv) / 0.875, 0.0, 0.0, 1.0);
 }`;
+const RIPFIELD_FS = HDR + NOISE + `
+
+
+
+
+uniform vec4 uRipN[4];    
+uniform float uRipSide, uRipCells;    
+layout(location = 0) out vec4 o0;
+layout(location = 1) out vec4 o1;
+layout(location = 2) out vec4 o2;
+layout(location = 3) out vec4 o3;
+const float RIP_SHARP = 1.2;    
+vec2 grad(vec2 c, mat2 N, mat2 I){ return ghash(c - floor(N * floor(I * c + 1e-3) + 0.5) + 4096.0); }
+vec4 field(int j, float s){
+  vec4 r = uRipN[j];
+  mat2 N = mat2(r.x, r.z, r.y, r.w), I = inverse(N);
+  vec2 x = N * (gl_FragCoord.xy / uRipSide), i = floor(x), f = x - i;
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f - 1.0) * (f - 1.0);
+  vec2 ga = grad(i, N, I), gb = grad(i + vec2(1.0, 0.0), N, I), gc = grad(i + vec2(0.0, 1.0), N, I), gd = grad(i + 1.0, N, I);
+  float a = dot(ga, f), b = dot(gb, f - vec2(1.0, 0.0)), c = dot(gc, f - vec2(0.0, 1.0)), d = dot(gd, f - 1.0), k = a - b - c + d;
+  vec2 g = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * vec2(u.y * k + (b - a), u.x * k + (c - a));
+  float n = a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y;
+  return vec4((g * N) / s * (1.0 + RIP_SHARP * n) / 8.0 + 0.5, 0.5 * n + 0.5, 1.0);
+}
+void main(){
+  o0 = field(0, uRipCells);
+  o1 = field(1, uRipCells * 1.6);
+  o2 = field(2, uRipCells * 2.56);
+  o3 = field(3, uRipCells * 4.096);
+}`;
+const RIPMAP_FS = HDR + `
+
+
+
+
+uniform sampler2DArray uRipT;
+uniform vec2 uRipS[16];       
+uniform float uRipSide;
+layout(location = 0) out vec4 o0;
+layout(location = 1) out vec4 o1;
+layout(location = 2) out vec4 o2;
+layout(location = 3) out vec4 o3;
+vec4 layerSum(int l){
+  vec2 u = gl_FragCoord.xy / uRipSide;
+  vec3 a = textureLod(uRipT, vec3(u + uRipS[4 * l], 0.0), 0.0).rgb - 0.5, b = textureLod(uRipT, vec3(u + uRipS[4 * l + 1], 1.0), 0.0).rgb - 0.5;
+  vec3 c = textureLod(uRipT, vec3(u + uRipS[4 * l + 2], 2.0), 0.0).rgb - 0.5, d = textureLod(uRipT, vec3(u + uRipS[4 * l + 3], 3.0), 0.0).rgb - 0.5;
+   
+  return vec4((a.xy + b.xy + c.xy + d.xy) * (8.0 * 0.70710678 / 12.0) + 0.5, 0.5 * (2.0 * (a.z + 0.9143 * b.z + 0.8359 * c.z + 0.7643 * d.z)) + 0.5, 1.0);
+}
+void main(){ o0 = layerSum(0); o1 = layerSum(1); o2 = layerSum(2); o3 = layerSum(3); }`;
 const SKYMAP_FS = HDR + NOISE + SCENE + LIGHTING + `
 
 
@@ -3280,7 +3349,7 @@ gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
 function bindTex(p, name, tex, unit){
   gl.activeTexture(gl.TEXTURE0 + unit);
-  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.bindTexture(tex.layers ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, tex);
   gl.uniform1i(p.u(name), unit);
 }
 function fullscreen(){
@@ -3732,6 +3801,7 @@ const GPU = {
   uv2: v => ({ t: 5, v }),   
   iv2: v => ({ t: 6, v }),   
   m2a: v => ({ t: 7, v }),   
+  v4a: v => ({ t: 10, v }),  
   v2a: v => ({ t: 8, v }),   
   iv2a: v => ({ t: 9, v }),  
 };
@@ -3747,6 +3817,7 @@ function gpuUniform(p, name, v){
   else if (v.t === 6) gl.uniform2i(l, v.v[0], v.v[1]);
   else if (v.t === 7) gl.uniformMatrix2fv(l, false, v.v);
   else if (v.t === 8) gl.uniform2fv(l, v.v);
+  else if (v.t === 10) gl.uniform4fv(l, v.v);
   else if (v.t === 9) gl.uniform2iv(l, v.v);
   else if (v.length === 2) gl.uniform2fv(l, v);
   else if (v.length === 3) gl.uniform3fv(l, v);
@@ -3800,7 +3871,40 @@ function gpuFree(target){
   if (target.depth) gl.deleteTexture(target.depth);
   for (const t of target.tex) gl.deleteTexture(t);
 }
-function gpuMips(tex){ genMips(tex); }
+function gpuMips(tex){
+  if (!tex.layers){ genMips(tex); return; }
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+  gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+}
+
+
+const GPU_ANISO = aniso ? Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+function gpuTexArray(n, layers, mips){
+  const t = gl.createTexture(), A = gl.TEXTURE_2D_ARRAY;
+  t.layers = layers;    
+  gl.bindTexture(A, t);
+  gl.texStorage3D(A, mips ? Math.round(Math.log2(n)) + 1 : 1, gl.RGB10_A2, n, n, layers);
+  gl.texParameteri(A, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texParameteri(A, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(A, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(A, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  if (mips && aniso) gl.texParameterf(A, aniso.TEXTURE_MAX_ANISOTROPY_EXT, GPU_ANISO);
+  return t;
+}
+ 
+function gpuTargetLayers(tex, n, layers){
+  const fb = gl.createFramebuffer(), at = [];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  for (let i = 0; i < layers; i++){
+    at.push(gl.COLOR_ATTACHMENT0 + i);
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, at[i], tex, 0, i);
+  }
+  gl.drawBuffers(at);
+  const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (st !== gl.FRAMEBUFFER_COMPLETE) fail(L('Framebuffer incomplete: 0x', 'Framebuffer неполный: 0x') + st.toString(16));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fb, tex: [tex], w: n, h: n };
+}
 
 
 
@@ -4908,6 +5012,40 @@ function sceneEnv(P, time){
 
 
 
+
+const RIP_SIDE = 1024, RIP_CELLS = 30, RIP_DIR = 35 * Math.PI / 180;
+const RIP_TILE = [12, 13.6, 12 / 6.5536, 13.6 / 6.5536];    
+ 
+const ripN = [0, 1, 2, 3].flatMap(j => {
+  const s = RIP_CELLS * Math.pow(1.6, j), r = 0.6435 + 0.9 * j, c = Math.cos(r), n = Math.sin(r);
+  return [1.6 * s * c, -s * n, 1.6 * s * n, s * c].map(Math.round);
+});
+const progRipMap = program('ripmap', FS_VS, RIPMAP_FS);
+const ripFieldTex = gpuTexArray(RIP_SIDE, 4, false), ripTex = gpuTexArray(RIP_SIDE, 4, true);
+const ripFB = gpuTargetLayers(ripTex, RIP_SIDE, 4);
+gpuPass({ prog: program('ripfield', FS_VS, RIPFIELD_FS), target: gpuTargetLayers(ripFieldTex, RIP_SIDE, 4),
+  uni: { uRipN: GPU.v4a(new Float32Array(ripN)), uRipSide: RIP_SIDE, uRipCells: RIP_CELLS } });
+const ripS = new Float32Array(32), ripL = new Float32Array(16);
+
+
+function rippleFrame(wind, D, W){
+  for (let l = 0; l < 4; l++){
+    const turn = l & 1 ? RIP_DIR : -RIP_DIR, P = RIP_TILE[l], wx = Math.cos(wind + turn), wz = Math.sin(wind + turn), ct = Math.cos(turn), st = Math.sin(turn);
+    ripL.set([wx, wz, 1 / P, 0], 4 * l);
+    for (let j = 0; j < 4; j++){
+      const kw = 2 * Math.PI * RIP_CELLS * Math.pow(1.6, j) / P, c = Math.sqrt(9.81 / kw + 7.4e-5 * kw);
+      const ex = D[0] + c * (ct * W[0] - st * W[1]), ez = D[1] + c * (st * W[0] + ct * W[1]);
+      const u = [0.37 * l + 0.21 * j - (ex * wx + ez * wz) / P, 0.61 * l + 0.43 * j - (ez * wx - ex * wz) / P];
+      for (let i = 0; i < 2; i++) ripS[2 * (4 * l + j) + i] = u[i] - Math.floor(u[i]);
+    }
+  }
+  gpuPass({ prog: progRipMap, target: ripFB, tex: { uRipT: ripFieldTex }, uni: { uRipS: GPU.v2a(ripS), uRipSide: RIP_SIDE } });
+  gpuMips(ripTex);
+}
+
+
+
+
 const CAM_NEAR = 0.1;    
 
 
@@ -4954,30 +5092,6 @@ const progSkyMap = program('skymap', FS_VS, SKYMAP_FS);
 const skyMapTex = gpuTex(mipRGBAKey, { size: SKYMAP_N, clamp: true });
 const skyMapFB = gpuTarget([skyMapTex], SKYMAP_N, SKYMAP_N);
 
-
-
-
-
-
-const RIP_N = 16, RIP_DIR = 35 * Math.PI / 180;
-const ripA = new Float32Array(4 * RIP_N), ripF = new Float32Array(2 * RIP_N), ripI = new Int32Array(2 * RIP_N);
-function rippleLevels(wind, D, W){
-  for (let n = 0; n < RIP_N; n++){
-    const lv = n >> 1, turn = n & 1 ? RIP_DIR : -RIP_DIR, s = 2.5 * Math.pow(1.6, lv);    
-    const wx = Math.cos(wind + turn), wz = Math.sin(wind + turn), r = -0.6435 - 0.9 * lv - 0.45 * (n & 1);
-    const R = [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r)];    
-    const Mq = [1.6 * wx, 1.6 * wz, -wz, wx];              
-    const kw = 2 * Math.PI * s, c = Math.sqrt(9.81 / kw + 7.4e-5 * kw);
-    const a00 = s * (R[0] * Mq[0] + R[1] * Mq[2]), a01 = s * (R[0] * Mq[1] + R[1] * Mq[3]);
-    const a10 = s * (R[2] * Mq[0] + R[3] * Mq[2]), a11 = s * (R[2] * Mq[1] + R[3] * Mq[3]);
-    ripA[4 * n] = a00; ripA[4 * n + 1] = a10; ripA[4 * n + 2] = a01; ripA[4 * n + 3] = a11;    
-    const ct = Math.cos(turn), st = Math.sin(turn);
-    const ex = D[0] + c * (ct * W[0] - st * W[1]), ez = D[1] + c * (st * W[0] + ct * W[1]);
-    const bx = -(a00 * ex + a01 * ez) + 11.3 * n, bz = -(a10 * ex + a11 * ez) + 5.7 * n;
-    const ix = Math.floor(bx), iz = Math.floor(bz);
-    ripI[2 * n] = ix; ripI[2 * n + 1] = iz; ripF[2 * n] = bx - ix; ripF[2 * n + 1] = bz - iz;
-  }
-}
 const GLINT_CELL_JS = 0.005, GLINT_HZ_JS = 6;    
 
 
@@ -5041,6 +5155,8 @@ function renderScene(v, env, P, time){
 
   gpuPass({ prog: progSkyMap, target: skyMapFB, tex: { uCloudTex: cloudTex }, uni: Object.assign({}, sceneUni, { uSkyN: SKYMAP_N }) });
 
+  if (P.rip > 0) rippleFrame(P.wind, ocean.drift, ocean.windTime);    
+
    
   const [ftA, ftB] = env.bottom ? floorTexUpdate(env.sea.floor) : floorTexDrop();
 
@@ -5089,7 +5205,6 @@ function renderScene(v, env, P, time){
 
 
   const ripG = P.rip;
-  rippleLevels(P.wind, ocean.drift, ocean.windTime);
   const glD = ocean.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
@@ -5098,7 +5213,7 @@ function renderScene(v, env, P, time){
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,    
            uBreakM: ocean.breakMask,    
-           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex },
+           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex, uRipM: ripTex },
     uni: Object.assign({}, sceneUni, {
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,    
       uVP: GPU.m4(v.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
@@ -5115,10 +5230,14 @@ function renderScene(v, env, P, time){
       uMassOn: Math.max(env.waterBp[0], env.waterBp[1], env.waterBp[2]) > 0 ? 1 : 0,    
       uAgeK: Math.pow(2, 2 * bu - 1), uLaceK: Math.pow(2, 1.2 * (bu - 0.5)), uHoleOn: smooth(0, 0.5, bu),
       uDriftPos: ocean.drift,    
-      uRipA: GPU.m2a(ripA), uRipF: GPU.v2a(ripF), uRipI: GPU.iv2a(ripI),
+      uRipL: GPU.v4a(ripL),
       uGlintDi: GPU.iv2(glDi), uGlintDf: glDf, uGlintTi: GPU.i(glTi), uGlintTf: glTf,
        
       uRipple: 0.6 * P.rip * smooth(1, 10, P.U),
+      uAniso: GPU_ANISO,
+      
+
+      uLostK: gpu.formats[mipRGBAKey].aniso ? 0.5 : 1,
       uRipR: ripR * ripG * ripG,
       uGust: [ocean.gustPos, 4.6 - 2.6 * smooth(4, 14, P.U)],    
       uGlint: P.glint,    

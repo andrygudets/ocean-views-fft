@@ -14,6 +14,7 @@ const GPU = {
   uv2: v => ({ t: 5, v }),  /* uvec2 */
   iv2: v => ({ t: 6, v }),  /* ivec2 */
   m2a: v => ({ t: 7, v }),  /* mat2 array (Float32Array, column-major) */
+  v4a: v => ({ t: 10, v }), /* vec4 array */
   v2a: v => ({ t: 8, v }),  /* vec2 array */
   iv2a: v => ({ t: 9, v }), /* ivec2 array (Int32Array) */
 };
@@ -29,6 +30,7 @@ function gpuUniform(p, name, v){
   else if (v.t === 6) gl.uniform2i(l, v.v[0], v.v[1]);
   else if (v.t === 7) gl.uniformMatrix2fv(l, false, v.v);
   else if (v.t === 8) gl.uniform2fv(l, v.v);
+  else if (v.t === 10) gl.uniform4fv(l, v.v);
   else if (v.t === 9) gl.uniform2iv(l, v.v);
   else if (v.length === 2) gl.uniform2fv(l, v);
   else if (v.length === 3) gl.uniform3fv(l, v);
@@ -82,7 +84,40 @@ function gpuFree(target){
   if (target.depth) gl.deleteTexture(target.depth);
   for (const t of target.tex) gl.deleteTexture(t);
 }
-function gpuMips(tex){ genMips(tex); }
+function gpuMips(tex){
+  if (!tex.layers){ genMips(tex); return; }
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+  gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+}
+/* Array of layers n × n, RGB10_A2, repeat at the edges; mips — a full mip chain and the anisotropic filter for textureGrad, up to GPU_ANISO.
+   In a shader — sampler2DArray. */
+const GPU_ANISO = aniso ? Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+function gpuTexArray(n, layers, mips){
+  const t = gl.createTexture(), A = gl.TEXTURE_2D_ARRAY;
+  t.layers = layers;   /* tells bindTex and gpuMips the kind of the texture */
+  gl.bindTexture(A, t);
+  gl.texStorage3D(A, mips ? Math.round(Math.log2(n)) + 1 : 1, gl.RGB10_A2, n, n, layers);
+  gl.texParameteri(A, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texParameteri(A, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(A, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(A, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  if (mips && aniso) gl.texParameterf(A, aniso.TEXTURE_MAX_ANISOTROPY_EXT, GPU_ANISO);
+  return t;
+}
+/* Target of all layers of an array at once: layer i — fragment shader output i (WebGL2 promises 4) */
+function gpuTargetLayers(tex, n, layers){
+  const fb = gl.createFramebuffer(), at = [];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  for (let i = 0; i < layers; i++){
+    at.push(gl.COLOR_ATTACHMENT0 + i);
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, at[i], tex, 0, i);
+  }
+  gl.drawBuffers(at);
+  const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (st !== gl.FRAMEBUFFER_COMPLETE) fail(L('Framebuffer incomplete: 0x', 'Framebuffer неполный: 0x') + st.toString(16));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fb, tex: [tex], w: n, h: n };
+}
 
 /* Tile n × n (n is a power of two) with a full mip chain: format 'rgb10a2', 'rgba8' or 'r8' (all are renderable
    and filterable in the WebGL2 core), trilinear filter, repeat at the edges. Level 0 is drawn as a target (gpuTarget),

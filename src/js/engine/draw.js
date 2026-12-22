@@ -9,7 +9,7 @@ gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
 function bindTex(p, name, tex, unit){
   gl.activeTexture(gl.TEXTURE0 + unit);
-  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.bindTexture(tex.layers ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, tex);
   gl.uniform1i(p.u(name), unit);
 }
 function fullscreen(){

@@ -208,11 +208,14 @@ the speed of its own wave according to the law of capillary-gravity waves: `c = 
 `W = ∫ wind dt` (s), and the shift of a field is `D + c·W`, with `W` turned to its direction; at constant wind this is the former
 `(0.03·U + c)·t`. So a change of wind speed or direction does not shift the ripples and the foam pattern
 abruptly. For centimetre ripples, surface tension keeps the speed from falling below
-~0.23 m/s. The lattice of each level is computed in JavaScript in double precision
-(`rippleLevels`, `js/scene/render.js`): `x = A·p + f + I`, the integer part `I` of the shift is passed as integers, so the
+~0.23 m/s.
+
+The ripples are not computed in the pixel. At load four levels of noise are drawn into tiles (`scene/ripfield.frag`); once per frame they are summed, each with its own shift,
+into four layers of a 1024² array texture (`scene/ripmap.frag`, `js/scene/ripples.js`): two bands of length (40–10 cm and 6–1.5 cm) × two directions of travel. The water reads four layers instead of
+16 noise fields. The sides of the tiles are 12 and 13.6 m for the long band and 1.8 and 2.1 m for the short one. The shifts are computed in double precision modulo the tile, so the
 pattern does not lose precision over a long session. Ripples change only
 the normal; the shape of the surface stays the same. The ripple slope is computed analytically, together with
-the noise value (`gnoiseD`): one evaluation per field instead of three for finite differences.
+the noise value (`gnoiseD`): one evaluation per level instead of three for finite differences.
 
 Ripples carry the part of the sea's slopes that is missing from the FFT waves: the remainder of the slope variance of Cox and
 Munk `0.003 + 0.00512·U` [29] minus the slope variance of the FFT, in equal shares per level (for short
@@ -221,8 +224,10 @@ above 14 m/s: the measurements of Cox and Munk end at 14 m/s [32]. The "Ripples"
 the Cox–Munk sea, 0 means no ripple slopes in either the normal or the glint roughness, and the water reflects
 the sky like a mirror. The remainder is never below the slope variance of the same JONSWAP spectrum in the ripple band
 itself (40 to 1.5 cm, `rippleBandVar` in `js/ocean/spectrum.js`): with the floor on and the strongest wind the FFT waves alone
-exceed the Cox–Munk total (0.13 against 0.075), and without this bound the ripples and their slider would vanish. A level fades when its wave is shorter than ~5 pixels and vanishes at ~2.2 pixels
-(pixel size: §4.4); the faded variance goes into the roughness of the glint and the reflection (§4.2), so
+exceed the Cox–Munk total (0.13 against 0.075), and without this bound the ripples and their slider would vanish. A pixel seen at a grazing angle covers a long strip of
+water: at 46 m from the usual camera, 5 cm across and 18 cm in depth. The tiles are read with the anisotropic filter, which averages along the strip, so the waves running across the view stay visible much farther than
+the ones running along it. How much is left is a fit by the two sides of the strip (`ripKeep`, numpy). Fading ripples are amplified: a share `W` of the variance is shown as `W^0.6`, or the water would turn matte from
+30–50 m on (the exponent is chosen by eye). The variance that is not shown goes into the roughness of the glint and the reflection (§4.2), so
 that at any distance the total is the full Cox–Munk variance.
 
 The ripple height lives in rest coordinates, so its slope is added to the FFT slopes before the transform through the
@@ -604,7 +609,7 @@ band of waves `E|det H| = 0.29·k²·σ²`. The brightness of a point is inverse
 slightly smaller than a pixel: `λ = 2.4·p(ζ)·σ²` per pixel, p(ζ) is the Gaussian slope density (the GGX lobe has
 heavier tails, and sparkles would be scattered over the whole water). The share s is one octave of the saturated spectrum out of
 `log2(2.2·pixel/1.7 cm)` octaves of unseen waves, multiplied by the "Sun glitter" slider (0 means no sparkles,
-a smooth lobe; default 0.5); clouds and fog (towards 0.5) suppress the sparkles. The count runs only for λ from 10⁻³ to 50:
+a smooth lobe; default 1); clouds and fog (towards 0.5) suppress the sparkles. The count runs only for λ from 10⁻³ to 50:
 below that a pixel almost never has a sparkle, and the smooth lobe with the same mean is drawn instead of scattered single
 sparkles far from the sun path. The count is computed on cells of
 ~2×2 pixels in water coordinates with smooth interpolation between cells and a smooth change ~6 times per
@@ -819,7 +824,7 @@ description of the controls (`#gpuinfo`).
 ## 5. Limitations of the model
 
 - A crest does not curl into a tube: breaking is an imitation on top of a height-field model.
-- The wave pattern repeats every 1000 m, the waves of 7–25 m every 447 m, the shorter ones every 80 m, each along its own direction.
+- The wave pattern repeats every 1000 m, the waves of 7–25 m every 447 m, the shorter ones every 80 m, each along its own direction; the ripples repeat every 12–14 m and every 2 m.
 - The formulas are applied beyond the data from which they were derived. The Pierson–Moskowitz spectrum
   is built from measurements at winds of 20–40 knots, that is, 10–21 m/s [3]. Monahan's formula relies on
   data mostly up to 12 m/s [12]. The wind slider goes up to 100 m/s: above these values both the spectrum and

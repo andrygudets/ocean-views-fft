@@ -1,6 +1,7 @@
 #version 300 es
 precision highp float;
 precision highp int;
+precision highp sampler2DArray;
 const float LODJ = ${FOAM_LOD.toFixed(1)};
 /* Tiles of the cascades (js/config.js): sides, m, and tile coordinates of a world point */
 const float TILE1_M = ${L1.toFixed(1)}, TILE2_M = ${TILE_M[1].toFixed(6)}, TILE3_M = ${TILE_M[2].toFixed(6)};

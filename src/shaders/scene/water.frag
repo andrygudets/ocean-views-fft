@@ -7,7 +7,7 @@ uniform sampler2D uNoiseT;   /* tile of gradient noise and its gradient (scene/n
 /* Gradient noise of the foam pattern from the tile instead of computing it in the pixel (the foam takes up to ~70 values): p — lattice
    coordinates, f — cells per pixel: where a texel is finer than a pixel, a mip level is read. fnoiseD — with the gradient.
    The pattern repeats after 64 cells; the octaves are rotated and scaled against each other, so the sum does not repeat.
-   Ripples keep the computed noise (gnoiseDI): their normals near the camera would show the bilinear kinks. */
+   Ripples have tiles of their own (rippleG). */
 float fnoise(vec2 p, float f){ return 2.0 * textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).r - 1.0; }
 vec3 fnoiseD(vec2 p, float f){
   vec3 t = textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).rgb - 0.5;
@@ -23,12 +23,11 @@ uniform float uMassOn;   /* 1 — the water has particle scattering (water mass 
 uniform float uFoamK, uHs, uJT, uBreak, uTex;   /* uTex: the «Foam texture» slider; uJT — foam birth Jacobian threshold (downwind) */
 uniform float uFoamAmt;   /* the «Foam» slider: gain on the displayed density, 1 — default, 0 — no foam */
 uniform vec2 uDriftPos;   /* integral of foam drift by the current along the wind, m: D = ∫0.03·U·wind dt (as in foam.frag) */
-/* Ripple levels: the noise lattice of level i at water point p — x = A·p + f + I. A = s·Rot·Mq (rotation, stretch along
-   the wind, 1/length), the drift D and phase shift c·W go into f (fractional part) and I (integer, into the lattice as an integer).
-   Computed by JS in double (scene/render.js, rippleLevels): the pattern does not age over a long session. */
-uniform mat2 uRipA[16];
-uniform vec2 uRipF[16];
-uniform ivec2 uRipI[16];
+/* Ripples of the frame (js/scene/ripples.js): layers — two bands of length × two directions of travel; uRipL — direction (x, z) and 1/side of the tile, 1/m */
+uniform sampler2DArray uRipM;
+uniform vec4 uRipL[4];
+uniform float uAniso;    /* limit of the anisotropic filter, 1 — none */
+uniform float uLostK;    /* FFT waves: footprint for uLostVar in shares of its long side (render.js) */
 /* Glints: drift D in level-0 cells (D / GLINT_CELL) and time × GLINT_HZ — integer and fractional parts, from JS */
 uniform ivec2 uGlintDi;
 uniform vec2 uGlintDf;
@@ -45,7 +44,7 @@ uniform float uRipple;   /* ripple strength: slider × wind dependence; 0 — no
 uniform vec3 uCam;
 uniform float uRipR;     /* leftover slope variance by Cox–Munk beyond FFT waves: 0.003 + 0.00512·U − FFT */
 uniform float uGlint;    /* the «Sun glitter» slider: multiplier of the sparkle share in the glint lobe, 0 — no sparkles, smooth lobe */
-uniform float uRipAmp;   /* slope of one ripple level: (slider / 0.6)·√(uRipR / 8) */
+uniform float uRipAmp;   /* slope of one ripple level: (slider)·√(uRipR / 8) */
 uniform vec2 uGust;      /* gusts: path along the wind, m; contrast (gustK) */
 uniform float uLostVar[16];   /* its part averaged by a pixel of size 0.05·2^m m (spectrum.js) */
 in vec3 vWorld;
@@ -56,49 +55,66 @@ in float vFloorY;   /* floor height under the vertex (water.vert): initial estim
 out vec4 frag;
 
 /* Ripples: eight levels of gradient noise from 40 cm to 1.5 cm long (step 1.6), each of two fields running at ±35° to the wind and
-   stretched across their travel (scene/render.js, rippleLevels): where they cross the pattern changes all the time. Slope variance along the wind to
-   that across it is ~1.35 (numpy; Cox and Munk give 1.1–1.4), one field along the wind gave 2.4. Crests are sharper than troughs: the
-   height of a field is n + RIP_SHARP/2·n² (skewness ~0.3 against 0).
+   stretched across their travel (js/scene/ripples.js): where they cross the pattern changes all the time. Slope variance along the wind to
+   that across it is ~1.35 (numpy; Cox and Munk give 1.1–1.4), one field along the wind gave 2.4.
    The ripples carry the part of the sea slopes missing from the FFT waves: the leftover uRipR of the Cox–Munk
    variance, shared equally by each level (in short waves slope variance per octave is constant — saturated Phillips
    spectrum). That is why all levels share one slope uRipAmp (from outside): centimetre levels are as steep as the
-   large ones and up close give separate sparkle glints. The large step 1.6 and a rotation of the lattice per field —
-   against smooth round bumps ("plastic"): the pattern does not add up from several identical spots.
-   Each level drifts downwind by the accumulated shift D = ∫0.03·U·wind dt (the same that carries foam)
-   and beyond that at its own phase speed c over the accumulated wind time W = ∫wind dt. The ripples ride the same
-   current as the foam and run ahead of it at their own speed; in centimetre ripples surface tension gives a speed
-   larger than gravity alone (the lowest phase speed ~0.23 m/s at a length of ~1.7 cm). fp — metres per pixel: a level
-   turns on when its detail is larger than ~3 pixels.
-   Returns the height gradient dh/dp at level slope 1, in one pass: gradient noise with derivative
-   (gnoiseD) and the chain through the level's rotation, stretch 1.6 along the wind and amplitude 1/s.
-   vis — Σ wgt²: the share of shown variance (the slope variance of a level is 1 at RIP_SHARP 1.2, numpy).
-   orb — for the orbital motion of foam on ripples (like a Gerstner wave): orb.xy — sum of the level gradients
-   divided by the wave number kw (horizontal displacement — height gradient / kw), orb.z — sum of 2π·n
-   (displacement divergence of a sine is −kw·h, and the height of level n/s, kw = 2π·s). The foam has its own level weights af,
-   falling as before (0.85 per step 2.35, the same sum of squares — 2.69): the foam rocking is unchanged.
-   Scale (0.06 · uRipple) — from outside. */
-const float RIP_SHARP = 1.2;
-vec2 rippleG(vec2 p, float fp, out vec3 orb, out float vis){
+   large ones and up close give separate sparkle glints.
+
+   ripKeep — what of the variance of a noise field is left after the filter over the pixel: m, M — short and long side of the pixel footprint, in noise
+   cells. At a grazing view the footprint is a long strip; the anisotropic filter averages along it, and the waves running across the view stay. Fitted
+   in numpy to the filtered noise, error ≤ 0.03. */
+float ripKeep(float m, float M){
+  return 1.0 / ((1.0 + pow(2.488 * m, 2.744)) * pow(1.0 + pow(1.684 * M, 2.528), 0.457));
+}
+const float RIP_GRAIN = 0.4;   /* fading ripples are amplified: the share W of the variance is shown as W^(1 − RIP_GRAIN), or the far water turns matte (by eye) */
+const float RIP_SIDE = 1024.0;   /* side of a layer, texels (js/scene/ripples.js) */
+/* Layer l at tile point u: near the camera, where a texel is larger than a pixel (wB), — a cubic B-spline: bilinear kinks would show in the normals */
+vec3 ripLayer(int l, vec2 u, vec2 gx, vec2 gy, float wB){
+  vec3 a = vec3(0.0);
+  float z = float(l);
+  if (wB < 1.0) a = textureGrad(uRipM, vec3(u, z), gx, gy).rgb;
+  if (wB > 0.0){
+    vec2 x = u * RIP_SIDE - 0.5, f = fract(x);
+    x -= f;
+    vec4 xc = cubicW(f.x), yc = cubicW(f.y), c = x.xxyy + vec2(-0.5, 1.5).xyxy, s = vec4(xc.xz + xc.yw, yc.xz + yc.yw), o = (c + vec4(xc.yw, yc.yw) / s) / RIP_SIDE;
+    vec3 b = mix(mix(textureLod(uRipM, vec3(o.yw, z), 0.0).rgb, textureLod(uRipM, vec3(o.xw, z), 0.0).rgb, s.x),
+                 mix(textureLod(uRipM, vec3(o.yz, z), 0.0).rgb, textureLod(uRipM, vec3(o.xz, z), 0.0).rgb, s.x), s.z);
+    a = mix(a, b, wB);
+  }
+  return vec3(12.0 * (a.xy - 0.5), 2.0 * a.z - 1.0);
+}
+/* p — water point, dx, dy — its steps per pixel. Returns the height gradient dh/dp at level slope 1.
+   vis — the shown variance (8 — all levels in full); far — the part of it read through the mip levels.
+   orb — for the orbital motion of foam on ripples (like a Gerstner wave): orb.xy — horizontal displacement, height gradient / wave number, orb.z — sum of 2π·n
+   (displacement divergence of a sine is −kw·h). The levels have their own weights, falling by 0.9143 from 0.76. Scale (0.06 · uRipple) — from outside. */
+vec2 rippleG(vec2 p, vec2 dx, vec2 dy, out vec3 orb, out float vis, out float far){
   vec2 g = vec2(0.0);
   orb = vec3(0.0);
-  vis = 0.0;
-  float s = 2.5, af = 0.76;                                     /* s — 1/length, m⁻¹; first length 40 cm */
-  for (int i = 0; i < 8; i++){
-    /* a level fades when its wave is shorter than ~5 pixels, and disappears at ~2.2 (s·fp — pixels per length⁻¹):
-       the former fade from ~8 pixels sent ripples into averaging too early, and the water turned dull already not far from the camera */
-    float wgt = 1.0 - smoothstep(0.2, 0.45, s * fp);
-    if (wgt <= 0.0) break;
-    float kw = 6.2831853 * s;                                   /* wave number of a wave of length 1/s */
-    /* field height wgt*(n + b/2*n^2)/s/sqrt(2), dx/dp = A = s*Rot*Mq: gradient wgt*(1 + b*n)*A^T*grad n / s / sqrt(2) */
-    for (int k = 2 * i; k < 2 * i + 2; k++){
-      vec3 nd = gnoiseDI(uRipA[k] * p + uRipF[k], uRipI[k]);
-      vec2 gl = 0.70710678 * wgt * (1.0 + RIP_SHARP * nd.x) * (nd.yz * uRipA[k]) / s;
+  vis = 0.0; far = 0.0;
+  /* sides of the pixel footprint on the water, m; in noise cells they are s·1.26 times larger (the mean of the stretch 1.6 over directions) */
+  float e = 0.5 * (dot(dx, dx) + dot(dy, dy)), ar = abs(dx.x * dy.y - dx.y * dy.x);
+  float M = sqrt(e + sqrt(max(e * e - ar * ar, 0.0))), m = max(ar / max(M, 1e-9), M / uAniso);
+  for (int b = 0; b < 2; b++){
+    float s = 1.26 * (b == 0 ? 2.5 : 16.384);                    /* 1/length of the first level of the band × 1.26 */
+    /* the four levels of the band, by two points of its middle */
+    float K = 0.5 * (ripKeep(1.26 * s * m, 1.26 * s * M) + ripKeep(3.24 * s * m, 3.24 * s * M));
+    float wT = smoothstep(0.01, 0.04, K);
+    if (wT <= 0.0) break;                                        /* the finer band is even less visible */
+    float wA = wT * pow(K, -0.5 * RIP_GRAIN), af = b == 0 ? 0.76 : 0.531, wB = 0.0;
+    for (int l = 2 * b; l < 2 * b + 2; l++){
+      vec4 L = uRipL[l];
+      mat2 A = mat2(L.x, -L.y, L.y, L.x) * L.z;                   /* world → tile: x along the travel, y across it */
+      wB = 1.0 - smoothstep(0.5, 1.0, M * L.z * RIP_SIDE);
+      vec3 t = ripLayer(l, A * p, A * dx, A * dy, wB);
+      vec2 gl = wA * (L.xy * t.x + vec2(-L.y, L.x) * t.y);
       g += gl;
-      orb += af * vec3(gl / kw, 0.70710678 * 6.2831853 * wgt * nd.x);
+      orb += af * wT * vec3(gl / (8.0 * s), 4.4429 * t.z);        /* 8·s ≈ 2π·s·1.6: wave number of the second level */
     }
-    vis += wgt * wgt;
-    s *= 1.6;
-    af *= 0.9143;                                               /* 0,85^(ln 1,6 / ln 2,35) */
+    float v = 4.0 * K * wA * wA;
+    vis += v;
+    far += v * (1.0 - wB);
   }
   return g;
 }
@@ -504,7 +520,8 @@ void main(){
   /* Pixel size for ripples and glint: the major axis of the pixel footprint on the water. fwidth adds the moduli of the derivatives
      along the two screen axes and overstates the footprint 1.4–2 times: ripple levels faded earlier than ~3 pixels,
      and with them the glint sparkles at the boat. Density fetches, noise and the floor still follow fpx; the foam pattern — fpS (below). */
-  float fpR = max(length(dFdx(qB)), length(dFdy(qB)));
+  vec2 dQx = dFdx(qB), dQy = dFdy(qB);
+  float fpR = max(length(dQx), length(dQy));
 
   /* Normal and Jacobian from the FFT cascades */
   vec2 uv1 = rest / uL1, uv2 = tile2(rest), uv3 = tile3(rest);
@@ -569,12 +586,14 @@ void main(){
   /* Ripples: normal from the analytic gradient of the ripple height; no derivatives and no textures — the branch is safe */
   vec2 ripOff = vec2(0.0);   /* foam shift by ripples, m */
   float ripVar = 0.0;        /* variance of the shown ripple slope */
+  float inPix = 1.0;         /* share of the normal spread between pixels that the filters have not counted yet */
   float ripJ = 1.0;          /* surface compression by ripples: below 1 — foam is denser */
   float gust = uRipR > 0.0 ? gustK(rest, vec2(cos(uWindAng), sin(uWindAng)), fpx) : 1.0;   /* ripple variance here to the mean one */
   if (uRipple > 0.0){
     vec3 orbR;
-    float visR;
-    vec2 gR = rippleG(qB, fpR, orbR, visR);   /* ripples, like the foam pattern, without lip stretch */
+    float visR, farR;
+    vec2 gR = rippleG(qB, dQx, dQy, orbR, visR, farR);
+    inPix = 1.0 - 0.75 * farR / max(visR, 1e-3);   /* what the mip levels have lost is already in uRipR − ripVar */   /* ripples, like the foam pattern, without lip stretch */
     /* One normal for the glint and for the sky reflection: the same facets give both sun sparkles and sky play.
        Normals with different ripples gave sparkles only in the sun path, and the rest of the water looked satin-matte. */
     /* The ripple height lives in rest coordinates, so its slope reaches the drawn surface through the same Jacobian as
@@ -603,17 +622,16 @@ void main(){
        into roughness — the path is wide and does not shimmer; at any distance the sum is the full variance of the sea;
      - normal spread inside the pixel (otherwise a facet whose normal changes over a pixel shimmers);
      - a small floor. */
-  float lm = clamp(log2(max(fpR, 1e-4) / 0.05), 0.0, 15.0);
+  float aPx = abs(dQx.x * dQy.y - dQx.y * dQy.x);   /* area of the pixel footprint on the water, m² */
+  float lm = clamp(log2(max(max(fpR * uLostK, aPx / max(fpR, 1e-6)), 1e-4) / 0.05), 0.0, 15.0);
   int li = int(floor(lm));
   float lostF = mix(uLostVar[li], uLostVar[min(li + 1, 15)], lm - float(li));
-  vec2 dQx = dFdx(qB), dQy = dFdy(qB);
-  float aPx = abs(dQx.x * dQy.y - dQx.y * dQy.x);   /* area of the pixel footprint on the water, m² */
   /* Slope spread the pixel does not show: FFT waves finer than the pixel, faded ripple levels, normal spread
      inside the pixel. For a normal changing linearly across the pixel, the variance inside the pixel is spread²/12;
      by the derivatives dFdx, dFdy this is (|dN/dx|² + |dN/dy|²)/12 (fwidth adds moduli and would give up to 6 times more).
      One variance for the glint (alpha2) and for the sky reflection (varU). */
   vec2 dNx = dFdx(N.xz), dNy = dFdy(N.xz);
-  float varU = lostF + max(gust * uRipR - ripVar, 0.0) + (dot(dNx, dNx) + dot(dNy, dNy)) / 12.0;
+  float varU = lostF + max(gust * uRipR - ripVar, 0.0) + inPix * (dot(dNx, dNx) + dot(dNy, dNy)) / 12.0;
   float alpha2 = clamp(varU + 0.0005, 0.0005, 0.5);
 
   /* Implicit mip-level fetches (texture() inside foamDens) and derivatives for jacLow — here, before the view-from-below branch:
