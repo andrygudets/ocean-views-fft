@@ -72,14 +72,12 @@ void main(){
     c += open * inM * uMoonC * lit * mix(1.0, 0.55, seas);
   }
   if (uStarK > 0.0 && d.y > 0.0) c += open * (1.0 - inM) * starSky(d);
-  float fogW = uFog * mix(1.0, 0.3, smoothstep(0.0, 0.4, d.y));   /* fog covers the horizon */
-  c = mix(c, uFogC, fogW);
-  c = addSun(c, d, uSun, uPixAng, cloud, fogW);
+  c = addSun(c, d, uSun, uPixAng, cloud);
   if (uMoonG.r > 0.0){
     /* glow of the moon; in thin clouds a corona: a pale patch with a brownish rim (diffraction on droplets) */
     float rim = sqrt(m2) - 0.045, thin = 4.0 * cloud * open;
     c += (uMoonG * glareAt(m2, MOON_R) * exp(-3.0 * cloud)
-        + uMoonG * thin * (0.5 * exp(-m2 / 0.0011) + vec3(0.16, 0.09, 0.05) * exp(-rim * rim / 0.00012))) * (1.0 - fogW);
+        + uMoonG * thin * (0.5 * exp(-m2 / 0.0011) + vec3(0.16, 0.09, 0.05) * exp(-rim * rim / 0.00012)));
   }
   if (uMist > 0.0){
     float tauM = 0.015 * uMist * 4.0 * exp(-max(uCam.y, 0.0) / 4.0) / max(d.y, 0.02);   /* haze at the horizon */

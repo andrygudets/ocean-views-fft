@@ -1,4 +1,4 @@
-/* Frame environment (scene layer): sun, clouds, fog, sea spray haze, water of the selected sea, floor.
+/* Frame environment (scene layer): sun, clouds, sea spray haze, water of the selected sea, floor.
    Computed from the frame parameters P and the simulation (ocean); passed to shaders as a set of uniforms (sceneUniforms). */
 
 /* Water of the selected sea: clear water (absorption Pope, Fry 1997, scattering b_w) and Jerlov type impurities
@@ -54,8 +54,6 @@ function kdJS(a, bbp, bw, Sy){
   });
 }
 
-/* Share of the direct beam that fog leaves at the sun's elevation: the same fog mix the sky gets in sky.frag */
-function sunFogJS(Sy, fog){ return 1 - fog * (1 + (0.3 - 1) * smoothJS(0, 0.4, Sy)); }
 /* Irradiance of a horizontal plane that entered the water: the light (sunE — skyState, celestial.js, scat — «Light in
    water») and the sky edSky, minus what surface foam reflects. For the light of the body the plane is horizontal: r_rs is defined
    against its irradiance, not against a facet */
@@ -82,7 +80,7 @@ function sceneEnv(P, time){
   wIOP.bp = wIOP.bp.map(v => v + silt);
   /* plankton: its mean density; bbp — backscattering of all particles, for the per-frame constants */
   const plk = planktonIOP(P.plk, P.cocco), aAll = wIOP.a.map((v, i) => v + plk.a[i]), bbp = wIOP.bp.map((v, i) => 0.0183 * v + plk.bb[i]);
-  const k = skyState(placeMoon(celestial(sea.lat, sea.doy, P.day, P.hour), P.moon), P.cloud, P.fog), sun = k.light;
+  const k = skyState(placeMoon(celestial(sea.lat, sea.doy, P.day, P.hour), P.moon), P.cloud), sun = k.light;
   const surfLoss = 0.5 * Math.min(3.84e-6 * Math.pow(P.U, 3.41), 1);
   const edSky = edSkyJS(k, P.cloud, time, surfLoss);
   const edUp = waterEdUpJS(k.sunE, sun[1], P.scat, surfLoss, edSky);
@@ -91,7 +89,7 @@ function sceneEnv(P, time){
   /* the beam of the light refracted by flat water, down */
   const sy = Math.max(sun[1], 0), sunTr = [-sun[0] / 1.33, -Math.sqrt(1 - (1 - sy * sy) / 1.7689), -sun[2] / 1.33];
   /* The direct beam under water, on which the shafts of light and the glow around the sun depend. At the surface a low sun or moon is mostly reflected (Fresnel);
-     clouds and fog leave of the direct light sunB / sunE; a tenth stays under full cover, so that the shafts never vanish while there is light */
+     clouds leave of the direct light sunB / sunE; a tenth stays under full cover, so that the shafts never vanish while there is light */
   const ci = Math.max(sun[1], 1e-3), ct = -sunTr[1], rs = (ci - 1.33 * ct) / (ci + 1.33 * ct), rp = (1.33 * ci - ct) / (1.33 * ci + ct);
   const beam = (1 - 0.5 * (rs * rs + rp * rp)) * Math.max(k.sunB[1] / Math.max(k.sunE[1], 1e-6), 0.1);
   const bio = P.bio * k.bioK, sig = 5.5 * P.plkVar, row = 0.8 * smooth(3, 8, P.U);
@@ -107,7 +105,6 @@ function sceneEnv(P, time){
     lsea: lseaJS(aAll, bbp, WATER_BW, edUp),
     kdT: kdJS(aAll, bbp, WATER_BW, kdS),
     storm: P.cloud,   /* cloud cover — separate from wind */
-    fog: P.fog,
     mist: P.mist * smooth(12, 30, P.U),   /* sea spray haze — only at strong wind */
     bottom: P.bottom ? 1 : 0,
     floorDepth: sea.floorDepth,

@@ -1,4 +1,4 @@
-uniform float uTime, uWindAng, uStorm, uBottom, uFog, uMist;   /* cloud cover, fog, sea spray haze */
+uniform float uTime, uWindAng, uStorm, uBottom, uMist;   /* uStorm — cloud cover, uMist — sea spray haze */
 uniform vec3  uSun;
 
 /* Floor height. Water at rest is at y = 0. The floor is entirely under water: around −uFloorDepth, no beach and no rocks.

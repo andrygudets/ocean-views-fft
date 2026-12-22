@@ -97,13 +97,13 @@ function renderScene(v, env, P, time){
   const camFrame = { uCamF: Fw, uCamR: camR, uCamU: camU };
   /* shared uniforms of the scene passes (SCENE, LIGHTING, WATERLINE) */
   const sceneUni = Object.assign({
-    uTime: time, uWindAng: P.wind, uStorm: env.storm, uFog: env.fog, uMist: env.mist, uBottom: env.bottom,
+    uTime: time, uWindAng: P.wind, uStorm: env.storm, uMist: env.mist, uBottom: env.bottom,
     uFloorDrop: env.floorDrop, uFloorDepth: env.floorDepth, uFloorType: env.sea.floor,
     uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: ocean.drift, uSurfLoss: env.surfLoss, uScatK: env.scatK,
     uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,   /* per-frame constants (scene/env.js) */
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,   /* light (celestial.js) */
-    uTwiC: env.sky.twiC, uTwiD: env.sky.twiD, uCloudC: env.sky.cloudC, uFogC: env.sky.fogC, uMistC: env.sky.mistC,
+    uTwiC: env.sky.twiC, uTwiD: env.sky.twiD, uCloudC: env.sky.cloudC, uMistC: env.sky.mistC,
     uL1: ocean.L1,   /* side of the coarse tile (LIGHTING): set for all passes */
     uNearSurf: nearSurf ? 1 : 0,
   }, camFrame);

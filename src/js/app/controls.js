@@ -87,8 +87,8 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','fog','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', fog:'vFog', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
+['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
 /* Local solar time of the scene: hour — 0…24, day — whole days since the start (phase of the moon, stars). The slider shows it rounded. */
 const clock = { hour: parseFloat(ui.hour.value), day: 0 };
 function hourText(h){
@@ -158,7 +158,7 @@ function readParams(){
     sea: ui.sea.value, clar: f('clar'), silt: f('silt'),
     moon: { mode: ui.moon.value, h: f('moonH'), lit: f('moonPh') },
     hour: clock.hour, day: clock.day,         /* local solar time: sun, moon and stars (scene/celestial.js) */
-    cloud: f('cloud'), fog: f('fog'), mist: f('mist'),
+    cloud: f('cloud'), mist: f('mist'),
     rays: f('rays') > 0 ? 1 + 2 * f('rays') : 1 + f('rays'),   /* shafts of light under water: −1 — none, 0 — by the light, 1 — three times stronger */
     snow: f('snow'),                          /* particles under water */
     plk: chlOf(), plkVar: f('plkVar'), cocco: f('cocco'), bio: f('bio'),   /* plankton: chlorophyll, patches, chalk bloom, night glow */
@@ -281,3 +281,15 @@ function setLang(l){
   showGpuInfo();
 }
 for (const b of document.querySelectorAll('[data-lang]')) b.addEventListener('click', () => setLang(b.dataset.lang));
+
+/* Pause: waves, foam, spray, clouds and the time of day stand still, the camera and the settings stay live (main.js) */
+let paused = false;
+const pauseBtn = document.getElementById('pause');
+pauseBtn.addEventListener('click', () => {
+  paused = !paused;
+  pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+  pauseBtn.dataset.i18nTitle = pauseBtn.dataset.i18nAria = paused ? 'resume' : 'pause';
+  const [en, ru] = I18N[pauseBtn.dataset.i18nTitle];
+  pauseBtn.title = L(en, ru);
+  pauseBtn.setAttribute('aria-label', pauseBtn.title);
+});

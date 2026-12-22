@@ -14,9 +14,9 @@ uniform vec3 uWaterA, uWaterBp, uWaterBw;
 uniform vec3 uEdSky, uKdT;
 /* Light of the frame (scene/celestial.js, skyState): the source uSun is the sun by day and the moon by night. uSunE — its irradiance with the
    fade at the horizon (with the part clouds scatter): water body, foam, floor, spray; uDiscC, uHaloC — the disc of the sun and the halo in
-   the sky; uSkyHor, uSkyZen — sky at the horizon and the zenith; uTwiC, uTwiD — twilight glow and its azimuth; uCloudC, uFogC, uMistC —
-   colours of clouds, fog and spray haze */
-uniform vec3 uSunE, uDiscC, uHaloC, uSkyHor, uSkyZen, uTwiC, uCloudC, uFogC, uMistC;
+   the sky; uSkyHor, uSkyZen — sky at the horizon and the zenith; uTwiC, uTwiD — twilight glow and its azimuth; uCloudC, uMistC —
+   colours of clouds and spray haze */
+uniform vec3 uSunE, uDiscC, uHaloC, uSkyHor, uSkyZen, uTwiC, uCloudC, uMistC;
 /* uGlareC — glow of the eye and of the air around the disc; uDiscQ — radius of the disc, rad, and its height to width, share of it
    the overcast leaves */
 uniform vec3 uGlareC, uDiscQ, uWarmC;   /* uWarmC — tint of the sky around a low sun */
@@ -101,18 +101,18 @@ vec3 discOff(vec3 d, vec3 S, float q){
 }
 /* Glow around a disc of radius r: 1 at the centre, falls about as the square of the angle, like the glare in the eye */
 float glareAt(float t2, float r){ return pow(1.0 + t2 / (2.2 * r * r), -1.3); }
-/* Sky c with the disc of the sun and the light around it. px — angle of a pixel; A — cover of the clouds here (cloudA); w — share of the fog here.
+/* Sky c with the disc of the sun and the light around it. px — angle of a pixel; A — cover of the clouds here (cloudA).
    The light of the disc is added to that of the sky: the air in front of the sun shines too, and a disc drawn in place of the sky came out darker than
-   the sky beside it. Clouds and fog hide the disc, then its glow, and scatter the light forward into a wide bright patch in place of the sun.
+   the sky beside it. Clouds hide the disc, then its glow, and scatter the light forward into a wide bright patch in place of the sun.
    px 0 — the glow without the disc */
-vec3 addSun(vec3 c, vec3 d, vec3 S, float px, float A, float w){
+vec3 addSun(vec3 c, vec3 d, vec3 S, float px, float A){
   if (uDiscQ.z + uHaloC.r <= 0.0) return c;
   vec3 e = discOff(d, S, uDiscQ.y);
-  float t2 = dot(e, e), r = sqrt(t2) / uDiscQ.x, tau = 8.0 * A + 20.0 * w * uFog;
+  float t2 = dot(e, e), r = sqrt(t2) / uDiscQ.x, tau = 8.0 * A;
   float in1 = px > 0.0 ? 1.0 - smoothstep(-0.8, 0.8, (r - 1.0) * uDiscQ.x / px) : 0.0;
   float limb = 0.55 + 0.45 * sqrt(max(1.0 - r * r, 0.0));   /* the edge of the sun is darker */
   c += uGlareC * glareAt(t2, uDiscQ.x) * exp(-0.4 * tau)
-     + uHaloC * (exp(-20.0 * t2) * A * (1.0 - A) * 1.2 + exp(-12.0 * t2) * w * (1.0 - 0.6 * w) * 0.6);
+     + uHaloC * (exp(-20.0 * t2) * A * (1.0 - A) * 1.2);
   return c + uDiscC * (limb * in1 * uDiscQ.z * exp(-tau));
 }
 
@@ -149,16 +149,11 @@ vec3 waterLinf(vec3 T, float t){
   return waterRad(T, uEdUp, t) / (1.7689 * (1.0 - 1.7 * waterRrs(t)));
 }
 
-/* Fog (uFogC) is apart from cloud cover: a clear stormy day exists too */
-/* Air haze at fog 0 — clear marine air: visibility ~23 km (the MODTRAN Rural-VIS-23km model), attenuation by
+/* Air haze — clear marine air: visibility ~23 km (the MODTRAN Rural-VIS-23km model), attenuation by
    Koschmieder 3.912 / 23 km = 1.7·10⁻⁴ 1/m (3.912 = ln 50, a 2 % contrast threshold). The former 0.0012 1/m
    meant a visibility of 3.3 km: a light veil lay on the dark water already at the boat, and the water nearby
    looked matte. */
-vec3 applyFog(vec3 col, vec3 hazeCol, float dist, vec3 S){
-  float fd = 0.00017 + 0.02 * uFog * uFog;
-  vec3 fc = mix(hazeCol, uFogC, smoothstep(0.0, 0.3, uFog));
-  return mix(col, fc, 1.0 - exp(-dist * fd));
-}
+vec3 applyHaze(vec3 col, vec3 hazeCol, float dist){ return mix(col, hazeCol, 1.0 - exp(-dist * 0.00017)); }
 
 /* Sea spray haze (uMistC) near the surface in strong wind: density rho0*exp(-y/H), the integral along the ray */
 float mistDepth(float ye, float yp, float d){

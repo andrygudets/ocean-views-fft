@@ -179,7 +179,7 @@
     {
       "name": "LIGHTING",
       "file": "shaders/common/lighting.glsl",
-      "about": "Lighting: absorption in water, sky, fog, sea spray haze, tone mapping, light on the floor from waves, floor colour."
+      "about": "Lighting: absorption in water, sky, air haze, sea spray haze, tone mapping, light on the floor from waves, floor colour."
     },
     {
       "name": "PLANKTON",
@@ -237,7 +237,7 @@
     {
       "name": "WATER_FS",
       "file": "shaders/scene/water.frag",
-      "about": "Water: normal, Fresnel, sky reflection, water body and floor, foam, haze, fog.",
+      "about": "Water: normal, Fresnel, sky reflection, water body and floor, foam, haze.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -351,7 +351,7 @@
     {
       "name": "SKY_FS",
       "file": "shaders/scene/sky.frag",
-      "about": "Sky: colour by ray direction, fog and haze at the horizon.",
+      "about": "Sky: colour by ray direction, haze at the horizon.",
       "prepend": [
         "HDR",
         "NOISE",

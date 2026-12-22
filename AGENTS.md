@@ -98,10 +98,10 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   then by rendering the page and judging the overall picture (section 7).
 - GLSL ES 3.00 rejects a second declaration of the same uniform in one shader. Before declaring a
   uniform in a shader file, check the chunks it prepends: `common/scene.glsl` declares `uTime`,
-  `uWindAng`, `uStorm`, `uBottom`, `uFog`, `uMist`, `uSun`, `uFloorDrop`, `uFloorDepth`, `uFloorType`,
+  `uWindAng`, `uStorm`, `uBottom`, `uMist`, `uSun`, `uFloorDrop`, `uFloorDepth`, `uFloorType`,
   `uFloorA`, `uFloorB`;
   `common/lighting.glsl` declares `uNrm1`, `uNrm2`, `uNrm3`, `uL1`, `uUnder`, `uCamDepth`, `uWaterA`,
-  `uWaterBp`, `uWaterBw`, `uEdSky`, `uKdT`, `uEdUp`, `uSunE`, `uDiscC`, `uDiscQ`, `uGlareC`, `uWarmC`, `uHaloC`, `uSkyHor`, `uSkyZen`, `uTwiC`, `uTwiD`, `uCloudC`, `uFogC`, `uMistC`, `uCloudTex`, `uScatK`, `uSurfLoss`, `uPlkA`, `uPlkBp`, `uPlkBb`; `common/plankton.glsl` declares `uNoiseT`, `uDriftPos`, `uPlkQ`; `common/underwater.glsl` declares
+  `uWaterBp`, `uWaterBw`, `uEdSky`, `uKdT`, `uEdUp`, `uSunE`, `uDiscC`, `uDiscQ`, `uGlareC`, `uWarmC`, `uHaloC`, `uSkyHor`, `uSkyZen`, `uTwiC`, `uTwiD`, `uCloudC`, `uMistC`, `uCloudTex`, `uScatK`, `uSurfLoss`, `uPlkA`, `uPlkBp`, `uPlkBb`; `common/plankton.glsl` declares `uNoiseT`, `uDriftPos`, `uPlkQ`; `common/underwater.glsl` declares
   `uShaft`, `uShaftOn`, `uShaftK`, `uSunTr`; `common/spectrum.glsl` declares
   `uDepth`; `common/waterheight.glsl` declares `uDisp1`, `uDisp2`, `uDisp3`, `uJac`, `uBreakM`, `uL1`, `uJT`,
   `uBreak`, `uHs`; `common/breakfield.glsl` declares `uHsW`; `common/waterline.glsl` declares `uWaterline`, `uCamF`, `uCamR`, `uCamU`,
@@ -125,7 +125,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - Values that do not depend on the pixel are computed once per frame in JavaScript (`scene/env.js`: sky irradiance
   `uEdSky`, diffuse attenuation `uKdT`, irradiance that entered the water `uEdUp`, light of the sun or the moon `uSunE`, direct beam `uSunB`,
   sky at the horizon `uSkyAnti`, body of average water seen straight down `uLsea`) with copies of the GLSL
-  formulas (`zenithJS`, `kdJS`, `lseaJS`, …); the colours of the sky, clouds, fog and haze exist only in JavaScript (`skyState`,
+  formulas (`zenithJS`, `kdJS`, `lseaJS`, …); the colours of the sky, clouds and haze exist only in JavaScript (`skyState`,
   `scene/celestial.js`). A change to the
   GLSL formula changes its copy too; the copies were checked to differ from the shader by at most one 8-bit step.
 - Shader text cannot be compiled on this machine outside a browser. Treat every shader edit as
@@ -154,7 +154,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   normal of its own the sun strewed the horizon with white pixels.
 - **The shafts are a ratio, not a colour.** `scene/undershaft.frag` writes beam light and plankton along the ray to their means; floor, water, sky and particles
   multiply their own light by it (`underInit`), so they meet without seams. The mean must stay 1. Their strength
-  comes from the light (`uBeam`, `scene/env.js`: height, clouds, fog), the slider only scales it.
+  comes from the light (`uBeam`, `scene/env.js`: height, clouds), the slider only scales it.
 - **The water shader is compiled twice.** `WATER_FULL` (`water.frag`, `js/scene/programs.js`): the usual view from above has neither the view from below nor the plankton. Behind
   a uniform the plankton cost 1.0–1.5 ms at 2880×1620 while switched off. New optional code of that size goes behind the constant too. Measure variants in one page on the same frames: separate runs
   differ by more than that with the heat of the card.
@@ -190,15 +190,15 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **One light source, two quantities, each used everywhere it applies.** `uSun` is the direction of the light: the sun down to −5° of
   elevation, below that the moon (`skyState`, `scene/celestial.js`). The direct light of both is zero at the change; anything that depends on the
   direction must fade with `uSunW` or `uSunE`, or it jumps there. `uSunB` is the direct beam, the GGX glint: dimmed by clouds
-  (to 0 under overcast) and by fog (`sunFogJS`, `scene/env.js`, the same fog mix the sky gets at the elevation of the sun); the disc is dimmed by the
+  (to 0 under overcast); the disc is dimmed by the
   clouds the same way (`uDiscQ.z`). `uSunE` (with the part clouds scatter) lights the water body, foam, floor and spray. The sun disc is removed
   from the sky reflection (`skySun` has no disc, `addSun` puts it on), or it would be counted twice. The water never calls `skySun`: it reads the
   sky map of the frame (`skyAt`, `scene/skymap.frag`; A is `cloudA`), whose mapping is linear in √y at the horizon — a plain one blurs the horizon gradient. The water fragment shader has 16 samplers of the 16 that WebGL2 promises. The moon disc and the stars are drawn only in `scene/sky.frag`.
 - **The discs look as the eye sees them, not as measured.** `discShape` (`celestial.js`): 1.7 times the real 0.53° high in the sky, 1.5 times more at the
   horizon (the moon illusion, on purpose), flattened by refraction up to 1/7. `addSun` (`common/lighting.glsl`) adds the disc to the sky: drawn in place
   of the sky, a low sun came out darker than the sky beside it and looked like an orange stuck on. So that it neither turns white nor drowns, the sky and the glow dim while the sun is low (`low`, `skyState`):
-  after a change check that the disc is brighter than the sky beside it in every channel. Around it are the glare, a golden sky at sunset (`uWarmC`), and in clouds and fog a wide bright patch; the moon has a
-  glow and a corona in thin clouds. `lightTint` is the transmission of the air; clouds, fog and haze take the colour of the reddened light.
+  after a change check that the disc is brighter than the sky beside it in every channel. Around it are the glare, a golden sky at sunset (`uWarmC`), and in clouds a wide bright patch; the moon has a
+  glow and a corona in thin clouds. `lightTint` is the transmission of the air; clouds and haze take the colour of the reddened light.
 - **The horizon is soft, and the haze colour has no sun disc.** Near the edge of the mesh `water.frag` passes into the colour the sky pass gives there, by the
   angle from the edge. The haze colour comes from `skySun`: with the disc in it a low sun drew a vertical stripe over the water. The edge takes the glow of the sun
   without the disc (`addSun` with `px` 0): the lower rim of a setting sun was smeared down the water as a dark leg.
@@ -229,7 +229,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   the waves just below the pixel, `2.4·p(ζ)·σ²` with a Gaussian slope density p (GGX tails scatter
   sparkles over the whole sea). Never replace the GGX lobe by another lobe inside the mix: where they
   differ, the path gets dark rings that follow the wave slopes. The share s is one octave of unresolved
-  waves times the slider «Искры на воде», zero under full cloud and from fog 0.5. Counts live on cells of
+  waves times the slider «Искры на воде», zero under full cloud. Counts live on cells of
   ~2×2 pixels in water coordinates, interpolated between cells and over time (~6 changes per second); two cell sizes are mixed only in the middle third between them, so
   a glint is a soft spot of 3–4 pixels. The count runs only for λ in [10⁻³, 50): below it scattered single sparkles
   appear far from the sun path; there the smooth lobe with the same mean is drawn.
@@ -247,11 +247,11 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `render.js`). Keep them blurred and sparse: even blue spots and sharp streaks on the surface were tried and rejected.
 - **A slider at zero switches its effect off completely.** This holds for swell, foam, spray (also its
   checkbox), foam texture, foam breakup, ripples (their slopes leave the roughness too), sun glints,
-  breaking, light in water, silt from waves, particles, plankton, its patches, bloom and night glow, crest glow, cloud cover, fog and water mist. The slider «Лучи света» goes from −1 (none) through 0 (by the light) to 1. The slider «Свечение от высоты» is a position, not a
+  breaking, light in water, silt from waves, particles, plankton, its patches, bloom and night glow, crest glow, cloud cover and water mist. The slider «Лучи света» goes from −1 (none) through 0 (by the light) to 1. The slider «Свечение от высоты» is a position, not a
   strength: its 0 is the mean level of the wave. The transparency slider (Secchi depth) starts
   at 1 m, not 0: zero visibility has no meaning. The foam decay slider stops at 0.2, not 0: at 0 foam would
-  never decay. One deliberate exception: with fog at zero the clear-air haze remains (`1.7e-4` per metre in
-  `applyFog`, `common/lighting.glsl`: visibility ~23 km by Koschmieder, MODTRAN Rural-VIS-23km).
+  never decay. The clear-air haze has no slider and is always on (`1.7e-4` per metre in
+  `applyHaze`, `common/lighting.glsl`: visibility ~23 km by Koschmieder, MODTRAN Rural-VIS-23km).
 - **The sea selector loads the profile of the sea.** `SEAS` (`js/ocean/seas.js`) holds for each sea the water type, the floor, the clarity, the latitude and
   the day of the local summer, and `set`, the sliders of a typical summer day (wind, fetch, swell, waves, foam, clouds; the floor is on for the Caribbean and
   Surin). `applySea` (`js/app/controls.js`) sets them, returns every other setting to its default from `index.html` and turns the camera 25° aside
@@ -259,6 +259,10 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   are ERA5 means for 2020–2024 at one point of each sea, clouds are lowered from it by eye, the rest is an estimate.
 - **Time is kept in `clock`, not in the slider.** `clock.hour` is the local solar time, `clock.day` counts days for the moon and the stars
   (`controls.js`); a frame adds less than a step of the slider, which only shows the rounded value. «Ускорение времени» 1 is real time.
+- **On pause the world stands and the GPU rests.** `paused` (`js/app/controls.js`): the world gets `dt = 0` and its `time` stands still (`t0` moves with
+  the clock), the camera goes on by `dtCam`. `stillStep` (`js/app/main.js`) draws a frame only when the settings, the camera or the window changed, and `SETTLE` = 10
+  frames after that for the readbacks; the simulation runs only for 3 frames after a change of a setting (`still`, `ocean.update`). A new input that changes the
+  picture goes into the key of `stillStep`, or it has no effect on pause. New motion takes `dt` or `time`, never the real clock.
 - **The checkbox `wire` off leaves the picture unchanged**: the wire mode only adds its own branches.
 - **Waves travel with the wind.** The time step (`timePack` in `simulation/fft_first.frag`) uses
   `exp(-iωt)` for `h0(K)`. The opposite sign sends every wave against the wind. The directional
@@ -423,6 +427,11 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **Foam is a matte scatterer.** Colour = albedo by age (fresh ≈ 0.92, aged ≈ 0.62) × diffuse
   sun and sky light; no specular sparkles, no iridescence, no time-animated bubbles or morphing
   noise (all were tried and rejected). Only tiny glints on the near bubble raft are allowed.
+- **Foam covers the water by its whiteness.** `fw1` (`scene/water.frag`) is the weight of the foam against the water at the point, 1/4–4 times, by the whiteness of
+  the pattern (`white`: fibres and clumps, without light) against `WHITE_MID`; in the last remnants (`thinF`, by density) steeper and 1/8–8 times. Opacities 0 and 1 stay in place.
+  `WHITE_MID` = 0.9 keeps the brightness: on frames at 18 m/s the mean differs from mixing by opacity alone by ≤ 0.6 of 255. Rejected: mixing by opacity alone (a grey film that
+  sinks into the water), one weight for all the foam (too bright), a narrower edge with lighter old foam, bubble walls in `white` (a net of rings).
+  The choice fades at a footprint of 0.4–1 m, where the fibres are gone.
 - **Foam detail follows distance.** The footprint of the pattern is `fpS`: distance × pixel angle (`uPixAng`) over the
   cosine of the view to the large wave; the wave slope gives way to the mean plane as the footprint grows from 0.15 to
   1 m. It uses no screen derivatives: with `fwidth` the texture switched by triangles and by a turn of the camera. On

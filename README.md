@@ -21,7 +21,8 @@ switched off completely. The other groups: "Water surface" (crests, ripples, gli
 "Water body" (clarity, light, crest glow, shafts of light, particles), "Plankton" (§4.9), "Sea floor" (with the silt from waves), "Time and sky", "Moon".
 Changing the sea loads its typical summer day: wind, waves, foam, clouds, clarity and floor (§4.2). The time of day, its
 speed and the view toggles (camera on a boat, running time, wireframe) and the moon are kept, and the camera turns towards the sun, or the moon at
-night. The speed of time goes from real time to 24×, 8× by default (§4.5). The interface is in English or Russian: the flag buttons at the
+night. The speed of time goes from real time to 24×, 8× by default (§4.5). The small button in the top right corner pauses the waves, foam, spray, clouds and the time of day; the camera and
+the settings keep working, and while nothing changes the page draws no new frames. The interface is in English or Russian: the flag buttons at the
 bottom of the panel switch the language, and the page remembers the choice.
 
 The sources are in `src/`, the page is built by `python3 build.py`. The rules for working with the code are in
@@ -351,6 +352,11 @@ What is drawn depends on the pixel size on the water `fpS` (§4.4; the transitio
   gaps from 1 to 8 cm with a soft edge and a thin light wall (`bubbles`). A gap is the distance
   to a random point in the cell, not the border between cells, so there is no grid.
 
+Foam and water are mixed in the pixel by the opacity of the foam and by its whiteness (`fw1`, `scene/water.frag`): white threads weigh up to
+4 times more than the water under them and cover it, dark places up to 4 times less and let it through. In the last thin remnants the range
+grows to 8 times. Mixed by opacity alone, melting foam turned into an even grey film and seemed to sink into the water. The whiteness is that of the pattern, without
+the light. The choice fades where the fibres are finer than the pixel (0.4–1 m) and as the "Foam texture" slider goes from 0.6 to 0; there the opacity alone decides.
+
 The texture pattern is static relative to the water: its coordinates travel with the same current as the foam
 (`pT = rest − D`, where `rest` is the pixel's rest point, section 1.5, and `D = ∫ 0.03·U·wind dt` is
 the accumulated drift of the current; the same integrals `D` and
@@ -591,7 +597,7 @@ stays the clarity of calm water. The swell adds its own motion at the floor. The
 **"Light in water"** (0–4, default 1) multiplies the sunlight that entered the water; 0 removes it.
 
 **The sun glint** is a GGX lobe with Smith visibility and Schlick Fresnel. The irradiance is the direct beam of
-the sun, or the moon at night (`uSunB`): clouds and fog dim it the same way as the sun disc in the sky (under full cloud cover
+the sun, or the moon at night (`uSunB`): clouds dim it the same way as the sun disc in the sky (under full cloud cover
 down to zero). The water body, foam and floor are lit by `uSunE`, the whole irradiance from the sun or the moon, including the part scattered by clouds.
 The roughness α² is the slope variance of the waves that the pixel does not see as facets:
 
@@ -611,7 +617,7 @@ band of waves `E|det H| = 0.29·k²·σ²`. The brightness of a point is inverse
 slightly smaller than a pixel: `λ = 2.4·p(ζ)·σ²` per pixel, p(ζ) is the Gaussian slope density (the GGX lobe has
 heavier tails, and sparkles would be scattered over the whole water). The share s is one octave of the saturated spectrum out of
 `log2(2.2·pixel/1.7 cm)` octaves of unseen waves, multiplied by the "Sun glitter" slider (0 means no sparkles,
-a smooth lobe; default 1); clouds and fog (towards 0.5) suppress the sparkles. The count runs only for λ from 10⁻³ to 50:
+a smooth lobe; default 1); clouds suppress the sparkles. The count runs only for λ from 10⁻³ to 50:
 below that a pixel almost never has a sparkle, and the smooth lobe with the same mean is drawn instead of scattered single
 sparkles far from the sun path. The count is computed on cells of
 ~2×2 pixels in water coordinates with smooth interpolation between cells and a smooth change ~6 times per
@@ -716,22 +722,21 @@ ripples and sand work this way.
 - The discs of the sun and the moon are drawn as the eye sees them: 1.7 times the real 0.53° high in the sky and 1.5 times more at the horizon,
   where the eye takes them for larger ones. Refraction flattens a low disc by up to 1/7 [41]. The light reddens with the air mass [42]: the disc is white by
   day, yellow at 3° and orange at the water. Around it are a glare and, at sunset, a golden sky.
-- Droplets scatter all colours alike, so clouds, fog and haze take the colour of the low sun. Clouds and fog hide the disc and leave a bright patch in its
+- Droplets scatter all colours alike, so clouds and haze take the colour of the low sun. Clouds hide the disc and leave a bright patch in its
   place; under overcast there is none. The moon has a glow, and a corona in thin clouds.
 - The horizon is soft: in the last degree the water passes into the colour of the sky at the horizon.
 - The stars are generated (`scene/sky.frag`): about 7 thousand bright ones by the counts of real stars, faint ones, and the Milky Way with dark dust along
-  the galactic equator. They turn around the celestial pole, dim in moonlight and at the horizon, and hide behind clouds and fog. The
+  the galactic equator. They turn around the celestial pole, dim in moonlight and at the horizon, and hide behind clouds. The
   constellations are not real, the position of the Milky Way is.
 - "Cloud cover" overcasts the sky and dims the sun; the direct beam (disc and glint) down to zero. The cloud field is a
   256² 8-bit texture (`scene/clouds.frag`) computed once per frame around the wind shift; the sky and the reflection read it
-  instead of computing the noise in every pixel. "Fog" is a separate slider, it does not
-  depend on cloud cover.
+  instead of computing the noise in every pixel.
 - The haze colour is taken as the sky colour at the horizon at the view azimuth. When looking straight down the azimuth
   is undefined, so near the point below the camera the colour smoothly turns into the horizon colour without the sun:
   otherwise the sun disc would be mixed into the haze and a white wedge would appear below the camera.
-- A slider at zero switches its effect off completely. The exception is the aerial haze of clear sea
+- A slider at zero switches its effect off completely. The aerial haze has no slider and is always there; it is that of clear sea
   air: visibility ~23 km (the MODTRAN Rural-VIS-23km model [36]), attenuation by Koschmieder
-  3.912 / 23 km = 1.7·10⁻⁴ per metre (3.912 = ln 50, contrast threshold 2 %); it remains at fog 0.
+  3.912 / 23 km = 1.7·10⁻⁴ per metre (3.912 = ln 50, contrast threshold 2 %).
 - Radiances are computed in linear light, without an upper bound. Before output they are compressed by the ACES curve in
   Narkowicz's approximation [7], then gamma 2.2 is applied.
 
@@ -771,7 +776,7 @@ the breaking shift), the underwater view is switched on:
 - Shafts of light. A window of 80 m around the camera (256²) holds how the waves focus the beams at four depths, 1.5 to 40 m, by the same
   formula as the light on the floor (§4.3), with shade under foam. Each ray sums it over 16 steps up to 45 m at half resolution. A ray crosses many
   shafts, and the sum differs from the mean by only ~5 %, so the difference is amplified 4 times, by eye.
-  Their strength follows the direct beam: the height of the sun or the moon (reflection at the surface, share of the sky light), clouds and fog. The "Shafts of light" slider (−1 to 1, default 0) only
+  Their strength follows the direct beam: the height of the sun or the moon (reflection at the surface, share of the sky light) and clouds. The "Shafts of light" slider (−1 to 1, default 0) only
   weakens them, to none at −1, or makes them up to 3 times stronger.
 - The surface from below. In a cone of about 97° overhead (Snell's window) the sky is seen through refraction, its radiance n² = 1.77 times
   higher; the sun is refracted by the rough surface (Walter et al. [44]). Outside the cone, total internal reflection shows the water body and
@@ -832,7 +837,7 @@ manual bilinear sampling with four `texelFetch` is switched on in the plume shad
 do not work, they are not created and `genMips` skips them, and the smoothed Jacobian (`simulation/jac.frag`)
 takes only the coarse cascade (`uJacNrm`, `uJacDisp`), because the second one cannot be averaged without mip level 3;
 anisotropy is switched on only for a format that passed the strict test. Before writing to `RGBA8`,
-`tone()` and the fog shader discard `NaN` and `Inf`, which the driver otherwise turns into coloured
+`tone()` and the spray fog shader discard `NaN` and `Inf`, which the driver otherwise turns into coloured
 garbage per channel.
 
 A short list of the chosen formats and options is shown in grey at the bottom of the expanded panel, after the

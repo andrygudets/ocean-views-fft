@@ -11,6 +11,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="fps"></div>
+<button id="pause" class="pause" type="button" aria-pressed="false" title="Pause" aria-label="Pause" data-i18n-title="pause" data-i18n-aria="pause"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path class="on-run" d="M2.5 1.5h2.5v9h-2.5zM7 1.5h2.5v9h-2.5z"/><path class="on-pause" d="M3 1.2l7 4.8-7 4.8z"/></svg></button>
 <div id="err"></div>
 <button id="panelFab" class="panel-fab" type="button" aria-controls="panel" aria-expanded="false" hidden data-i18n="settings">Settings</button>
 <div id="panel">
@@ -144,7 +145,7 @@
           <span class="val" id="vGlowFrom"></span>
         </div>
         <div class="row">
-          <label for="rays" title="Seen from under water; by themselves they follow the height of the sun or the moon, clouds and fog. −1 — none, 1 — stronger" data-i18n-title="raysTip" data-i18n="rays">Shafts of light</label>
+          <label for="rays" title="Seen from under water; by themselves they follow the height of the sun or the moon and by clouds. −1 — none, 1 — stronger" data-i18n-title="raysTip" data-i18n="rays">Shafts of light</label>
           <input type="range" id="rays" min="-1" max="1" step="0.05" value="0">
           <span class="val" id="vRays"></span>
         </div>
@@ -209,11 +210,6 @@
           <label for="cloud" data-i18n="cloud">Cloud cover</label>
           <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
           <span class="val" id="vCloud"></span>
-        </div>
-        <div class="row">
-          <label for="fog" data-i18n="fog">Fog</label>
-          <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
-          <span class="val" id="vFog"></span>
         </div>
       </div>
       <div class="group">

@@ -84,7 +84,20 @@ body.phone #panel .section-title { padding-top: 14px; }
 .lang button:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
 .lang svg { display: block; }
 
-#fps { position: fixed; right: 12px; top: 10px; color: #fff; opacity: .6; font-size: 12px; }
+ 
+.pause {
+  position: fixed; top: 8px; right: 8px; z-index: 3; width: 26px; height: 26px; padding: 0;
+  display: grid; place-items: center; border: 1px solid rgba(190, 225, 245, .35); border-radius: 6px;
+  background: rgba(10, 20, 30, .5); cursor: pointer; opacity: .7; touch-action: manipulation;
+}
+.pause:hover, .pause[aria-pressed=true] { opacity: 1; }
+.pause:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+.pause svg { display: block; fill: #e8f2f8; }
+.pause .on-pause, .pause[aria-pressed=true] .on-run { display: none; }
+.pause[aria-pressed=true] .on-pause { display: inline; }
+body.phone .pause { width: 34px; height: 34px; }
+
+#fps { position: fixed; right: 44px; top: 13px; color: #fff; opacity: .6; font-size: 12px; }
 #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
        color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
 
@@ -97,6 +110,7 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
 <body>
 <canvas id="c"></canvas>
 <div id="fps"></div>
+<button id="pause" class="pause" type="button" aria-pressed="false" title="Pause" aria-label="Pause" data-i18n-title="pause" data-i18n-aria="pause"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path class="on-run" d="M2.5 1.5h2.5v9h-2.5zM7 1.5h2.5v9h-2.5z"/><path class="on-pause" d="M3 1.2l7 4.8-7 4.8z"/></svg></button>
 <div id="err"></div>
 <button id="panelFab" class="panel-fab" type="button" aria-controls="panel" aria-expanded="false" hidden data-i18n="settings">Settings</button>
 <div id="panel">
@@ -230,7 +244,7 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
           <span class="val" id="vGlowFrom"></span>
         </div>
         <div class="row">
-          <label for="rays" title="Seen from under water; by themselves they follow the height of the sun or the moon, clouds and fog. −1 — none, 1 — stronger" data-i18n-title="raysTip" data-i18n="rays">Shafts of light</label>
+          <label for="rays" title="Seen from under water; by themselves they follow the height of the sun or the moon and by clouds. −1 — none, 1 — stronger" data-i18n-title="raysTip" data-i18n="rays">Shafts of light</label>
           <input type="range" id="rays" min="-1" max="1" step="0.05" value="0">
           <span class="val" id="vRays"></span>
         </div>
@@ -295,11 +309,6 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
           <label for="cloud" data-i18n="cloud">Cloud cover</label>
           <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
           <span class="val" id="vCloud"></span>
-        </div>
-        <div class="row">
-          <label for="fog" data-i18n="fog">Fog</label>
-          <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
-          <span class="val" id="vFog"></span>
         </div>
       </div>
       <div class="group">
@@ -378,6 +387,8 @@ const I18N = {
   brk:            ['Crest breaking', 'Обрушение гребней'],
   rip:            ['Ripples', 'Рябь'],
   glint:          ['Sun glitter', 'Искры на воде'],
+  pause:          ['Pause', 'Пауза'],
+  resume:         ['Resume', 'Продолжить'],
   secFoam:        ['Foam and spray', 'Пена и брызги'],
   foam:           ['Foam amount', 'Количество пены'],
   ftex:           ['Foam texture', 'Фактура пены'],
@@ -395,8 +406,8 @@ const I18N = {
   glowFrom:       ['Glow from height', 'Свечение от высоты'],
   glowFromTip:    ['Where on the wave the crest glow starts: −1 — trough, 0 — mid-wave', 'С какого места волны светится гребень: −1 — впадина, 0 — середина'],
   rays:           ['Shafts of light', 'Лучи света'],
-  raysTip:        ['Seen from under water; by themselves they follow the height of the sun or the moon, clouds and fog. −1 — none, 1 — stronger',
-                   'Видны из-под воды; сами следуют за высотой солнца или луны, облаками и туманом. −1 — нет, 1 — сильнее'],
+  raysTip:        ['Seen from under water; by themselves they follow the height of the sun or the moon and by clouds. −1 — none, 1 — stronger',
+                   'Видны из-под воды; сами следуют за высотой солнца или луны и облаками. −1 — нет, 1 — сильнее'],
   snow:           ['Particles', 'Взвесь'],
   snowTip:        ['Seen from under water', 'Видна из-под воды'],
   secPlk:         ['Plankton', 'Планктон'],
@@ -420,7 +431,6 @@ const I18N = {
   autoTip:        ['Sun, moon and stars move', 'Солнце, луна и звёзды движутся'],
   speed:          ['Speed of time', 'Ускорение времени'],
   cloud:          ['Cloud cover', 'Облачность'],
-  fog:            ['Fog', 'Туман'],
   secMoon:        ['Moon', 'Луна'],
   moon:           ['Moon', 'Луна'],
   moonAuto:       ['By the calendar', 'По календарю'],
@@ -1058,7 +1068,7 @@ void main(){
   oSpray = vec4(max(sPrev - uDt * uSRate, act), 0.0, 0.0, 1.0);
 }`;
 const SCENE = `
-uniform float uTime, uWindAng, uStorm, uBottom, uFog, uMist;    
+uniform float uTime, uWindAng, uStorm, uBottom, uMist;    
 uniform vec3  uSun;
 
 
@@ -1182,7 +1192,7 @@ uniform vec3 uEdSky, uKdT;
 
 
 
-uniform vec3 uSunE, uDiscC, uHaloC, uSkyHor, uSkyZen, uTwiC, uCloudC, uFogC, uMistC;
+uniform vec3 uSunE, uDiscC, uHaloC, uSkyHor, uSkyZen, uTwiC, uCloudC, uMistC;
 
 
 uniform vec3 uGlareC, uDiscQ, uWarmC;    
@@ -1271,14 +1281,14 @@ float glareAt(float t2, float r){ return pow(1.0 + t2 / (2.2 * r * r), -1.3); }
 
 
 
-vec3 addSun(vec3 c, vec3 d, vec3 S, float px, float A, float w){
+vec3 addSun(vec3 c, vec3 d, vec3 S, float px, float A){
   if (uDiscQ.z + uHaloC.r <= 0.0) return c;
   vec3 e = discOff(d, S, uDiscQ.y);
-  float t2 = dot(e, e), r = sqrt(t2) / uDiscQ.x, tau = 8.0 * A + 20.0 * w * uFog;
+  float t2 = dot(e, e), r = sqrt(t2) / uDiscQ.x, tau = 8.0 * A;
   float in1 = px > 0.0 ? 1.0 - smoothstep(-0.8, 0.8, (r - 1.0) * uDiscQ.x / px) : 0.0;
   float limb = 0.55 + 0.45 * sqrt(max(1.0 - r * r, 0.0));    
   c += uGlareC * glareAt(t2, uDiscQ.x) * exp(-0.4 * tau)
-     + uHaloC * (exp(-20.0 * t2) * A * (1.0 - A) * 1.2 + exp(-12.0 * t2) * w * (1.0 - 0.6 * w) * 0.6);
+     + uHaloC * (exp(-20.0 * t2) * A * (1.0 - A) * 1.2);
   return c + uDiscC * (limb * in1 * uDiscQ.z * exp(-tau));
 }
 
@@ -1315,16 +1325,11 @@ vec3 waterLinf(vec3 T, float t){
   return waterRad(T, uEdUp, t) / (1.7689 * (1.0 - 1.7 * waterRrs(t)));
 }
 
- 
 
 
 
 
-vec3 applyFog(vec3 col, vec3 hazeCol, float dist, vec3 S){
-  float fd = 0.00017 + 0.02 * uFog * uFog;
-  vec3 fc = mix(hazeCol, uFogC, smoothstep(0.0, 0.3, uFog));
-  return mix(col, fc, 1.0 - exp(-dist * fd));
-}
+vec3 applyHaze(vec3 col, vec3 hazeCol, float dist){ return mix(col, hazeCol, 1.0 - exp(-dist * 0.00017)); }
 
  
 float mistDepth(float ye, float yp, float d){
@@ -2301,7 +2306,7 @@ vec3 skyThrough(vec3 I, vec3 N, float sig, vec3 body){
       float x = 1.0 - ct, x2 = x * x;
       vec4 kW = skyAt(d);
       open *= 0.98 - 0.98 * x2 * x2 * x;
-      c += (k < 4 ? 0.2134 : 0.0366) * open * (addSun(kW.rgb, d, uSun, 0.0, kW.a, uFog) * 1.7689 - body);
+      c += (k < 4 ? 0.2134 : 0.0366) * open * (addSun(kW.rgb, d, uSun, 0.0, kW.a) * 1.7689 - body);
     }
   }
   return body + c;
@@ -2793,11 +2798,11 @@ void main(){
 
     
 
-    if (uGlint > 0.0 && uStorm < 1.0 && uFog < 0.5 && Dg > 1e-3){
+    if (uGlint > 0.0 && uStorm < 1.0 && Dg > 1e-3){
       float sideP = sqrt(aPx);
       float nOct = max(log2(2.2 * sideP / 0.017), 1.0);
       float sigC = varU / nOct;
-      float sG = uGlint * varU / (varU + 0.0005) / nOct * (1.0 - uStorm) * (1.0 - smoothstep(0.0, 0.5, uFog));
+      float sG = uGlint * varU / (varU + 0.0005) / nOct * (1.0 - uStorm);
       
 
       float pG = exp(-s2 / (max(1.0 - s2, 1e-4) * alpha2)) / (3.14159265 * alpha2);    
@@ -2875,6 +2880,8 @@ void main(){
   float wT = wTex * rampU;                                 
   vec3 fl = vec3(0.0, 1.0, 0.5);
   float foam = 0.0;
+  const float WHITE_MID = 0.9;
+  float white = WHITE_MID;    
   
 
 
@@ -2890,6 +2897,7 @@ void main(){
         flL += fwt[k] * foamLook(fq[k], fw[k], dens, fpS);
       }
       fl = mix(fl, flL, wT);
+      white = mix(WHITE_MID, flL.y, wT * min(uTex / 0.6, 1.0) * (1.0 - smoothstep(0.4, 1.0, fpS)));    
     }
     foam = clamp(fl.x * uFoamK, 0.0, 1.0);
   }
@@ -2953,6 +2961,7 @@ void main(){
       }
     }
     foamShade = 1.0 + k * (0.2 * side + 0.14 * (hc.x - 0.5)) + 0.20 * kb * bb.y * uHoleOn;    
+    white *= 1.0 + k * 0.14 * (hc.x - 0.5);    
     foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), kb * bb.x * 0.8 * uHoleOn);    
     foam *= 1.0 - kb * bb.x * uHoleOn;                        
     
@@ -2989,7 +2998,13 @@ void main(){
     vec3 lightF = uSunE * 0.55 * wrapL + uSkyAnti * 0.6;
     vec3 foamCol = alb * lightF * mix(1.0, fl.y, uTex) * (1.0 + 0.12 * thick) * foamShade * foamTint
                  + uSunE * 0.15 * glint;                 
-    col = mix(col, foamCol, foam);
+    
+
+
+
+    float thinF = 1.0 - smoothstep(0.2, 0.6, dens);
+    float fw1 = exp2(clamp(mix(8.0, 20.0, thinF) * (white / WHITE_MID - 1.0), -2.0 - thinF, 2.0 + thinF));
+    col = mix(col, foamCol, fw1 * foam / (1.0 + (fw1 - 1.0) * foam));
   }
 
   col += bioL * (1.0 - 0.45 * foam);    
@@ -3017,7 +3032,7 @@ void main(){
   vec3 hazeC = skyAt(vec3(-sAz.y, 0.0, sAz.x)).rgb;
   vec3 dH = vec3(hzV.x, 0.0, hzV.y) / max(lhV, 1e-5);
   if (lhV > 1e-5) hazeC = mix(hazeC, skyAt(dH).rgb, smoothstep(0.05, 0.25, lhV));
-  col = applyFog(col, hazeC, dist, S);
+  col = applyHaze(col, hazeC, dist);
 
   
 
@@ -3025,7 +3040,7 @@ void main(){
   if (farK > 0.03){
     float aH = max(uCam.y, 1.0) * max(1.0 / dist - 1.0 / (0.96 * uFarR), 0.0);
     vec3 dE = normalize(vec3(dH.x, -uCam.y / (0.96 * uFarR), dH.z));    
-    vec3 edge = min(addSun(mix(hazeC, uFogC, uFog), dE, S, 0.0, 0.0, uFog), vec3(2.0));
+    vec3 edge = min(addSun(hazeC, dE, S, 0.0, 0.0), vec3(2.0));
     if (uMist > 0.0) edge = mix(edge, uMistC, 1.0 - exp(-3.0 * uMist * exp(-max(uCam.y, 0.0) / 4.0)));
     col = mix(col, edge, exp(-aH / 0.006) * smoothstep(0.03, 0.3, farK));
   }
@@ -3203,7 +3218,7 @@ void main(){
     vec2 sAz = normalize(uSun.xz + 1e-4);
     vec3 hazeC = skySun(vec3(-sAz.y, 0.0, sAz.x), uSun);
     if (lhD > 1e-5) hazeC = mix(hazeC, skySun(vec3(dir.x / lhD, 0.0, dir.z / lhD), uSun), smoothstep(0.05, 0.25, lhD));
-    col = applyFog(col, hazeC, dist, uSun);
+    col = applyHaze(col, hazeC, dist);
   }
   frag = vec4(tone(col), 1.0);
 }`;
@@ -3286,14 +3301,12 @@ void main(){
     c += open * inM * uMoonC * lit * mix(1.0, 0.55, seas);
   }
   if (uStarK > 0.0 && d.y > 0.0) c += open * (1.0 - inM) * starSky(d);
-  float fogW = uFog * mix(1.0, 0.3, smoothstep(0.0, 0.4, d.y));    
-  c = mix(c, uFogC, fogW);
-  c = addSun(c, d, uSun, uPixAng, cloud, fogW);
+  c = addSun(c, d, uSun, uPixAng, cloud);
   if (uMoonG.r > 0.0){
      
     float rim = sqrt(m2) - 0.045, thin = 4.0 * cloud * open;
     c += (uMoonG * glareAt(m2, MOON_R) * exp(-3.0 * cloud)
-        + uMoonG * thin * (0.5 * exp(-m2 / 0.0011) + vec3(0.16, 0.09, 0.05) * exp(-rim * rim / 0.00012))) * (1.0 - fogW);
+        + uMoonG * thin * (0.5 * exp(-m2 / 0.0011) + vec3(0.16, 0.09, 0.05) * exp(-rim * rim / 0.00012)));
   }
   if (uMist > 0.0){
     float tauM = 0.015 * uMist * 4.0 * exp(-max(uCam.y, 0.0) / 4.0) / max(d.y, 0.02);    
@@ -5070,8 +5083,8 @@ function probeSurface(cam, time, wind, brk){
 const ocean = {
   
 
-  update(time, dt, P, probeCam){
-    simulate(time, dt, P);
+  update(time, dt, P, probeCam, still){
+    if (!still) simulate(time, dt, P);
     probeSurface(probeCam, time, P.wind, P.brk);
   },
   
@@ -5361,7 +5374,7 @@ function discShape(e){
 
 
 
-function skyState(c, storm, fog){
+function skyState(c, storm){
   const Sy = c.sun[1], e = Math.asin(Math.max(-1, Math.min(1, Sy))) / RAD, y = Math.max(Sy, 0);
   const sf = 1 - smoothJS(0, 0.5, y), night = 1 - smoothJS(-11, -5, e), dayK = e > -5;
   const lit = moonLit(c);
@@ -5407,13 +5420,12 @@ function skyState(c, storm, fog){
   return {
     light: dayK ? c.sun : c.moon, hor, zen, lightW: dayK ? rise : moonK,
     sunE: E.map(v => v * all),                           
-    sunB: E.map(v => v * beam * sunFogJS(y, fog)),       
+    sunB: E.map(v => v * beam),       
     disc: base.map(v => v * v * discL), discQ: [discS[0], discS[1], beam * smoothJS(-0.06, -0.04, Sy)],
     glare: base.map(v => v * glareL),
     halo: dayK ? base.map(v => 2 * v * all * (1 - 0.6 * low) * smoothJS(-0.08, 0, Sy)) : moonE.map(v => v * all),
     warmC: mixJS([1, 1, 1], [1, 0.76, 0.46], warm),
     cloudC: lit3([0.9, 0.9, 0.9], (0.45 + 0.7 * up) * (1 - 0.5 * storm), wC),
-    fogC: lit3([0.62, 0.66, 0.70], (0.3 + 0.9 * up) * (1 - 0.45 * storm), wF),
     mistC: lit3([0.82, 0.86, 0.90], (0.35 + 1.1 * up) * (1 - 0.4 * storm), wF),
     twiC: [0.9, 0.32, 0.10].map(v => v * tw * 0.55 * Math.pow(Math.min(1, K[0]), 0.5)), twiD: [c.sun[0] / sl, c.sun[2] / sl],
     moon: c.moon, moonAx: ax, moonPh: [Math.abs(Math.sin(c.elong)), -Math.cos(c.elong)],    
@@ -5480,8 +5492,6 @@ function kdJS(a, bbp, bw, Sy){
   });
 }
 
- 
-function sunFogJS(Sy, fog){ return 1 - fog * (1 + (0.3 - 1) * smoothJS(0, 0.4, Sy)); }
 
 
 
@@ -5508,7 +5518,7 @@ function sceneEnv(P, time){
   wIOP.bp = wIOP.bp.map(v => v + silt);
    
   const plk = planktonIOP(P.plk, P.cocco), aAll = wIOP.a.map((v, i) => v + plk.a[i]), bbp = wIOP.bp.map((v, i) => 0.0183 * v + plk.bb[i]);
-  const k = skyState(placeMoon(celestial(sea.lat, sea.doy, P.day, P.hour), P.moon), P.cloud, P.fog), sun = k.light;
+  const k = skyState(placeMoon(celestial(sea.lat, sea.doy, P.day, P.hour), P.moon), P.cloud), sun = k.light;
   const surfLoss = 0.5 * Math.min(3.84e-6 * Math.pow(P.U, 3.41), 1);
   const edSky = edSkyJS(k, P.cloud, time, surfLoss);
   const edUp = waterEdUpJS(k.sunE, sun[1], P.scat, surfLoss, edSky);
@@ -5533,7 +5543,6 @@ function sceneEnv(P, time){
     lsea: lseaJS(aAll, bbp, WATER_BW, edUp),
     kdT: kdJS(aAll, bbp, WATER_BW, kdS),
     storm: P.cloud,    
-    fog: P.fog,
     mist: P.mist * smooth(12, 30, P.U),    
     bottom: P.bottom ? 1 : 0,
     floorDepth: sea.floorDepth,
@@ -5732,13 +5741,13 @@ function renderScene(v, env, P, time){
   const camFrame = { uCamF: Fw, uCamR: camR, uCamU: camU };
    
   const sceneUni = Object.assign({
-    uTime: time, uWindAng: P.wind, uStorm: env.storm, uFog: env.fog, uMist: env.mist, uBottom: env.bottom,
+    uTime: time, uWindAng: P.wind, uStorm: env.storm, uMist: env.mist, uBottom: env.bottom,
     uFloorDrop: env.floorDrop, uFloorDepth: env.floorDepth, uFloorType: env.sea.floor,
     uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: ocean.drift, uSurfLoss: env.surfLoss, uScatK: env.scatK,
     uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,    
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,    
-    uTwiC: env.sky.twiC, uTwiD: env.sky.twiD, uCloudC: env.sky.cloudC, uFogC: env.sky.fogC, uMistC: env.sky.mistC,
+    uTwiC: env.sky.twiC, uTwiD: env.sky.twiD, uCloudC: env.sky.cloudC, uMistC: env.sky.mistC,
     uL1: ocean.L1,    
     uNearSurf: nearSurf ? 1 : 0,
   }, camFrame);
@@ -5979,8 +5988,8 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','fog','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', fog:'vFog', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
+['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
  
 const clock = { hour: parseFloat(ui.hour.value), day: 0 };
 function hourText(h){
@@ -6050,7 +6059,7 @@ function readParams(){
     sea: ui.sea.value, clar: f('clar'), silt: f('silt'),
     moon: { mode: ui.moon.value, h: f('moonH'), lit: f('moonPh') },
     hour: clock.hour, day: clock.day,          
-    cloud: f('cloud'), fog: f('fog'), mist: f('mist'),
+    cloud: f('cloud'), mist: f('mist'),
     rays: f('rays') > 0 ? 1 + 2 * f('rays') : 1 + f('rays'),    
     snow: f('snow'),                           
     plk: chlOf(), plkVar: f('plkVar'), cocco: f('cocco'), bio: f('bio'),    
@@ -6174,6 +6183,18 @@ function setLang(l){
 }
 for (const b of document.querySelectorAll('[data-lang]')) b.addEventListener('click', () => setLang(b.dataset.lang));
 
+ 
+let paused = false;
+const pauseBtn = document.getElementById('pause');
+pauseBtn.addEventListener('click', () => {
+  paused = !paused;
+  pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+  pauseBtn.dataset.i18nTitle = pauseBtn.dataset.i18nAria = paused ? 'resume' : 'pause';
+  const [en, ru] = I18N[pauseBtn.dataset.i18nTitle];
+  pauseBtn.title = L(en, ru);
+  pauseBtn.setAttribute('aria-label', pauseBtn.title);
+});
+
 
 
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
@@ -6195,18 +6216,40 @@ function waterCarry(d){
   return { sway, cam: sway.map(v => v * f) };
 }
 
+
+
+const SETTLE = 10;
+const still = { view: '', world: '', viewN: 0, worldN: 0 };
+function stillStep(P, W, H){
+  const world = JSON.stringify(P), view = world + JSON.stringify([W, H, cam, boatCam, ui.boat.checked]);
+  if (still.world !== '' && world !== still.world) still.worldN = 3;    
+  if (view !== still.view) still.viewN = SETTLE;
+  still.world = world; still.view = view;
+  still.worldN--;
+  return still.viewN-- > 0;
+}
+
 function frame(now){
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const W = Math.floor(canvas.clientWidth * dpr), H = Math.floor(canvas.clientHeight * dpr);
   if (canvas.width !== W || canvas.height !== H){ canvas.width = W; canvas.height = H; }
 
-  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+   
+  const real = Math.max(0, now - last), dtCam = Math.min(0.05, real / 1000), dt = paused ? 0 : dtCam;
+  if (paused) t0 += real;
+  last = now;
   if (ui.auto.checked) clockStep(dt);
   const time = (now - t0) / 1000;
 
   const P = readParams();
+  if (paused){
+    if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
+    if (!stillStep(P, W, H)){ requestAnimationFrame(frame); return; }
+  } else if (still.view !== ''){
+    still.view = still.world = ''; still.viewN = still.worldN = 0; frames = 0; fpsT = now;
+  }
   const env = sceneEnv(P, time);    
-  ocean.update(time, dt, P, probeEye);    
+  ocean.update(time, dt, P, probeEye, paused && still.worldN < 0);    
 
    
   
@@ -6260,7 +6303,7 @@ function frame(now){
     const hMin = 0.5;
     
 
-    cam.sink += (cam.sinkTo - cam.sink) * (1 - Math.exp(-6 * dt));
+    cam.sink += (cam.sinkTo - cam.sink) * (1 - Math.exp(-6 * dtCam));
     if (Math.abs(cam.sinkTo - cam.sink) < 1e-3) cam.sink = cam.sinkTo;
     const w = smooth(0, 2, cam.sink), pMin = Math.asin(Math.min(0.95, hMin / cam.dist));
     cam.pitch = Math.min(1.5, Math.max(pMin + (-1.5 - pMin) * w, cam.pitch));
@@ -6285,7 +6328,7 @@ function frame(now){
   renderScene(view, env, P, time);
 
   frames++;
-  if (now - fpsT > 500){
+  if (!paused && now - fpsT > 500){
     fpsEl.textContent = Math.round(frames * 1000 / (now - fpsT)) + ' FPS';
     frames = 0; fpsT = now;
   }

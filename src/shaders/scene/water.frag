@@ -9,7 +9,7 @@ vec3 fnoiseD(vec2 p, float f){
   vec3 t = textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).rgb - 0.5;
   return vec3(2.0 * t.x, 6.0 * t.yz);
 }
-/* Per-frame constants from JS (scene/celestial.js, scene/env.js): the direct beam of the light (with clouds and fog); the sky at the horizon
+/* Per-frame constants from JS (scene/celestial.js, scene/env.js): the direct beam of the light (with clouds); the sky at the horizon
    opposite the light; the body of average water seen straight down. uSunW — strength of the light, 0 where the sun gives way to the moon */
 uniform vec3 uSunB, uSkyAnti, uLsea;
 uniform float uSunW;
@@ -495,7 +495,7 @@ vec3 skyThrough(vec3 I, vec3 N, float sig, vec3 body){
       float x = 1.0 - ct, x2 = x * x;
       vec4 kW = skyAt(d);
       open *= 0.98 - 0.98 * x2 * x2 * x;
-      c += (k < 4 ? 0.2134 : 0.0366) * open * (addSun(kW.rgb, d, uSun, 0.0, kW.a, uFog) * 1.7689 - body);
+      c += (k < 4 ? 0.2134 : 0.0366) * open * (addSun(kW.rgb, d, uSun, 0.0, kW.a) * 1.7689 - body);
     }
   }
   return body + c;
@@ -985,13 +985,13 @@ void main(){
     float Dg = rD * rD / (3.14159265 * alpha2);
     /* Sparkles: the lobe share of invisible waves (varU) at the band slightly finer than a pixel is replaced by point counting; where
        the lobe is set only by the sun disc size (floor 0.0005), the waves are drawn by ripples and there is no count. */
-    /* Sparkles — reflection of direct sun: clouds and fog hide it, and sparkles fade with it; slider 0,
-       full cloud cover or fog from 0.5 — no count at all (uniform conditions). */
-    if (uGlint > 0.0 && uStorm < 1.0 && uFog < 0.5 && Dg > 1e-3){
+    /* Sparkles — reflection of direct sun: clouds hide it, and sparkles fade with it; slider 0,
+       full cloud cover — no count at all (uniform conditions). */
+    if (uGlint > 0.0 && uStorm < 1.0 && Dg > 1e-3){
       float sideP = sqrt(aPx);
       float nOct = max(log2(2.2 * sideP / 0.017), 1.0);
       float sigC = varU / nOct;
-      float sG = uGlint * varU / (varU + 0.0005) / nOct * (1.0 - uStorm) * (1.0 - smoothstep(0.0, 0.5, uFog));
+      float sG = uGlint * varU / (varU + 0.0005) / nOct * (1.0 - uStorm);
       /* Sparkle probability — by the Gaussian slope distribution of the same variance (sea slopes by Cox–Munk are
          nearly Gaussian), not by GGX: GGX has heavy tails, and rare sparkles fell all over the water outside the path. */
       float pG = exp(-s2 / (max(1.0 - s2, 1e-4) * alpha2)) / (3.14159265 * alpha2);   /* slope density p(ζ) */
@@ -1069,6 +1069,8 @@ void main(){
   float wT = wTex * rampU;                                /* the same with texture strength: at uTex = 0 noise is off */
   vec3 fl = vec3(0.0, 1.0, 0.5);
   float foam = 0.0;
+  const float WHITE_MID = 0.9;
+  float white = WHITE_MID;   /* whiteness of the foam pattern at the point, without light: sets its weight against the water (below) */
   /* The foam look is computed only where there is foam; foamLook noise — only in the middle and near tiers.
      foamLook uses no derivatives, so the branch is safe; fl.y and fl.z go further only into terms
      that are multiplied by foam (or by sh, which is zero at sea depth ~35 m). */
@@ -1084,6 +1086,7 @@ void main(){
         flL += fwt[k] * foamLook(fq[k], fw[k], dens, fpS);
       }
       fl = mix(fl, flL, wT);
+      white = mix(WHITE_MID, flL.y, wT * min(uTex / 0.6, 1.0) * (1.0 - smoothstep(0.4, 1.0, fpS)));   /* in full from the default of the slider «Foam texture»; not where the fibres are finer than the pixel */
     }
     foam = clamp(fl.x * uFoamK, 0.0, 1.0);
   }
@@ -1147,6 +1150,7 @@ void main(){
       }
     }
     foamShade = 1.0 + k * (0.2 * side + 0.14 * (hc.x - 0.5)) + 0.20 * kb * bb.y * uHoleOn;   /* light bubble wall: with holes, at «Foam breakup» 0 it is absent */
+    white *= 1.0 + k * 0.14 * (hc.x - 0.5);   /* clumps, without the slope toward the sun; with the bubble walls here the bubbles showed as a net of rings */
     foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), kb * bb.x * 0.8 * uHoleOn);   /* bluish holes */
     foam *= 1.0 - kb * bb.x * uHoleOn;                       /* burst bubbles: soft round holes */
     /* raft of fine bubbles of fresh foam and glints — only in the near tier (cells 4–9 mm are visible at fpx < ~3 mm);
@@ -1183,7 +1187,13 @@ void main(){
     vec3 lightF = uSunE * 0.55 * wrapL + uSkyAnti * 0.6;
     vec3 foamCol = alb * lightF * mix(1.0, fl.y, uTex) * (1.0 + 0.12 * thick) * foamShade * foamTint
                  + uSunE * 0.15 * glint;                /* weak glint on bubble domes (near tier) */
-    col = mix(col, foamCol, foam);
+    /* The whiter the foam at the point, the more it weighs against the water under it: white threads cover the water, dark places let
+       it through. Mixed by opacity alone, melting foam was a grey film and seemed to sink; one weight for all the foam made it too
+       bright. thinF — the last remnants: there the choice is steeper and wider (1/8–8 times against 1/4–4), so that their threads stay
+       white and only the film between them goes. */
+    float thinF = 1.0 - smoothstep(0.2, 0.6, dens);
+    float fw1 = exp2(clamp(mix(8.0, 20.0, thinF) * (white / WHITE_MID - 1.0), -2.0 - thinF, 2.0 + thinF));
+    col = mix(col, foamCol, fw1 * foam / (1.0 + (fw1 - 1.0) * foam));
   }
 
   col += bioL * (1.0 - 0.45 * foam);   /* foam lets about half of the light from below through */
@@ -1198,7 +1208,7 @@ void main(){
     col = applyMist(col, uCamAbove, 0.0, dist, S);
   }
 
-  /* Clear-air haze and fog */
+  /* Clear-air haze */
   /* Haze colour — the sky at the horizon in the view direction. The former formula normalize(vec3(-V.x, 0.02, -V.z))
      at the nadir (the horizontal part of the view tends to zero) lifted the direction to the zenith and rotated it
      in a circle, passing through the sun: a small bright wedge (the sun disc in the haze colour) and a dark spot (zenith)
@@ -1211,15 +1221,15 @@ void main(){
   vec3 hazeC = skyAt(vec3(-sAz.y, 0.0, sAz.x)).rgb;
   vec3 dH = vec3(hzV.x, 0.0, hzV.y) / max(lhV, 1e-5);
   if (lhV > 1e-5) hazeC = mix(hazeC, skyAt(dH).rgb, smoothstep(0.05, 0.25, lhV));
-  col = applyFog(col, hazeC, dist, S);
+  col = applyHaze(col, hazeC, dist);
 
   /* Soft horizon: in the last ~0.3–1° under the edge of the mesh the water passes into exactly the colour the sky pass gives there (sky at
-     the horizon, fog, haze), so the end of the mesh is not seen. By the angle from the edge, not by distance: the same width from any height. */
+     the horizon, haze), so the end of the mesh is not seen. By the angle from the edge, not by distance: the same width from any height. */
   float farK = dist / (0.96 * uFarR);
   if (farK > 0.03){
     float aH = max(uCam.y, 1.0) * max(1.0 / dist - 1.0 / (0.96 * uFarR), 0.0);
     vec3 dE = normalize(vec3(dH.x, -uCam.y / (0.96 * uFarR), dH.z));   /* to the edge of the mesh. Without the disc: it sets behind the edge, and its lower rim was smeared down the water as a dark leg */
-    vec3 edge = min(addSun(mix(hazeC, uFogC, uFog), dE, S, 0.0, 0.0, uFog), vec3(2.0));
+    vec3 edge = min(addSun(hazeC, dE, S, 0.0, 0.0), vec3(2.0));
     if (uMist > 0.0) edge = mix(edge, uMistC, 1.0 - exp(-3.0 * uMist * exp(-max(uCam.y, 0.0) / 4.0)));
     col = mix(col, edge, exp(-aH / 0.006) * smoothstep(0.03, 0.3, farK));
   }

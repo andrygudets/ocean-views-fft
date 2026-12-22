@@ -3,9 +3,9 @@
    Input — frame parameters and time; output — wave, foam and spray textures and numbers for the shaders. */
 const ocean = {
   /* Frame step: simulation and surface probe. probeCam — the camera above which the probe looks for the water height
-     (the previous frame's camera: this one's is not known yet). */
-  update(time, dt, P, probeCam){
-    simulate(time, dt, P);
+     (the previous frame's camera: this one's is not known yet). still — the world stands (pause): only the probe. */
+  update(time, dt, P, probeCam, still){
+    if (!still) simulate(time, dt, P);
     probeSurface(probeCam, time, P.wind, P.brk);
   },
   /* Fresh sample under the boat, if one arrived since the previous call: point (x, y, z), slopes (sx, sz) and the

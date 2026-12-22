@@ -19,18 +19,40 @@ function waterCarry(d){
   return { sway, cam: sway.map(v => v * f) };
 }
 
+/* On pause a frame is drawn only when something in it changed: the camera, a setting, the window. After a change a few frames more, until the readbacks
+   (water height above the camera, floor under it) have arrived. The world is simulated again only after a change of a setting */
+const SETTLE = 10;
+const still = { view: '', world: '', viewN: 0, worldN: 0 };
+function stillStep(P, W, H){
+  const world = JSON.stringify(P), view = world + JSON.stringify([W, H, cam, boatCam, ui.boat.checked]);
+  if (still.world !== '' && world !== still.world) still.worldN = 3;   /* the floor drop takes Hs of the previous step */
+  if (view !== still.view) still.viewN = SETTLE;
+  still.world = world; still.view = view;
+  still.worldN--;
+  return still.viewN-- > 0;
+}
+
 function frame(now){
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const W = Math.floor(canvas.clientWidth * dpr), H = Math.floor(canvas.clientHeight * dpr);
   if (canvas.width !== W || canvas.height !== H){ canvas.width = W; canvas.height = H; }
 
-  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  /* On pause the world gets a zero step and its time stands still; the camera moves on in real time */
+  const real = Math.max(0, now - last), dtCam = Math.min(0.05, real / 1000), dt = paused ? 0 : dtCam;
+  if (paused) t0 += real;
+  last = now;
   if (ui.auto.checked) clockStep(dt);
   const time = (now - t0) / 1000;
 
   const P = readParams();
+  if (paused){
+    if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
+    if (!stillStep(P, W, H)){ requestAnimationFrame(frame); return; }
+  } else if (still.view !== ''){
+    still.view = still.world = ''; still.viewN = still.worldN = 0; frames = 0; fpsT = now;
+  }
   const env = sceneEnv(P, time);   /* before the simulation step: the floor drop uses the Hs of the previous frame */
-  ocean.update(time, dt, P, probeEye);   /* this frame's camera is not known yet: the probe takes the previous one */
+  ocean.update(time, dt, P, probeEye, paused && still.worldN < 0);   /* this frame's camera is not known yet: the probe takes the previous one */
 
   /* boat: accept a fresh surface sample and smooth it (hull inertia) */
   /* The sample does not arrive every frame: between samples the target keeps moving at the last velocity,
@@ -84,7 +106,7 @@ function frame(now){
     const hMin = 0.5;
     /* Zoomed in past the nearest distance the centre sinks, down to SINK_MAX; under water the camera turns freely, up as well. w — how far it is from
        the usual orbit to that: the limit of the pitch and the pull of the waves grow over the first 2 m, so there is no jump on the way */
-    cam.sink += (cam.sinkTo - cam.sink) * (1 - Math.exp(-6 * dt));
+    cam.sink += (cam.sinkTo - cam.sink) * (1 - Math.exp(-6 * dtCam));
     if (Math.abs(cam.sinkTo - cam.sink) < 1e-3) cam.sink = cam.sinkTo;
     const w = smooth(0, 2, cam.sink), pMin = Math.asin(Math.min(0.95, hMin / cam.dist));
     cam.pitch = Math.min(1.5, Math.max(pMin + (-1.5 - pMin) * w, cam.pitch));
@@ -109,7 +131,7 @@ function frame(now){
   renderScene(view, env, P, time);
 
   frames++;
-  if (now - fpsT > 500){
+  if (!paused && now - fpsT > 500){
     fpsEl.textContent = Math.round(frames * 1000 / (now - fpsT)) + ' FPS';
     frames = 0; fpsT = now;
   }

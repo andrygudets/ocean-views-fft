@@ -53,10 +53,10 @@ function discShape(e){
   return [0.267 * RAD * 1.7 * (1 + 0.5 * Math.exp(-h / 12)), 1 - (R(h - 0.267) - R(h + 0.267)) / 32];
 }
 
-/* The light of the sky for the frame: c — celestial(…), storm — cloud cover, fog — fog.
+/* The light of the sky for the frame: c — celestial(…), storm — cloud cover.
    One light source for the whole scene, light: the sun down to −5° (its direct light is already zero at −3°), below that the moon;
    both are zero at the change, so nothing jumps. */
-function skyState(c, storm, fog){
+function skyState(c, storm){
   const Sy = c.sun[1], e = Math.asin(Math.max(-1, Math.min(1, Sy))) / RAD, y = Math.max(Sy, 0);
   const sf = 1 - smoothJS(0, 0.5, y), night = 1 - smoothJS(-11, -5, e), dayK = e > -5;
   const lit = moonLit(c);
@@ -78,13 +78,13 @@ function skyState(c, storm, fog){
   let zen = keyLog([[0, zen0], [-4, [0.018, 0.045, 0.13]], [-8, [0.010, 0.022, 0.065]], [-12, [0.005, 0.011, 0.032]], [-18, [0.0035, 0.006, 0.015]]], e);
   hor = hor.map((v, i) => v + moonK * [0.010, 0.016, 0.028][i]);
   zen = zen.map((v, i) => v + moonK * [0.005, 0.010, 0.022][i]);
-  /* K — brightness of clouds, fog and spray haze at night against the day formulas */
+  /* K — brightness of clouds and spray haze at night against the day formulas */
   const K = keyLog([[0, [1, 1, 1]], [-5, [0.35, 0.36, 0.42]], [-10, [0.08, 0.09, 0.12]], [-18, [0.022, 0.027, 0.038]]], e)
     .map((v, i) => v + moonK * [0.03, 0.036, 0.048][i]);
   hor = mixJS(hor, [0.40, 0.44, 0.48].map((v, i) => v * K[i]), storm * 0.8);
   zen = mixJS(zen, [0.16, 0.19, 0.23].map((v, i) => v * K[i]), storm * 0.8);
   const up = Math.min(Math.max(Sy + 0.2, 0), 1);
-  /* droplets scatter all colours alike: at sunset clouds, fog and haze take the colour of the reddened light; under overcast less */
+  /* droplets scatter all colours alike: at sunset clouds and haze take the colour of the reddened light; under overcast less */
   const warm = (1 - smoothJS(1, 14, e)) * smoothJS(-8, -1, e) * (1 - 0.7 * storm);
   const wC = mixJS([1, 1, 1], [1.25, 0.84, 0.64], warm), wF = mixJS([1, 1, 1], [1.15, 0.91, 0.76], warm);
   const lit3 = (col, k, w) => col.map((v, i) => v * k * K[i] * w[i]);
@@ -102,13 +102,12 @@ function skyState(c, storm, fog){
   return {
     light: dayK ? c.sun : c.moon, hor, zen, lightW: dayK ? rise : moonK,
     sunE: E.map(v => v * all),                          /* on water, foam, floor, spray */
-    sunB: E.map(v => v * beam * sunFogJS(y, fog)),      /* the glint on the water */
+    sunB: E.map(v => v * beam),      /* the glint on the water */
     disc: base.map(v => v * v * discL), discQ: [discS[0], discS[1], beam * smoothJS(-0.06, -0.04, Sy)],
     glare: base.map(v => v * glareL),
     halo: dayK ? base.map(v => 2 * v * all * (1 - 0.6 * low) * smoothJS(-0.08, 0, Sy)) : moonE.map(v => v * all),
     warmC: mixJS([1, 1, 1], [1, 0.76, 0.46], warm),
     cloudC: lit3([0.9, 0.9, 0.9], (0.45 + 0.7 * up) * (1 - 0.5 * storm), wC),
-    fogC: lit3([0.62, 0.66, 0.70], (0.3 + 0.9 * up) * (1 - 0.45 * storm), wF),
     mistC: lit3([0.82, 0.86, 0.90], (0.35 + 1.1 * up) * (1 - 0.4 * storm), wF),
     twiC: [0.9, 0.32, 0.10].map(v => v * tw * 0.55 * Math.pow(Math.min(1, K[0]), 0.5)), twiD: [c.sun[0] / sl, c.sun[2] / sl],
     moon: c.moon, moonAx: ax, moonPh: [Math.abs(Math.sin(c.elong)), -Math.cos(c.elong)],   /* the axis looks to the sun, for a waning moon (elong > π) too */

@@ -77,7 +77,20 @@ body.phone #panel .section-title { padding-top: 14px; }
 .lang button:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
 .lang svg { display: block; }
 
-#fps { position: fixed; right: 12px; top: 10px; color: #fff; opacity: .6; font-size: 12px; }
+/* pause of the world, top right */
+.pause {
+  position: fixed; top: 8px; right: 8px; z-index: 3; width: 26px; height: 26px; padding: 0;
+  display: grid; place-items: center; border: 1px solid rgba(190, 225, 245, .35); border-radius: 6px;
+  background: rgba(10, 20, 30, .5); cursor: pointer; opacity: .7; touch-action: manipulation;
+}
+.pause:hover, .pause[aria-pressed=true] { opacity: 1; }
+.pause:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+.pause svg { display: block; fill: #e8f2f8; }
+.pause .on-pause, .pause[aria-pressed=true] .on-run { display: none; }
+.pause[aria-pressed=true] .on-pause { display: inline; }
+body.phone .pause { width: 34px; height: 34px; }
+
+#fps { position: fixed; right: 44px; top: 13px; color: #fff; opacity: .6; font-size: 12px; }
 #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
        color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
 
