@@ -43,7 +43,7 @@ function underLight(o, env, P){
 function underSnow(o, env, P, target, viewport){
   const nSnow = Math.min(Math.round(60000 * P.snow * (1 + 0.1 * P.plk)), 100000), nBio = env.bio > 0 ? 4000 : 0;
   if (nSnow + nBio === 0) return;
-  const B = SNOW_BOX_JS, dr = ocean.drift, off = [dr[0], 0, dr[1]].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
+  const B = SNOW_BOX_JS, dr = world.drift, off = [dr[0], 0, dr[1]].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
   gpuPass({ prog: progSnow, target, viewport, state: { blend: 'premul', depth: true, depthMask: false },
     tex: { uShaft: shaftFB.tex[0], uWaterline: wlTex },
     uni: Object.assign({}, o.uni, { uVP: GPU.m4(o.VP), uCam: o.eye, uSnowO: off, uPixAng: o.pix, uSnowN: nSnow, uBio: env.bio, uBioC: env.bioC, uBioH: 0.5 + 0.5 * ocean.hsWind }),

@@ -12,6 +12,7 @@
 <canvas id="c"></canvas>
 <div id="fps"></div>
 <button id="pause" class="pause" type="button" aria-pressed="false" title="Pause" aria-label="Pause" data-i18n-title="pause" data-i18n-aria="pause"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path class="on-run" d="M2.5 1.5h2.5v9h-2.5zM7 1.5h2.5v9h-2.5z"/><path class="on-pause" d="M3 1.2l7 4.8-7 4.8z"/></svg></button>
+<div id="stick" class="stick" aria-hidden="true"><div></div></div>
 <div id="err"></div>
 <button id="panelFab" class="panel-fab" type="button" aria-controls="panel" aria-expanded="false" hidden data-i18n="settings">Settings</button>
 <div id="panel">
@@ -236,7 +237,7 @@
     </div>
   </div>
   <div id="panelFoot" class="panel-foot" hidden>
-    <div class="hint" data-i18n="hint">Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, down to 10 m, where it can look up. On the boat: mouse looks around, wheel sets the eye height above the water. Touch: one finger rotates, two zoom in or out. A short fetch gives a young, steep storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.</div>
+    <div class="hint" data-i18n="hint">Keys: W A S D or the arrows move the camera or the boat, faster from higher up. Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, down to 10 m, where it can look up. On the boat: mouse looks around, wheel sets the eye height above the water. Touch: the stick at the bottom left moves, one finger on the water rotates, two zoom in or out. A short fetch gives a young, steep storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.</div>
     <div id="gpuinfo"></div>
   </div>
   <div class="lang" role="group" aria-label="Language" data-i18n-aria="lang">

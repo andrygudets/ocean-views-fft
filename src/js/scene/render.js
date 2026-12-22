@@ -49,7 +49,7 @@ const skyMapFB = gpuTarget([skyMapTex], SKYMAP_N, SKYMAP_N);
 
 const GLINT_CELL_JS = 0.005, GLINT_HZ_JS = 6;   /* same as GLINT_CELL and GLINT_HZ in water.frag */
 
-/* View: eye — the eye; Fw, Rt, Ut — unit vectors forward, right, up; fov — vertical angle, rad;
+/* View: eye — the eye, in local coordinates (js/scene/world.js); Fw, Rt, Ut — unit vectors forward, right, up; fov — vertical angle, rad;
    W, H — frame size; VP — view and projection matrix. */
 function sceneView(eye, Fw, Up, fov, W, H){
   const asp = W / H;
@@ -61,6 +61,7 @@ function sceneView(eye, Fw, Up, fov, W, H){
 
 function renderScene(v, env, P, time){
   sceneFrameNo++;
+  worldShift(P.wind, ocean.drift, ocean.gustPos);
   const { eye, Fw, Rt, Ut, fov, asp, th, W, H } = v;
   const wire = P.wire;   /* wire mode */
   const hs = ocean.hs, hsW = ocean.hsWind;
@@ -80,7 +81,7 @@ function renderScene(v, env, P, time){
      Water height above the camera — from the probe (with the lip, as drawn), but from the previous frame and
      previous camera: WL_MARGIN is the margin for that lag; nearY — how far the near plane departs from the eye in height. */
   const nearY = CAM_NEAR * (Math.abs(Fw[1]) + th * asp * Math.abs(Rt[1]) + th * Math.abs(Ut[1]));
-  const nearSurf = Math.abs(eye[1] - camSurfY) < nearY + WL_MARGIN(hs);
+  const nearSurf = Math.abs(eye[1] - camSurfY) < nearY + WL_MARGIN(hs) + 0.02 * Math.hypot(world.vx, world.vz);   /* a moving camera is over other water by then */
   const fpUp = radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), fov, asp, amp);
   const fpDown = radFootprint(eye, Fw, Rt, Ut, fov, asp, amp);
   const radFp = nearSurf ? { ...fpDown, phi: Math.max(fpUp.phi, fpDown.phi),
@@ -99,7 +100,7 @@ function renderScene(v, env, P, time){
   const sceneUni = Object.assign({
     uTime: time, uWindAng: P.wind, uStorm: env.storm, uMist: env.mist, uBottom: env.bottom,
     uFloorDrop: env.floorDrop, uFloorDepth: env.floorDepth, uFloorType: env.sea.floor,
-    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: ocean.drift, uSurfLoss: env.surfLoss, uScatK: env.scatK,
+    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow, uOrg: [world.ox, world.oz], uSurfLoss: env.surfLoss, uScatK: env.scatK,
     uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,   /* per-frame constants (scene/env.js) */
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,   /* light (celestial.js) */
@@ -115,7 +116,7 @@ function renderScene(v, env, P, time){
 
   gpuPass({ prog: progSkyMap, target: skyMapFB, tex: { uCloudTex: cloudTex }, uni: Object.assign({}, sceneUni, { uSkyN: SKYMAP_N }) });
 
-  if (P.rip > 0) rippleFrame(P.wind, ocean.drift, ocean.windTime);   /* ripples of the frame (js/scene/ripples.js) */
+  if (P.rip > 0) rippleFrame(P.wind, world.drift, ocean.windTime);   /* ripples of the frame (js/scene/ripples.js) */
 
   /* floor tile: drawn once when the floor is enabled (scene/floortex.js); floor off — stubs */
   const [ftA, ftB] = env.bottom ? floorTexUpdate(env.sea.floor) : floorTexDrop();
@@ -175,7 +176,7 @@ function renderScene(v, env, P, time){
      ripple band (ocean.rippleVar): with the floor on and the strongest wind the FFT waves alone exceed the total, and the
      ripples vanished with their slider. */
   const ripG = P.rip;
-  const glD = ocean.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
+  const glD = world.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
   const waterPass = (prog, scissor) => gpuPass({ prog, scissor, target: frameFB, viewport: screen, state: { blend: 'alpha', depth: true },
@@ -209,7 +210,8 @@ function renderScene(v, env, P, time){
          direction that is exactly one octave more than its long side allows */
       uLostK: gpu.formats[mipRGBAKey].aniso ? 0.5 : 1,
       uRipR: ripR * ripG * ripG,
-      uGust: [ocean.gustPos, 4.6 - 2.6 * smooth(4, 14, P.U)],   /* gusts: path, m; contrast — strongest in light wind (water.frag, gustK) */
+      uPatPos: world.pat,
+      uGust: [...world.gust, 4.6 - 2.6 * smooth(4, 14, P.U)],   /* gusts: shift, m; contrast — strongest in light wind (water.frag, gustK) */
       uGlint: P.glint,   /* "Sun glitter" slider: share of glints, 0 — none at all */
       uRipAmp: ripG * Math.sqrt(ripR / 8),
       uLostVar: GPU.fv(ocean.lostVar),

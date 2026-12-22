@@ -97,6 +97,19 @@ body.phone #panel .section-title { padding-top: 14px; }
 .pause[aria-pressed=true] .on-pause { display: inline; }
 body.phone .pause { width: 34px; height: 34px; }
 
+ 
+.stick {
+  display: none; position: fixed; left: 20px; bottom: 20px; width: 116px; height: 116px;
+  border: 1px solid rgba(190, 225, 245, .35); border-radius: 50%; background: rgba(10, 20, 30, .3);
+  opacity: .6; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.stick.on { opacity: 1; }
+.stick div {
+  position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border-radius: 50%; background: rgba(232, 242, 248, .55); pointer-events: none;
+}
+@media (any-pointer: coarse) { .stick { display: block; } }
+
 #fps { position: fixed; right: 44px; top: 13px; color: #fff; opacity: .6; font-size: 12px; }
 #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
        color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
@@ -111,6 +124,7 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
 <canvas id="c"></canvas>
 <div id="fps"></div>
 <button id="pause" class="pause" type="button" aria-pressed="false" title="Pause" aria-label="Pause" data-i18n-title="pause" data-i18n-aria="pause"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path class="on-run" d="M2.5 1.5h2.5v9h-2.5zM7 1.5h2.5v9h-2.5z"/><path class="on-pause" d="M3 1.2l7 4.8-7 4.8z"/></svg></button>
+<div id="stick" class="stick" aria-hidden="true"><div></div></div>
 <div id="err"></div>
 <button id="panelFab" class="panel-fab" type="button" aria-controls="panel" aria-expanded="false" hidden data-i18n="settings">Settings</button>
 <div id="panel">
@@ -335,7 +349,7 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
     </div>
   </div>
   <div id="panelFoot" class="panel-foot" hidden>
-    <div class="hint" data-i18n="hint">Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, down to 10 m, where it can look up. On the boat: mouse looks around, wheel sets the eye height above the water. Touch: one finger rotates, two zoom in or out. A short fetch gives a young, steep storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.</div>
+    <div class="hint" data-i18n="hint">Keys: W A S D or the arrows move the camera or the boat, faster from higher up. Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, down to 10 m, where it can look up. On the boat: mouse looks around, wheel sets the eye height above the water. Touch: the stick at the bottom left moves, one finger on the water rotates, two zoom in or out. A short fetch gives a young, steep storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.</div>
     <div id="gpuinfo"></div>
   </div>
   <div class="lang" role="group" aria-label="Language" data-i18n-aria="lang">
@@ -440,13 +454,13 @@ const I18N = {
   moonHTip:       ['Above the horizon; moving it switches the moon to manual', 'Над горизонтом; если сдвинуть, луна перейдёт в ручной режим'],
   moonPh:         ['Phase', 'Фаза'],
   moonPhTip:      ['0 — new moon, 1 — full; moving it switches the moon to manual', '0 — новолуние, 1 — полнолуние; если сдвинуть, луна перейдёт в ручной режим'],
-  hint:        ['Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, ' +
+  hint:        ['Keys: W A S D or the arrows move the camera or the boat, faster from higher up. Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, ' +
                 'down to 10 m, where it can look up. On the boat: mouse looks around, wheel sets the eye ' +
-                'height above the water. Touch: one finger rotates, two zoom in or out. A short fetch gives a young, steep ' +
+                'height above the water. Touch: the stick at the bottom left moves, one finger on the water rotates, two zoom in or out. A short fetch gives a young, steep ' +
                 'storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.',
-                'Мышь: вращать камеру, колесо — приблизить; дальше камера уходит под воду, ' +
+                'Клавиши: W A S D или стрелки — двигать камеру или лодку, с высоты быстрее. Мышь: вращать камеру, колесо — приблизить; дальше камера уходит под воду, ' +
                 'до 10 м, и там может смотреть вверх. На лодке: мышь — смотреть по сторонам, колесо — высота глаз ' +
-                'над водой. Тач: один палец — вращать, два — приблизить или отдалить. Короткий разгон даёт молодое крутое ' +
+                'над водой. Тач: джойстик слева внизу — двигаться, один палец по воде — вращать, два — приблизить или отдалить. Короткий разгон даёт молодое крутое ' +
                 'штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.'],
   lang:        ['Language', 'Язык'],
 };
@@ -1070,6 +1084,7 @@ void main(){
 const SCENE = `
 uniform float uTime, uWindAng, uStorm, uBottom, uMist;    
 uniform vec3  uSun;
+uniform vec2  uOrg;    
 
 
 
@@ -1145,8 +1160,10 @@ vec3 floorRelief(vec2 p, float fp){
   return r;
 }
 bool floorCoral(){ return uFloorType > 1.5 && uFloorType < 2.5; }
- 
+
+
 float floorHc(vec2 p, float fp){
+  p += uOrg;
   float h = -uFloorDepth - uFloorDrop + floorRelief(p, fp).x;
   if (floorCoral()) h += coralHeads(p).x;
   return h;
@@ -1156,6 +1173,7 @@ float floorHc(vec2 p, float fp){
 
 struct FloorPt { float h; vec2 g; vec4 b; float m; };
 FloorPt floorAt(vec2 p, float fp){
+  p += uOrg;
   vec3 r = floorRelief(p, fp);
   FloorPt f;
   f.h = -uFloorDepth - uFloorDrop + r.x;
@@ -1424,6 +1442,7 @@ const float FLOOR_BLUR_K = 0.008;
 
 vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool lite){
   vec3 p = vec3(q.x, f.h, q.y);
+  q += uOrg;    
   float fpEff = max(fp, blur);    
 
   
@@ -1502,6 +1521,7 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
 const PLANKTON = `
 uniform sampler2D uNoiseT;    
 uniform vec2 uDriftPos;       
+uniform vec2 uPlkRow;         
 uniform vec4 uPlkQ;           
 
 
@@ -1516,7 +1536,7 @@ float plkField(vec2 x, float fp){
   float n = fnoise(y / 190.0, fp / 190.0) + 0.7 * fnoise(y / 67.0 + 3.7, fp / 67.0) + 0.45 * fnoise(y / 23.0 + 8.9, fp / 23.0) + 0.25 * fnoise(y / 8.0 + 1.3, fp / 8.0);
   if (uPlkQ.y > 0.0){
     vec2 w = vec2(cos(uWindAng), sin(uWindAng));
-    n += uPlkQ.y * fnoise(vec2(dot(x, w) / 240.0, dot(x + 0.06 * (y - x), vec2(-w.y, w.x)) / 21.0) + 14.2, fp / 21.0);
+    n += uPlkQ.y * fnoise((vec2(dot(x, w), dot(x + 0.06 * (y - x), vec2(-w.y, w.x))) + uPlkRow) / vec2(240.0, 21.0) + 14.2, fp / 21.0);
   }
   return min(exp(uPlkQ.x * n - uPlkQ.w), 6.0);
 }
@@ -1857,7 +1877,8 @@ uniform vec3 uCam;
 uniform float uRipR;      
 uniform float uGlint;     
 uniform float uRipAmp;    
-uniform vec2 uGust;       
+uniform vec3 uGust;       
+uniform vec2 uPatPos;     
 uniform float uLostVar[16];    
 in vec3 vWorld;
 in vec2 vRest;
@@ -1935,7 +1956,7 @@ vec2 rippleG(vec2 p, vec2 dx, vec2 dy, out vec3 orb, out float vis, out float fa
 
 
 float gustK(vec2 p, vec2 wd, float fp){
-  vec2 x = vec2(dot(p, wd) - uGust.x, dot(p, vec2(-wd.y, wd.x)));
+  vec2 x = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))) + uGust.xy;
   x.y += 14.0 * fnoise(x / 90.0 + 5.3, fp / 90.0);    
   float e = 0.0, v = 0.0, a = 0.6;
   vec2 l = vec2(270.0, 95.0);
@@ -1945,8 +1966,8 @@ float gustK(vec2 p, vec2 wd, float fp){
     v += w * w;
     l /= vec2(3.0, 2.7);
   }
-  float s = 0.176 * uGust.y;
-  return exp(uGust.y * e - 0.5 * s * s * v);
+  float s = 0.176 * uGust.z;
+  return exp(uGust.z * e - 0.5 * s * s * v);
 }
 
 
@@ -2499,7 +2520,7 @@ void main(){
 
 
 
-  vec2 pT = qB - ripOff - uDriftPos;
+  vec2 pT = qB - ripOff - uPatPos;
    
   float rampU = smoothstep(0.0, 0.1, uTex);
   vec2 wp1 = vec2(0.0);
@@ -2707,7 +2728,7 @@ void main(){
       if (wF > 0.0) b += wF * textureLod(uFoamTex, pB / uL1, max(lv, log2(fpS / tx1))).g;
       if (i == 0) b *= smoothstep(0.1, 0.45, b);    
       if (b < 0.004) continue;
-      vec2 xB = pB - uDriftPos;
+      vec2 xB = pB - uPatPos;
       xB = vec2(dot(xB, wd) / uBub.z, dot(xB, vec2(-wd.y, wd.x)));
       float sB = (i == 0) ? 0.2 : 0.12, aB = 1.0, nB = 0.0;
       xB = xB * sB + 31.7 * lv;
@@ -2983,7 +3004,7 @@ void main(){
   if (uBottom > 0.5){
     float sh = 1.0 - smoothstep(0.0, 1.0, depthHere);
     if (sh > 0.0){    
-      float wv = 0.5 + 0.5 * sin(depthHere * 8.0 - t * 1.5 + vnoise(rest * 0.6) * 6.0);
+      float wv = 0.5 + 0.5 * sin(depthHere * 8.0 - t * 1.5 + vnoise((rest + uOrg) * 0.6) * 6.0);
       foam = max(foam, sh * (0.4 + 0.6 * wv * fl.z) * uFoamK);
     }
     alpha = smoothstep(0.0, 0.3, depthHere);
@@ -3349,7 +3370,7 @@ float fogDens(vec3 p, float h){
   float rho = pl.r * exp(-z / H) / (1.0 + 1.5 * a);            
    
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
-  vec3 q = (p - vec3(wd.x, 0.0, wd.y) * (0.6 * uWindSpd * uTime)) * 0.45;
+  vec3 q = (p + vec3(uOrg.x, 0.0, uOrg.y) - vec3(wd.x, 0.0, wd.y) * (0.6 * uWindSpd * uTime)) * 0.45;
   float nz = 0.65 * vnoise3(q) + 0.35 * vnoise3(q * 2.3 + 7.1);
   return rho * smoothstep(0.3, 0.7, nz);
 }
@@ -5061,7 +5082,7 @@ let probeReqTime = 0, probeTime = 0;
 
 
 
-function probeSurface(cam, time, wind, brk){
+function probeSurface(at, cam, time, wind, brk){
   if (probeRead.pending()){
     if (probeRead.poll(probeOut)){
       probeFresh = true;
@@ -5072,7 +5093,7 @@ function probeSurface(cam, time, wind, brk){
   gpuPass({ prog: progProbe, target: probeFB,
     tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm, uDisp3: cascades[2].disp, uJac: jacTex, uBreakM: breakTex },
     uni: { uJT: jFoam, uBreak: brk, uHs: hs, uHsW: hsWind, uWd: [Math.cos(wind), Math.sin(wind)], uL1: L1,
-           uP: [0, 0], uCamP: [cam[0], cam[2]] } });
+           uP: at, uCamP: [cam[0], cam[2]] } });
   probeRead.request();
   probeReqTime = time;
 }
@@ -5083,9 +5104,9 @@ function probeSurface(cam, time, wind, brk){
 const ocean = {
   
 
-  update(time, dt, P, probeCam, still){
+  update(time, dt, P, at, probeCam, still){
     if (!still) simulate(time, dt, P);
-    probeSurface(probeCam, time, P.wind, P.brk);
+    probeSurface(at, probeCam, time, P.wind, P.brk);
   },
   
 
@@ -5129,6 +5150,58 @@ const ocean = {
   L1, N, foamN: FOAM_N,
   plumeManual: plumeManualU, plumeEnc: plumeEncU,
 };
+
+
+
+
+
+
+const world = {
+  x: 0, z: 0,               
+  vx: 0, vz: 0,             
+  ox: 0, oz: 0,             
+  drift: [0, 0],            
+  pat: [0, 0],              
+  plkRow: [0, 0], gust: [0, 0],    
+};
+const PAT_FAR = 2048;       
+const PLK_ROW_PER = [64 * 240, 64 * 21];    
+ 
+const worldAcc = { base: [0, 0], row: [0, 0], gust: [0, 0], at: [0, 0], wet: [0, 0] };
+
+ 
+function worldMove(tx, tz, k, dt){
+  const w = world, f = 1 - Math.exp(-k * dt);
+  w.vx += (tx - w.vx) * f; w.vz += (tz - w.vz) * f;
+  if (tx === 0 && tz === 0 && Math.hypot(w.vx, w.vz) < 0.01) w.vx = w.vz = 0;
+  w.x += w.vx * dt; w.z += w.vz * dt;
+   
+  if (Math.abs(w.x - w.ox) > 0.75 * L1) w.ox = Math.round(w.x / L1) * L1;
+  if (Math.abs(w.z - w.oz) > 0.75 * L1) w.oz = Math.round(w.z / L1) * L1;
+}
+
+ 
+function worldShift(wind, D, gustPos){
+  const w = world, a = worldAcc, c = Math.cos(wind), s = Math.sin(wind);
+  const turn = (x, z) => [c * x + s * z, -s * x + c * z], wrap = (x, p) => x - p * Math.round(x / p);
+  const at = [w.x, w.z], wet = [w.x - D[0], w.z - D[1]], org = [w.ox, w.oz];
+  w.drift = [D[0] - w.ox, D[1] - w.oz];
+   
+  for (let i = 0; i < 2; i++){
+    const near = wet[i] + a.base[i];
+    if (Math.abs(near) > PAT_FAR) a.base[i] -= near;
+    w.pat[i] = D[i] - org[i] - a.base[i];
+  }
+  
+
+  const dR = turn(wet[0] - a.wet[0], wet[1] - a.wet[1]), dG = turn(at[0] - a.at[0], at[1] - a.at[1]);
+  a.row = a.row.map((v, i) => wrap(v + dR[i], PLK_ROW_PER[i]));
+  a.gust = [wrap(a.gust[0] + dG[0], GUST_PER), a.gust[1] + dG[1]];
+  a.at = at; a.wet = wet;
+  const rW = turn(wet[0], wet[1]), rL = turn(w.x - w.ox, w.z - w.oz);
+  w.plkRow = a.row.map((v, i) => wrap(v - rW[i], PLK_ROW_PER[i]));
+  w.gust = [wrap(a.gust[0] - gustPos - rL[0], GUST_PER), a.gust[1] - rL[1]];
+}
 
  
  
@@ -5304,7 +5377,7 @@ function floorUnder(x, z, type){
   if (!fresh && floorProbeRead.pending()) return floorH;
   const [a, b] = floorTexUpdate(type);
   gpuPass({ prog: progFloorProbe, target: floorProbeFB, tex: { uFloorA: a, uFloorB: b },
-    uni: { uCamP: [x, z], uFloorType: type, uFloorDepth: 0, uFloorDrop: 0 } });
+    uni: { uCamP: [x, z], uOrg: [world.ox, world.oz], uFloorType: type, uFloorDepth: 0, uFloorDrop: 0 } });
   if (fresh){
     gpuReadNow(floorProbeFB, 1, 1, floorProbeOut);
     floorH = floorProbeOut[0];
@@ -5635,7 +5708,7 @@ function underLight(o, env, P){
 function underSnow(o, env, P, target, viewport){
   const nSnow = Math.min(Math.round(60000 * P.snow * (1 + 0.1 * P.plk)), 100000), nBio = env.bio > 0 ? 4000 : 0;
   if (nSnow + nBio === 0) return;
-  const B = SNOW_BOX_JS, dr = ocean.drift, off = [dr[0], 0, dr[1]].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
+  const B = SNOW_BOX_JS, dr = world.drift, off = [dr[0], 0, dr[1]].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
   gpuPass({ prog: progSnow, target, viewport, state: { blend: 'premul', depth: true, depthMask: false },
     tex: { uShaft: shaftFB.tex[0], uWaterline: wlTex },
     uni: Object.assign({}, o.uni, { uVP: GPU.m4(o.VP), uCam: o.eye, uSnowO: off, uPixAng: o.pix, uSnowN: nSnow, uBio: env.bio, uBioC: env.bioC, uBioH: 0.5 + 0.5 * ocean.hsWind }),
@@ -5705,6 +5778,7 @@ function sceneView(eye, Fw, Up, fov, W, H){
 
 function renderScene(v, env, P, time){
   sceneFrameNo++;
+  worldShift(P.wind, ocean.drift, ocean.gustPos);
   const { eye, Fw, Rt, Ut, fov, asp, th, W, H } = v;
   const wire = P.wire;    
   const hs = ocean.hs, hsW = ocean.hsWind;
@@ -5724,7 +5798,7 @@ function renderScene(v, env, P, time){
 
 
   const nearY = CAM_NEAR * (Math.abs(Fw[1]) + th * asp * Math.abs(Rt[1]) + th * Math.abs(Ut[1]));
-  const nearSurf = Math.abs(eye[1] - camSurfY) < nearY + WL_MARGIN(hs);
+  const nearSurf = Math.abs(eye[1] - camSurfY) < nearY + WL_MARGIN(hs) + 0.02 * Math.hypot(world.vx, world.vz);    
   const fpUp = radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), fov, asp, amp);
   const fpDown = radFootprint(eye, Fw, Rt, Ut, fov, asp, amp);
   const radFp = nearSurf ? { ...fpDown, phi: Math.max(fpUp.phi, fpDown.phi),
@@ -5743,7 +5817,7 @@ function renderScene(v, env, P, time){
   const sceneUni = Object.assign({
     uTime: time, uWindAng: P.wind, uStorm: env.storm, uMist: env.mist, uBottom: env.bottom,
     uFloorDrop: env.floorDrop, uFloorDepth: env.floorDepth, uFloorType: env.sea.floor,
-    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: ocean.drift, uSurfLoss: env.surfLoss, uScatK: env.scatK,
+    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow, uOrg: [world.ox, world.oz], uSurfLoss: env.surfLoss, uScatK: env.scatK,
     uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,    
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,    
@@ -5759,7 +5833,7 @@ function renderScene(v, env, P, time){
 
   gpuPass({ prog: progSkyMap, target: skyMapFB, tex: { uCloudTex: cloudTex }, uni: Object.assign({}, sceneUni, { uSkyN: SKYMAP_N }) });
 
-  if (P.rip > 0) rippleFrame(P.wind, ocean.drift, ocean.windTime);    
+  if (P.rip > 0) rippleFrame(P.wind, world.drift, ocean.windTime);    
 
    
   const [ftA, ftB] = env.bottom ? floorTexUpdate(env.sea.floor) : floorTexDrop();
@@ -5819,7 +5893,7 @@ function renderScene(v, env, P, time){
 
 
   const ripG = P.rip;
-  const glD = ocean.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
+  const glD = world.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
   const waterPass = (prog, scissor) => gpuPass({ prog, scissor, target: frameFB, viewport: screen, state: { blend: 'alpha', depth: true },
@@ -5853,7 +5927,8 @@ function renderScene(v, env, P, time){
 
       uLostK: gpu.formats[mipRGBAKey].aniso ? 0.5 : 1,
       uRipR: ripR * ripG * ripG,
-      uGust: [ocean.gustPos, 4.6 - 2.6 * smooth(4, 14, P.U)],    
+      uPatPos: world.pat,
+      uGust: [...world.gust, 4.6 - 2.6 * smooth(4, 14, P.U)],    
       uGlint: P.glint,    
       uRipAmp: ripG * Math.sqrt(ripR / 8),
       uLostVar: GPU.fv(ocean.lostVar),
@@ -5981,6 +6056,64 @@ function endPointer(e){
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('lostpointercapture', endPointer);
+
+
+
+const MOVE_KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const heldKeys = new Set();
+window.addEventListener('keydown', e => {
+  if (!(e.code in MOVE_KEYS) || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();    
+  heldKeys.add(e.code);
+});
+window.addEventListener('keyup', e => heldKeys.delete(e.code));
+window.addEventListener('blur', () => heldKeys.clear());    
+ 
+const stick = { r: 0, f: 0, id: null };
+const stickEl = document.getElementById('stick'), STICK_R = 42;    
+function stickTo(e){
+  let dx = 0, dy = 0;
+  if (e){
+    const b = stickEl.getBoundingClientRect();
+    dx = (e.clientX - b.left - b.width / 2) / STICK_R; dy = (e.clientY - b.top - b.height / 2) / STICK_R;
+    const l = Math.max(Math.hypot(dx, dy), 1);
+    dx /= l; dy /= l;
+  }
+  stick.r = dx; stick.f = -dy;
+  stickEl.classList.toggle('on', !!e);
+  stickEl.firstElementChild.style.transform = 'translate(' + dx * STICK_R + 'px,' + dy * STICK_R + 'px)';
+}
+function stickEnd(e){
+  if (e.pointerId !== stick.id) return;
+  stick.id = null;
+  stickTo(null);
+}
+stickEl.addEventListener('pointerdown', e => {
+  if (stick.id !== null) return;
+  stick.id = e.pointerId;
+  try { stickEl.setPointerCapture(e.pointerId); } catch (_) {}
+  stickTo(e);
+});
+stickEl.addEventListener('pointermove', e => { if (e.pointerId === stick.id) stickTo(e); });
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(n, stickEnd);
+
+ 
+const BOAT_SPEED = 8;
+function moveWish(){
+  let r = 0, f = 0;
+  for (const k of heldKeys){ r += MOVE_KEYS[k][0]; f += MOVE_KEYS[k][1]; }
+  r = Math.sign(r); f = Math.sign(f);
+  let p = 1;    
+  if (r === 0 && f === 0){
+    r = stick.r; f = stick.f;
+    const t = Math.hypot(r, f);
+    if (t < 0.1) return [0, 0];
+    p = Math.pow((t - 0.1) / 0.9, 2);
+  }
+  const yaw = ui.boat.checked ? boatCam.yaw : cam.yaw + Math.PI, fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const v = p * (ui.boat.checked ? BOAT_SPEED : Math.min(150, Math.max(3, 0.6 * cam.dist))) / Math.hypot(r, f);
+  return [(fx * f - fz * r) * v, (fz * f + fx * r) * v];
+}
 
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
@@ -6199,8 +6332,9 @@ pauseBtn.addEventListener('click', () => {
 
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
-let probeEye = [0, 100, 0];   
+let probeOff = [0, 100, 0];   
 
+const PROBE_LEAD = 0.05;       
 
  
 const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
@@ -6219,12 +6353,15 @@ function waterCarry(d){
 
 
 const SETTLE = 10;
-const still = { view: '', world: '', viewN: 0, worldN: 0 };
+const still = { view: '', world: '', viewN: 0, worldN: 0, moved: false };    
 function stillStep(P, W, H){
-  const world = JSON.stringify(P), view = world + JSON.stringify([W, H, cam, boatCam, ui.boat.checked]);
-  if (still.world !== '' && world !== still.world) still.worldN = 3;    
+  if (world.vx !== 0 || world.vz !== 0) still.moved = true;
+  const set = JSON.stringify(P);
+  const view = set + JSON.stringify([W, H, cam, boatCam, ui.boat.checked, world.x, world.z,
+    still.moved ? [boat.x, boat.y, boat.z, boat.sx, boat.sz].map(v => v.toFixed(2)) : 0]);    
+  if (still.world !== '' && set !== still.world) still.worldN = 3;    
   if (view !== still.view) still.viewN = SETTLE;
-  still.world = world; still.view = view;
+  still.world = set; still.view = view;
   still.worldN--;
   return still.viewN-- > 0;
 }
@@ -6241,15 +6378,20 @@ function frame(now){
   if (ui.auto.checked) clockStep(dt);
   const time = (now - t0) / 1000;
 
+  worldMove(...moveWish(), ui.boat.checked ? 1 : 4, dtCam);    
+
   const P = readParams();
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
     if (!stillStep(P, W, H)){ requestAnimationFrame(frame); return; }
   } else if (still.view !== ''){
-    still.view = still.world = ''; still.viewN = still.worldN = 0; frames = 0; fpsT = now;
+    still.view = still.world = ''; still.viewN = still.worldN = 0; still.moved = false; frames = 0; fpsT = now;
   }
   const env = sceneEnv(P, time);    
-  ocean.update(time, dt, P, probeEye, paused && still.worldN < 0);    
+   
+  const px = world.x - world.ox, pz = world.z - world.oz, lx = world.vx * PROBE_LEAD, lz = world.vz * PROBE_LEAD;
+   
+  ocean.update(time, dt, P, [px, pz], [px + probeOff[0] + lx, probeOff[1], pz + probeOff[2] + lz], paused && still.worldN < 0);
 
    
   
@@ -6276,10 +6418,11 @@ function frame(now){
   const ahead = Math.min(time - boat.tRead, 0.15);    
   
 
+  const dtB = paused && still.moved ? dtCam : dt;    
   const spring = (k, u, c, w) => {
     const a = w * w * (c - boat[k]) - 2 * w * boat[u];
-    boat[u] += a * dt;
-    boat[k] += boat[u] * dt;
+    boat[u] += a * dtB;
+    boat[k] += boat[u] * dtB;
   };
   spring('x',  'ux',  boat.tx  + boat.vx  * ahead, 2.5);
   spring('y',  'uy',  boat.ty  + boat.vy  * ahead, 4.0);    
@@ -6292,7 +6435,7 @@ function frame(now){
   if (ui.boat.checked){
      
     const n = norm([-boat.sx, 1, -boat.sz]);
-    eye = [boat.x + n[0] * boatCam.eyeH, boat.y + n[1] * boatCam.eyeH, boat.z + n[2] * boatCam.eyeH];
+    eye = [px + boat.x + n[0] * boatCam.eyeH, boat.y + n[1] * boatCam.eyeH, pz + boat.z + n[2] * boatCam.eyeH];
     const look = [Math.cos(boatCam.pitch) * Math.sin(boatCam.yaw),
                   Math.sin(boatCam.pitch),
                   Math.cos(boatCam.pitch) * Math.cos(boatCam.yaw)];
@@ -6307,10 +6450,10 @@ function frame(now){
     if (Math.abs(cam.sinkTo - cam.sink) < 1e-3) cam.sink = cam.sinkTo;
     const w = smooth(0, 2, cam.sink), pMin = Math.asin(Math.min(0.95, hMin / cam.dist));
     cam.pitch = Math.min(1.5, Math.max(pMin + (-1.5 - pMin) * w, cam.pitch));
-    eye = [cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),
+    eye = [px + cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),
            cam.dist * Math.sin(cam.pitch),
-           cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
-    Fw = norm(sub([0, 0, 0], eye));
+           pz + cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
+    Fw = norm(sub([px, 0, pz], eye));
     if (cam.sink > 0){
       eye[1] = Math.max(eye[1] - cam.sink, -SINK_MAX);
       const c = waterCarry(Math.max(-eye[1], 0));
@@ -6320,8 +6463,8 @@ function frame(now){
     Up = [0, 1, 0];
   }
    
-  if (P.bottom) eye[1] = Math.max(eye[1], -P.depth + floorUnder(eye[0], eye[2], SEAS[P.sea].floor) + FLOOR_CLEAR);
-  probeEye = eye;
+  if (P.bottom) eye[1] = Math.max(eye[1], -P.depth + floorUnder(eye[0] + lx, eye[2] + lz, SEAS[P.sea].floor) + FLOOR_CLEAR);
+  probeOff = [eye[0] - px, eye[1], eye[2] - pz];
 
   const view = sceneView(eye, Fw, Up, fov, W, H);
   view.sway = sway;

@@ -38,7 +38,7 @@ function floorUnder(x, z, type){
   if (!fresh && floorProbeRead.pending()) return floorH;
   const [a, b] = floorTexUpdate(type);
   gpuPass({ prog: progFloorProbe, target: floorProbeFB, tex: { uFloorA: a, uFloorB: b },
-    uni: { uCamP: [x, z], uFloorType: type, uFloorDepth: 0, uFloorDrop: 0 } });
+    uni: { uCamP: [x, z], uOrg: [world.ox, world.oz], uFloorType: type, uFloorDepth: 0, uFloorDrop: 0 } });
   if (fresh){
     gpuReadNow(floorProbeFB, 1, 1, floorProbeOut);
     floorH = floorProbeOut[0];

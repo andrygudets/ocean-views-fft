@@ -90,6 +90,19 @@ body.phone #panel .section-title { padding-top: 14px; }
 .pause[aria-pressed=true] .on-pause { display: inline; }
 body.phone .pause { width: 34px; height: 34px; }
 
+/* the stick that moves the camera, bottom left, only where there is a touch screen; the open panel lies over it */
+.stick {
+  display: none; position: fixed; left: 20px; bottom: 20px; width: 116px; height: 116px;
+  border: 1px solid rgba(190, 225, 245, .35); border-radius: 50%; background: rgba(10, 20, 30, .3);
+  opacity: .6; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.stick.on { opacity: 1; }
+.stick div {
+  position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border-radius: 50%; background: rgba(232, 242, 248, .55); pointer-events: none;
+}
+@media (any-pointer: coarse) { .stick { display: block; } }
+
 #fps { position: fixed; right: 44px; top: 13px; color: #fff; opacity: .6; font-size: 12px; }
 #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
        color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }

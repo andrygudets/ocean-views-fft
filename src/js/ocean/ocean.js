@@ -2,11 +2,11 @@
    The simulation's internal state (targets.js, simulate.js, spectrum.js, boat.js) is not read from outside.
    Input — frame parameters and time; output — wave, foam and spray textures and numbers for the shaders. */
 const ocean = {
-  /* Frame step: simulation and surface probe. probeCam — the camera above which the probe looks for the water height
-     (the previous frame's camera: this one's is not known yet). still — the world stands (pause): only the probe. */
-  update(time, dt, P, probeCam, still){
+  /* Frame step: simulation and surface probe. at — rest point of the boat [x, z]; probeCam — the camera above which the probe looks for the water height
+     (where it is expected to be when the answer comes). still — the world stands (pause): only the probe. */
+  update(time, dt, P, at, probeCam, still){
     if (!still) simulate(time, dt, P);
-    probeSurface(probeCam, time, P.wind, P.brk);
+    probeSurface(at, probeCam, time, P.wind, P.brk);
   },
   /* Fresh sample under the boat, if one arrived since the previous call: point (x, y, z), slopes (sx, sz) and the
      sample request time, s; null otherwise. */

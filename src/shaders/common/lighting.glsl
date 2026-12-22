@@ -248,6 +248,7 @@ const float FLOOR_BLUR_K = 0.008;
    f — floor point (floorAt: height, slope, albedo parameters from the floor tile, coral head share), q — its xz. */
 vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool lite){
   vec3 p = vec3(q.x, f.h, q.y);
+  q += uOrg;   /* p — local, for the waves above; q — in the world, for the pattern of the floor */
   float fpEff = max(fp, blur);   /* blur by water scattering adds to the pixel size */
 
   /* normal: coarse relief + fine sand ripples. Relief slope — from the floor tile at three scales (averaged over the

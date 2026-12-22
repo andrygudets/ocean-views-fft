@@ -1,5 +1,5 @@
 /* Camera, mouse, touch gestures, sliders and labels. */
-/* The orbit. Zooming in past the nearest distance lowers its centre under the water: sinkTo — the depth asked for, m, sink — the smoothed one (main.js) */
+/* The orbit around the point world.x, world.z (js/scene/world.js). Zooming in past the nearest distance lowers its centre under the water: sinkTo — the depth asked for, m, sink — the smoothed one (main.js) */
 const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45, sink: 0, sinkTo: 0 };
 const CAM_DIST0 = 1.5, SINK_MAX = 10, SINK_RATE = 8;   /* nearest distance, m; deepest point; metres per e times of zoom */
 const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* on the boat: we look downwind (+x) */
@@ -80,6 +80,64 @@ function endPointer(e){
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('lostpointercapture', endPointer);
+
+/* Movement: W A S D or the arrows, by the place of the key, so that it works in any layout. They always belong to the camera, also when
+   a slider or a list of the panel has the focus: otherwise the arrows seem broken after any touch of the settings. */
+const MOVE_KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const heldKeys = new Set();
+window.addEventListener('keydown', e => {
+  if (!(e.code in MOVE_KEYS) || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();   /* no scrolling, no move of a slider, no choice in a list */
+  heldKeys.add(e.code);
+});
+window.addEventListener('keyup', e => heldKeys.delete(e.code));
+window.addEventListener('blur', () => heldKeys.clear());   /* the release of a key does not reach a page without the focus */
+/* The stick of a touch screen: to the right and forward, −1…1. It holds its own finger, so another one on the water turns the camera meanwhile */
+const stick = { r: 0, f: 0, id: null };
+const stickEl = document.getElementById('stick'), STICK_R = 42;   /* travel of the knob, px */
+function stickTo(e){
+  let dx = 0, dy = 0;
+  if (e){
+    const b = stickEl.getBoundingClientRect();
+    dx = (e.clientX - b.left - b.width / 2) / STICK_R; dy = (e.clientY - b.top - b.height / 2) / STICK_R;
+    const l = Math.max(Math.hypot(dx, dy), 1);
+    dx /= l; dy /= l;
+  }
+  stick.r = dx; stick.f = -dy;
+  stickEl.classList.toggle('on', !!e);
+  stickEl.firstElementChild.style.transform = 'translate(' + dx * STICK_R + 'px,' + dy * STICK_R + 'px)';
+}
+function stickEnd(e){
+  if (e.pointerId !== stick.id) return;
+  stick.id = null;
+  stickTo(null);
+}
+stickEl.addEventListener('pointerdown', e => {
+  if (stick.id !== null) return;
+  stick.id = e.pointerId;
+  try { stickEl.setPointerCapture(e.pointerId); } catch (_) {}
+  stickTo(e);
+});
+stickEl.addEventListener('pointermove', e => { if (e.pointerId === stick.id) stickTo(e); });
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(n, stickEnd);
+
+/* Velocity asked for, m/s: [x, z]. Forward is where the camera looks. The higher the camera the faster: 0.6 of its distance per second */
+const BOAT_SPEED = 8;
+function moveWish(){
+  let r = 0, f = 0;
+  for (const k of heldKeys){ r += MOVE_KEYS[k][0]; f += MOVE_KEYS[k][1]; }
+  r = Math.sign(r); f = Math.sign(f);
+  let p = 1;   /* share of the full speed: the square of the tilt of the stick, for slow movement near the water; a tenth of the tilt is idle */
+  if (r === 0 && f === 0){
+    r = stick.r; f = stick.f;
+    const t = Math.hypot(r, f);
+    if (t < 0.1) return [0, 0];
+    p = Math.pow((t - 0.1) / 0.9, 2);
+  }
+  const yaw = ui.boat.checked ? boatCam.yaw : cam.yaw + Math.PI, fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const v = p * (ui.boat.checked ? BOAT_SPEED : Math.min(150, Math.max(3, 0.6 * cam.dist))) / Math.hypot(r, f);
+  return [(fx * f - fz * r) * v, (fz * f + fx * r) * v];
+}
 
 canvas.addEventListener('wheel', e => {
   e.preventDefault();

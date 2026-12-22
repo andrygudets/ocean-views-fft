@@ -28,7 +28,7 @@ float fogDens(vec3 p, float h){
   float rho = pl.r * exp(-z / H) / (1.0 + 1.5 * a);           /* spreading, it thins out */
   /* torn strands: volumetric noise of two levels, drifts along the wind */
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
-  vec3 q = (p - vec3(wd.x, 0.0, wd.y) * (0.6 * uWindSpd * uTime)) * 0.45;
+  vec3 q = (p + vec3(uOrg.x, 0.0, uOrg.y) - vec3(wd.x, 0.0, wd.y) * (0.6 * uWindSpd * uTime)) * 0.45;
   float nz = 0.65 * vnoise3(q) + 0.35 * vnoise3(q * 2.3 + 7.1);
   return rho * smoothstep(0.3, 0.7, nz);
 }

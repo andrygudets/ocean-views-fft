@@ -1,5 +1,6 @@
 uniform sampler2D uNoiseT;   /* tile of gradient noise and its gradient (scene/noisetile.frag) */
-uniform vec2 uDriftPos;      /* accumulated current drift D = ∫u dt, m (js/ocean/simulate.js): the foam pattern and the plankton travel with it */
+uniform vec2 uDriftPos;      /* accumulated current drift D = ∫u dt minus the origin, m (js/scene/world.js): the plankton travels with it */
+uniform vec2 uPlkRow;        /* shift of the rows, m, along and across the wind: a turn of the wind turns them around the camera */
 uniform vec4 uPlkQ;          /* plankton patches: spread of ln(density), share of the wind rows, 1 — there is plankton, correction that keeps the mean at 1 */
 /* Gradient noise from the tile instead of computing it in the pixel (the foam takes up to ~70 values): p — lattice
    coordinates, f — cells per pixel: where a texel is finer than a pixel, a mip level is read. The pattern repeats after 64 cells. */
@@ -14,7 +15,7 @@ float plkField(vec2 x, float fp){
   float n = fnoise(y / 190.0, fp / 190.0) + 0.7 * fnoise(y / 67.0 + 3.7, fp / 67.0) + 0.45 * fnoise(y / 23.0 + 8.9, fp / 23.0) + 0.25 * fnoise(y / 8.0 + 1.3, fp / 8.0);
   if (uPlkQ.y > 0.0){
     vec2 w = vec2(cos(uWindAng), sin(uWindAng));
-    n += uPlkQ.y * fnoise(vec2(dot(x, w) / 240.0, dot(x + 0.06 * (y - x), vec2(-w.y, w.x)) / 21.0) + 14.2, fp / 21.0);
+    n += uPlkQ.y * fnoise((vec2(dot(x, w), dot(x + 0.06 * (y - x), vec2(-w.y, w.x))) + uPlkRow) / vec2(240.0, 21.0) + 14.2, fp / 21.0);
   }
   return min(exp(uPlkQ.x * n - uPlkQ.w), 6.0);
 }

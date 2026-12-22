@@ -46,7 +46,8 @@ uniform vec3 uCam;
 uniform float uRipR;     /* leftover slope variance by Cox–Munk beyond FFT waves: 0.003 + 0.00512·U − FFT */
 uniform float uGlint;    /* the «Sun glitter» slider: multiplier of the sparkle share in the glint lobe, 0 — no sparkles, smooth lobe */
 uniform float uRipAmp;   /* slope of one ripple level: (slider)·√(uRipR / 8) */
-uniform vec2 uGust;      /* gusts: path along the wind, m; contrast (gustK) */
+uniform vec3 uGust;      /* gusts: shift along and across the wind, m (js/scene/world.js); contrast (gustK) */
+uniform vec2 uPatPos;    /* drift for the pattern of the foam: uDriftPos with a zero near the camera (js/scene/world.js) */
 uniform float uLostVar[16];   /* its part averaged by a pixel of size 0.05·2^m m (spectrum.js) */
 in vec3 vWorld;
 in vec2 vRest;
@@ -121,10 +122,10 @@ vec2 rippleG(vec2 p, vec2 dx, vec2 dy, out vec3 orb, out float vis, out float fa
 }
 
 /* Gusts: how much the variance of the ripple slopes differs here from the mean of the sea, 1 on average. Patches from ~15 to 250 m stretched
-   along the wind, running downwind (uGust.x). ln of the factor is a sum of three octaves of noise with the spread uGust.y·0.176·|a|; an octave
+   along the wind, running downwind (uGust.xy). ln of the factor is a sum of three octaves of noise with the spread uGust.z·0.176·|a|; an octave
    finer than the pixel fades together with its variance, so the mean stays 1. */
 float gustK(vec2 p, vec2 wd, float fp){
-  vec2 x = vec2(dot(p, wd) - uGust.x, dot(p, vec2(-wd.y, wd.x)));
+  vec2 x = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))) + uGust.xy;
   x.y += 14.0 * fnoise(x / 90.0 + 5.3, fp / 90.0);   /* edges wander sideways */
   float e = 0.0, v = 0.0, a = 0.6;
   vec2 l = vec2(270.0, 95.0);
@@ -134,8 +135,8 @@ float gustK(vec2 p, vec2 wd, float fp){
     v += w * w;
     l /= vec2(3.0, 2.7);
   }
-  float s = 0.176 * uGust.y;
-  return exp(uGust.y * e - 0.5 * s * s * v);
+  float s = 0.176 * uGust.z;
+  return exp(uGust.z * e - 0.5 * s * s * v);
 }
 
 /* Bicubic sampling of the channels R and G (B-spline over 4 taps): without cells when magnified. size — side of
@@ -688,7 +689,7 @@ void main(){
      the breaking shift is met by the copies of the pattern (foamCopies, below). A pattern point pulled toward the
      unshifted position by a per-vertex weight jumped by metres where that weight changed, and stretched the pattern
      behind the crest. */
-  vec2 pT = qB - ripOff - uDriftPos;
+  vec2 pT = qB - ripOff - uPatPos;
   /* Texture at zero (uTex = 0) is switched off completely: neither shape noise nor contour warp. */
   float rampU = smoothstep(0.0, 0.1, uTex);
   vec2 wp1 = vec2(0.0);
@@ -896,7 +897,7 @@ void main(){
       if (wF > 0.0) b += wF * textureLod(uFoamTex, pB / uL1, max(lv, log2(fpS / tx1))).g;
       if (i == 0) b *= smoothstep(0.1, 0.45, b);   /* bubbles near the surface — only while the cloud is fresh */
       if (b < 0.004) continue;
-      vec2 xB = pB - uDriftPos;
+      vec2 xB = pB - uPatPos;
       xB = vec2(dot(xB, wd) / uBub.z, dot(xB, vec2(-wd.y, wd.x)));
       float sB = (i == 0) ? 0.2 : 0.12, aB = 1.0, nB = 0.0;
       xB = xB * sB + 31.7 * lv;
@@ -1172,7 +1173,7 @@ void main(){
   if (uBottom > 0.5){
     float sh = 1.0 - smoothstep(0.0, 1.0, depthHere);
     if (sh > 0.0){   /* surf foam — only over shoals (depth less than 1 m) */
-      float wv = 0.5 + 0.5 * sin(depthHere * 8.0 - t * 1.5 + vnoise(rest * 0.6) * 6.0);
+      float wv = 0.5 + 0.5 * sin(depthHere * 8.0 - t * 1.5 + vnoise((rest + uOrg) * 0.6) * 6.0);
       foam = max(foam, sh * (0.4 + 0.6 * wv * fl.z) * uFoamK);
     }
     alpha = smoothstep(0.0, 0.3, depthHere);

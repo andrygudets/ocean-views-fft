@@ -2,8 +2,9 @@
    Only this layer and the panel (controls.js) know about the page: document, canvas, requestAnimationFrame. */
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
-let probeEye = [0, 100, 0];   /* the camera of the previous frame: above it the probe looks for the surface
-                                height (it starts high above the water) */
+let probeOff = [0, 100, 0];   /* the camera of the previous frame relative to the point it circles: above it the probe looks for the
+                                surface height (it starts high above the water) */
+const PROBE_LEAD = 0.05;      /* answers of the probes come 1–3 frames later: they are asked for the place the camera reaches by then, s */
 
 /* Boat: the target is the surface sample under it (ocean.takeSample), the position is smoothing springs (hull inertia). */
 const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0, tsx: 0, tsz: 0,
@@ -22,12 +23,15 @@ function waterCarry(d){
 /* On pause a frame is drawn only when something in it changed: the camera, a setting, the window. After a change a few frames more, until the readbacks
    (water height above the camera, floor under it) have arrived. The world is simulated again only after a change of a setting */
 const SETTLE = 10;
-const still = { view: '', world: '', viewN: 0, worldN: 0 };
+const still = { view: '', world: '', viewN: 0, worldN: 0, moved: false };   /* moved — the camera has travelled since the pause */
 function stillStep(P, W, H){
-  const world = JSON.stringify(P), view = world + JSON.stringify([W, H, cam, boatCam, ui.boat.checked]);
-  if (still.world !== '' && world !== still.world) still.worldN = 3;   /* the floor drop takes Hs of the previous step */
+  if (world.vx !== 0 || world.vz !== 0) still.moved = true;
+  const set = JSON.stringify(P);
+  const view = set + JSON.stringify([W, H, cam, boatCam, ui.boat.checked, world.x, world.z,
+    still.moved ? [boat.x, boat.y, boat.z, boat.sx, boat.sz].map(v => v.toFixed(2)) : 0]);   /* until the boat has settled on the wave it came to */
+  if (still.world !== '' && set !== still.world) still.worldN = 3;   /* the floor drop takes Hs of the previous step */
   if (view !== still.view) still.viewN = SETTLE;
-  still.world = world; still.view = view;
+  still.world = set; still.view = view;
   still.worldN--;
   return still.viewN-- > 0;
 }
@@ -44,15 +48,20 @@ function frame(now){
   if (ui.auto.checked) clockStep(dt);
   const time = (now - t0) / 1000;
 
+  worldMove(...moveWish(), ui.boat.checked ? 1 : 4, dtCam);   /* the boat gains and loses speed slowly */
+
   const P = readParams();
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
     if (!stillStep(P, W, H)){ requestAnimationFrame(frame); return; }
   } else if (still.view !== ''){
-    still.view = still.world = ''; still.viewN = still.worldN = 0; frames = 0; fpsT = now;
+    still.view = still.world = ''; still.viewN = still.worldN = 0; still.moved = false; frames = 0; fpsT = now;
   }
   const env = sceneEnv(P, time);   /* before the simulation step: the floor drop uses the Hs of the previous frame */
-  ocean.update(time, dt, P, probeEye, paused && still.worldN < 0);   /* this frame's camera is not known yet: the probe takes the previous one */
+  /* The place in local coordinates; (lx, lz) — how far it goes until the answers of the probes come */
+  const px = world.x - world.ox, pz = world.z - world.oz, lx = world.vx * PROBE_LEAD, lz = world.vz * PROBE_LEAD;
+  /* this frame's camera is not known yet: the probe takes the previous one, moved on */
+  ocean.update(time, dt, P, [px, pz], [px + probeOff[0] + lx, probeOff[1], pz + probeOff[2] + lz], paused && still.worldN < 0);
 
   /* boat: accept a fresh surface sample and smooth it (hull inertia) */
   /* The sample does not arrive every frame: between samples the target keeps moving at the last velocity,
@@ -79,10 +88,11 @@ function frame(now){
   const ahead = Math.min(time - boat.tRead, 0.15);   /* how far to continue the target after the sample, s */
   /* A critically damped spring per channel: a jump of the target becomes a smooth acceleration, like the
      inertia of the hull; first-order smoothing let the kinks through. w is the natural frequency, 1/s. */
+  const dtB = paused && still.moved ? dtCam : dt;   /* on pause the boat still settles on the wave it has come to */
   const spring = (k, u, c, w) => {
     const a = w * w * (c - boat[k]) - 2 * w * boat[u];
-    boat[u] += a * dt;
-    boat[k] += boat[u] * dt;
+    boat[u] += a * dtB;
+    boat[k] += boat[u] * dtB;
   };
   spring('x',  'ux',  boat.tx  + boat.vx  * ahead, 2.5);
   spring('y',  'uy',  boat.ty  + boat.vy  * ahead, 4.0);   /* vertical heave */
@@ -95,14 +105,14 @@ function frame(now){
   if (ui.boat.checked){
     /* the eyes at height eyeH above the water along the normal; the horizon tilts with the roll */
     const n = norm([-boat.sx, 1, -boat.sz]);
-    eye = [boat.x + n[0] * boatCam.eyeH, boat.y + n[1] * boatCam.eyeH, boat.z + n[2] * boatCam.eyeH];
+    eye = [px + boat.x + n[0] * boatCam.eyeH, boat.y + n[1] * boatCam.eyeH, pz + boat.z + n[2] * boatCam.eyeH];
     const look = [Math.cos(boatCam.pitch) * Math.sin(boatCam.yaw),
                   Math.sin(boatCam.pitch),
                   Math.cos(boatCam.pitch) * Math.cos(boatCam.yaw)];
     Fw = norm(tiltToNormal(look, n));
     Up = n;
   } else {
-    /* orbit around the origin, not lower than 0.5 m above the mean level */
+    /* orbit around the point (px, pz), not lower than 0.5 m above the mean level */
     const hMin = 0.5;
     /* Zoomed in past the nearest distance the centre sinks, down to SINK_MAX; under water the camera turns freely, up as well. w — how far it is from
        the usual orbit to that: the limit of the pitch and the pull of the waves grow over the first 2 m, so there is no jump on the way */
@@ -110,10 +120,10 @@ function frame(now){
     if (Math.abs(cam.sinkTo - cam.sink) < 1e-3) cam.sink = cam.sinkTo;
     const w = smooth(0, 2, cam.sink), pMin = Math.asin(Math.min(0.95, hMin / cam.dist));
     cam.pitch = Math.min(1.5, Math.max(pMin + (-1.5 - pMin) * w, cam.pitch));
-    eye = [cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),
+    eye = [px + cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),
            cam.dist * Math.sin(cam.pitch),
-           cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
-    Fw = norm(sub([0, 0, 0], eye));
+           pz + cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
+    Fw = norm(sub([px, 0, pz], eye));
     if (cam.sink > 0){
       eye[1] = Math.max(eye[1] - cam.sink, -SINK_MAX);
       const c = waterCarry(Math.max(-eye[1], 0));
@@ -123,8 +133,8 @@ function frame(now){
     Up = [0, 1, 0];
   }
   /* no camera ever goes under the floor */
-  if (P.bottom) eye[1] = Math.max(eye[1], -P.depth + floorUnder(eye[0], eye[2], SEAS[P.sea].floor) + FLOOR_CLEAR);
-  probeEye = eye;
+  if (P.bottom) eye[1] = Math.max(eye[1], -P.depth + floorUnder(eye[0] + lx, eye[2] + lz, SEAS[P.sea].floor) + FLOOR_CLEAR);
+  probeOff = [eye[0] - px, eye[1], eye[2] - pz];
 
   const view = sceneView(eye, Fw, Up, fov, W, H);
   view.sway = sway;

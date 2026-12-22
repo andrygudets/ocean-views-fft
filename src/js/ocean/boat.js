@@ -11,10 +11,10 @@ let camSurfY = 0;   /* water surface height above the camera, last read sample *
    read sample (probeTime): the sample describes the water at request time and is read 1–3 frames later. */
 let probeReqTime = 0, probeTime = 0;
 
-/* Surface probe under the boat (rest point 0,0) and above the camera cam (array x, y, z).
+/* Surface probe under the boat (rest point at, array x, z) and above the camera cam (array x, y, z).
    A new request only after the previous one is read. time — frame time, stored as request time.
    wind — wind direction, rad, brk — the «Crest breaking» slider: height above the camera includes the lip. */
-function probeSurface(cam, time, wind, brk){
+function probeSurface(at, cam, time, wind, brk){
   if (probeRead.pending()){
     if (probeRead.poll(probeOut)){
       probeFresh = true;
@@ -25,7 +25,7 @@ function probeSurface(cam, time, wind, brk){
   gpuPass({ prog: progProbe, target: probeFB,
     tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm, uDisp3: cascades[2].disp, uJac: jacTex, uBreakM: breakTex },
     uni: { uJT: jFoam, uBreak: brk, uHs: hs, uHsW: hsWind, uWd: [Math.cos(wind), Math.sin(wind)], uL1: L1,
-           uP: [0, 0], uCamP: [cam[0], cam[2]] } });
+           uP: at, uCamP: [cam[0], cam[2]] } });
   probeRead.request();
   probeReqTime = time;
 }

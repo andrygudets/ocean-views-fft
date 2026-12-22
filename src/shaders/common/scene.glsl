@@ -1,5 +1,6 @@
 uniform float uTime, uWindAng, uStorm, uBottom, uMist;   /* uStorm — cloud cover, uMist — sea spray haze */
 uniform vec3  uSun;
+uniform vec2  uOrg;   /* origin of the local coordinates in the world, m (js/scene/world.js): for what does not repeat with the tile of the waves */
 
 /* Floor height. Water at rest is at y = 0. The floor is entirely under water: around −uFloorDepth, no beach and no rocks.
    uFloorDrop lowers it further when waves are higher than ~20 m, so that troughs do not reach the sand. */
@@ -75,8 +76,10 @@ vec3 floorRelief(vec2 p, float fp){
   return r;
 }
 bool floorCoral(){ return uFloorType > 1.5 && uFloorType < 2.5; }
-/* Floor height, m: tile + sea depth + coral heads; fp — floor pixel size, m */
+/* p in both functions below — a local point: the floor lies in the world and takes the origin back in.
+   Floor height, m: tile + sea depth + coral heads; fp — floor pixel size, m */
 float floorHc(vec2 p, float fp){
+  p += uOrg;
   float h = -uFloorDepth - uFloorDrop + floorRelief(p, fp).x;
   if (floorCoral()) h += coralHeads(p).x;
   return h;
@@ -86,6 +89,7 @@ float floorHc(vec2 p, float fp){
    repeat through the period), b — colony colour, a — colony roughness (fine scale; 0.5 — far away). */
 struct FloorPt { float h; vec2 g; vec4 b; float m; };
 FloorPt floorAt(vec2 p, float fp){
+  p += uOrg;
   vec3 r = floorRelief(p, fp);
   FloorPt f;
   f.h = -uFloorDepth - uFloorDrop + r.x;

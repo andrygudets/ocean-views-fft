@@ -90,13 +90,13 @@ const I18N = {
   moonHTip:       ['Above the horizon; moving it switches the moon to manual', 'Над горизонтом; если сдвинуть, луна перейдёт в ручной режим'],
   moonPh:         ['Phase', 'Фаза'],
   moonPhTip:      ['0 — new moon, 1 — full; moving it switches the moon to manual', '0 — новолуние, 1 — полнолуние; если сдвинуть, луна перейдёт в ручной режим'],
-  hint:        ['Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, ' +
+  hint:        ['Keys: W A S D or the arrows move the camera or the boat, faster from higher up. Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, ' +
                 'down to 10 m, where it can look up. On the boat: mouse looks around, wheel sets the eye ' +
-                'height above the water. Touch: one finger rotates, two zoom in or out. A short fetch gives a young, steep ' +
+                'height above the water. Touch: the stick at the bottom left moves, one finger on the water rotates, two zoom in or out. A short fetch gives a young, steep ' +
                 'storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.',
-                'Мышь: вращать камеру, колесо — приблизить; дальше камера уходит под воду, ' +
+                'Клавиши: W A S D или стрелки — двигать камеру или лодку, с высоты быстрее. Мышь: вращать камеру, колесо — приблизить; дальше камера уходит под воду, ' +
                 'до 10 м, и там может смотреть вверх. На лодке: мышь — смотреть по сторонам, колесо — высота глаз ' +
-                'над водой. Тач: один палец — вращать, два — приблизить или отдалить. Короткий разгон даёт молодое крутое ' +
+                'над водой. Тач: джойстик слева внизу — двигаться, один палец по воде — вращать, два — приблизить или отдалить. Короткий разгон даёт молодое крутое ' +
                 'штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.'],
   lang:        ['Language', 'Язык'],
 };
