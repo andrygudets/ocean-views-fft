@@ -2920,7 +2920,9 @@ void main(){
         flL += fwt[k] * foamLook(fq[k], fw[k], dens, fpS);
       }
       fl = mix(fl, flL, wT);
-      white = mix(WHITE_MID, flL.y, wT * min(uTex / 0.6, 1.0) * (1.0 - smoothstep(0.4, 1.0, fpS)));    
+      
+
+      white = mix(WHITE_MID, (0.80 + 0.20 * flL.x) * (0.86 + 0.28 * flL.z), wT * min(uTex / 0.6, 1.0) * (1.0 - smoothstep(0.4, 1.0, fpS)));
     }
     foam = clamp(fl.x * uFoamK, 0.0, 1.0);
   }
@@ -2932,6 +2934,7 @@ void main(){
   float foamShade = 1.0;
   vec3 foamTint = vec3(1.0);
   float glint = 0.0;
+  float burst = 1.0;    
   if (uTex > 0.0 && foam > 0.0 && wTex > 0.0){
     float wC = 0.0;
     vec3 hc = vec3(0.0);
@@ -2984,15 +2987,14 @@ void main(){
       }
     }
     foamShade = 1.0 + k * (0.2 * side + 0.14 * (hc.x - 0.5)) + 0.20 * kb * bb.y * uHoleOn;    
-    white *= 1.0 + k * 0.14 * (hc.x - 0.5);    
     foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), kb * bb.x * 0.8 * uHoleOn);    
-    foam *= 1.0 - kb * bb.x * uHoleOn;                        
+    burst = 1.0 - kb * bb.x * uHoleOn;                        
     
 
     if (fpS < 0.0032){
       vec3 Hw = normalize(S + V);
       vec3 Hl = vec3(dot(Hw.xz, wd), Hw.y, dot(Hw.xz, vec2(-wd.y, wd.x)));
-      float wR = uTex * (1.0 - age) * smoothstep(0.3, 0.7, foam);
+      float wR = uTex * (1.0 - age) * smoothstep(0.3, 0.7, foam * burst);
       vec2 rf = vec2(0.0);
       if (wR > 0.0){
         for (int j = 0; j < 4; j++) if (j == kMax) rf = raft(fw[j] * vec2(1.15, 1.0), fpS, Hl);
@@ -3025,12 +3027,15 @@ void main(){
 
 
 
+
+
     float thinF = 1.0 - smoothstep(0.2, 0.6, dens);
-    float fw1 = exp2(clamp(mix(8.0, 20.0, thinF) * (white / WHITE_MID - 1.0), -2.0 - thinF, 2.0 + thinF));
-    col = mix(col, foamCol, fw1 * foam / (1.0 + (fw1 - 1.0) * foam));
+    float sharp1 = mix(mix(4.0, 5.0, thinF), mix(8.0, 20.0, thinF), smoothstep(0.004, 0.016, fpS));
+    float fw1 = exp2(clamp(sharp1 * (white / WHITE_MID - 1.0), -2.0 - thinF, 2.0 + thinF));
+    col = mix(col, foamCol, burst * fw1 * foam / (1.0 + (fw1 - 1.0) * foam));
   }
 
-  col += bioL * (1.0 - 0.45 * foam);    
+  col += bioL * (1.0 - 0.45 * foam * burst);    
 
    
   if (uMist > 0.0){    

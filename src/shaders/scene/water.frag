@@ -1087,7 +1087,9 @@ void main(){
         flL += fwt[k] * foamLook(fq[k], fw[k], dens, fpS);
       }
       fl = mix(fl, flL, wT);
-      white = mix(WHITE_MID, flL.y, wT * min(uTex / 0.6, 1.0) * (1.0 - smoothstep(0.4, 1.0, fpS)));   /* in full from the default of the slider «Foam texture»; not where the fibres are finer than the pixel */
+      /* the whiteness of foamLook without its fine octaves: with details below ~10 cm the choice strewed melting foam with white and dark specks of the size
+         of the bubbles, and hid them. In full from the default of the slider «Foam texture»; not where the fibres are finer than the pixel */
+      white = mix(WHITE_MID, (0.80 + 0.20 * flL.x) * (0.86 + 0.28 * flL.z), wT * min(uTex / 0.6, 1.0) * (1.0 - smoothstep(0.4, 1.0, fpS)));
     }
     foam = clamp(fl.x * uFoamK, 0.0, 1.0);
   }
@@ -1099,6 +1101,7 @@ void main(){
   float foamShade = 1.0;
   vec3 foamTint = vec3(1.0);
   float glint = 0.0;
+  float burst = 1.0;   /* what the burst bubbles leave of the foam: cut out after the foam is weighed against the water (below) */
   if (uTex > 0.0 && foam > 0.0 && wTex > 0.0){
     float wC = 0.0;
     vec3 hc = vec3(0.0);
@@ -1151,15 +1154,14 @@ void main(){
       }
     }
     foamShade = 1.0 + k * (0.2 * side + 0.14 * (hc.x - 0.5)) + 0.20 * kb * bb.y * uHoleOn;   /* light bubble wall: with holes, at «Foam breakup» 0 it is absent */
-    white *= 1.0 + k * 0.14 * (hc.x - 0.5);   /* clumps, without the slope toward the sun; with the bubble walls here the bubbles showed as a net of rings */
     foamTint = mix(vec3(1.0), vec3(0.84, 0.92, 0.97), kb * bb.x * 0.8 * uHoleOn);   /* bluish holes */
-    foam *= 1.0 - kb * bb.x * uHoleOn;                       /* burst bubbles: soft round holes */
+    burst = 1.0 - kb * bb.x * uHoleOn;                       /* burst bubbles: soft round holes */
     /* raft of fine bubbles of fresh foam and glints — only in the near tier (cells 4–9 mm are visible at fpx < ~3 mm);
        in the copy with the largest weight */
     if (fpS < 0.0032){
       vec3 Hw = normalize(S + V);
       vec3 Hl = vec3(dot(Hw.xz, wd), Hw.y, dot(Hw.xz, vec2(-wd.y, wd.x)));
-      float wR = uTex * (1.0 - age) * smoothstep(0.3, 0.7, foam);
+      float wR = uTex * (1.0 - age) * smoothstep(0.3, 0.7, foam * burst);
       vec2 rf = vec2(0.0);
       if (wR > 0.0){
         for (int j = 0; j < 4; j++) if (j == kMax) rf = raft(fw[j] * vec2(1.15, 1.0), fpS, Hl);
@@ -1191,13 +1193,16 @@ void main(){
     /* The whiter the foam at the point, the more it weighs against the water under it: white threads cover the water, dark places let
        it through. Mixed by opacity alone, melting foam was a grey film and seemed to sink; one weight for all the foam made it too
        bright. thinF — the last remnants: there the choice is steeper and wider (1/8–8 times against 1/4–4), so that their threads stay
-       white and only the film between them goes. */
+       white and only the film between them goes. The holes of the burst bubbles come after the weight: before it the weight of white foam
+       filled them again, and the bubbles were hardly seen. Where the pixel is fine enough to show bubbles, the choice is softer (4–5 against 8–20): the thin
+       film of the shreds stays, for the single bubbles live in it. */
     float thinF = 1.0 - smoothstep(0.2, 0.6, dens);
-    float fw1 = exp2(clamp(mix(8.0, 20.0, thinF) * (white / WHITE_MID - 1.0), -2.0 - thinF, 2.0 + thinF));
-    col = mix(col, foamCol, fw1 * foam / (1.0 + (fw1 - 1.0) * foam));
+    float sharp1 = mix(mix(4.0, 5.0, thinF), mix(8.0, 20.0, thinF), smoothstep(0.004, 0.016, fpS));
+    float fw1 = exp2(clamp(sharp1 * (white / WHITE_MID - 1.0), -2.0 - thinF, 2.0 + thinF));
+    col = mix(col, foamCol, burst * fw1 * foam / (1.0 + (fw1 - 1.0) * foam));
   }
 
-  col += bioL * (1.0 - 0.45 * foam);   /* foam lets about half of the light from below through */
+  col += bioL * (1.0 - 0.45 * foam * burst);   /* foam lets about half of the light from below through */
 
   /* Sea spray haze: denser above foam and crests, plus a layer near the surface along the ray */
   if (uMist > 0.0){   /* slider 0 or wind up to 12 m/s — no haze */
