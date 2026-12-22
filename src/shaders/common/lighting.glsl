@@ -30,11 +30,12 @@ const float WATER_T = 0.5;   /* average water: floor and underwater view */
 /* Plankton on top of the water of the sea (js/ocean/seas.js, planktonIOP): absorption, scattering, backscattering at its mean density.
    gPlk — density here to the mean one: a pass that knows the place sets it, the per-frame constants from JS are for 1 */
 uniform vec3 uPlkA, uPlkBp, uPlkBb;
+uniform vec3 uPlkCh;      /* the chalk of coccolithophores within uPlkBb. Its plates come off the cells and spread: its patches are far weaker than those of the cells, 0.7 + 0.3·gPlk (by eye) */
 float gPlk = 1.0;
 vec3 waterA(float t){ return uWaterA + uPlkA * gPlk; }
-vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t) + uPlkBp * gPlk; }
+vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t) + uPlkBp * gPlk + 35.0 * (1.0 - gPlk) * uPlkCh; }   /* 35 = 0.7 / backward share 0.02 */
 /* backscattering */
-vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * uWaterBp * mix(1.4, 0.6, t) + uPlkBb * gPlk; }
+vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * uWaterBp * mix(1.4, 0.6, t) + uPlkBb * gPlk + 0.7 * (1.0 - gPlk) * uPlkCh; }
 /* image attenuation along the path, 1/m: absorption and scattering; what particles scatter forward (by an angle
    ~g) hardly leaves the image — their contribution is b_p·(1 − g) */
 vec3 waterCt(float t){ return waterA(t) + uWaterBw + waterBp(t) * (1.0 - WATER_GP); }

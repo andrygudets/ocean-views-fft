@@ -37,8 +37,8 @@ void main(){
     float w = dt * exp(-k * t);
     sC += w * C; sW += w;
     if (plk && (i & 1) == 0){   /* clouds of plankton lie in thin layers; every second step is enough for them */
-      float v = 2.0 * dt * exp(-c * t), P = plkField(p.xz, 0.1 * t);
-      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3((p.xz - uDriftPos) / 13.0, (p.y + 60.0) / 1.7)), min(uPlkQ.x, 1.0));
+      float v = 2.0 * dt * exp(-c * t), P = plkField(p.xz - uPlkSway, D, 0.1 * t);   /* the waves carry the clouds to and fro as they do the particles */
+      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3((p.xz - uPlkSway - uPlkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(uPlkQ.x, 1.0));
       sP += v * P; sQ += v;
     }
   }

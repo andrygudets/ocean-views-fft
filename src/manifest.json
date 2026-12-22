@@ -26,6 +26,7 @@
     "js/scene/celestial.js",
     "js/scene/env.js",
     "js/scene/ripples.js",
+    "js/scene/plankton.js",
     "js/scene/underwater.js",
     "js/scene/render.js",
     "js/api.js"

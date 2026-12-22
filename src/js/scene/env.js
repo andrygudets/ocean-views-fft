@@ -92,9 +92,9 @@ function sceneEnv(P, time){
      clouds leave of the direct light sunB / sunE; a tenth stays under full cover, so that the shafts never vanish while there is light */
   const ci = Math.max(sun[1], 1e-3), ct = -sunTr[1], rs = (ci - 1.33 * ct) / (ci + 1.33 * ct), rp = (1.33 * ci - ct) / (1.33 * ci + ct);
   const beam = (1 - 0.5 * (rs * rs + rp * rp)) * Math.max(k.sunB[1] / Math.max(k.sunE[1], 1e-6), 0.1);
-  const bio = P.bio * k.bioK, sig = 5.5 * P.plkVar, row = 0.8 * smooth(3, 8, P.U);
+  const bio = P.bio * k.bioK, sig = 5.5 * P.plkVar, row = 0.4 * smooth(3, 8, P.U);   /* wind rows: weaker than the clouds, or they stretch them into stripes (by eye) */
   return {
-    sunTr, beam: Math.min(beam, 1), plkA: plk.a, plkBp: plk.bp, plkBb: plk.bb,
+    sunTr, beam: Math.min(beam, 1), plkA: plk.a, plkBp: plk.bp, plkBb: plk.bb, plkCh: plk.ch,
     /* patches (common/plankton.glsl): a log-normal density with the mean kept at 1; PLK_VAR — variance of one noise of the tile */
     plkQ: [sig, row, P.plk > 0 || P.cocco > 0 || bio > 0 ? 1 : 0, 0.5 * sig * sig * PLK_VAR * (1.755 + row * row)],
     /* wind stress on the skin of the water, Pa: ρ·Cd·U² with Cd = (0.8 + 0.065·U)·10⁻³ (Wu 1982), against the thresholds of the cells, 0.02–0.3 Pa; the largest share is by eye */

@@ -18,9 +18,10 @@ function shaftTarget(W, H){
   shaftFB = gpuTarget([gpuTex(shaftFmt, { size: [w, h], clamp: true })], w, h);
 }
 
-/* Range of sight under water, m: farther than this a thousandth of the light of any object is left in the clearest channel. Nothing is drawn there */
+/* Range of sight under water, m: farther than this a thousandth of the light of any object is left in the clearest channel. Nothing is drawn there.
+   Between the clouds of plankton the water is far clearer than on the mean: counted by the mean, the edge of what is drawn was seen as a line */
 function underRange(env){
-  const c = env.waterA.map((a, i) => a + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924));
+  const thin = env.plkQ[0] > 0 ? 0.1 : 1, c = env.waterA.map((a, i) => a + thin * env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + thin * env.plkBp[i]) * (1 - 0.924));
   return Math.min(6.9 / Math.min(...c), 400);
 }
 
@@ -43,7 +44,7 @@ function underLight(o, env, P){
 function underSnow(o, env, P){
   const nSnow = Math.min(Math.round(60000 * P.snow * (1 + 0.1 * P.plk)), 100000), nBio = env.bio > 0 ? 4000 : 0;
   if (nSnow + nBio === 0) return null;
-  const B = SNOW_BOX_JS, dr = world.drift, off = [dr[0], 0, dr[1]].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
+  const B = SNOW_BOX_JS, dr = plk.slow, off = [dr[0] - world.ox, 0, dr[1] - world.oz].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
   return { name: 'snow', prog: progSnow, state: { blend: 'premul', depth: true, depthMask: false },
     tex: { uShaft: shaftFB.tex[0], uWaterline: wlTex },
     uni: Object.assign({}, o.uni, { uVP: GPU.m4(o.VP), uCam: o.eye, uSnowO: off, uPixAng: o.pix, uSnowN: nSnow, uBio: env.bio, uBioC: env.bioC, uBioH: 0.5 + 0.5 * ocean.hsWind }),

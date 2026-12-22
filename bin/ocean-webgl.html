@@ -284,7 +284,7 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
         </div>
         <div class="row">
           <label for="cocco" title="Coccolithophores, million cells per litre" data-i18n-title="coccoTip" data-i18n="cocco">Turquoise bloom</label>
-          <input type="range" id="cocco" min="0" max="20" step="0.5">
+          <input type="range" id="cocco" min="0" max="10" step="0.25">
           <span class="val" id="vCocco"></span>
         </div>
         <div class="row">
@@ -1260,11 +1260,12 @@ const float WATER_T = 0.5;
 
 
 uniform vec3 uPlkA, uPlkBp, uPlkBb;
+uniform vec3 uPlkCh;       
 float gPlk = 1.0;
 vec3 waterA(float t){ return uWaterA + uPlkA * gPlk; }
-vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t) + uPlkBp * gPlk; }
+vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t) + uPlkBp * gPlk + 35.0 * (1.0 - gPlk) * uPlkCh; }    
  
-vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * uWaterBp * mix(1.4, 0.6, t) + uPlkBb * gPlk; }
+vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * uWaterBp * mix(1.4, 0.6, t) + uPlkBb * gPlk + 0.7 * (1.0 - gPlk) * uPlkCh; }
 
 
 vec3 waterCt(float t){ return waterA(t) + uWaterBw + waterBp(t) * (1.0 - WATER_GP); }
@@ -1561,18 +1562,34 @@ uniform vec2 uPlkRow;
 uniform vec4 uPlkQ;           
 
 
+uniform vec4 uPlkG[12];
+uniform vec2 uPlkW[6];
+uniform float uPlkH;
+uniform vec2 uPlkSway, uPlkSlow;
+
+
 float fnoise(vec2 p, float f){ return 2.0 * textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).r - 1.0; }
+ 
+float plkCarry(float z){ return 0.1 + 0.9 * exp(-z / uPlkH); }
+ 
+float plkGen(int o, vec2 x, float c, float L, float fp){
+  vec4 a = uPlkG[2 * o], b = uPlkG[2 * o + 1];
+  return uPlkW[o].x * fnoise((x - c * a.xy) / L + a.zw, fp / L) + uPlkW[o].y * fnoise((x - c * b.xy) / L + b.zw, fp / L);
+}
 
 
 
-float plkField(vec2 x, float fp){
+float plkField(vec2 x, float z, float fp){
   if (uPlkQ.x <= 0.0) return 1.0;
-  x -= uDriftPos;
-  vec2 y = x + 110.0 * vec2(fnoise(x / 310.0 + vec2(5.3, 1.1), fp / 310.0), fnoise(x / 310.0 + vec2(21.7, 9.4), fp / 310.0));
-  float n = fnoise(y / 190.0, fp / 190.0) + 0.7 * fnoise(y / 67.0 + 3.7, fp / 67.0) + 0.45 * fnoise(y / 23.0 + 8.9, fp / 23.0) + 0.25 * fnoise(y / 8.0 + 1.3, fp / 8.0);
+  float c = plkCarry(z);
+  vec2 b = 110.0 * vec2(plkGen(0, x, c, 310.0, fp), plkGen(0, x + vec2(5084.0, 2573.0), c, 310.0, fp)), y = x + b;
+  float n = plkGen(1, y, c, 190.0, fp) + 0.7 * plkGen(2, y, c, 67.0, fp) + 0.45 * plkGen(3, y, c, 23.0, fp) + 0.25 * plkGen(4, y, c, 8.0, fp);
   if (uPlkQ.y > 0.0){
-    vec2 w = vec2(cos(uWindAng), sin(uWindAng));
-    n += uPlkQ.y * fnoise((vec2(dot(x, w), dot(x + 0.06 * (y - x), vec2(-w.y, w.x))) + uPlkRow) / vec2(240.0, 21.0) + 14.2, fp / 21.0);
+    vec2 w = vec2(cos(uWindAng), sin(uWindAng)), s = vec2(70.0, 25.0);    
+    vec4 g = uPlkG[10], h = uPlkG[11];
+    vec2 r = vec2(dot(x + 0.25 * b, w), dot(x + 0.25 * b, vec2(-w.y, w.x))) + uPlkRow;
+    n += uPlkQ.y * (uPlkW[5].x * fnoise((r - c * vec2(dot(g.xy, w), dot(g.xy, vec2(-w.y, w.x)))) / s + g.zw, fp / 25.0)
+                  + uPlkW[5].y * fnoise((r - c * vec2(dot(h.xy, w), dot(h.xy, vec2(-w.y, w.x)))) / s + h.zw, fp / 25.0));
   }
   return min(exp(uPlkQ.x * n - uPlkQ.w), 6.0);
 }
@@ -2603,7 +2620,7 @@ void main(){
 
 
   vec3 bioL = vec3(0.0);
-  if (WATER_FULL && uPlkQ.z > 0.5) gPlk = plkField(rest, fpx);
+  if (WATER_FULL && uPlkQ.z > 0.5) gPlk = plkField(rest, 1.0, fpx);    
   if (WATER_FULL && uBio > 0.0){
     float turb = 0.0;
     if (uFoamK > 0.0){
@@ -3515,8 +3532,8 @@ void main(){
     float w = dt * exp(-k * t);
     sC += w * C; sW += w;
     if (plk && (i & 1) == 0){    
-      float v = 2.0 * dt * exp(-c * t), P = plkField(p.xz, 0.1 * t);
-      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3((p.xz - uDriftPos) / 13.0, (p.y + 60.0) / 1.7)), min(uPlkQ.x, 1.0));
+      float v = 2.0 * dt * exp(-c * t), P = plkField(p.xz - uPlkSway, D, 0.1 * t);    
+      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3((p.xz - uPlkSway - uPlkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(uPlkQ.x, 1.0));
       sP += v * P; sQ += v;
     }
   }
@@ -4929,9 +4946,10 @@ const SILT_A = [0.01, 0.02, 0.05];
 
 
 
+
 const CHL_A = [0.0085, 0.0118, 0.0479], CHL_E = [0.8049, 0.8385, 0.6151], LAMBDA = [600, 550, 450];
 function planktonIOP(chl, cocco){
-  const r = { a: [0, 0, 0], bp: [0, 0, 0], bb: [0, 0, 0] };
+  const r = { a: [0, 0, 0], bp: [0, 0, 0], bb: [0, 0, 0], ch: [0, 0, 0] };
   if (chl > 0){
     const lg = Math.log10(Math.max(chl, 0.02)), nu = chl < 2 ? 0.5 * (lg - 0.3) : 0, ay = 0.2 * 0.0520 * Math.pow(chl, 0.6350);
     LAMBDA.forEach((l, i) => {
@@ -4941,7 +4959,7 @@ function planktonIOP(chl, cocco){
       r.bb[i] = bp * (0.002 + 0.01 * (0.5 - 0.25 * lg) * w);
     });
   }
-  LAMBDA.forEach((l, i) => { const bb = 0.003 * cocco * Math.pow(550 / l, 1.2); r.bb[i] += bb; r.bp[i] += bb / 0.02; });
+  LAMBDA.forEach((l, i) => { const bb = 0.0017 * cocco * Math.pow(550 / l, 1.2); r.ch[i] = bb; r.bb[i] += bb; r.bp[i] += bb / 0.02; });
   return r;
 }
 
@@ -5309,9 +5327,9 @@ const world = {
   plkRow: [0, 0], gust: [0, 0],    
 };
 const PAT_FAR = 2048;       
-const PLK_ROW_PER = [64 * 240, 64 * 21];    
+const PLK_ROW_PER = [64 * 70, 64 * 25];    
  
-const worldAcc = { base: [0, 0], row: [0, 0], gust: [0, 0], at: [0, 0], wet: [0, 0] };
+const worldAcc = { base: [0, 0], row: [0, 0], gust: [0, 0], at: [0, 0] };
 
  
 function worldPlace(x, z, vx, vz){
@@ -5336,12 +5354,12 @@ function worldShift(wind, D, gustPos){
   }
   
 
-  const dR = turn(wet[0] - a.wet[0], wet[1] - a.wet[1]), dG = turn(at[0] - a.at[0], at[1] - a.at[1]);
-  a.row = a.row.map((v, i) => wrap(v + dR[i], PLK_ROW_PER[i]));
+  const dG = turn(at[0] - a.at[0], at[1] - a.at[1]);
+  a.row = a.row.map((v, i) => wrap(v + dG[i], PLK_ROW_PER[i]));
   a.gust = [wrap(a.gust[0] + dG[0], GUST_PER), a.gust[1] + dG[1]];
-  a.at = at; a.wet = wet;
-  const rW = turn(wet[0], wet[1]), rL = turn(w.x - w.ox, w.z - w.oz);
-  w.plkRow = a.row.map((v, i) => wrap(v - rW[i], PLK_ROW_PER[i]));
+  a.at = at;
+  const rL = turn(w.x - w.ox, w.z - w.oz);
+  w.plkRow = a.row.map((v, i) => wrap(v - rL[i], PLK_ROW_PER[i]));
   w.gust = [wrap(a.gust[0] - gustPos - rL[0], GUST_PER), a.gust[1] - rL[1]];
 }
 
@@ -5859,9 +5877,9 @@ function sceneEnv(P, time){
 
   const ci = Math.max(sun[1], 1e-3), ct = -sunTr[1], rs = (ci - 1.33 * ct) / (ci + 1.33 * ct), rp = (1.33 * ci - ct) / (1.33 * ci + ct);
   const beam = (1 - 0.5 * (rs * rs + rp * rp)) * Math.max(k.sunB[1] / Math.max(k.sunE[1], 1e-6), 0.1);
-  const bio = P.bio * k.bioK, sig = 5.5 * P.plkVar, row = 0.8 * smooth(3, 8, P.U);
+  const bio = P.bio * k.bioK, sig = 5.5 * P.plkVar, row = 0.4 * smooth(3, 8, P.U);    
   return {
-    sunTr, beam: Math.min(beam, 1), plkA: plk.a, plkBp: plk.bp, plkBb: plk.bb,
+    sunTr, beam: Math.min(beam, 1), plkA: plk.a, plkBp: plk.bp, plkBb: plk.bb, plkCh: plk.ch,
      
     plkQ: [sig, row, P.plk > 0 || P.cocco > 0 || bio > 0 ? 1 : 0, 0.5 * sig * sig * PLK_VAR * (1.755 + row * row)],
      
@@ -5921,6 +5939,49 @@ function rippleFrame(wind, D, W){
 
 
 
+
+
+
+const PLK_SIZE = [310, 190, 67, 23, 8, 25];    
+const plk = {
+  time: null, D: [0, 0], born: 0,
+  life: PLK_SIZE.map((L, o) => ({ age: (0.37 * o) % 1, gen: [0, 1].map(() => ({ S: [0, 0], seed: [0, 0] })) })),
+  slow: [0, 0],                     
+  G: new Float32Array(PLK_SIZE.length * 8), W: new Float32Array(PLK_SIZE.length * 2), H: 1,
+};
+ 
+function plkBear(g){
+  const n = ++plk.born;
+  g.S = [0, 0]; g.seed = [64 * ((n * 0.7548777) % 1), 64 * ((n * 0.5698403) % 1)];
+}
+for (const l of plk.life) l.gen.forEach(plkBear);
+ 
+function plkCarryJS(z){ return 0.1 + 0.9 * Math.exp(-z / plk.H); }
+
+ 
+function planktonStep(time, D, U, hs, depth){
+  const p = plk, dt = p.time === null ? 0 : Math.min(Math.max(time - p.time, 0), 0.5), dD = [D[0] - p.D[0], D[1] - p.D[1]];
+  p.time = time; p.D = [D[0], D[1]]; p.H = 1 + 0.5 * hs;
+  const c = plkCarryJS(depth);
+  p.slow = p.slow.map((v, i) => v + c * dD[i]);
+  p.life.forEach((l, o) => {
+    
+
+    const L = PLK_SIZE[o], T = Math.max(Math.min(2 * L / Math.max(0.03 * U, 0.01), 100 * Math.pow(L, 2 / 3)), 20), was = l.age;
+    l.age += dt / T;
+    l.gen.forEach((g, k) => {
+      if (Math.floor(l.age + 0.5 * k) > Math.floor(was + 0.5 * k)) plkBear(g);
+      g.S[0] += dD[0]; g.S[1] += dD[1];
+      const org = o < 5 ? [world.ox, world.oz] : [0, 0];    
+      const off = org.map((v, i) => (((v / L + g.seed[i]) % 64) + 64) % 64);
+      p.G.set([g.S[0], g.S[1], off[0], off[1]], 8 * o + 4 * k);
+      p.W[2 * o + k] = Math.sin(Math.PI * (l.age + 0.5 * k - Math.floor(l.age + 0.5 * k)));
+    });
+  });
+}
+
+
+
 const SUNMAP_N = 256, SUNMAP_R = 40;    
 const progSunMap = program('sunmap', FS_VS, SUNMAP_FS);
 const progShaft = program('undershaft', SKY_VS, UNDERSHAFT_FS);
@@ -5939,9 +6000,10 @@ function shaftTarget(W, H){
   shaftFB = gpuTarget([gpuTex(shaftFmt, { size: [w, h], clamp: true })], w, h);
 }
 
- 
+
+
 function underRange(env){
-  const c = env.waterA.map((a, i) => a + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924));
+  const thin = env.plkQ[0] > 0 ? 0.1 : 1, c = env.waterA.map((a, i) => a + thin * env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + thin * env.plkBp[i]) * (1 - 0.924));
   return Math.min(6.9 / Math.min(...c), 400);
 }
 
@@ -5964,7 +6026,7 @@ function underLight(o, env, P){
 function underSnow(o, env, P){
   const nSnow = Math.min(Math.round(60000 * P.snow * (1 + 0.1 * P.plk)), 100000), nBio = env.bio > 0 ? 4000 : 0;
   if (nSnow + nBio === 0) return null;
-  const B = SNOW_BOX_JS, dr = world.drift, off = [dr[0], 0, dr[1]].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
+  const B = SNOW_BOX_JS, dr = plk.slow, off = [dr[0] - world.ox, 0, dr[1] - world.oz].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
   return { name: 'snow', prog: progSnow, state: { blend: 'premul', depth: true, depthMask: false },
     tex: { uShaft: shaftFB.tex[0], uWaterline: wlTex },
     uni: Object.assign({}, o.uni, { uVP: GPU.m4(o.VP), uCam: o.eye, uSnowO: off, uPixAng: o.pix, uSnowN: nSnow, uBio: env.bio, uBioC: env.bioC, uBioH: 0.5 + 0.5 * ocean.hsWind }),
@@ -6051,6 +6113,7 @@ function scenePrepare(v, env, P, time){
   const camSurfY = ocean.camSurfY;
   const under = eye[1] < camSurfY;
   const camDepth = Math.max(0, camSurfY - eye[1]);
+  planktonStep(time, ocean.drift, P.U, hs, camDepth);
 
   
 
@@ -6081,7 +6144,9 @@ function scenePrepare(v, env, P, time){
   const sceneUni = Object.assign({
     uTime: time, uWindAng: P.wind, uStorm: env.storm, uMist: env.mist, uBottom: env.bottom,
     uFloorDrop: env.floorDrop, uFloorDepth: env.floorDepth, uFloorType: env.sea.floor,
-    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow, uOrg: [world.ox, world.oz], uSurfLoss: env.surfLoss, uScatK: env.scatK,
+    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkCh: env.plkCh, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow,
+    uPlkG: GPU.v4a(plk.G), uPlkW: GPU.v2a(plk.W), uPlkH: plk.H, uPlkSway: [v.sway[0], v.sway[2]], uPlkSlow: [plk.slow[0] - world.ox, plk.slow[1] - world.oz],
+    uOrg: [world.ox, world.oz], uSurfLoss: env.surfLoss, uScatK: env.scatK,
     uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,    
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,    

@@ -78,6 +78,7 @@ function scenePrepare(v, env, P, time){
   const camSurfY = ocean.camSurfY;
   const under = eye[1] < camSurfY;
   const camDepth = Math.max(0, camSurfY - eye[1]);
+  planktonStep(time, ocean.drift, P.U, hs, camDepth);
 
   /* radial water and floor mesh: angle ranges for the view frustum; amp — margin for wave displacement.
      Underwater — for the camera reflected in the plane y = 0: a camera below the plane looking up
@@ -108,7 +109,9 @@ function scenePrepare(v, env, P, time){
   const sceneUni = Object.assign({
     uTime: time, uWindAng: P.wind, uStorm: env.storm, uMist: env.mist, uBottom: env.bottom,
     uFloorDrop: env.floorDrop, uFloorDepth: env.floorDepth, uFloorType: env.sea.floor,
-    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow, uOrg: [world.ox, world.oz], uSurfLoss: env.surfLoss, uScatK: env.scatK,
+    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkCh: env.plkCh, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow,
+    uPlkG: GPU.v4a(plk.G), uPlkW: GPU.v2a(plk.W), uPlkH: plk.H, uPlkSway: [v.sway[0], v.sway[2]], uPlkSlow: [plk.slow[0] - world.ox, plk.slow[1] - world.oz],
+    uOrg: [world.ox, world.oz], uSurfLoss: env.surfLoss, uScatK: env.scatK,
     uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,   /* per-frame constants (scene/env.js) */
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,   /* light (celestial.js) */

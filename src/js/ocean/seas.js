@@ -118,11 +118,12 @@ const SILT_A = [0.01, 0.02, 0.05];
    chl — chlorophyll, mg/m³: absorption of particles A·chl^E (Bricaud et al. 1998, table as published in the Ocean Optics Web Book) and of the organic
    matter dissolved with them, 20 % of it at 440 nm, exp(−0.014·(λ − 440)); scattering 0.416·chl^0.766 at 550 nm (Loisel and Morel 1998) and its
    backward share 0.002 + 0.01·(0.5 − 0.25·lg chl)·(λ/550)^ν (Morel et al. 2002).
-   cocco — cells of coccolithophores, millions per litre: their chalk plates scatter all colours and hardly absorb. 0.003 1/m of backscattering per million
-   cells is an estimate by the size of the cells, not a measurement; the backward share of ~0.02 is taken the same as for other particles. */
+   cocco — cells of coccolithophores, millions per litre: their chalk plates scatter all colours and hardly absorb. 0.0017 1/m of backscattering per million
+   cells is fitted to the brightness of a bloom in the Black Sea: reflectance Rrs 0.018 1/sr at 555 nm for 10 million cells (Stanichny, Kubryakova, Kubryakov 2021);
+   the backward share of ~0.02 is taken the same as for other particles. Result: the sums of both, ch — backscattering of the chalk alone. */
 const CHL_A = [0.0085, 0.0118, 0.0479], CHL_E = [0.8049, 0.8385, 0.6151], LAMBDA = [600, 550, 450];
 function planktonIOP(chl, cocco){
-  const r = { a: [0, 0, 0], bp: [0, 0, 0], bb: [0, 0, 0] };
+  const r = { a: [0, 0, 0], bp: [0, 0, 0], bb: [0, 0, 0], ch: [0, 0, 0] };
   if (chl > 0){
     const lg = Math.log10(Math.max(chl, 0.02)), nu = chl < 2 ? 0.5 * (lg - 0.3) : 0, ay = 0.2 * 0.0520 * Math.pow(chl, 0.6350);
     LAMBDA.forEach((l, i) => {
@@ -132,6 +133,6 @@ function planktonIOP(chl, cocco){
       r.bb[i] = bp * (0.002 + 0.01 * (0.5 - 0.25 * lg) * w);
     });
   }
-  LAMBDA.forEach((l, i) => { const bb = 0.003 * cocco * Math.pow(550 / l, 1.2); r.bb[i] += bb; r.bp[i] += bb / 0.02; });
+  LAMBDA.forEach((l, i) => { const bb = 0.0017 * cocco * Math.pow(550 / l, 1.2); r.ch[i] = bb; r.bb[i] += bb; r.bp[i] += bb / 0.02; });
   return r;
 }

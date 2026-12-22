@@ -12,9 +12,9 @@ const world = {
   plkRow: [0, 0], gust: [0, 0],   /* shifts of the plankton rows and of the gusts, m, in axes along and across the wind */
 };
 const PAT_FAR = 2048;      /* the foam pattern is laid out no farther than this from its zero, m: a float step there is 0.12–0.24 mm */
-const PLK_ROW_PER = [64 * 240, 64 * 21];   /* periods of the rows of plankton (common/plankton.glsl) */
-/* accumulated: base of the foam pattern; the camera in the coordinates of the rows and of the gusts; the previous place of the camera, in the world and in the water */
-const worldAcc = { base: [0, 0], row: [0, 0], gust: [0, 0], at: [0, 0], wet: [0, 0] };
+const PLK_ROW_PER = [64 * 70, 64 * 25];   /* periods of the rows of plankton (common/plankton.glsl) */
+/* accumulated: base of the foam pattern; the camera in the coordinates of the rows and of the gusts; the previous place of the camera */
+const worldAcc = { base: [0, 0], row: [0, 0], gust: [0, 0], at: [0, 0] };
 
 /* The place for this frame: world coordinates, m, and velocity, m/s. The host moves it as it likes, also at once to another place */
 function worldPlace(x, z, vx, vz){
@@ -39,11 +39,11 @@ function worldShift(wind, D, gustPos){
   }
   /* The rows of plankton and the gusts lie along the wind. A turn of the wind turns them around the camera, not around the start: 10 km away one degree would
      carry them by 175 m. So the place of the camera in these axes is summed up step by step */
-  const dR = turn(wet[0] - a.wet[0], wet[1] - a.wet[1]), dG = turn(at[0] - a.at[0], at[1] - a.at[1]);
-  a.row = a.row.map((v, i) => wrap(v + dR[i], PLK_ROW_PER[i]));
+  const dG = turn(at[0] - a.at[0], at[1] - a.at[1]);
+  a.row = a.row.map((v, i) => wrap(v + dG[i], PLK_ROW_PER[i]));
   a.gust = [wrap(a.gust[0] + dG[0], GUST_PER), a.gust[1] + dG[1]];
-  a.at = at; a.wet = wet;
-  const rW = turn(wet[0], wet[1]), rL = turn(w.x - w.ox, w.z - w.oz);
-  w.plkRow = a.row.map((v, i) => wrap(v - rW[i], PLK_ROW_PER[i]));
+  a.at = at;
+  const rL = turn(w.x - w.ox, w.z - w.oz);
+  w.plkRow = a.row.map((v, i) => wrap(v - rL[i], PLK_ROW_PER[i]));
   w.gust = [wrap(a.gust[0] - gustPos - rL[0], GUST_PER), a.gust[1] - rL[1]];
 }

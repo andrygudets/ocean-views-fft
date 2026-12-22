@@ -736,7 +736,7 @@ void main(){
      bubble field, blurred more the deeper the layer: the water scatters the light into a soft halo). The wind drags the skin of the water at ~0.1 Pa, about the
      threshold: in fresh wind single sparks flash all over the sea, calm water stays dark. */
   vec3 bioL = vec3(0.0);
-  if (WATER_FULL && uPlkQ.z > 0.5) gPlk = plkField(rest, fpx);
+  if (WATER_FULL && uPlkQ.z > 0.5) gPlk = plkField(rest, 1.0, fpx);   /* seen through the surface: the upper metres */
   if (WATER_FULL && uBio > 0.0){
     float turb = 0.0;
     if (uFoamK > 0.0){
