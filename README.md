@@ -852,7 +852,8 @@ The amount, the bloom and the glow are 0 by default: the water types already con
 - "Glow at night": flashes of ~475 nm lasting ~0.6 s [48] where the shear of the water is above the threshold of the cells, 0.02–0.3 Pa by species [49]. So it is the shaken water that
   glows and not the foam: the spilling crest, the cloud under and around the breaker down to 1.2–3 m with a soft halo, and its trail. The wind drags the skin of the water at ~0.1 Pa, about the
   threshold: in fresh wind single sparks flash all over the sea, calm water is dark. The brightness follows the density of the plankton: its clouds glow, between them it is almost dark. Under water the sparks thin out with depth. Only
-  at night; the brightness is chosen by eye.
+  at night: it starts with the sun at −6° and is full at −12°. At 1 on the slider shaken water of mean density is about as bright as foam under the full moon. This is an estimate for a
+  strong bloom, 10⁶–10⁷ cells per litre of ~10⁸ photons each, against 0.05–0.2 lx of the moon [50].
 
 ## 5. Limitations of the model
 
@@ -1008,3 +1009,6 @@ The amount, the bloom and the glow are 0 by default: the water types already con
 49. Latz M. I. et al. Bioluminescence response of four species of dinoflagellates to fully developed pipe flow. J. Plankton Res. 26(12), 2004.
     https://academic.oup.com/plankt/article/26/12/1529/1561942; breaking waves: Stokes M. D. et al. Bioluminescence imaging of wave-induced turbulence. J. Geophys. Res.
     109, 2004, https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2003JC001871
+50. Light of a cell: Bioluminescent response of the dinoflagellate Lingulodinium polyedrum to developing flow. Limnol. Oceanogr. 50(2), 2005,
+    https://aslopubs.onlinelibrary.wiley.com/doi/epdf/10.4319/lo.2005.50.2.0607; light of the full moon: Kyba C., Mohar A., Posch T. How bright is moonlight?
+    Astronomy & Geophysics 58(1), 2017, https://academic.oup.com/astrogeo/article/58/1/1.31/2938119

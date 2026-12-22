@@ -850,7 +850,8 @@ mip-уровни, они не создаются и `genMips` их пропус�
 - «Свечение ночью»: вспышки ~475 нм длиной ~0,6 с [48] там, где напряжение сдвига в воде выше порога клеток, 0,02–0,3 Па, смотря по виду [49]. Поэтому светится взбаламученная вода, а
   не пена: сползающий гребень, облако под буруном и вокруг него до глубины 1,2–3 м с мягким ореолом и его след. Ветер увлекает поверхностную плёнку воды с напряжением ~0,1 Па, это около
   порога: на свежем ветру по всему морю вспыхивают отдельные искры, спокойная вода темна. Яркость следует за плотностью планктона: его облака светятся, между ними почти темно. Под водой искр с глубиной меньше. Только
-  ночью; яркость подобрана на глаз.
+  ночью: начинается при солнце на −6°, полная сила с −12°. На ползунке 1 взбаламученная вода средней густоты светится примерно как пена под полной луной. Это оценка для сильного
+  цветения, 10⁶–10⁷ клеток на литр по ~10⁸ фотонов каждая, против 0,05–0,2 лк от луны [50].
 
 ## 5. Ограничения модели
 
@@ -1007,3 +1008,6 @@ mip-уровни, они не создаются и `genMips` их пропус�
 49. Latz M. I. et al. Bioluminescence response of four species of dinoflagellates to fully developed pipe flow. J. Plankton Res. 26(12), 2004.
     https://academic.oup.com/plankt/article/26/12/1529/1561942; breaking waves: Stokes M. D. et al. Bioluminescence imaging of wave-induced turbulence. J. Geophys. Res.
     109, 2004, https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2003JC001871
+50. Light of a cell: Bioluminescent response of the dinoflagellate Lingulodinium polyedrum to developing flow. Limnol. Oceanogr. 50(2), 2005,
+    https://aslopubs.onlinelibrary.wiley.com/doi/epdf/10.4319/lo.2005.50.2.0607; light of the full moon: Kyba C., Mohar A., Posch T. How bright is moonlight?
+    Astronomy & Geophysics 58(1), 2017, https://academic.oup.com/astrogeo/article/58/1/1.31/2938119
