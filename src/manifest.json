@@ -25,6 +25,7 @@
     "js/scene/programs.js",
     "js/scene/radial.js",
     "js/scene/floortex.js",
+    "js/scene/celestial.js",
     "js/scene/env.js",
     "js/scene/render.js",
     "js/app/controls.js",
@@ -99,7 +100,7 @@
     {
       "name": "FFT_FIRST_FS",
       "file": "shaders/simulation/fft_first.frag",
-      "about": "First FFT pass along X over the atlas of both cascades: spectrum time shift and packing 8 fields into each butterfly input.",
+      "about": "First FFT pass along X over the atlas of the cascades: spectrum time shift and packing 8 fields into each butterfly input.",
       "prepend": [
         "HDR",
         "COMPLEX",
@@ -111,7 +112,7 @@
     {
       "name": "FFT_FS",
       "file": "shaders/simulation/fft.frag",
-      "about": "Middle inverse FFT pass (Stockham, radix 4: two radix-2 stages) over the atlas of both cascades, for two textures at once.",
+      "about": "Middle inverse FFT pass (Stockham, radix 4: two radix-2 stages) over the atlas of the cascades, for two textures at once.",
       "prepend": [
         "HDR",
         "COMPLEX",
@@ -122,7 +123,7 @@
     {
       "name": "FFT_LAST_FS",
       "file": "shaders/simulation/fft_last.frag",
-      "about": "Last FFT pass along Z for both cascades and assembly: displacement, slopes, Jacobian into 4 targets.",
+      "about": "Last FFT pass along Z and assembly, once per cascade: displacement, slopes, Jacobian into 3 targets.",
       "prepend": [
         "HDR",
         "COMPLEX",
@@ -133,7 +134,7 @@
     {
       "name": "JAC_FS",
       "file": "shaders/simulation/jac.frag",
-      "about": "Components of the smoothed Jacobian (A, B, C) of both cascades on the coarse cascade tile: once per frame for foam, breaking and lip.",
+      "about": "Components of the smoothed Jacobian (A, B, C) of the coarse and middle cascades on the coarse cascade tile: once per frame for foam, breaking and lip.",
       "prepend": [
         "HDR"
       ],
@@ -161,7 +162,7 @@
     {
       "name": "FOAM_FS",
       "file": "shaders/simulation/foam.frag",
-      "about": "Foam accumulation in the rest coordinates of the water: born at the crest top, the more the deeper the Jacobian is below the uJT threshold (downwind), decays exponentially; spray injection happens there too. The Jacobian is smoothed: the fine cascade is read from mip level LODJ, ripples do not birth foam.",
+      "about": "Foam accumulation in the rest coordinates of the water: born at the crest top, the more the deeper the Jacobian is below the uJT threshold (downwind), decays exponentially; spray injection happens there too. The Jacobian is smoothed: the middle cascade is read from mip level LODJ, ripples do not birth foam.",
       "prepend": [
         "HDR",
         "NOISE"
@@ -202,6 +203,7 @@
       "about": "Waterline at the lens once per frame: height of near-plane points above the water on a 64×64 grid.",
       "prepend": [
         "HDR",
+        "CUBIC",
         "BREAKFIELD",
         "WATERHEIGHT"
       ],
@@ -242,6 +244,18 @@
       "prepend": [
         "HDR",
         "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SKYMAP_FS",
+      "file": "shaders/scene/skymap.frag",
+      "about": "Map of the sky without the discs, once per frame: the water reflects it.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "LIGHTING"
       ],
       "trailingNewline": false
     },
@@ -317,6 +331,25 @@
       "trailingNewline": false
     },
     {
+      "name": "AA_FS",
+      "file": "shaders/scene/aa.frag",
+      "about": "Edge smoothing of the finished frame: FXAA where the depth has an edge.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "NOISETILE_FS",
+      "file": "shaders/scene/noisetile.frag",
+      "about": "Tile of gradient noise and its gradient for the foam pattern, drawn once at load.",
+      "prepend": [
+        "HDR",
+        "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "FOGCOMP_FS",
       "file": "shaders/scene/fogcomp.frag",
       "about": "Compositing the spray fog from half resolution onto the frame.",
@@ -331,6 +364,7 @@
       "about": "Surface probe under the boat: pixel 0 — displacement, pixel 1 — slopes; pixel 2 — height of the drawn water above the camera.",
       "prepend": [
         "HDR",
+        "CUBIC",
         "BREAKFIELD",
         "WATERHEIGHT"
       ],

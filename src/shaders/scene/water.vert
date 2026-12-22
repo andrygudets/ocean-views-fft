@@ -1,10 +1,10 @@
 layout(location = 0) in vec2 aPos;          /* (u, v) in [0,1]: azimuth and angle below the horizon in camera coordinates */
 uniform mat4 uVP;
-uniform float uL1, uL2, uJT, uBreak, uHs;   /* uJT — threshold of foam birth by the Jacobian (by the wind); uWindAng, uBottom — in SCENE */
+uniform float uL1, uJT, uBreak, uHs;   /* uJT — threshold of foam birth by the Jacobian (by the wind); uWindAng, uBottom — in SCENE */
 uniform float uTexN;                         /* side of the FFT textures (N) */
 uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
 uniform vec2 uEyeXZ, uGrid;                  /* fan vertex in the xz plane, slightly behind the camera; (RAD_COLS, RAD_ROWS) */
-uniform sampler2D uDisp1, uDisp2;
+uniform sampler2D uDisp1, uDisp2, uDisp3;
 uniform sampler2D uJac;                      /* components of the smoothed Jacobian (A, B, C) on a coarse cascade tile */
 uniform sampler2D uBreakM;                   /* breaking mask with mip levels (simulation/breakmask.frag) */
 out vec3 vWorld;
@@ -56,13 +56,15 @@ void main(){
   float sr = uHm * (uPsiHi - uPsiLo) / uGrid.y / max(sp * sp, 1e-6); /* cell side along the ray */
   float s = max(st, sr);                                            /* sample step — by the larger side */
   float lod1 = log2(max(s / (uL1 / 256.0), 1.0));
-  float lod2 = log2(max(s / (uL2 / 256.0), 1.0));
-  vec4 d1 = textureLod(uDisp1, p0 / uL1, lod1), d2 = textureLod(uDisp2, p0 / uL2, lod2);
+  float lod2 = log2(max(s / (TILE2_M / 256.0), 1.0)), lod3 = log2(max(s / (TILE3_M / 256.0), 1.0));
+  vec2 uv2 = tile2(p0), uv3 = tile3(p0);
+  vec4 d1 = textureLod(uDisp1, p0 / uL1, lod1), d2 = textureLod(uDisp2, uv2, lod2), d3 = textureLod(uDisp3, uv3, lod3);
   /* near the camera (lod1 < 1) the coarse cascade — bilinear with weights in float (see bilinFetch), by lod1 = 1 — an ordinary sample */
   if (lod1 < 1.0) d1 = mix(bilinFetch(uDisp1, p0 / uL1), d1, smoothstep(0.5, 1.0, lod1));
-  /* near the camera (lod2 < 1) the fine cascade — through the B-spline, by lod2 = 1 we pass smoothly to an ordinary sample */
-  if (lod2 < 1.0) d2 = mix(bspline(uDisp2, p0 / uL2), d2, smoothstep(0.5, 1.0, lod2));
-  vec3 d = d1.xyz + d2.xyz;
+  /* near the camera (level < 1) the middle and the fine cascades — through the B-spline, by level 1 we pass smoothly to an ordinary sample */
+  if (lod2 < 1.0) d2 = mix(bspline(uDisp2, uv2), d2, smoothstep(0.5, 1.0, lod2));
+  if (lod3 < 1.0) d3 = mix(bspline(uDisp3, uv3), d3, smoothstep(0.5, 1.0, lod3));
+  vec3 d = d1.xyz + d2.xyz + d3.xyz;
 
   /* Breaking: the front of a breaking wave leans forward along its own direction n, the top more than the slope
      (common/breakfield.glsl): smooth fields in world coordinates and the height of the large wave, so neighbouring
@@ -70,8 +72,8 @@ void main(){
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
   vec2 nB = breakDir(uJac, p0 / uL1, wd);
   float mB = breakAmp(uBreakM, p0 / uL1);
-  float qB = max(breakH(uDisp1, uDisp2, p0, uL1, uL2) / (0.5 * uHs + 0.3), 0.0);   /* height of the large wave */
-  float lip = uBreak * (0.25 * uHs + 0.2) * BRK_GAIN * mB * breakPhi(qB);
+  float qB = max(breakH(uDisp1, uDisp2, p0, uL1) / (0.5 * uHs + 0.3), 0.0);   /* height of the large wave */
+  float lip = uBreak * (0.25 * uHsW + 0.2) * BRK_GAIN * mB * breakPhi(qB);
 
   vWorld = vec3(p0.x + d.x + nB.x * lip, d.y - 0.25 * lip * qB, p0.y + d.z + nB.y * lip);
   vRest = p0;

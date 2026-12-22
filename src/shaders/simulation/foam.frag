@@ -1,6 +1,7 @@
 uniform sampler2D uJac, uPrev;             /* uJac — components of the smoothed Jacobian (A, B, C) on a coarse cascade tile */
 uniform sampler2D uPrevS;                 /* previous spray field */
 uniform float uL1, uDt, uJT, uJW, uDecay, uJB, uBreak;
+uniform float uBubK;                      /* bubble decay, 1/s */
 uniform float uSRate;                     /* spray field decay, 1/s */
 uniform vec2 uWd;
 uniform float uCrest;                     /* speed of the breaking crest, m/s (~0.8 of the peak phase speed) */
@@ -14,13 +15,13 @@ layout(location = 1) out vec4 oSpray;
 /* Previous foam at point uv: bilinear, weights in float (texelFetch of level 0, the tile repeats). The drift shift
    per frame is hundredths of a cell, and a hardware filter weight is a multiple of ~1/256: the drift speed was
    off by +14 / −24 %, and the foam density slid away from the pattern that travels by the exact drift D. */
-float prevAt(vec2 uv){
+vec2 prevAt(vec2 uv){
   vec2 x = uv * uFoamN - 0.5;
   vec2 i = floor(x), f = x - i;
   int m = int(uFoamN) - 1;   /* FOAM_N is a power of two */
   ivec2 a = ivec2(i) & m, b = (ivec2(i) + 1) & m;
-  float t00 = texelFetch(uPrev, a, 0).r, t10 = texelFetch(uPrev, ivec2(b.x, a.y), 0).r;
-  float t01 = texelFetch(uPrev, ivec2(a.x, b.y), 0).r, t11 = texelFetch(uPrev, b, 0).r;
+  vec2 t00 = texelFetch(uPrev, a, 0).rg, t10 = texelFetch(uPrev, ivec2(b.x, a.y), 0).rg;
+  vec2 t01 = texelFetch(uPrev, ivec2(a.x, b.y), 0).rg, t11 = texelFetch(uPrev, b, 0).rg;
   return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
 }
 
@@ -70,8 +71,14 @@ void main(){
   }
   /* Foam is a passive admixture: the surface drift along the wind carries it (1–3 % of the wind speed).
      Semi-Lagrangian step: the previous foam is taken from the point it was brought from during the step. */
-  float prev = prevAt(uv - uWd * (uDrift * uDt / uL1));
-  oFoam = vec4(max(prev * exp(-uDt * uDecay), inj), 0.0, 0.0, 1.0);
+  vec2 uvP = uv - uWd * (uDrift * uDt / uL1);
+  vec2 prev = prevAt(uvP);
+  /* Bubbles the breaker drives into the water (G, 0..1): the harder the crest breaks here (depth of the collapse below the
+     threshold) and the higher the slider «Crest breaking», the more of them. The same current carries them; the lifetime
+     follows the foam decay and the wave height (simulate.js). They are not drawn: water.frag takes them as extra
+     scattering of the water, the glow around and behind the foam. */
+  float bub = crest * (1.0 - spent) * pow(clamp((uJT - J) / uJW, 0.0, 1.0), 0.7) * mix(0.3, 1.0, uBreak);
+  oFoam = vec4(max(prev.r * exp(-uDt * uDecay), inj), max(prev.g * exp(-uDt * uBubK), bub), 0.0, 1.0);
 
   /* Spray field (0..1): spray is torn off where the crest breaks (A). It melts linearly: in 8 bits
      exponential decay gets stuck at small values, linear reaches exactly zero. */

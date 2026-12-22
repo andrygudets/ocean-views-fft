@@ -20,8 +20,8 @@ void main(){
     /* haze colour — as of water (water.frag): horizon in the view direction, at the nadir — without azimuth and without sun */
     float lhD = length(dir.xz);
     vec2 sAz = normalize(uSun.xz + 1e-4);
-    vec3 hazeC = skyCol(vec3(-sAz.y, 0.0, sAz.x), uSun);
-    if (lhD > 1e-5) hazeC = mix(hazeC, skyCol(normalize(vec3(dir.x / lhD, 0.02, dir.z / lhD)), uSun), smoothstep(0.05, 0.25, lhD));
+    vec3 hazeC = skySun(vec3(-sAz.y, 0.0, sAz.x), uSun);
+    if (lhD > 1e-5) hazeC = mix(hazeC, skySun(vec3(dir.x / lhD, 0.0, dir.z / lhD), uSun), smoothstep(0.05, 0.25, lhD));
     col = applyFog(col, hazeC, dist, uSun);
   }
   frag = vec4(tone(col), 1.0);

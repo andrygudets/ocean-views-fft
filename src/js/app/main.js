@@ -17,11 +17,7 @@ function frame(now){
   if (canvas.width !== W || canvas.height !== H){ canvas.width = W; canvas.height = H; }
 
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
-  if (ui.auto.checked){
-    let a = parseFloat(ui.az.value) + dt * 6;
-    if (a > 180) a -= 360;
-    ui.az.value = a; refreshLabels();
-  }
+  if (ui.auto.checked) clockStep(dt);
   const time = (now - t0) / 1000;
 
   const P = readParams();

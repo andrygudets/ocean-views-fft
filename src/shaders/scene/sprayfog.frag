@@ -1,5 +1,5 @@
 uniform vec3 uF, uR, uU, uCam;
-uniform sampler2D uDisp1, uDisp2;       /* surface displacement: the ray ends on the water */
+uniform sampler2D uAux1, uAux2;         /* G — height of the coarse and middle cascades: the ray ends on the water (waves below 7 m do not matter for haze) */
 uniform sampler2D uPlume;               /* plumes: R — density, G — age, s */
 uniform float uHs, uJit, uWindSpd;      /* uJit — frame number for step jitter */
 in vec2 vUV;
@@ -15,8 +15,8 @@ const float SPRAY_FAR = 130.0, SPRAY_FADE0 = 80.0;   /* ray limit and start of t
 const int SPRAY_STEPS = 16;             /* trace steps */
 
 float waterH(vec2 xz, float step){
-  float l1 = log2(max(step / (uL1 / 256.0), 1.0)), l2 = log2(max(step / (uL2 / 256.0), 1.0));
-  return textureLod(uDisp1, xz / uL1, l1).y + textureLod(uDisp2, xz / uL2, l2).y;
+  vec2 l = log2(max(step * 256.0 / vec2(uL1, TILE2_M), 1.0));
+  return textureLod(uAux1, xz / uL1, l.x).g + textureLod(uAux2, tile2(xz), l.y).g;
 }
 /* haze density at point p above water of height h: sea spray haze plumes */
 float fogDens(vec3 p, float h){
@@ -49,8 +49,8 @@ void main(){
   float dt = (t1 - t0) / float(SPRAY_STEPS);
   float cosT = dot(d, uSun);
   float phase = (1.0 - G_HG * G_HG) / pow(1.0 + G_HG * G_HG - 2.0 * G_HG * cosT, 1.5);   /* 1 — isotropic */
-  vec3 sunC = sunColor(uSun) * smoothstep(-0.05, 0.1, uSun.y);
-  vec3 amb = skyCol(vec3(0.0, 1.0, 0.0), uSun) * 0.6;       /* diffuse sky light from above */
+  vec3 sunC = uSunE;
+  vec3 amb = skySun(vec3(0.0, 1.0, 0.0), uSun) * 0.6;       /* diffuse sky light from above */
   float T = 1.0;
   vec3 L = vec3(0.0);
   for (int i = 0; i < SPRAY_STEPS; i++){

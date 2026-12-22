@@ -1,5 +1,5 @@
-uniform sampler2D uNrm1, uNrm2;   /* surface slopes of the two FFT cascades */
-uniform float uL1, uL2;
+uniform sampler2D uNrm1, uNrm2, uNrm3;   /* surface slopes of the FFT cascades */
+uniform float uL1;
 uniform float uUnder, uCamDepth;   /* 1 — camera under water; camera depth below the surface, m */
 
 /* Water of the selected sea (js/ocean/seas.js): absorption a, scattering by particles b_p and by the water
@@ -12,6 +12,16 @@ uniform vec3 uWaterA, uWaterBp, uWaterBw;
 /* Per-frame constants from JS (scene/env.js, the same formulas in double): the sky irradiance that entered the
    water (waterEdSky), and the diffuse attenuation of average water waterKd(WATER_T). Not computed per pixel. */
 uniform vec3 uEdSky, uKdT;
+/* Light of the frame (scene/celestial.js, skyState): the source uSun is the sun by day and the moon by night. uSunE — its irradiance with the
+   fade at the horizon (with the part clouds scatter): water body, foam, floor, spray; uDiscC, uHaloC — the disc of the sun and the halo in
+   the sky; uSkyHor, uSkyZen — sky at the horizon and the zenith; uTwiC, uTwiD — twilight glow and its azimuth; uCloudC, uFogC, uMistC —
+   colours of clouds, fog and spray haze */
+uniform vec3 uSunE, uDiscC, uHaloC, uSkyHor, uSkyZen, uTwiC, uCloudC, uFogC, uMistC;
+/* uGlareC — glow of the eye and of the air around the disc; uDiscQ — radius of the disc, rad, and its height to width, share of it
+   the overcast leaves */
+uniform vec3 uGlareC, uDiscQ, uWarmC;   /* uWarmC — tint of the sky around a low sun */
+uniform vec2 uTwiD;
+uniform vec3 uEdUp;   /* the irradiance of a horizontal plane that entered the water, sun and sky (waterEdUpJS, scene/env.js) */
 uniform sampler2D uCloudTex;   /* cloud fbm on their plane (scene/clouds.frag), a ±3.6 window around the wind shift */
 uniform float uScatK;     /* slider «Light in water»: multiplier of the sun light in the body, 0 — none */
 uniform float uSurfLoss;  /* fraction of light reflected by foam on the surface (from the Monahan foam coverage) */
@@ -54,77 +64,84 @@ vec3 floorAlbMean(){
   return mix(ALB_SAND, ALB_GREEN, 0.3);
 }
 
-vec3 sunColor(vec3 S){
-  return mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * mix(1.0, 0.35, uStorm);
+/* Share of the sky the clouds cover in direction d (0 — clear): the clouds appear only with the slider */
+float cloudA(vec3 d){
+  if (d.y <= 0.02 || uStorm <= 0.0) return 0.0;   /* cloud cover 0 — the noise is not computed (a reflection in every water pixel, the sky) */
+  vec2 uv = d.xz / (d.y + 0.15) * 0.6;   /* |uv| ≤ 3.53 at d.y > 0.02; the wind shift is in the texture */
+  float c = smoothstep(0.5 - 0.35 * uStorm, 0.85 - 0.2 * uStorm, textureLod(uCloudTex, (uv + 3.6) / 7.2, 0.0).r * 0.875);
+  return c * mix(0.6, 0.9, uStorm) * smoothstep(0.02, 0.2, d.y) * smoothstep(0.0, 0.15, uStorm);
 }
-
-/* The direct sun beam (the disc in the sky and the glint on the water — one quantity): clouds hide the disc,
-   1 − 0.8·cloud cover remains. sunColor is the whole irradiance from the sun (with the part clouds scatter,
-   0.35 under overcast) for the light on foam, in the water body and on the floor; the direct beam is without it.
-   Before, the disc took sunColor·(1 − 0.8·cloud) and the glint — sunColor, and on a cloudy day the glint was
-   5 times brighter than the disc that produces it. */
-vec3 sunDir(vec3 S){
-  return mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.4, S.y)) * 2.0 * (1.0 - 0.8 * uStorm);
-}
-/* Share of the direct beam that fog leaves at the sun's elevation: the same fog mix the sky gets in sky.frag */
-float sunFogK(vec3 S){ return 1.0 - uFog * mix(1.0, 0.3, smoothstep(0.0, 0.4, S.y)); }
-
-/* Sky in direction d; discK — the share of the sun disc: 1 — the sky as it is, 0 — without the disc (reflection
-   in water: the sun on the water is the GGX glint, it must not be counted twice). The disc is switched off
-   before the clouds: a cloud hides it too. */
-vec3 skySun(vec3 d, vec3 S, float discK){
+/* Sky in direction d without the disc of the sun; S — the light source. The disc and the glow around it are addSun: the reflection in water
+   takes only skySun, the sun on the water is the GGX glint and must not be counted twice. The moon disc and the stars are only in sky.frag */
+vec3 skySun(vec3 d, vec3 S){
   /* Colour — mediump (FP16 where the driver offers it: ≤ 2 steps, numpy); proximity to the sun — through
-     om = |d − S|²/2 = 1 − d·S (unit vectors): in FP16 the difference 1 − d·S loses precision and the disc falls apart. */
+     om = |d − S|²/2 = 1 − d·S (unit vectors): in FP16 the difference 1 − d·S loses precision. */
   mediump float y = max(d.y, 0.0);
-  mediump float sf = 1.0 - smoothstep(0.0, 0.5, S.y);
-  mediump vec3 hor = mix(vec3(0.45, 0.62, 0.85), vec3(0.95, 0.5, 0.3), sf * 0.65);
-  mediump vec3 zen = vec3(0.05, 0.15, 0.45) * mix(1.0, 0.35, sf);
-  hor = mix(hor, vec3(0.40, 0.44, 0.48), uStorm * 0.8);
-  zen = mix(zen, vec3(0.16, 0.19, 0.23), uStorm * 0.8);
-  mediump vec3 col = mix(hor, zen, pow(y, 0.45));
+  mediump vec3 col = mix(uSkyHor, uSkyZen, pow(y, 0.45));
   vec3 dS = d - S;
   float om = 0.5 * dot(dS, dS);
   mediump float sd = max(1.0 - om, 0.0);
-  /* the sun disc: pow(sd, 8000.0) = exp2(8000·log2(sd)); for sd near 1 log2(sd) ≈ (sd − 1)/ln2, so one
-     exponential is enough, and it matches the original power to 0.1 % at visible brightness */
-  mediump float disc = exp2(-11542.4 * min(om, 1.0));
   mediump float s2 = sd * sd, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s32 = s16 * s16, s64 = s32 * s32;   /* powers by multiplication */
-  col += sunDir(S) * disc * 60.0 * discK + sunColor(S) * (s64 * s32 * s4 * 0.4 + s4 * s2 * 0.15);
-  /* cloud cover 0: the clouds would be multiplied by zero — the noise is not computed (a reflection in every water pixel, the sky) */
-  if (d.y > 0.02 && uStorm > 0.0){
-    vec2 uv = d.xz / (d.y + 0.15) * 0.6;   /* |uv| ≤ 3.53 at d.y > 0.02; the wind shift is in the texture */
-    float c = smoothstep(0.5 - 0.35 * uStorm, 0.85 - 0.2 * uStorm, textureLod(uCloudTex, (uv + 3.6) / 7.2, 0.0).r * 0.875);
-    vec3 cc = vec3(0.9) * (0.45 + 0.7 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.5, uStorm);
-    /* cloud cover 0 = clear sky: the clouds appear only with the slider */
-    col = mix(col, cc, c * mix(0.6, 0.9, uStorm) * smoothstep(0.02, 0.2, d.y) * smoothstep(0.0, 0.15, uStorm));
+  col += uHaloC * (s64 * s32 * s4 * 0.4 + s4 * s2 * 0.15);
+  if (uTwiC.r > 0.0){
+    mediump float az = 0.5 + 0.5 * dot(d.xz, uTwiD) / max(length(d.xz), 1e-3);
+    col += uTwiC * exp(-6.0 * y) * az * az * az;
   }
-  return col;
+  col *= mix(vec3(1.0), uWarmC, exp(-12.0 * om));   /* golden sky around a low sun, ~20° */
+  return mix(col, uCloudC, cloudA(d));
 }
-vec3 skyCol(vec3 d, vec3 S){ return skySun(d, S, 1.0); }
+/* Offset from the centre S of a disc flattened by refraction, q — height to width: the offset is stretched back to a circle */
+vec3 discOff(vec3 d, vec3 S, float q){
+  vec3 e = d - S, U = normalize(vec3(-S.x * S.y, 1.0001 - S.y * S.y, -S.z * S.y));
+  return e + U * dot(e, U) * (1.0 / q - 1.0);
+}
+/* Glow around a disc of radius r: 1 at the centre, falls about as the square of the angle, like the glare in the eye */
+float glareAt(float t2, float r){ return pow(1.0 + t2 / (2.2 * r * r), -1.3); }
+/* Sky c with the disc of the sun and the light around it. px — angle of a pixel; A — cover of the clouds here (cloudA); w — share of the fog here.
+   The disc replaces the sky and is not added to it, or a low red sun would turn white. Clouds and fog hide the disc, then its glow, and scatter
+   the light forward into a wide bright patch in place of the sun */
+vec3 addSun(vec3 c, vec3 d, vec3 S, float px, float A, float w){
+  if (uDiscQ.z + uHaloC.r <= 0.0) return c;
+  vec3 e = discOff(d, S, uDiscQ.y);
+  float t2 = dot(e, e), r = sqrt(t2) / uDiscQ.x, tau = 8.0 * A + 20.0 * w * uFog;
+  float in1 = 1.0 - smoothstep(-0.8, 0.8, (r - 1.0) * uDiscQ.x / px);
+  float limb = 0.55 + 0.45 * sqrt(max(1.0 - r * r, 0.0));   /* the edge of the sun is darker */
+  c += uGlareC * glareAt(t2, uDiscQ.x) * exp(-0.4 * tau)
+     + uHaloC * (exp(-20.0 * t2) * A * (1.0 - A) * 1.2 + exp(-12.0 * t2) * w * (1.0 - 0.6 * w) * 0.6);
+  return mix(c, uDiscC * limb, in1 * uDiscQ.z * exp(-tau));
+}
 
-/* Irradiance entering the water through a facet with normal N: the sun by N·S (irradiance in sunColor units,
-   as for foam) and the sky — π · mean hemisphere radiance (zenith and horizon against the sun equally), minus
-   the light reflected by foam on the surface (uSurfLoss). sunK — multiplier of the sun part. For the light of
-   the body N is vertical: r_rs is defined against the irradiance of a horizontal plane, not of a facet. */
 /* π · mean sky radiance (zenith and horizon against the sun equally) · 0.94 · (1 − uSurfLoss) — computed by JS
-   (scene/env.js, edSkyJS) from skyCol: it does not depend on the pixel. */
+   (scene/env.js, edSkyJS) from skySun: it does not depend on the pixel. */
 vec3 waterEdSky(vec3 S){ return uEdSky; }
-vec3 waterEd(vec3 N, vec3 S, float sunK){
-  return sunColor(S) * clamp(dot(N, S), 0.0, 1.0) * smoothstep(-0.05, 0.1, S.y) * sunK * (1.0 - uSurfLoss) + waterEdSky(S);
-}
 /* Radiance of the water body under water along view direction v at irradiance E: down — r_rs·E (light scattered
-   back by the body), up — E/π, between them smoothly by ((1 + v.y)/2)^2.5 (the shape is fitted, not measured).
+   back by the body), toward the horizon it grows by the factor h, up — to E/π by v.y^2.5 (this part is fitted by eye).
+   h is fitted to a Monte Carlo of the scattering in numpy (types I–III, sun at 30°, within ~25 %): for water itself it
+   grows 1.45 times, for particles up to 4 times, less where the reflectance is already high (r_rs). Before, E/π was mixed in
+   below the horizon too: on steep slopes, seen along nearly horizontal rays, clear water got a grey veil, red 80 times
+   too bright.
    One function for the view from under water, for the light on the path through a crest and to the floor, and
    for the body seen from above. */
 vec3 waterRad(vec3 v, vec3 E, float t){
-  float w = pow(clamp(0.5 + 0.5 * v.y, 0.0, 1.0), 2.5);
-  return E * mix(waterRrs(t), vec3(0.31831), w);
+  vec3 r = waterRrs(t), eta = 0.5 * uWaterBw / waterBb(t);
+  vec3 h = 1.0 + (1.0 + min(v.y, 0.0)) * (0.45 * eta + 3.0 * (1.0 - eta) / (1.0 + 60.0 * r));
+  float w = pow(clamp(v.y, 0.0, 1.0), 2.5);
+  return E * mix(r * h, vec3(0.31831), w);
+}
+/* Light scattered back by a bubble cloud in the upper water, as a share of E, 1/sr: bb — backscattering of the bubbles at
+   the surface, 1/m (it falls e times over z metres), vy — vertical part of the view ray in water. A fit to the same Monte Carlo
+   (bubble phase function with a mean cosine of 0.8, back fraction 0.03; bb 0.02–0.2 at z = 1.5, spread ~12 %). The water between the
+   bubbles absorbs red: the cloud is turquoise. */
+vec3 waterBubbles(float bb, float z, float vy, float t){
+  vec3 x = 4.65 * bb / (1.0 / z + 5.43 * waterA(t)) * (1.0 + 2.33 * (1.0 + min(vy, 0.0)));
+  x = pow(x, vec3(1.325));
+  return 0.296 * x / (1.0 + x);
 }
 /* The body seen from above along the refracted ray T (the view direction in water): the radiance in water is
    divided by n² = 1.7689 on the way out into air and by 1 − 1.7·r_rs — light reflected by the surface back into
    the body (R_rs = 0.52·r_rs/(1 − 1.7·r_rs), QAA; the surface transmission (1 − F) is in water.frag). */
-vec3 waterLinf(vec3 T, vec3 N, vec3 S, float t, float sunK){
-  return waterRad(T, waterEd(N, S, sunK), t) / (1.7689 * (1.0 - 1.7 * waterRrs(t)));
+vec3 waterLinf(vec3 T, float t){
+  return waterRad(T, uEdUp, t) / (1.7689 * (1.0 - 1.7 * waterRrs(t)));
 }
 
 /* Radiance of the body for the camera under water along direction d: waterRad at the irradiance at the camera's
@@ -132,7 +149,7 @@ vec3 waterLinf(vec3 T, vec3 N, vec3 S, float t, float sunK){
    Shallow is bright, with depth it darkens and turns blue. With a floor, a downward view sees the floor at depth
    D: albedo·E_d(D)/π, attenuated along the path exp(−c·path), over the scattered light of the body. */
 vec3 underColor(vec3 d, vec3 S){
-  vec3 Ed0 = waterEd(vec3(0.0, 1.0, 0.0), S, uScatK);
+  vec3 Ed0 = uEdUp;
   vec3 L = waterRad(d, Ed0 * exp(-uKdT * uCamDepth), WATER_T);
   if (uBottom > 0.5 && d.y < 0.0){
     float D = uFloorDepth + uFloorDrop;
@@ -150,24 +167,18 @@ vec3 underFog(vec3 col, vec3 d, float dist, vec3 S){
   return col * tr + underColor(d, S) * (1.0 - tr);
 }
 
-/* Fog apart from cloud cover: a clear stormy day exists too */
-vec3 fogColor(vec3 S){
-  return vec3(0.62, 0.66, 0.70) * (0.3 + 0.9 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.55, uStorm);
-}
+/* Fog (uFogC) is apart from cloud cover: a clear stormy day exists too */
 /* Air haze at fog 0 — clear marine air: visibility ~23 km (the MODTRAN Rural-VIS-23km model), attenuation by
    Koschmieder 3.912 / 23 km = 1.7·10⁻⁴ 1/m (3.912 = ln 50, a 2 % contrast threshold). The former 0.0012 1/m
    meant a visibility of 3.3 km: a light veil lay on the dark water already at the boat, and the water nearby
    looked matte. */
 vec3 applyFog(vec3 col, vec3 hazeCol, float dist, vec3 S){
   float fd = 0.00017 + 0.02 * uFog * uFog;
-  vec3 fc = mix(hazeCol, fogColor(S), smoothstep(0.0, 0.3, uFog));
+  vec3 fc = mix(hazeCol, uFogC, smoothstep(0.0, 0.3, uFog));
   return mix(col, fc, 1.0 - exp(-dist * fd));
 }
 
-/* Sea spray haze near the surface in strong wind: density rho0*exp(-y/H), the integral along the ray */
-vec3 mistColor(vec3 S){
-  return vec3(0.82, 0.86, 0.90) * (0.35 + 1.1 * clamp(S.y + 0.2, 0.0, 1.0)) * mix(1.0, 0.6, uStorm);
-}
+/* Sea spray haze (uMistC) near the surface in strong wind: density rho0*exp(-y/H), the integral along the ray */
 float mistDepth(float ye, float yp, float d){
   const float H = 4.0;
   ye = max(ye, 0.0);
@@ -178,7 +189,7 @@ float mistDepth(float ye, float yp, float d){
   return rho0 * d * avg;
 }
 vec3 applyMist(vec3 col, float ye, float yp, float d, vec3 S){
-  return mix(col, mistColor(S), 1.0 - exp(-mistDepth(ye, yp, d)));
+  return mix(col, uMistC, 1.0 - exp(-mistDepth(ye, yp, d)));
 }
 
 vec3 tone(vec3 x){
@@ -192,8 +203,8 @@ vec3 tone(vec3 x){
 }
 
 /* Water surface slope (dh/dx, dh/dz) at point x, smoothed to the scale foot through mip levels */
-vec2 surfSlope(vec2 x, float lod1, float lod2){
-  return textureLod(uNrm1, x / uL1, lod1).xy + textureLod(uNrm2, x / uL2, lod2).xy;
+vec2 surfSlope(vec2 x, vec3 lod){
+  return textureLod(uNrm1, x / uL1, lod.x).xy + textureLod(uNrm2, tile2(x), lod.y).xy + textureLod(uNrm3, tile3(x), lod.z).xy;
 }
 
 /* Light and shade on the floor from real waves. The sun ray Tr (already refracted, going down) enters the water
@@ -205,12 +216,11 @@ float waveCaustic(vec3 p, vec3 Tr, float blur){
   float D = max(-p.y, 0.0);
   vec2 r0 = Tr.xz / max(-Tr.y, 0.3);
   float foot = max(0.05 * D, 0.4) + blur;                /* waves shorter than this are blurred at such a depth */
-  float lod1 = max(log2(foot / (uL1 / 256.0)), 0.0);
-  float lod2 = max(log2(foot / (uL2 / 256.0)), 0.0);
+  vec3 lod = max(log2(foot * 256.0 / vec3(uL1, TILE2_M, TILE3_M)), 0.0);
   vec2 x = p.xz - D * r0;
-  x = p.xz - D * (r0 + K * surfSlope(x, lod1, lod2));    /* refinement of the ray entry point */
-  vec2 sxp = surfSlope(x + vec2(foot, 0.0), lod1, lod2), sxm = surfSlope(x - vec2(foot, 0.0), lod1, lod2);
-  vec2 szp = surfSlope(x + vec2(0.0, foot), lod1, lod2), szm = surfSlope(x - vec2(0.0, foot), lod1, lod2);
+  x = p.xz - D * (r0 + K * surfSlope(x, lod));    /* refinement of the ray entry point */
+  vec2 sxp = surfSlope(x + vec2(foot, 0.0), lod), sxm = surfSlope(x - vec2(foot, 0.0), lod);
+  vec2 szp = surfSlope(x + vec2(0.0, foot), lod), szm = surfSlope(x - vec2(0.0, foot), lod);
   float hxx = (sxp.x - sxm.x) / (2.0 * foot);
   float hzz = (szp.y - szm.y) / (2.0 * foot);
   float hxz = 0.5 * ((sxp.y - sxm.y) + (szp.x - szm.x)) / (2.0 * foot);
@@ -243,7 +253,7 @@ vec3 floorColorFar(vec3 p, vec3 S){
   float depth = max(-p.y, 0.0);
   /* floor irradiance: sun and sky that entered the water, attenuated by Kd (Lee's Kd already accounts for the sun
      angle); radiance — albedo · E / π */
-  vec3 E = (sunColor(S) * smoothstep(-0.05, 0.1, S.y) * max(S.y, 0.0) * 0.97 * (1.0 - uSurfLoss) * uScatK + waterEdSky(S))
+  vec3 E = (uSunE * max(S.y, 0.0) * 0.97 * (1.0 - uSurfLoss) * uScatK + waterEdSky(S))
          * exp(-ABSORB * depth);
   return floorAlbMean() * E * 0.31831;
 }
@@ -329,7 +339,7 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   if (S.y > 0.0){
     vec3 Tr = refract(-S, vec3(0.0, 1.0, 0.0), 0.75);
     float c = mix(waveCaustic(p, Tr, blur), 1.0, 0.6 * uStorm);    /* under clouds the light is diffuse, the pattern weaker */
-    Esun = sunColor(S) * smoothstep(-0.05, 0.1, S.y) * S.y * 0.97 * (1.0 - uSurfLoss) * uScatK   /* «Light in water» */
+    Esun = uSunE * S.y * 0.97 * (1.0 - uSurfLoss) * uScatK   /* «Light in water» */
          * max(dot(Nf, -Tr), 0.0) / max(-Tr.y, 0.05) * c;
   }
   vec3 E = (Esun + waterEdSky(S) * (0.5 + 0.5 * Nf.y)) * exp(-ABSORB * depth);

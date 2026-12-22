@@ -22,14 +22,37 @@ const WATER_BW = JERLOV.I.b;
 /* Absorption of pure water, 1/m, at 600/550/450 nm (Pope, Fry 1997, Applied Optics 36: 0.002224 / 0.000565 / 0.0000922
    1/cm). On top of it — impurities: particles and dissolved organic matter; the «Clarity» slider changes them. */
 const WATER_AW = [0.2224, 0.0565, 0.0092];
-/* floor: 0 — sand with seagrass meadows, 1 — white carbonate sand, 2 — coral with sand, 3 — dark mud */
+/* secchi — default clarity, m (the slider «Clarity»): from measurements where they differ from the value computed for the
+   water type (secchiOf: I — 39, IA — 32, II — 16, III — 7).
+   - Mediterranean: 24 m on average by satellite, eastern part together with the Red Sea (Frontiers in Marine Science, 2024, 1358899);
+   - Black Sea: 7.4 m in the worst years (early 1990s), 20–22 m the record of 2016; 14 m is an estimate between them;
+   - Surin: 8–15 m on the reefs in the south of the sea.
+   lat, doy — latitude and day of the year for the sun, the moon and the stars (scene/celestial.js): the middle of the local summer, January in the South
+   Pacific, July in the northern seas; for Surin the Thai summer, April: from May to October the monsoon closes the islands.
+   set — settings of a typical summer day, the rest are the defaults of index.html: wind speed and direction (0 — to the east, 90 — to the south),
+   fetch, clouds, foam. Wind speed and direction — means of the ERA5 reanalysis for 2020–2024 at one point of each sea; clouds are taken
+   lower where the reanalysis counts thin high ones (Pacific, Caribbean, Surin). Fetch, crests and foam are an estimate; foam of the less salty
+   Black Sea decays faster.
+   swell — peak period, s, and direction of travel, degrees (as the wind) of the swell; its height is set.swell, m. Period and direction — means of the wave
+   model of Open-Meteo for the same month of 2022–2025 (peak = 1.2 of the mean period); the height brings the whole sea to the mean height
+   there (Pacific 2 m, Mediterranean and Black Sea 0.7, Surin 0.65), in the Caribbean it is the mean of the swell itself.
+   floor: 0 — sand with seagrass meadows, 1 — white carbonate sand, 2 — coral with sand, 3 — dark mud */
 const SEAS = {
-  pacific: { type: 'I',   floor: 0, floorDepth: 35 },
-  med:     { type: 'I',   floor: 0, floorDepth: 20 },
-  black:   { type: 'III', floor: 3, floorDepth: 15 },
-  carib:   { type: 'IA',  floor: 1, floorDepth: 8 },
-  surin:   { type: 'II',  floor: 2, floorDepth: 10 },
+  pacific: { type: 'I',   floor: 0, floorDepth: 35, lat: -26, doy: 20, swell: [12, -72],
+             set: { amp: 5.5, wind: 176, fetch: 800, swell: 1.9, chop: 1.2, brk: 0.4, sprayAmt: 0.15, foam: 0.015, foamDecay: 0.7, cloud: 0.35 } },
+  med:     { type: 'I',   floor: 0, floorDepth: 20, secchi: 25, lat: 35, doy: 200, swell: [5.8, 64],
+             set: { amp: 4.5, wind: 63, fetch: 200, swell: 0.6, chop: 1.2, brk: 0.35, sprayAmt: 0.1, foam: 0.014, foamDecay: 0.8, cloud: 0.03 } },
+  black:   { type: 'III', floor: 3, floorDepth: 15, secchi: 14, lat: 43.5, doy: 200, swell: [5, 64],
+             set: { amp: 5.5, wind: 94, fetch: 150, swell: 0.2, chop: 1.25, brk: 0.35, sprayAmt: 0.1, foam: 0.012, foamDecay: 1.1, foamBreakup: 0.65, cloud: 0.15 } },
+  carib:   { type: 'IA',  floor: 1, floorDepth: 8, lat: 15, doy: 200, swell: [8, -177],
+             set: { amp: 10, wind: 174, fetch: 50, swell: 0.9, chop: 1.2, brk: 0.45, sprayAmt: 0.2, foam: 0.015, foamDecay: 0.7, cloud: 0.35, bottom: true } },
+  surin:   { type: 'II',  floor: 2, floorDepth: 10, secchi: 12, lat: 9.4, doy: 105, swell: [13, -42],
+             set: { amp: 3, wind: 75, fetch: 60, swell: 0.6, chop: 1.1, brk: 0.25, sprayAmt: 0.05, foam: 0.012, foamDecay: 0.8, cloud: 0.3, bottom: true } },
 };
+
+/* Peak period of the swell, s: that of the sea, longer for a swell raised with the slider, so that it is never steeper than 0.04 (height to length;
+   waves break at 0.14, and a swell is much gentler) */
+function swellPeriod(sea, H){ return Math.max(sea.swell[0], Math.sqrt(2 * Math.PI * H / (0.04 * G))); }
 
 /* Backscatter b_b and the water fraction in it η_w per channel */
 function waterBb(t){
@@ -73,3 +96,21 @@ function clarityK(t, s){
   for (let i = 0; i < 40; i++){ const m = 0.5 * (lo + hi); if (sec(Math.exp(m)) > s) lo = m; else hi = m; }
   return Math.exp(0.5 * (lo + hi));
 }
+/* Silt the waves raise from the floor: added particle scattering, 1/m, the same in every channel. The water at the floor moves
+   with the speed of linear waves u = Hs·ω/(2√2·sinh(kD)) (ω — spectrum peak, D — floor depth); above the threshold
+   (sand 0.25 m/s, mud 0.12 m/s) the amount grows as (u/u_t)² − 1 and levels off. The thresholds and the amount are chosen by eye, not
+   measured. Wind waves and swell add up as energy. P — frame parameters, P.silt — the slider «Silt from waves», 0 — none. */
+function siltB(floor, P){
+  if (P.silt <= 0) return 0;
+  const at = (H, w) => {   /* speed at the floor of waves of height H and frequency w */
+    const k0 = w * w / G;
+    let k = k0;
+    for (let i = 0; i < 40; i++) k = 0.5 * (k + k0 / Math.tanh(k * P.depth));
+    return H * w / (2.828 * Math.sinh(Math.min(k * P.depth, 50)));
+  };
+  const u = Math.hypot(at(hsAt(P.U, P.F), peakOmega(P.U, P.F)), P.swell > 0 ? at(P.swell, 2 * Math.PI / P.swellT) : 0), mud = floor === 3;
+  const x = Math.max(Math.pow(u / (mud ? 0.12 : 0.25), 2) - 1, 0);
+  return P.silt * (mud ? 0.24 : 0.12) * x / (1 + x / 12);
+}
+/* Absorption of the silt as a share of its scattering: more in the blue, the water turns yellowish-green */
+const SILT_A = [0.01, 0.02, 0.05];

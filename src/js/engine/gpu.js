@@ -62,8 +62,24 @@ function gpuTex(key, o){
 }
 /* Render target from textures of the same size w × h (several textures — several fragment shader outputs). */
 function gpuTarget(texs, w, h){ return { fb: makeFB(texs), tex: texs, w, h }; }
+/* Target with one colour texture tex and a depth texture (24 bits, read with texelFetch): .depth */
+function gpuTargetDepth(tex, w, h){
+  const t = gpuTarget([tex], w, h);
+  t.depth = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t.depth);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t.depth, 0);
+  const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (st !== gl.FRAMEBUFFER_COMPLETE) fail(L('Framebuffer incomplete: 0x', 'Framebuffer неполный: 0x') + st.toString(16));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return t;
+}
 function gpuFree(target){
   gl.deleteFramebuffer(target.fb);
+  if (target.depth) gl.deleteTexture(target.depth);
   for (const t of target.tex) gl.deleteTexture(t);
 }
 function gpuMips(tex){ genMips(tex); }

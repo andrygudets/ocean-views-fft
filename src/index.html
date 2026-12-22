@@ -29,6 +29,10 @@
       <input type="range" id="fetch" min="10" max="800" step="10" value="100">
     </div>
     <div class="field">
+      <label for="swell"><span data-i18n="swell">Swell, m</span> <span id="vSwell"></span></label>
+      <input type="range" id="swell" min="0" max="5" step="0.1" value="0">
+    </div>
+    <div class="field">
       <label for="sea" data-i18n="sea">Sea</label>
       <select id="sea">
         <option value="pacific" data-i18n="seaPacific">Pacific Ocean (open)</option>
@@ -42,7 +46,7 @@
     <div id="advanced" hidden>
       <div class="section-title" data-i18n="secWaves">Waves</div>
       <div class="field">
-        <label for="wind"><span data-i18n="wind">Wind direction</span> <span id="vWind"></span></label>
+        <label for="wind"><span data-i18n="wind">Wind direction (0 — to the east)</span> <span id="vWind"></span></label>
         <input type="range" id="wind" min="-180" max="180" step="1" value="0">
       </div>
       <div class="field">
@@ -90,18 +94,30 @@
         <input type="range" id="clar" min="1" max="60" step="0.5" value="38">
       </div>
       <div class="field">
+        <label for="silt"><span data-i18n="silt">Silt from waves (with the floor)</span> <span id="vSilt"></span></label>
+        <input type="range" id="silt" min="0" max="3" step="0.05" value="1">
+      </div>
+      <div class="field">
         <label for="scat"><span data-i18n="scat">Light in water</span> <span id="vScat"></span></label>
         <input type="range" id="scat" min="0" max="4" step="0.05" value="1">
       </div>
-
-      <div class="section-title" data-i18n="secSky">Sky and fog</div>
       <div class="field">
-        <label for="el"><span data-i18n="el">Sun elevation</span> <span id="vEl"></span></label>
-        <input type="range" id="el" min="3" max="85" step="1" value="30">
+        <label for="glow"><span data-i18n="glow">Crest glow</span> <span id="vGlow"></span></label>
+        <input type="range" id="glow" min="0" max="4" step="0.05" value="1">
       </div>
       <div class="field">
-        <label for="az"><span data-i18n="az">Sun azimuth</span> <span id="vAz"></span></label>
-        <input type="range" id="az" min="-180" max="180" step="1" value="25">
+        <label for="glowFrom"><span data-i18n="glowFrom">Glow from height (0 — mid-wave)</span> <span id="vGlowFrom"></span></label>
+        <input type="range" id="glowFrom" min="-1" max="1.5" step="0.05" value="0">
+      </div>
+
+      <div class="section-title" data-i18n="secSky">Time, sky and fog</div>
+      <div class="field">
+        <label for="hour"><span data-i18n="hour">Time of day (solar)</span> <span id="vHour"></span></label>
+        <input type="range" id="hour" min="0" max="24" step="0.05" value="16.5">
+      </div>
+      <div class="field">
+        <label for="speed"><span data-i18n="speed">Speed of time</span> <span id="vSpeed"></span></label>
+        <input type="range" id="speed" min="1" max="24" step="1" value="8">
       </div>
       <div class="field">
         <label for="cloud"><span data-i18n="cloud">Cloud cover</span> <span id="vCloud"></span></label>
@@ -118,7 +134,7 @@
 
       <div class="section-title" data-i18n="secScene">Scene</div>
       <div class="row"><input type="checkbox" id="bottom"><label for="bottom" data-i18n="bottom">Sea floor (type and depth by sea, light from waves)</label></div>
-      <div class="row"><input type="checkbox" id="auto"><label for="auto" data-i18n="auto">Sun moves by itself</label></div>
+      <div class="row"><input type="checkbox" id="auto" checked><label for="auto" data-i18n="auto">Time runs: sun, moon and stars move</label></div>
       <div class="row"><input type="checkbox" id="wire"><label for="wire" data-i18n="wire">Wireframe</label></div>
     </div>
   </div>

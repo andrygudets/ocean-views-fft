@@ -4,34 +4,39 @@
    stands there: rings around the point under the camera and rays from it. The angle ranges are fitted each
    frame to the view frustum with a margin (radFootprint), so the mesh covers what is visible and nothing more. */
 
-/* Vertices: (u, v) = (i / RAD_COLS, j / RAD_ROWS) — fractions of the azimuth and below-horizon angle ranges.
+/* Vertices: (u, v) = (i / cols, j / RAD_ROWS) — fractions of the azimuth and below-horizon angle ranges.
    Cell triangles: (a, c, b) and (b, c, d). Lines for wire mode: each cell has edges a–b, a–c, b–c,
    plus the closing edges of the last column (b–d) and the last row (c–d). */
-const radMesh = (() => {
-  const v = new Float32Array((RAD_COLS + 1) * (RAD_ROWS + 1) * 2);
+const radMeshes = [1, 2].map(m => {
+  const cols = RAD_COLS * m;
+  const v = new Float32Array((cols + 1) * (RAD_ROWS + 1) * 2);
   for (let j = 0, k = 0; j <= RAD_ROWS; j++)
-    for (let i = 0; i <= RAD_COLS; i++){ v[k++] = i / RAD_COLS; v[k++] = j / RAD_ROWS; }
-  const row = RAD_COLS + 1;
-  const tri = new Uint32Array(RAD_COLS * RAD_ROWS * 6), line = new Uint32Array((RAD_COLS * RAD_ROWS * 3 + RAD_COLS + RAD_ROWS) * 2);
+    for (let i = 0; i <= cols; i++){ v[k++] = i / cols; v[k++] = j / RAD_ROWS; }
+  const row = cols + 1;
+  const tri = new Uint32Array(cols * RAD_ROWS * 6), line = new Uint32Array((cols * RAD_ROWS * 3 + cols + RAD_ROWS) * 2);
   let t = 0, l = 0;
   for (let j = 0; j < RAD_ROWS; j++)
-    for (let i = 0; i < RAD_COLS; i++){
+    for (let i = 0; i < cols; i++){
       const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
       tri[t++] = a; tri[t++] = c; tri[t++] = b; tri[t++] = b; tri[t++] = c; tri[t++] = d;
       line[l++] = a; line[l++] = b;
       line[l++] = a; line[l++] = c;
       line[l++] = b; line[l++] = c;
-      if (i === RAD_COLS - 1){ line[l++] = b; line[l++] = d; }
+      if (i === cols - 1){ line[l++] = b; line[l++] = d; }
       if (j === RAD_ROWS - 1){ line[l++] = c; line[l++] = d; }
     }
   return gpuMesh(v, 2, tri, line);
-})();
+});
+/* Which of the two meshes the angle ranges fp take: the shape error depends on the rows, not on the columns (numpy: 0.92 px against
+   0.85 at the 95th percentile in a storm), but over a full circle 96 columns would be 3.75° wide */
+function radWide(fp){ return fp.phi > 1.5 ? 1 : 0; }
+function radMeshOf(fp){ return radMeshes[radWide(fp)]; }
 
 /* radial mesh uniforms: angle ranges from radFootprint (fp), fan apex, grid size */
 function radUniforms(fp){
   return { uYaw0: fp.yaw0, uPhi: fp.phi, uPsiLo: fp.psiLo, uPsiHi: fp.psiHi, uHm: fp.hm,
            uEyeXZ: [fp.ax, fp.az],   /* fan apex — slightly behind the camera */
-           uGrid: [RAD_COLS, RAD_ROWS] };
+           uGrid: [RAD_COLS * (1 + radWide(fp)), RAD_ROWS] };
 }
 
 /* Fit of the angle ranges to the view frustum, once per frame.

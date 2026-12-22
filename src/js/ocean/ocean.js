@@ -17,12 +17,18 @@ const ocean = {
   },
   get camSurfY(){ return camSurfY; },   /* surface height above the probe camera, m */
 
-  /* Textures: displacement and normals of the two cascades (with mip levels), components of the smoothed Jacobian,
+  /* Textures: displacement and normals of the three cascades (with mip levels), components of the smoothed Jacobian,
      accumulated foam (R16F, mip), sea spray plumes. */
   get disp1(){ return cascades[0].disp; },
   get disp2(){ return cascades[1].disp; },
+  get disp3(){ return cascades[2].disp; },
   get nrm1(){ return cascades[0].nrm; },
   get nrm2(){ return cascades[1].nrm; },
+  get nrm3(){ return cascades[2].nrm; },
+  /* λJxz (R) and height (G) of the cascades in 16 bits, for the water and the spray fog */
+  get aux1(){ return cascades[0].aux; },
+  get aux2(){ return cascades[1].aux; },
+  get aux3(){ return cascades[2].aux; },
   get jac(){ return jacTex; },
   get breakMask(){ return breakTex; },   /* breaking mask with mip levels: the smooth breaking field (common/breakfield.glsl) */
   get foam(){ return foamTex[foamCur]; },
@@ -30,15 +36,17 @@ const ocean = {
 
   /* Wave field and foam numbers */
   get hs(){ return hs; },                     /* significant wave height, m */
+  get hsWind(){ return hsWind; },             /* the same without the swell: size of the breakers and of the bubble clouds */
   get jT(){ return jFoam; },                  /* Jacobian threshold of foam birth and breaking */
   get foamAmt(){ return foamAmt; },           /* gain on the displayed foam density */
   get drift(){ return [driftPosX, driftPosZ]; },     /* accumulated current drift D, m */
   get windTime(){ return [windTimeX, windTimeZ]; },  /* accumulated wind time W, s */
+  get gustPos(){ return gustPos; },           /* path of the gusts along the wind, m */
   get slopeVar(){ return slopeVarFFT; },     /* slope variance of FFT waves */
   get rippleVar(){ return slopeVarRip; },    /* slope variance of the spectrum in the ripple band: lower bound of the ripple share */
   lostVar: lostVarTab,                        /* slope variance of waves finer than a pixel, by pixel size */
 
-  /* Constants: tile sizes of the cascades, FFT and foam grids; plume filter path */
-  L1, L2, N, foamN: FOAM_N,
+  /* Constants: side of the coarse tile, FFT and foam grids; plume filter path */
+  L1, N, foamN: FOAM_N,
   plumeManual: plumeManualU, plumeEnc: plumeEncU,
 };

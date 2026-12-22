@@ -3,11 +3,11 @@ uniform sampler2D uIn0, uIn1;
 uniform int uHoriz, uSub;                  /* pass direction; uSub — the length of the stage s */
 layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
-/* Middle FFT pass over the 2N x N atlas: both cascades side by side, a cascade per half of x.
-   Along X the index is its own within the half (x mod N), along Z — y. */
+/* Middle FFT pass over the 3N x N atlas: the cascades side by side, a cascade per third of x.
+   Along X the index is its own within the third (x mod N), along Z — y. */
 void main(){
   ivec2 ij = ivec2(gl_FragCoord.xy);
-  int c0 = (ij.x / N) * N;                 /* start of the half of its own cascade */
+  int c0 = (ij.x / N) * N;                 /* start of the third of its own cascade */
   int idx = (uHoriz == 1) ? ij.x - c0 : ij.y;
   int base = fftBase(idx, uSub);
   vec2 w1, w2, w3;

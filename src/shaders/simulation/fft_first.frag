@@ -1,18 +1,18 @@
-uniform sampler2D uH0;                     /* initial spectrum of both cascades, a 2N x N atlas */
+uniform sampler2D uH0;                     /* initial spectrum of the cascades, a 3N x N atlas */
 /* Time and drift — in integers, so that the phase does not lose precision over a long session: wave frequencies are
    rounded to multiples of 2π/4096 s, time — ticks of 1/4096 s modulo 2^24 (period 4096 s), drift by the current D — a
    fraction of the tile × 2^24.
    Phase = 2π · (n·t mod 2^24) / 2^24 exactly: the uint multiplication goes modulo 2^32, and 2^24 divides it. */
 uniform uint uTimeQ;
-uniform uvec2 uDriftQ1, uDriftQ2;          /* D modulo the tile of cascades 1 and 2, in fractions of the tile × 2^24 */
-uniform vec2 uLs;                          /* tile sizes of the cascades, m */
+uniform uvec2 uDriftQ1, uDriftQ2, uDriftQ3;   /* D in tile coordinates of each cascade, modulo 1, × 2^24 */
+uniform vec2 uTile1, uTile2, uTile3;       /* tiles of the cascades (js/config.js, TILES) */
 layout(location = 0) out vec4 o0;
 layout(location = 1) out vec4 o1;
 
 /* Spectrum shift in time and packing of 8 real fields into 4 complex ones — for its own input ij
-   (index in the half of the atlas) and tile L. */
-void timePack(vec4 h0, ivec2 ij, float L, uvec2 dq, out vec4 A, out vec4 B){
-  vec2 K = kvecL(ij, L);
+   (index in the third of the atlas) and tile T. */
+void timePack(vec4 h0, ivec2 ij, vec2 T, uvec2 dq, out vec4 A, out vec4 B){
+  vec2 K = kvecT(ij, T);
   float k = length(K);
   uint nw = uint(floor(omega(k) * (4096.0 / 6.283185307179586) + 0.5));   /* frequency in fractions of 2π/4096 s */
   float ph = float((nw * uTimeQ) & 0xFFFFFFu) * (6.283185307179586 / 16777216.0);
@@ -22,7 +22,7 @@ void timePack(vec4 h0, ivec2 ij, float L, uvec2 dq, out vec4 A, out vec4 B){
      drift D (the same as for foam and ripples, simulate.js), factor exp(-iK·D). Without it, foam and ripples, which
      travel on the current, would slide over the waves. Displacements, slopes and the Jacobian below are linear in h,
      so a factor on h is enough. The sign is checked in numpy: the shift is along the wind. */
-  ivec2 mk = ivec2(ij.x < N / 2 ? ij.x : ij.x - N, ij.y < N / 2 ? ij.y : ij.y - N);   /* K = 2π·mk / L */
+  ivec2 mk = ivec2(ij.x < N / 2 ? ij.x : ij.x - N, ij.y < N / 2 ? ij.y : ij.y - N);   /* phase of the cell — in tile coordinates */
   float pd = float((uint(mk.x) * dq.x + uint(mk.y) * dq.y) & 0xFFFFFFu) * (6.283185307179586 / 16777216.0);   /* K·D */
   h = cmul(h, vec2(cos(pd), -sin(pd)));
   float ik = (k > 1e-6) ? 1.0 / k : 0.0;
@@ -43,17 +43,17 @@ void timePack(vec4 h0, ivec2 ij, float L, uvec2 dq, out vec4 A, out vec4 B){
    is taken from h0 and shifted in time by its own wave vector. There is no separate time pass. */
 void main(){
   ivec2 ij = ivec2(gl_FragCoord.xy);
-  int c0 = (ij.x / N) * N;                 /* start of the half of its own cascade */
-  float L = (c0 == 0) ? uLs.x : uLs.y;
-  uvec2 dq = (c0 == 0) ? uDriftQ1 : uDriftQ2;
+  int c0 = (ij.x / N) * N;                 /* start of the third of its own cascade */
+  vec2 T = (c0 == 0) ? uTile1 : (c0 == N ? uTile2 : uTile3);
+  uvec2 dq = (c0 == 0) ? uDriftQ1 : (c0 == N ? uDriftQ2 : uDriftQ3);
   int idx = ij.x - c0;
   int base = fftBase(idx, 4);
   vec2 w1, w2, w3;
   fftTw(idx, 4, w1, w2, w3);
   vec4 A[4], B[4];
   for (int m = 0; m < 4; m++){
-    ivec2 li = ivec2(base + m * (N / 4), ij.y);   /* its own input index in the half */
-    timePack(texelFetch(uH0, ivec2(c0 + li.x, li.y), 0), li, L, dq, A[m], B[m]);
+    ivec2 li = ivec2(base + m * (N / 4), ij.y);   /* its own input index in the third */
+    timePack(texelFetch(uH0, ivec2(c0 + li.x, li.y), 0), li, T, dq, A[m], B[m]);
   }
   o0 = fftB(A[0], A[1], A[2], A[3], w1, w2, w3);
   o1 = fftB(B[0], B[1], B[2], B[3], w1, w2, w3);

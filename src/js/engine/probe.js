@@ -5,7 +5,7 @@
 const GPU_FORMAT_DEFS = {
   rgba32f: { ifmt: gl.RGBA32F, type: gl.FLOAT,         fmt: gl.RGBA, channels: 4, mips: true },
   rgba16f: { ifmt: gl.RGBA16F, type: gl.HALF_FLOAT,    fmt: gl.RGBA, channels: 4, mips: true },
-  rg16f:   { ifmt: gl.RG16F,   type: gl.HALF_FLOAT,    fmt: gl.RG,   channels: 2, mips: false },
+  rg16f:   { ifmt: gl.RG16F,   type: gl.HALF_FLOAT,    fmt: gl.RG,   channels: 2, mips: true },
   r16f:    { ifmt: gl.R16F,    type: gl.HALF_FLOAT,    fmt: gl.RED,  channels: 1, mips: true },
   rgba8:   { ifmt: gl.RGBA8,   type: gl.UNSIGNED_BYTE, fmt: gl.RGBA, channels: 4, mips: false },
   r8:      { ifmt: gl.R8,      type: gl.UNSIGNED_BYTE, fmt: gl.RED,  channels: 1, mips: false },
@@ -292,7 +292,7 @@ function probeGPU(){
       gl.deleteFramebuffer(mfb);
       gl.deleteTexture(mtex);
     } else {
-      /* 3. Formats without mip levels (RG16F, RGBA8, R8): linear sampling on 256x256 with REPEAT. */
+      /* 3. Formats without mip levels (RGBA8, R8): linear sampling on 256x256 with REPEAT. */
       const btex = makeTex(def, 256, 256);
       const bfb = makeFB(btex);
       renderRamp(bfb, 256, 256);
@@ -360,6 +360,7 @@ function probeGPU(){
   }
   testMRT(['rgba32f', 'rgba16f', 'rgba32f', 'rgba16f']);
   testMRT(['r16f', 'r8']);
+  testMRT(['rg16f', 'r8']);
 
   /* Hash and arithmetic: the integer hash must match JS, exp/sqrt — the expected numbers. */
   if (miscProg){

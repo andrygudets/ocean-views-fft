@@ -1,10 +1,13 @@
 /* Simulation passes per frame: spectrum, FFT, assembly, foam and breaking thresholds, foam accumulation. */
-let hs = 0, sigma = 0, jFoam = -10, foamAmt = 0;
+let hs = 0, hsWind = 0, sigma = 0, jFoam = -10, foamAmt = 0;
 const SPRAY_FADE = 2.5;   /* decay of the spray field, 1/s */
 /* Accumulated integrals of the surface current: D = ∫ 0.03·U·wind dt (m), W = ∫ wind dt (s).
    Wind speed and direction may change, but the drift history stays continuous: the foam pattern and
    the ripples come from D and W, not from the current U·t. */
 let driftPosX = 0, driftPosZ = 0, windTimeX = 0, windTimeZ = 0;
+/* Path of the gusts along the wind, m, modulo the period of their pattern (water.frag, gustK): gusts run over the water at 0.4 of the wind speed */
+const GUST_PER = 17280;
+let gustPos = 0;
 
 /* The FFT runs in radix-4 passes: N must be a power of four (and match const int N in fft.frag,
    fft_last.frag and spectrum.glsl) */
@@ -30,10 +33,10 @@ function foamGain(r){
 }
 
 /* The spectrum parameters it was computed with: when they change the spectrum is recomputed (wind, fetch,
-   direction, depth — the floor and the sea change the depth). */
+   direction, swell, depth — the floor and the sea change the depth). */
 let specKey = '';
 
-/* Simulation step. P — parameters (wind U, m/s; fetch F, m; direction wind, rad; steepness chop;
+/* Simulation step. P — parameters (wind U, m/s; fetch F, m; direction wind, rad; swell — height swell, m, peak period swellT, s, direction swellDir, rad; steepness chop;
    depth; foam foam, foamDecay, foamBreakup; spray sprayAmt; breaking brk), time — time, s, dt — step, s. */
 function simulate(time, dt, P){
   /* Drift integrals: the same step dt and the same wind as the foam advection (below) and the water drawing.
@@ -44,25 +47,28 @@ function simulate(time, dt, P){
   driftPosZ += uDrift * wdz * dt;
   windTimeX += wdx * dt;
   windTimeZ += wdz * dt;
+  gustPos = (gustPos + 0.4 * P.U * dt) % GUST_PER;
 
-  const key = P.U + '|' + P.F + '|' + P.wind + '|' + P.depth;
+  const key = P.U + '|' + P.F + '|' + P.wind + '|' + P.depth + '|' + P.swell + '|' + P.swellT + '|' + P.swellDir;
   if (key !== specKey){
-    /* initial spectrum: each cascade into its own half of the atlas (the window is shifted by N) */
+    const sw = swellOf(P.swell, P.swellT, P.swellDir, P.depth);
+    /* initial spectrum: each cascade into its own third of the atlas (the window is shifted by N) */
     for (let k = 0; k < cascades.length; k++){
       const c = cascades[k];
       gpuPass({ prog: progInit, target: simFBH0, viewport: [k * N, 0, N, N],
-        uni: { uL: c.L, uDepth: P.depth, uU: P.U, uFetch: P.F, uWindAng: P.wind,
-               uKmin: c.kmin, uKmax: c.kmax, uSeed: GPU.ui(c.seed) } });
+        uni: { uTile: c.tile, uComp: c.comp, uDepth: P.depth, uU: P.U, uFetch: P.F, uWindAng: P.wind,
+               uKmin: c.kmin, uKmax: c.kmax, uSwell: [k === 0 ? sw.a : 0, sw.w, sw.dx, sw.dz], uSeed: GPU.ui(c.seed) } });
     }
-    spectrumStats(P.U, P.F, P.wind, P.depth);
+    spectrumStats(P.U, P.F, P.wind, P.depth, sw);
     specKey = key;
   }
 
   /* thresholds: the foam fraction by Monahan, the Jacobian threshold by the Gaussian σ */
   for (const c of cascades) c.sigma = P.chop * c.k2sum;
   /* spread of the smoothed Jacobian: the foam and breaking thresholds are computed from it */
-  sigma = P.chop * Math.hypot(cascades[0].k2low, cascades[1].k2low);
-  hs = 4 * Math.sqrt(cascades[0].var + cascades[1].var);
+  sigma = P.chop * Math.hypot(...cascades.map(c => c.k2low));
+  hs = 4 * Math.sqrt(cascades.reduce((s, c) => s + c.var, 0));
+  hsWind = Math.sqrt(Math.max(hs * hs - P.swell * P.swell, 0));   /* wind waves only: they break, the swell does not */
   /* Where a crest breaks and foam is born — from the wind, not from the «Foam» slider: this threshold is
      used by foam, spray (foam.frag), the lip and the white water (water.vert, water.frag). The area fraction
      below the threshold is the one the slider used to give at its default position (0.015): Monahan's norm
@@ -75,39 +81,41 @@ function simulate(time, dt, P){
   jFoam = coverD > 1e-4 ? 1 - invNorm(1 - coverD) * sigma : -10;
   foamAmt = foamGain(P.foam / 0.015);
 
-  /* Inverse FFT of both cascades at once, over a 2N x N atlas, radix 4: 4 passes in X and 4 in Z
+  /* Inverse FFT of the three cascades at once, over a 3N x N atlas, radix 4: 4 passes in X and 4 in Z
      (steps 4, 16, 64, 256) — 8 passes per frame instead of 20. The time shift is folded into the first X
-     pass, the assembly of displacement, slopes and Jacobian — into the last Z one. */
+     pass, the assembly of displacement, slopes and Jacobian — into the last Z one, which runs per cascade. */
   /* 1. X, step 4, with the spectrum shifted in time: h0 -> simA[0], simB[0] */
   /* Time and drift as integers (fft_first.frag): ticks of 1/4096 s modulo 2^24; drift D — the same as for
-     foam and ripples (the current carries the waves as it does the foam), modulo the cascade tile, in
-     fractions of the tile × 2^24. Computed in double. */
+     foam and ripples (the current carries the waves as it does the foam), in tile coordinates of the cascade,
+     modulo 1, × 2^24. Computed in double. */
   const Q = 16777216;
-  const dq = L => [driftPosX, driftPosZ].map(x => Math.floor((((x % L) + L) % L) / L * Q) % Q);
-  gpuPass({ prog: progFFTFirst, target: simFBAB[0], tex: { uH0: simH0 },
-    uni: { uLs: [cascades[0].L, cascades[1].L], uDepth: P.depth, uTimeQ: GPU.ui(Math.floor(time * 4096) % Q),
-           uDriftQ1: GPU.uv2(dq(cascades[0].L)), uDriftQ2: GPU.uv2(dq(cascades[1].L)) } });
+  const dq = ([a, b]) => GPU.uv2([a * driftPosX + b * driftPosZ, a * driftPosZ - b * driftPosX].map(x => Math.floor((x / L1 - Math.floor(x / L1)) * Q) % Q));
+  gpuPass({ prog: progFFTFirst, target: simFBAB[0], tex: { uH0: simH0 }, mesh: simRows,
+    uni: { uTile1: TILES[0], uTile2: TILES[1], uTile3: TILES[2], uDepth: P.depth, uTimeQ: GPU.ui(Math.floor(time * 4096) % Q),
+           uDriftQ1: dq(TILES[0]), uDriftQ2: dq(TILES[1]), uDriftQ3: dq(TILES[2]) } });
   /* 2. middle passes: X steps 16, 64, 256; Z steps 4, 16, 64 */
   let src = 0;
+  /* X passes — only over the rows with waves (simRows). The Z passes read all rows: the target of the last X pass is cleared first. */
   const fftPass = (horiz, s) => {
+    if (horiz && s === N) gpuClear(simFBAB[1 - src], [0, 0, 0, 0]);
     gpuPass({ prog: progFFT, target: simFBAB[1 - src], tex: { uIn0: simA[src], uIn1: simB[src] },
-      uni: { uHoriz: GPU.i(horiz), uSub: GPU.i(s) } });
+      uni: { uHoriz: GPU.i(horiz), uSub: GPU.i(s) }, mesh: horiz ? simRows : null });
     src = 1 - src;
   };
   for (let s = 16; s <= N; s *= 4) fftPass(1, s);
   for (let s = 4; s < N; s *= 4) fftPass(0, s);
-  /* 3. Z, step N, and assembly: N x N window, reads both halves of the atlas, writes disp and nrm of both
-     cascades */
-  gpuPass({ prog: progFFTLast, target: simFBOut, tex: { uIn0: simA[src], uIn1: simB[src] }, uni: { uChop: P.chop } });
+  /* 3. Z, step N, and assembly: N x N window per cascade, writes its disp, nrm and aux */
+  for (let k = 0; k < cascades.length; k++)
+    gpuPass({ prog: progFFTLast, target: simFBOut[k], tex: { uIn0: simA[src], uIn1: simB[src] }, uni: { uChop: P.chop, uCas: GPU.i(k) } });
   for (const c of cascades){
-    for (const t of [c.disp, c.nrm]) gpuMips(t);
+    for (const t of [c.disp, c.nrm, c.aux]) gpuMips(t);
   }
 
   /* 4. components of the smoothed Jacobian on the tile of the coarse cascade (after mip: the fine cascade
      with LODJ) */
   gpuPass({ prog: progJac, target: jacFB,
     tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm },
-    uni: { uL1: L1, uL2: L2, uJacNrm: jacNrmU, uJacDisp: jacDispU } });
+    uni: { uJacNrm: jacNrmU, uJacDisp: jacDispU } });
   gpuMips(jacTex);
   /* breaking mask after the Jacobian: the same threshold jFoam as foam birth (above); with «Crest breaking» 0 the
      field is not read */
@@ -127,6 +135,9 @@ function simulate(time, dt, P){
       tex: { uJac: jacTex, uPrev: foamTex[foamCur], uPrevS: sprayTex[foamCur] },
       uni: { uL1: L1, uDt: dt, uJT: jFoam, uJW: jW,
         uDecay: P.foamDecay,   /* «Foam decay» slider, 1/s (0.7 by default: a time constant of ~1.4 s) */
+        /* bubbles outlive the foam: 1.5 times on small waves, 2 at Hs 4 m, up to 4 in a heavy storm (deeper clouds
+           rise longer) */
+        uBubK: P.foamDecay / (1.5 + 2.5 * (1 - Math.exp(-hsWind / 18))),
         /* breaking foam reserve, in «layers»: 2^(2 - 2b) from the «Foam breakup» slider — 4 / 2 / 1 at
            b = 0 / 0.5 / 1 */
         uReserve: Math.pow(2, 2 - 2 * P.foamBreakup),
