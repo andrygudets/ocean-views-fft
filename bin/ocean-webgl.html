@@ -19,8 +19,9 @@ canvas:active { cursor: grabbing; }
   background: rgba(10, 20, 30, .72); color: #e8f2f8; border-radius: 10px;
   backdrop-filter: blur(6px); font-size: 13px; user-select: none;
 }
-#panel.open { width: min(660px, calc(100vw - 24px)); }
-@media (max-height: 880px) and (min-width: 1000px) { #panel.open { width: 970px; } }    
+ 
+#panel.open { width: min(660px, calc(100vw - 112px)); }
+@media (max-height: 880px) and (min-width: 1000px) { #panel.open { width: min(970px, calc(100vw - 54px)); } }    
 body.phone #panel, body.phone #panel.open {
   top: 8px; left: 8px; width: calc(100vw - 16px);
   max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
@@ -36,6 +37,7 @@ body.phone #panel, body.phone #panel.open {
 .panel-fab:hover { background: rgba(10, 20, 30, .9); }
 .panel-fab:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
 .panel-head { flex: none; display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+body.phone .panel-head { padding-right: 32px; }    
 .panel-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 #panel h1 { flex: 1; min-width: 0; font-size: 14px; line-height: 1.25; margin: 0; font-weight: 600; }
 .title-sub { font-weight: 400; opacity: .8; }
