@@ -3,12 +3,8 @@ uniform sampler2D uSkyMap;               /* sky without the discs and the clouds
 uniform sampler2D uFoamTex;   /* uNrm1…uNrm3, uL1 are declared in LIGHTING */
 uniform sampler2D uJac;   /* components of the smoothed Jacobian (A, B, C) on the coarse cascade tile */
 uniform sampler2D uBreakM;   /* breaking mask with mip levels (simulation/breakmask.frag) */
-uniform sampler2D uNoiseT;   /* tile of gradient noise and its gradient (scene/noisetile.frag) */
-/* Gradient noise of the foam pattern from the tile instead of computing it in the pixel (the foam takes up to ~70 values): p — lattice
-   coordinates, f — cells per pixel: where a texel is finer than a pixel, a mip level is read. fnoiseD — with the gradient.
-   The pattern repeats after 64 cells; the octaves are rotated and scaled against each other, so the sum does not repeat.
-   Ripples have tiles of their own (rippleG). */
-float fnoise(vec2 p, float f){ return 2.0 * textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).r - 1.0; }
+/* Gradient noise of the foam pattern with its gradient: as fnoise (common/plankton.glsl). The octaves are rotated and scaled against each other,
+   so the sum does not repeat. Ripples have tiles of their own (rippleG). */
 vec3 fnoiseD(vec2 p, float f){
   vec3 t = textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).rgb - 0.5;
   return vec3(2.0 * t.x, 6.0 * t.yz);
@@ -19,10 +15,15 @@ uniform vec3 uSunB, uSkyAnti, uLsea;
 uniform float uSunW;
 uniform float uFarR;   /* where the water mesh ends, m (RAD_RMAX) */
 uniform float uCamAbove;   /* camera height above the water under it, m (probe, ≥ 0): the near end of the haze layer */
+/* The view from below and the patches of the plankton are compiled only into the full program (js/scene/programs.js): switched off by a uniform, the
+   plankton still cost 1.0–1.5 ms per frame at 2880×1620 */
+const bool WATER_FULL = true;
+uniform float uBio;       /* glow of the plankton at night, 0 — none */
+uniform vec3 uBioC;
+uniform float uBioS;      /* share of the skin of the water where the wind shear reaches the threshold */
 uniform float uMassOn;   /* 1 — the water has particle scattering (water mass patches change the colour), 0 — it does not */
 uniform float uFoamK, uHs, uJT, uBreak, uTex;   /* uTex: the «Foam texture» slider; uJT — foam birth Jacobian threshold (downwind) */
 uniform float uFoamAmt;   /* the «Foam» slider: gain on the displayed density, 1 — default, 0 — no foam */
-uniform vec2 uDriftPos;   /* integral of foam drift by the current along the wind, m: D = ∫0.03·U·wind dt (as in foam.frag) */
 /* Ripples of the frame (js/scene/ripples.js): layers — two bands of length × two directions of travel; uRipL — direction (x, z) and 1/side of the tile, 1/m */
 uniform sampler2DArray uRipM;
 uniform vec4 uRipL[4];
@@ -479,6 +480,43 @@ vec3 reflSky(vec3 d, vec3 Lsea){
   return skyAt(d).rgb * F2 + Lsea * (1.0 - F2);   /* no disc: sun on water is the GGX glint */
 }
 
+/* The sky seen from under water through a surface whose slopes are spread by sig on each axis around the normal N (up): a mean over 8 facets, two rings of
+   Gauss quadrature; the edge of Snell's window of each facet is as wide as the gap between them, so the copies merge. body — what total reflection shows */
+vec3 skyThrough(vec3 I, vec3 N, float sig, vec3 body){
+  vec3 c = vec3(0.0);
+  for (int k = 0; k < 8; k++){
+    float a = 1.5707963 * float(k) + (k < 4 ? 0.0 : 0.7853982), r = sig * (k < 4 ? 1.082 : 2.613);
+    vec3 n = normalize(N + r * vec3(cos(a), 0.0, sin(a)));
+    float ci = max(dot(I, n), 0.0), c2 = 1.0 - 1.7689 * (1.0 - ci * ci), e = 1.2 * sig + 0.01, ct = sqrt(max(c2, 0.0));
+    float open = smoothstep(-e, e, c2);
+    if (open > 0.0){
+      vec3 d = 1.33 * I + (ct - 1.33 * ci) * n;
+      d = normalize(vec3(d.x, max(d.y, 0.01), d.z));
+      float x = 1.0 - ct, x2 = x * x;
+      vec4 kW = skyAt(d);
+      open *= 0.98 - 0.98 * x2 * x2 * x;
+      c += (k < 4 ? 0.2134 : 0.0366) * open * (addSun(kW.rgb, d, uSun, 0.0, kW.a, uFog) * 1.7689 - body);
+    }
+  }
+  return body + c;
+}
+
+/* Single flashes in the skin of the water: a cell of 0.3 m of the water has one place that flashes with probability p once per 5–12 s; the flash rises in 44 ms and
+   lasts ~0.6 s. x — point carried by the current, px — metres per pixel: the spot is not smaller than a pixel, and far away it fades */
+float bioSparks(vec2 x, float px, float p){
+  float far = 1.0 - smoothstep(0.05, 0.16, px);
+  if (p <= 0.0 || far <= 0.0) return 0.0;
+  x /= 0.3;
+  vec2 i = floor(x);
+  uvec2 q = uvec2(ivec2(i)) * uvec2(HK1, HK2);
+  vec2 r = hash22Q(q);
+  float w = hashQ(q.x + 91u * HK1, q.y + 17u * HK2), T = 5.0 + 7.0 * w, c = uTime / T + 13.0 * w, s = fract(c) * T;
+  if (s > 0.6 || hashQ(q.x + uint(int(c)) * HK3, q.y) > p) return 0.0;
+  vec2 d = (x - i - 0.25 - 0.5 * r) * 0.3;
+  float R = max(0.012, 0.9 * px);
+  return 4.0 * far * smoothstep(0.0, 0.044, s) * exp(-s / 0.25) * exp(-dot(d, d) / (R * R)) * min(0.03 / R, 1.0);
+}
+
 void main(){
   /* Wire mode: lines are coloured by height (trough dark, crest light), orange — the breaking zone */
   if (uWire > 0.5){
@@ -692,22 +730,76 @@ void main(){
      does not decide: a wave fold or the back of the lip is seen by a camera in air from air too.
      From below: in the cone overhead the sky is seen through the surface, outside the cone — total internal reflection of the
      water body. Foam from below — dark spots. Instead of fog — the water body. The branch depends on a varying: textureLod only. */
-  bool fromBelow = rayStartsUnder(-V);
-  if (fromBelow){
-    vec3 I = -V;                                  /* from the camera to the surface */
-    vec3 Nd = -N;                                 /* normal toward the camera */
-    vec3 body = underColor(reflect(I, Nd), S);
-    vec3 Tr = refract(I, Nd, 1.33);               /* from water to air; zero vector — total reflection */
-    vec3 cU = body;
-    if (dot(Tr, Tr) > 1e-4){
-      float xu = 1.0 - clamp(dot(Tr, N), 0.0, 1.0), xu2 = xu * xu;
-      float Fu = 0.02 + 0.98 * xu2 * xu2 * xu;
-      vec3 dW = normalize(vec3(Tr.x, max(Tr.y, 0.01), Tr.z));
-      vec4 kW = skyAt(dW);
-      cU = mix(addSun(kW.rgb, dW, S, 0.01, kW.a, uFog), body, Fu);
+  /* Glow of the plankton: a cell flashes where the shear of the water is above its threshold, 0.02–0.3 Pa by species. That is not the foam but the shaken
+     water: the crest that spills, the cloud under and around the breaker down to a couple of metres, and its trail while the turbulence lasts (the
+     bubble field, blurred more the deeper the layer: the water scatters the light into a soft halo). The wind drags the skin of the water at ~0.1 Pa, about the
+     threshold: in fresh wind single sparks flash all over the sea, calm water stays dark. */
+  vec3 bioL = vec3(0.0);
+  if (WATER_FULL && uPlkQ.z > 0.5) gPlk = plkField(rest, fpx);
+  if (WATER_FULL && uBio > 0.0){
+    float turb = 0.0;
+    if (uFoamK > 0.0){
+      vec3 tB = refract(-V, N, 0.75);
+      vec2 sh = rayStartsUnder(-V) ? vec2(0.0) : tB.xz / max(-tB.y, 0.4), uB = rest - ripOff;
+      float lB = log2(max(fpx / tx1, 1.0));
+      vec3 g = vec3(textureLod(uFoamTex, uB / uL1, max(lB, 1.0)).g, textureLod(uFoamTex, (uB + 0.6 * sh) / uL1, max(lB, 2.2)).g,
+                    textureLod(uFoamTex, (uB + uBub.y * sh) / uL1, max(lB, 3.4)).g);
+      g = g * g / (g * g + vec3(0.16, 0.10, 0.06));   /* the shear falls below the threshold sooner than the bubbles rise */
+      float gr = 0.5 + 0.9 * fnoise(pT / 0.45, fpx / 0.45) + 0.7 * fnoise(pT / 0.13 + 5.1, fpx / 0.13);
+      turb = 0.55 * g.x * clamp(2.0 * gr, 0.1, 2.5) + 0.40 * g.y + 0.25 * g.z;
     }
-    cU *= 1.0 - 0.55 * clamp(uFoamAmt * textureLod(uFoamTex, rest / uL1, 0.0).r, 0.0, 1.0);
-    frag = vec4(tone(underFog(cU, I, dist, S)), 1.0);
+    if (uBreak > 0.0) turb += 0.5 * front * min(breakAmp(uBreakM, rest / uL1), 1.0);   /* the spilling crest, before there is foam on it */
+    /* shaken water glows by the density of the plankton in it: bright in its clouds, almost dark between them; for the sparks the density is their number */
+    bioL = uBioC * uBio * (min(gPlk, 4.0) * turb + bioSparks(pT, fpR, uBioS * gust * gPlk));
+  }
+
+  if (WATER_FULL && rayStartsUnder(-V)){
+    vec3 I = -V;                                  /* from the camera to the surface */
+    underInit();
+    /* Blur by the water: particles turn the light by small angles, and what they have turned comes to the eye from another place of the surface. The
+       share sharp of the picture stays clear, the rest is seen as from a spot of size foot: waves shorter than it are not seen, their slopes go
+       into the roughness, as with the size of a pixel. About 0.4 of the scattered light turns by less than ~2° and spoils nothing (an estimate by
+       the forward peak of Petzold's functions); the rest spreads by ~0.07 rad, growing as a root of the number of scatterings */
+    /* Beyond nature, by eye: the square of the distance over 25 m softens the far surface in the clear seas too, near the camera it changes nothing */
+    vec3 tauB = 0.6 * beamB() * dist + dist * dist / 625.0, sharp = exp(-tauB);
+    float foot = max(dist * min(0.07 * sqrt(1.0 + tauB.g), 0.5), fpR);
+    vec3 lF = log2(max(foot / vec3(tC1, tC2, tC3), 1.0));
+    vec2 sF = textureLod(uNrm1, uv1, lF.x).xy + textureLod(uNrm2, uv2, lF.y).xy + textureLod(uNrm3, uv3, lF.z).xy;
+    float lf = clamp(log2(foot / 0.05), 0.0, 15.0);
+    int jf = int(floor(lf));
+    float vF = mix(uLostVar[jf], uLostVar[min(jf + 1, 15)], lf - float(jf)) + gust * uRipR;
+    /* Both parts in one: the mean slope and the variance of their mixture. The slopes the pixel does not show (varU) count too: with one facet per pixel it saw
+       either the sky or the dark mirror, and the far surface was strewn with single white pixels */
+    vec2 sN = -N.xz / max(N.y, 0.2), dF = sN - sF;
+    float sh = sharp.g, vM = mix(vF, varU, sh) + sh * (1.0 - sh) * dot(dF, dF);
+    vec3 nM = normalize(vec3(-mix(sF, sN, sh), 1.0).xzy), dR = reflect(I, -nM);
+    dR.y = -max(abs(dR.y), 0.02);
+    vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), underBody(normalize(dR), 0.0));
+    /* The sun through the rough surface: refraction by the facets the pixel does not show (Walter et al. 2007, eq. 21), with the same blurred
+       slope and roughness as the sky: with its own sharp one it strewed the horizon with white pixels. What particles scatter out of the beam is the glow around it (sunIn) */
+    float nI = dot(nM, I), nS = dot(nM, S);
+    if (nS > 0.0 && nI > 0.0){
+      vec3 hT = normalize(1.33 * I - S);
+      if (dot(hT, nM) < 0.0) hT = -hT;
+      float cH = dot(hT, nM), iH = abs(dot(I, hT)), sH = abs(dot(S, hT)), aT = clamp(vM, 0.002, 0.5);
+      vec3 nh = cross(nM, hT);
+      float s2 = dot(nh, nh), rT = aT / (aT * cH * cH + s2), den = 1.33 * iH - sH;
+      float bt = iH * sH * 1.7689 * 0.97 * rT * rT / (3.14159265 * aT) / max(nI * den * den, 1e-4) * nI / (nI + 0.08);   /* nearly edge-on facets gave single white pixels */
+      cU += uSunB * uScatK * min(bt, 400.0) * exp(-beamB() * 0.924 * dist);
+    }
+    /* Crests glow from inside against the sun, as from above (uGlow) */
+    float hU = vWorld.y / (0.5 * uHs + 0.3);
+    if (uScatK > 0.0 && uGlow.x > 0.0 && hU > uGlow.y){
+      float xS = max(dot(I, S), 0.0);
+      cU += uSunE * uScatK * uGlow.x * (hU - uGlow.y) / (2.0 - uGlow.y) * xS * xS * xS * exp(-waterMuD(0.5) * 3.0);
+    }
+    /* Foam and bubbles hide the sky and let diffuse light through: darker than the sky overhead, brighter than the dark mirror outside the cone */
+    vec2 fb = mix(textureLod(uFoamTex, rest / uL1, max(log2(foot / tx1), 0.0)).rg, textureLod(uFoamTex, rest / uL1, max(log2(fpx / tx1), 0.0)).rg, sharp.g);
+    vec3 lit = uEdUp * 0.31831;
+    cU = mix(cU, lit * vec3(0.75, 0.9, 0.93), (1.0 - exp(-14.0 * uBub.x * fb.g)) * uFoamK);
+    cU = mix(cU, lit * 0.6, 0.85 * smoothstep(0.15, 0.8, uFoamAmt * fb.r) * uFoamK);
+    cU += bioL;
+    frag = vec4(tone(underFog(cU, I, dist)), 1.0);
     return;
   }
   float nv = dot(N, V);
@@ -741,7 +833,8 @@ void main(){
   /* Floor above the surface (the floor is at -35 m and below, so practically never): the point is treated as water without
      a visible floor. No discard: a discard in the shader may make the driver test depth after the shader. */
   float hFloor = (uBottom > 0.5) ? vWorld.y - vFloorY : 0.0;
-  if (hFloor > 0.0){
+  if (hFloor > 0.0 && min(cT.g, cT.b) * hFloor > 6.9 * max(-T.y, 0.1)) depthHere = hFloor;   /* the floor is beyond the range of sight */
+  else if (hFloor > 0.0){
     depthHere = hFloor;
     float ty = max(-T.y, 0.1);
     float len = depthHere / ty;
@@ -766,10 +859,10 @@ void main(){
       fc = floorColor(fP, p.xz, S, t, fpx * (1.0 + len / dist), FLOOR_BLUR_K * len, true);
       if (wFar > 0.0) fc = mix(fc, floorColorFar(p, S), wFar);
     }
-    /* the floor image is attenuated along the path, scattered light of the water body grows with the path — as in underFog from below.
+    /* the floor image is attenuated along the path, scattered light of the water body grows with the path — as in underFog (common/underwater.glsl).
        On the way out into air the radiance of the floor drops by n² = 1.7689, like that of the body (Linf already has it) */
-    vec3 trF = exp(-cT * len);
-    under = fc / 1.7689 * trF + Linf * (1.0 - trF);
+    /* the light of the body fades with depth itself: on the way down it adds up with c + Kd */
+    under = fc / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len));
   }
 
   /* Pixel size on the drawn surface for the foam pattern: distance × pixel angle over the cosine of the view to the large
@@ -1028,12 +1121,17 @@ void main(){
         float n = 0.0;
         if (wL1 > 0.0) n += 0.65 * wL1 * fnoise(qL * 0.8 + vec2(13.7, 4.1), 0.8 * fpS);
         if (wL2 > 0.0) n += 0.35 * wL2 * fnoise(qL * 2.0 + vec2(2.9, 21.3), 2.0 * fpS);
+        /* fine levels tear the edge of a hole: without them a hole of a metre had an even edge of 10–15 cm and looked like a patch */
+        float wL3 = 1.0 - smoothstep(0.12, 0.35, 5.3 * fpS), wL4 = 1.0 - smoothstep(0.12, 0.35, 13.0 * fpS);
+        if (wL3 > 0.0) n += 0.30 * wL3 * fnoise(vec2(0.8 * qL.x - 0.6 * qL.y, 0.6 * qL.x + 0.8 * qL.y) * 5.3 + vec2(7.3, 1.9), 5.3 * fpS);
+        if (wL4 > 0.0) n += 0.20 * wL4 * fnoise(qL * 13.0 + vec2(17.1, 11.7), 13.0 * fpS);
         nL += fwt[j] * n;
       }
       float tL = clamp(0.5 + 1.1 * nL, 0.0, 1.0);
       float holeTh = age * (0.2 + 0.35 * (1.0 - min(dens, 1.0))) * uLaceK;
-      float lace = (1.0 - smoothstep(holeTh - 0.08, holeTh + 0.04, tL)) * smoothstep(0.0, 0.15, age)
+      float lace = (1.0 - smoothstep(holeTh - 0.24, holeTh + 0.18, tL)) * smoothstep(0.0, 0.15, age)
                  * (1.0 - smoothstep(0.12, 0.35, 0.8 * fpS));   /* holes leave with their pattern: without it tL = 0.5 is one even hole */
+      lace *= clamp(0.85 + 1.1 * fnoise(pT * 0.45 + 23.1, 0.45 * fpS), 0.4, 1.0);   /* each hole has its own depth */
       foam *= 1.0 - uTex * wTex * lace * uHoleOn;
     }
     /* Strength of burst bubbles — without the clump weight wC: holes and walls fade in the distance together, by their own layer.
@@ -1087,6 +1185,8 @@ void main(){
                  + uSunE * 0.15 * glint;                /* weak glint on bubble domes (near tier) */
     col = mix(col, foamCol, foam);
   }
+
+  col += bioL * (1.0 - 0.45 * foam);   /* foam lets about half of the light from below through */
 
   /* Sea spray haze: denser above foam and crests, plus a layer near the surface along the ray */
   if (uMist > 0.0){   /* slider 0 or wind up to 12 m/s — no haze */

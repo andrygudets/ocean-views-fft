@@ -27,10 +27,14 @@ uniform float uScatK;     /* slider «Light in water»: multiplier of the sun li
 uniform float uSurfLoss;  /* fraction of light reflected by foam on the surface (from the Monahan foam coverage) */
 const float WATER_GP = 0.924, WATER_BBP = 0.0183;
 const float WATER_T = 0.5;   /* average water: floor and underwater view */
-vec3 waterA(float t){ return uWaterA; }
-vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t); }
+/* Plankton on top of the water of the sea (js/ocean/seas.js, planktonIOP): absorption, scattering, backscattering at its mean density.
+   gPlk — density here to the mean one: a pass that knows the place sets it, the per-frame constants from JS are for 1 */
+uniform vec3 uPlkA, uPlkBp, uPlkBb;
+float gPlk = 1.0;
+vec3 waterA(float t){ return uWaterA + uPlkA * gPlk; }
+vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t) + uPlkBp * gPlk; }
 /* backscattering */
-vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * waterBp(t); }
+vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * uWaterBp * mix(1.4, 0.6, t) + uPlkBb * gPlk; }
 /* image attenuation along the path, 1/m: absorption and scattering; what particles scatter forward (by an angle
    ~g) hardly leaves the image — their contribution is b_p·(1 − g) */
 vec3 waterCt(float t){ return waterA(t) + uWaterBw + waterBp(t) * (1.0 - WATER_GP); }
@@ -143,29 +147,6 @@ vec3 waterBubbles(float bb, float z, float vy, float t){
    the body (R_rs = 0.52·r_rs/(1 − 1.7·r_rs), QAA; the surface transmission (1 − F) is in water.frag). */
 vec3 waterLinf(vec3 T, float t){
   return waterRad(T, uEdUp, t) / (1.7689 * (1.0 - 1.7 * waterRrs(t)));
-}
-
-/* Radiance of the body for the camera under water along direction d: waterRad at the irradiance at the camera's
-   depth E_d(z) = E_d(0)·exp(−Kd·z) (E_d(0) — the sun and sky that entered the water, minus what foam reflects).
-   Shallow is bright, with depth it darkens and turns blue. With a floor, a downward view sees the floor at depth
-   D: albedo·E_d(D)/π, attenuated along the path exp(−c·path), over the scattered light of the body. */
-vec3 underColor(vec3 d, vec3 S){
-  vec3 Ed0 = uEdUp;
-  vec3 L = waterRad(d, Ed0 * exp(-uKdT * uCamDepth), WATER_T);
-  if (uBottom > 0.5 && d.y < 0.0){
-    float D = uFloorDepth + uFloorDrop;
-    vec3 Lf = floorAlbMean() * Ed0 * exp(-uKdT * D) * 0.31831;
-    vec3 tr = exp(-waterCt(WATER_T) * max(D - uCamDepth, 0.0) / max(-d.y, 0.05));
-    L = mix(L, Lf, tr);
-  }
-  return L;
-}
-/* The body between the camera under water and a point at distance dist along ray d: the same as the view from
-   above (water.frag) — the image is attenuated along the path exp(−c·dist), the scattered light of the body grows
-   as 1 − exp(−c·dist). */
-vec3 underFog(vec3 col, vec3 d, float dist, vec3 S){
-  vec3 tr = exp(-waterCt(WATER_T) * dist);
-  return col * tr + underColor(d, S) * (1.0 - tr);
 }
 
 /* Fog (uFogC) is apart from cloud cover: a clear stormy day exists too */

@@ -24,3 +24,28 @@ function floorTexDrop(){
   ftType = -1;
   return [ftNone, ftNone];
 }
+/* Height of the floor under the camera, m above the depth of the sea: its highest point within 0.9 m of the camera. Called every frame while the floor
+   is on. The answer comes 1–3 frames later (gpuReadback), the camera moves by centimetres in that time; when the floor has just appeared or changed
+   its type, it is read at once. */
+const FLOOR_CLEAR = 1;   /* the camera is never nearer to the floor than this, m */
+const progFloorProbe = program('floorprobe', FS_VS, FLOORPROBE_FS);
+const floorProbeFB = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: 1 })], 1, 1), floorProbeRead = gpuReadback(floorProbeFB, 1, 1);
+const floorProbeOut = new Float32Array(4);
+let floorH = 0, floorAsked = -1;   /* the height; floor type of the request on its way */
+function floorUnder(x, z, type){
+  const fresh = type !== ftType, busy = floorProbeRead.pending();
+  if (busy && floorProbeRead.poll(floorProbeOut) && floorAsked === type && !fresh) floorH = floorProbeOut[0];
+  if (!fresh && floorProbeRead.pending()) return floorH;
+  const [a, b] = floorTexUpdate(type);
+  gpuPass({ prog: progFloorProbe, target: floorProbeFB, tex: { uFloorA: a, uFloorB: b },
+    uni: { uCamP: [x, z], uFloorType: type, uFloorDepth: 0, uFloorDrop: 0 } });
+  if (fresh){
+    gpuReadNow(floorProbeFB, 1, 1, floorProbeOut);
+    floorH = floorProbeOut[0];
+    floorAsked = -1;   /* an answer still on its way belongs to the former floor */
+  } else {
+    floorProbeRead.request();
+    floorAsked = type;
+  }
+  return floorH;
+}

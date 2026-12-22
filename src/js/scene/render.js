@@ -56,7 +56,7 @@ function sceneView(eye, Fw, Up, fov, W, H){
   const Rt = norm(cross(Fw, Up)), Ut = cross(Rt, Fw);
   const VP = mul(perspective(fov, asp, CAM_NEAR, 4000),
                  lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
-  return { eye, Fw, Rt, Ut, fov, asp, th: Math.tan(fov / 2), W, H, VP };
+  return { eye, Fw, Rt, Ut, Up, fov, asp, th: Math.tan(fov / 2), W, H, VP, sway: [0, 0, 0] };
 }
 
 function renderScene(v, env, P, time){
@@ -87,6 +87,11 @@ function renderScene(v, env, P, time){
                              psiLo: Math.min(fpUp.psiLo, fpDown.psiLo), psiHi: Math.max(fpUp.psiHi, fpDown.psiHi) }
                          : (under ? fpUp : fpDown);
 
+  /* Under water nothing is seen beyond the range of sight: the far plane stands there, and the water and the floor behind it are not drawn (the sky pass
+     paints the body of the water in their place). Not while a wave may cross the lens: half of the frame looks through air. */
+  const range = underRange(env);
+  const VP = under && !nearSurf ? mul(perspective(fov, asp, CAM_NEAR, range), lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], v.Up)) : v.VP;
+
   /* camera frame: view direction and half-sizes of the frame at distance 1 */
   const camR = Rt.map(a => a * th * asp), camU = Ut.map(a => a * th);
   const camFrame = { uCamF: Fw, uCamR: camR, uCamU: camU };
@@ -94,8 +99,8 @@ function renderScene(v, env, P, time){
   const sceneUni = Object.assign({
     uTime: time, uWindAng: P.wind, uStorm: env.storm, uFog: env.fog, uMist: env.mist, uBottom: env.bottom,
     uFloorDrop: env.floorDrop, uFloorDepth: env.floorDepth, uFloorType: env.sea.floor,
-    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uSurfLoss: env.surfLoss, uScatK: env.scatK,
-    uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth,
+    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: ocean.drift, uSurfLoss: env.surfLoss, uScatK: env.scatK,
+    uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,   /* per-frame constants (scene/env.js) */
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,   /* light (celestial.js) */
     uTwiC: env.sky.twiC, uTwiD: env.sky.twiD, uCloudC: env.sky.cloudC, uFogC: env.sky.fogC, uMistC: env.sky.mistC,
@@ -128,6 +133,16 @@ function renderScene(v, env, P, time){
                            uL1: ocean.L1, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk }, camFrame) });
   }
 
+  /* 0a. light and plankton along the rays under water (js/scene/underwater.js) */
+  const wet = !wire && (under || nearSurf);
+  const uw = { eye, depth: camDepth, W, H, VP, range, sway: v.sway, pix: 2 * th / H, uni: sceneUni, sky: { uF: Fw, uR: camR, uU: camU, uCam: eye } };
+  if ((wet && (P.rays > 0 || env.plkQ[2] > 0)) || warm){
+    underLight(uw, env, P);
+    if (wet) sceneUni.uShaftOn = 1;
+  }
+  if (wet && !shaftFB) shaftTarget(W, H);   /* the particles name it even when it is not read */
+  const shaftTex = shaftFB ? shaftFB.tex[0] : noiseTex;
+
   frameTarget(W, H);
   gpuClear(frameFB, wire ? [0.02, 0.03, 0.05, 1] : [0, 0, 0, 1], true);
 
@@ -140,8 +155,8 @@ function renderScene(v, env, P, time){
     gpuPass({ prog: progFloor, target: frameFB, viewport: screen, state: { depth: true },
       scissor: floorOn ? null : [0, 0, 1, 1],   /* warm-up — one pixel */
       tex: { uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uWaterline: wlTex,   /* wave slopes: they are used to compute the light on the floor */
-             uFloorA: ftA, uFloorB: ftB, uCloudTex: cloudTex },
-      uni: Object.assign({}, sceneUni, { uVP: GPU.m4(v.VP), uCam: eye, uWire: wire ? 1 : 0 }, radUniforms(floorFp)),
+             uFloorA: ftA, uFloorB: ftB, uCloudTex: cloudTex, uShaft: shaftTex },
+      uni: Object.assign({}, sceneUni, { uVP: GPU.m4(VP), uCam: eye, uWire: wire ? 1 : 0 }, radUniforms(floorFp)),
       mesh: radMeshOf(floorFp), wire });
   }
 
@@ -163,15 +178,15 @@ function renderScene(v, env, P, time){
   const glD = ocean.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
-  gpuPass({ prog: progWater, target: frameFB, viewport: screen, state: { blend: 'alpha', depth: true },
+  const waterPass = (prog, scissor) => gpuPass({ prog, scissor, target: frameFB, viewport: screen, state: { blend: 'alpha', depth: true },
     tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3,
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and the direction of the breaking shift */
            uBreakM: ocean.breakMask,   /* breaking mask: the size of the breaking shift (common/breakfield.glsl) */
-           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex, uRipM: ripTex },
+           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex, uRipM: ripTex, uShaft: shaftTex },
     uni: Object.assign({}, sceneUni, {
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,   /* per-frame constants (scene/env.js) */
-      uVP: GPU.m4(v.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
+      uVP: GPU.m4(VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,   /* 0 — no foam at all (including at the shore) */
       uHs: hs, uHsW: hsW,
       uJT: ocean.jT,   /* breaking threshold — the same as for foam birth */
@@ -184,7 +199,7 @@ function renderScene(v, env, P, time){
       uBreak: P.brk, uTex: P.ftex,
       uMassOn: Math.max(env.waterBp[0], env.waterBp[1], env.waterBp[2]) > 0 ? 1 : 0,   /* water mass patches — only for waters with particles */
       uAgeK: Math.pow(2, 2 * bu - 1), uLaceK: Math.pow(2, 1.2 * (bu - 0.5)), uHoleOn: smooth(0, 0.5, bu),
-      uDriftPos: ocean.drift,   /* accumulated drift D, m: foam pattern */
+      uBio: env.bio, uBioC: env.bioC, uBioS: env.bioS,
       uRipL: GPU.v4a(ripL),
       uGlintDi: GPU.iv2(glDi), uGlintDf: glDf, uGlintTi: GPU.i(glTi), uGlintTf: glTf,
       /* foam rocking on ripples — at the previous scale (0.6 — the previous slider default); in calm there are no ripples */
@@ -203,12 +218,15 @@ function renderScene(v, env, P, time){
     }, radUniforms(radFp)),
     mesh: radMeshOf(radFp), wire });
 
+  if (warm) waterPass(progWaterF, [0, 0, 1, 1]);   /* the pipeline is built at load, not at the first dive */
+  waterPass(under || nearSurf || env.plkQ[2] > 0 ? progWaterF : progWater, null);
+
   /* 3. sky — after water and floor: drawn only where nothing is drawn (depth after clear is 1).
      The depth range [1, 1] puts every sky fragment on the far plane, LEQUAL passes it only over the cleared
      depth; depth writing is off. The sky is no longer painted over by water in vain. */
   if (!wire){
     gpuPass({ prog: progSky, target: frameFB, viewport: screen, state: { depth: true, depthMask: false, depthRange: [1, 1] },
-      tex: { uWaterline: wlTex, uCloudTex: cloudTex },
+      tex: { uWaterline: wlTex, uCloudTex: cloudTex, uShaft: shaftTex },
       uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye, uPixAng: 2 * th / H,
         uMoon: env.sky.moon, uMoonAx: env.sky.moonAx, uMoonC: env.sky.moonC, uMoonPh: env.sky.moonPh, uMoonQ: env.sky.moonQ, uMoonG: env.sky.moonG,
         uStarK: env.sky.stars, uEqX: env.sky.eq[0], uEqY: env.sky.eq[1], uEqZ: env.sky.eq[2] }) });
@@ -226,6 +244,9 @@ function renderScene(v, env, P, time){
     gpuPass({ prog: progFogComp, target: frameFB, viewport: screen, state: { blend: 'premul', depthMask: false },   /* premultiplied alpha */
       tex: { uFog: fogFB.tex[0] } });
   }
+
+  /* 4a. particles in the water around the camera */
+  if (wet || warm) underSnow(uw, env, P, frameFB, screen);
 
   /* 5. edge smoothing of the finished frame, onto the canvas */
   gpuPass({ prog: progAA, target: null, viewport: screen, tex: { uFrame: frameFB.tex[0], uDepthT: frameFB.depth },

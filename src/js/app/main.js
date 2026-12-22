@@ -11,6 +11,14 @@ const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0
                ux: 0, uy: 0, uz: 0, usx: 0, usz: 0,   /* velocities of the smoothing springs, 1/s */
                tRead: 0 };                            /* request time of the last fresh sample, s */
 
+/* What the waves do to a camera at depth d, m: the depth is counted from the water, the waves carry the camera less than the water around it. The orbits of
+   the waves fade with depth as exp(−k·d), k — for a wave 25 times longer than it is high. sway — shift of the water, cam — of the camera, m */
+function waterCarry(d){
+  const e = Math.exp(-0.25 / Math.max(ocean.hs, 0.1) * d), f = e + 0.7 * (1 - e);   /* near the surface with it: the camera does not come out in a trough */
+  const sway = [boat.x * e, boat.y * e, boat.z * e];
+  return { sway, cam: sway.map(v => v * f) };
+}
+
 function frame(now){
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const W = Math.floor(canvas.clientWidth * dpr), H = Math.floor(canvas.clientHeight * dpr);
@@ -61,7 +69,7 @@ function frame(now){
   spring('sz', 'usz', boat.tsz + boat.vsz * ahead, 2.5);
 
   const fov = 60 * Math.PI / 180;
-  let eye, Fw, Up;
+  let eye, Fw, Up, sway = [0, 0, 0];
   if (ui.boat.checked){
     /* the eyes at height eyeH above the water along the normal; the horizon tilts with the roll */
     const n = norm([-boat.sx, 1, -boat.sz]);
@@ -74,16 +82,31 @@ function frame(now){
   } else {
     /* orbit around the origin, not lower than 0.5 m above the mean level */
     const hMin = 0.5;
-    cam.pitch = Math.min(1.5, Math.max(Math.asin(Math.min(0.95, hMin / cam.dist)), cam.pitch));
+    /* Zoomed in past the nearest distance the centre sinks, down to SINK_MAX; under water the camera turns freely, up as well. w — how far it is from
+       the usual orbit to that: the limit of the pitch and the pull of the waves grow over the first 2 m, so there is no jump on the way */
+    cam.sink += (cam.sinkTo - cam.sink) * (1 - Math.exp(-6 * dt));
+    if (Math.abs(cam.sinkTo - cam.sink) < 1e-3) cam.sink = cam.sinkTo;
+    const w = smooth(0, 2, cam.sink), pMin = Math.asin(Math.min(0.95, hMin / cam.dist));
+    cam.pitch = Math.min(1.5, Math.max(pMin + (-1.5 - pMin) * w, cam.pitch));
     eye = [cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),
            cam.dist * Math.sin(cam.pitch),
            cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
     Fw = norm(sub([0, 0, 0], eye));
+    if (cam.sink > 0){
+      eye[1] = Math.max(eye[1] - cam.sink, -SINK_MAX);
+      const c = waterCarry(Math.max(-eye[1], 0));
+      sway = c.sway.map(v => v * w);
+      eye = eye.map((v, i) => v + c.cam[i] * w);
+    }
     Up = [0, 1, 0];
   }
+  /* no camera ever goes under the floor */
+  if (P.bottom) eye[1] = Math.max(eye[1], -P.depth + floorUnder(eye[0], eye[2], SEAS[P.sea].floor) + FLOOR_CLEAR);
   probeEye = eye;
 
-  renderScene(sceneView(eye, Fw, Up, fov, W, H), env, P, time);
+  const view = sceneView(eye, Fw, Up, fov, W, H);
+  view.sway = sway;
+  renderScene(view, env, P, time);
 
   frames++;
   if (now - fpsT > 500){

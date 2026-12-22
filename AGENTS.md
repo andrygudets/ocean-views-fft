@@ -20,7 +20,7 @@ src/js/engine/         WebGL plumbing: context, programs, textures, math, draw h
 src/js/ocean/          the model: programs, render targets, spectrum, simulation (FFT, Jacobian, breaking mask,
                        foam, spray plumes), boat probe, seas (water types, floor, slider defaults); ocean.js —
                        the one interface the scene reads (textures, Hs, thresholds, drift, slope variances)
-src/js/scene/          the frame passes: programs, radial water mesh, floor tile, sun, moon and sky light (celestial.js), ripple tiles (ripples.js), per-frame
+src/js/scene/          the frame passes: programs, radial water mesh, floor tile, sun, moon and sky light (celestial.js), ripple tiles (ripples.js), light and particles under water (underwater.js), per-frame
                        constants (env.js),
                        render.js (clouds, waterline, floor, water, sky, spray fog, edge smoothing)
 src/js/app/            interface language (i18n.js, the first script), controls and the frame loop
@@ -51,7 +51,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   the data: foam with bubbles is `RG16F` 1024² with mips, the spray field `R8`, the spray plume field `RG16F` 512², the spray fog
   target `RGBA8` at half the canvas size, the breaking mask `R8` N² with mips, the cloud field `R8` 256², the sky map `RGBA16F` 256², the ripples 2 × `RGB10_A2` 1024² × 4 layers (38 MB), the floor
   tile `RGB10_A2` + `RGBA8` 512² with mips (only while the floor is on), the foam noise tile `RGB10_A2` 512²
-  with mips, the scene target `RGBA8` + 24-bit depth at the canvas size. The FFT buffers: displacements 32-bit
+  with mips, the light under water `RGBA8` 256² with mips and `RG16F` at half the canvas size, the scene target `RGBA8` + 24-bit depth at the canvas size. The FFT buffers: displacements 32-bit
   (16-bit made the surface near the camera jitter by 3–13 mm), slopes and Jacobian `RGBA16F`; the third cascade
   displacement `RGBA16F` (≤ 0.5 mm). Higher precision only where 8–10 bits fail measurably (banding, jitter,
   overflow); check it in numpy before choosing.
@@ -101,7 +101,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `uWindAng`, `uStorm`, `uBottom`, `uFog`, `uMist`, `uSun`, `uFloorDrop`, `uFloorDepth`, `uFloorType`,
   `uFloorA`, `uFloorB`;
   `common/lighting.glsl` declares `uNrm1`, `uNrm2`, `uNrm3`, `uL1`, `uUnder`, `uCamDepth`, `uWaterA`,
-  `uWaterBp`, `uWaterBw`, `uEdSky`, `uKdT`, `uEdUp`, `uSunE`, `uDiscC`, `uDiscQ`, `uGlareC`, `uWarmC`, `uHaloC`, `uSkyHor`, `uSkyZen`, `uTwiC`, `uTwiD`, `uCloudC`, `uFogC`, `uMistC`, `uCloudTex`, `uScatK`, `uSurfLoss`; `common/spectrum.glsl` declares
+  `uWaterBp`, `uWaterBw`, `uEdSky`, `uKdT`, `uEdUp`, `uSunE`, `uDiscC`, `uDiscQ`, `uGlareC`, `uWarmC`, `uHaloC`, `uSkyHor`, `uSkyZen`, `uTwiC`, `uTwiD`, `uCloudC`, `uFogC`, `uMistC`, `uCloudTex`, `uScatK`, `uSurfLoss`, `uPlkA`, `uPlkBp`, `uPlkBb`; `common/plankton.glsl` declares `uNoiseT`, `uDriftPos`, `uPlkQ`; `common/underwater.glsl` declares
+  `uShaft`, `uShaftOn`, `uShaftK`, `uSunTr`; `common/spectrum.glsl` declares
   `uDepth`; `common/waterheight.glsl` declares `uDisp1`, `uDisp2`, `uDisp3`, `uJac`, `uBreakM`, `uL1`, `uJT`,
   `uBreak`, `uHs`; `common/breakfield.glsl` declares `uHsW`; `common/waterline.glsl` declares `uWaterline`, `uCamF`, `uCamR`, `uCamU`,
   `uNearSurf`.
@@ -142,9 +143,25 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   rely on the precision of hardware filter weights, and the shortest waves of the third cascade
   (about two texels long) do not pulse in place. From 1 m, 1 mm of surface movement is about one
   pixel.
-- **The underwater view is the same water seen from the other side.** `underFog` uses the same
-  attenuation (`waterCt`) and the same water radiance (`waterRad`) as the view of the floor from above
-  (`scene/water.frag`); keep them equal, or the floor looks darker from below than from above.
+- **The underwater view is the same water seen from the other side.** `underFog` (`common/underwater.glsl`) uses the same
+  attenuation (`waterCt`) and the same reflectance of the water (`waterRrs`) as the view of the floor from above
+  (`scene/water.frag`), and in both the light of the body adds up with `c − Kd·d.y`; keep them equal, or the floor looks darker from below than from above.
+- **Under water nothing is drawn beyond the range of sight.** `underRange` (`js/scene/underwater.js`) sets the far plane where a thousandth of the light is left; the sky pass paints
+  the body in place of what is cut, so `underBody` and `underFog` must agree there. The passes of `underwater.js` run only with the camera at or under the water.
+- **The surface from below blurs by the scattering of the water** plus a term by eye for the clear seas: `sharp = exp(−0.6·b·dist − (dist/25)²)` of the picture is the full normal with the
+  slopes hidden in the pixel (`varU`; one facet per pixel gave white dots far away), the rest the large waves with the lost
+  slopes as roughness (`skyThrough`, `water.frag`). Sky and sun take one mean slope and one variance (`nM`, `vM`): with a sharp
+  normal of its own the sun strewed the horizon with white pixels.
+- **The shafts are a ratio, not a colour.** `scene/undershaft.frag` writes beam light and plankton along the ray to their means; floor, water, sky and particles
+  multiply their own light by it (`underInit`), so they meet without seams. The mean must stay 1. Their strength
+  comes from the light (`uBeam`, `scene/env.js`: height, clouds, fog), the slider only scales it.
+- **The water shader is compiled twice.** `WATER_FULL` (`water.frag`, `js/scene/programs.js`): the usual view from above has neither the view from below nor the plankton. Behind
+  a uniform the plankton cost 1.0–1.5 ms at 2880×1620 while switched off. New optional code of that size goes behind the constant too. Measure variants in one page on the same frames: separate runs
+  differ by more than that with the heat of the card.
+- **The glow of the plankton follows shear, not foam.** `bioL` (`water.frag`): the spilling crest (breaking mask), the bubble field as a trace of the turbulence, blurred by depth, and
+  sparks in the skin of the water by the wind stress (`bioSparks`, `uBioS`). Do not tie it to the foam coverage; foam only hides half of it.
+- **Plankton adds to the properties of the water, not to its colour.** `planktonIOP` (`seas.js`) gives a, b_p, b_b at the mean density, `gPlk` is the density here to the mean
+  (`plkField`, mean 1: `PLK_VAR` is the variance of the noise tile). The per-frame constants (`uKdT`, `uLsea`) are for the mean.
 - **Water optics come from measured inherent optical properties, one model for every view.** The sea
   (`js/ocean/seas.js`) picks a Jerlov type: absorption a and scattering b at 600/550/450 nm from
   Solonenko and Mobley 2015 (tables 4–6); b of type I is the scattering of sea water itself (b_w), the
@@ -159,7 +176,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `waterRad` divided by n² = 1.7689 and by `1 − 1.7·r_rs` on the way out (`R_rs = 0.52·r_rs/(1 − 1.7·r_rs)`).
   Every radiance is in the same unit: water `waterRad`, floor `albedo·E/π`, both divided by n² when seen from above (measured albedos of
   Maritorena, Morel, Gentili 1994; mud and living coral are estimates). Image and in-scattered light
-  mix as `L·exp(−c·d) + L_water·(1 − exp(−c·d))` for the floor path and
+  mix as `L·exp(−c·d) + L_water·(1 − exp(−(c − Kd·d.y)·d))`, `d.y` the vertical part of the ray, for the floor path and
   `underFog`, so water turns opaque gradually with the path. The body is lit by the irradiance of a
   horizontal plane, not by the facet's `N·S`: `r_rs` is defined against horizontal irradiance, and `N·S`
   shades the water like a matte object. The slider «Прозрачность» is the Secchi depth (Lee et al. 2015,
@@ -176,7 +193,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   (to 0 under overcast) and by fog (`sunFogJS`, `scene/env.js`, the same fog mix the sky gets at the elevation of the sun); the disc is dimmed by the
   clouds the same way (`uDiscQ.z`). `uSunE` (with the part clouds scatter) lights the water body, foam, floor and spray. The sun disc is removed
   from the sky reflection (`skySun` has no disc, `addSun` puts it on), or it would be counted twice. The water never calls `skySun`: it reads the
-  sky map of the frame (`skyAt`, `scene/skymap.frag`; A is `cloudA`), whose mapping is linear in √y at the horizon — a plain one blurs the horizon gradient. The water fragment shader has 15 samplers of the 16 that WebGL2 promises. The moon disc and the stars are drawn only in `scene/sky.frag`.
+  sky map of the frame (`skyAt`, `scene/skymap.frag`; A is `cloudA`), whose mapping is linear in √y at the horizon — a plain one blurs the horizon gradient. The water fragment shader has 16 samplers of the 16 that WebGL2 promises. The moon disc and the stars are drawn only in `scene/sky.frag`.
 - **The discs look as the eye sees them, not as measured.** `discShape` (`celestial.js`): 1.7 times the real 0.53° high in the sky, 1.5 times more at the
   horizon (the moon illusion, on purpose), flattened by refraction up to 1/7. `addSun` (`common/lighting.glsl`) adds the disc to the sky: drawn in place
   of the sky, a low sun came out darker than the sky beside it and looked like an orange stuck on. So that it neither turns white nor drowns, the sky and the glow dim while the sun is low (`low`, `skyState`):
@@ -222,7 +239,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   the view toward the sun (`(−V·S)³`) and with the tilt of the normal away from the sun, a thin edge glows more, the colour is
   `exp(−μ·path)` with `waterMuD`. The gains are fitted: it is a heuristic, not a scattering integral. It depends on the view: with
   the sun behind the camera there is none. Do not ask for `N·S < 0`: with the sun at 30° that holds for ≤ 0.15 % of the
-  pixels. Sliders: «Свечение гребней» (strength) and «Свечение от высоты» (−1 trough, 0 mean level, 1 half of Hs).
+  pixels. Sliders: «Свечение гребней» (strength) and «Свечение от высоты» (−1 trough, 0 mean level, 1 half of Hs, default −0.25).
 - **Bubbles lie under the water.** The foam pass writes them into channel G of the foam texture: born where foam is born, carried
   by the same current, they outlive the foam 1.5–4 times, longer in higher waves (`uBubK`). `water.frag` adds them to the water body as
   scattering (`waterBubbles`, fitted to the same Monte Carlo) in two layers, 0.5 m and 1.2–3 m deep, each looked up where the refracted ray
@@ -230,7 +247,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `render.js`). Keep them blurred and sparse: even blue spots and sharp streaks on the surface were tried and rejected.
 - **A slider at zero switches its effect off completely.** This holds for swell, foam, spray (also its
   checkbox), foam texture, foam breakup, ripples (their slopes leave the roughness too), sun glints,
-  breaking, light in water, silt from waves, crest glow, cloud cover, fog and water mist. The slider «Свечение от высоты» is a position, not a
+  breaking, light in water, silt from waves, particles, plankton, its patches, bloom and night glow, crest glow, cloud cover, fog and water mist. The slider «Лучи света» goes from −1 (none) through 0 (by the light) to 1. The slider «Свечение от высоты» is a position, not a
   strength: its 0 is the mean level of the wave. The transparency slider (Secchi depth) starts
   at 1 m, not 0: zero visibility has no meaning. The foam decay slider stops at 0.2, not 0: at 0 foam would
   never decay. One deliberate exception: with fog at zero the clear-air haze remains (`1.7e-4` per metre in
@@ -238,7 +255,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **The sea selector loads the profile of the sea.** `SEAS` (`js/ocean/seas.js`) holds for each sea the water type, the floor, the clarity, the latitude and
   the day of the local summer, and `set`, the sliders of a typical summer day (wind, fetch, swell, waves, foam, clouds; the floor is on for the Caribbean and
   Surin). `applySea` (`js/app/controls.js`) sets them, returns every other setting to its default from `index.html` and turns the camera 25° aside
-  from the sun, or from the moon at night. Kept are the time of day, its speed and the view toggles (boat camera, running time, wire). Wind speed and direction
+  from the sun, or from the moon at night. Kept are the time of day, its speed and the view toggles (boat camera, running time, wire), the moon. Wind speed and direction
   are ERA5 means for 2020–2024 at one point of each sea, clouds are lowered from it by eye, the rest is an estimate.
 - **Time is kept in `clock`, not in the slider.** `clock.hour` is the local solar time, `clock.day` counts days for the moon and the stars
   (`controls.js`); a frame adds less than a step of the slider, which only shows the rounded value. «Ускорение времени» 1 is real time.
@@ -373,6 +390,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   linearly from the camera's height above the water under it (`uCamAbove = eye.y − camSurfY`) to 0 at the water point.
   Counted from the mean level, troughs sat in the densest haze and crests above it (whitish troughs, dark blue crests);
   counted from the water point alone, a wave above the camera got surface density along the whole ray and turned white.
+- **No camera goes under the floor.** `floorUnder` (`js/scene/floortex.js`) reads back the highest point of the drawn floor around the camera, and `main.js` applies it to every camera.
+  The depth of the sea is not the height of the floor: the relief is ~2 m higher on the mean.
 - **The floor is one periodic tile, drawn once.** `scene/floortex.frag` writes relief, slope (`RGB10_A2`) and albedo
   fields (`RGBA8`) for a 128 m period on 512² cells when the floor is switched on or its type changes; with the floor
   off the tile is freed. A camera move costs the floor nothing: do not bring back a cache that follows the camera
@@ -408,7 +427,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   cosine of the view to the large wave; the wave slope gives way to the mean plane as the footprint grows from 0.15 to
   1 m. It uses no screen derivatives: with `fwidth` the texture switched by triangles and by a turn of the camera. On
   slopes seen nearly edge-on it understates the footprint. Every scale fades by itself, the 19 m and 7 m patches last,
-  at 1–3 m; a common earlier threshold (0.3–0.6 m) switched the whole texture on in a narrow ring. The lace fades together
+  at 1–3 m; a common earlier threshold (0.3–0.6 m) switched the whole texture on in a narrow ring. The edge of a lace hole is wide and torn by fine noise, each hole has its own depth: with an even edge of 10–15 cm holes of a metre looked like grey patches. The lace fades together
   with its noise, or it turns into one even hole. Far (≳ 3 m):
   coverage from the foam mip only. Middle:
   torn edges, clumps, lace holes from a static, nearly isotropic noise. Near (≲ 3 mm): bubble
@@ -460,10 +479,13 @@ Text review does not show whether the picture is right. Render the page and look
 - The interface is bilingual: English (the default) and Russian, switched by the flag buttons at the
   bottom of the panel; the choice is kept in `localStorage`. Every visible string lives in both languages
   in the dictionary `I18N` of `js/app/i18n.js`. The markup is written in English and carries the key in
-  `data-i18n` (text) or `data-i18n-aria` (`aria-label`); text built in code, including the `fail`
+  `data-i18n` (text), `data-i18n-title` (tooltip) or `data-i18n-aria` (`aria-label`); text built in code, including the `fail`
   messages at load, uses `L(en, ru)`. `i18n.js` is the first script for that reason. A new interface
   string gets both languages.
 - Code comments are in English. Write new ones in English.
+- A setting of the panel is one line: name, slider, value (`src/css/style.css`, `.row`). Names fit 140 px in both languages, the rest goes into the tooltip: a name
+  that wraps would push its slider off the line. A setting stands in the group of its subject; a group is never split between columns. Values have
+  no more than two decimals (`valueText`, `js/app/controls.js`): a longer one gave the panel a horizontal scroll. Where two decimals are too coarse, change the unit shown (foam).
 - `README.md` is in English, `README.ru.md` holds the same text in Russian; each starts with a link to
   the other. They describe the model; update both when the model changes.
 - This file is in English.

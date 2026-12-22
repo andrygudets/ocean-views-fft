@@ -6,13 +6,14 @@ canvas:active { cursor: grabbing; }
 
 #panel {
   display: flex; flex-direction: column; position: fixed; top: 12px; left: 12px;
-  width: min(460px, calc(100vw - 24px));
+  width: min(340px, calc(100vw - 24px));
   max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
   padding: 12px 14px; overflow: hidden;
   background: rgba(10, 20, 30, .72); color: #e8f2f8; border-radius: 10px;
   backdrop-filter: blur(6px); font-size: 13px; user-select: none;
 }
-#panel.open { width: min(640px, calc(100vw - 24px)); }
+#panel.open { width: min(660px, calc(100vw - 24px)); }
+@media (max-height: 880px) and (min-width: 1000px) { #panel.open { width: 970px; } }   /* a low window: three columns instead of scrolling */
 body.phone #panel, body.phone #panel.open {
   top: 8px; left: 8px; width: calc(100vw - 16px);
   max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
@@ -39,29 +40,27 @@ body.phone #panel, body.phone #panel.open {
 .panel-toggle:hover { background: rgba(255, 255, 255, .16); }
 .panel-toggle:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
 
-.panel-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-  gap: 8px 12px; align-items: start;
-}
+/* Settings: one line per setting — name, slider, value — in fixed columns, so all the sliders stand on one vertical. Groups flow into as many
+   columns as fit and are never split; a title is as high as a line, so the lines of neighbouring columns stand on one level. */
+#panel { --line: 24px; }
+body.phone #panel { --line: 32px; }
+.panel-grid { columns: 3 280px; column-gap: 28px; }
 #advanced { display: contents; }
-#panel .field { min-width: 0; }
-#panel .field label {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
-  margin: 0 0 2px; line-height: 1.25;
-}
-#panel .field label span[id] { color: #bfe3f5; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#panel select { display: block; width: 100%; min-width: 0; }   /* the sea list is no wider than its column */
-#panel input[type=range] { display: block; width: 100%; margin: 0; accent-color: #4aa3df; }
-#panel .row {
-  grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-height: 24px;
-  margin: 0;
-}
-#panel .row label { margin: 0; line-height: 1.25; }
-#panel input[type=checkbox] { flex: none; margin: 0; accent-color: #4aa3df; }
+#panel .group { break-inside: avoid; }
 #panel .section-title {
-  grid-column: 1 / -1; margin: 2px 0 -2px; font-size: 11px; line-height: 1.2;
-  letter-spacing: .04em; text-transform: uppercase; opacity: .55;
+  height: var(--line); padding-top: 9px; font-size: 11px; line-height: 14px;
+  letter-spacing: .04em; text-transform: uppercase; opacity: .55; white-space: nowrap;
 }
+body.phone #panel .section-title { padding-top: 14px; }
+#panel .row {
+  display: grid; grid-template-columns: 140px minmax(0, 1fr) 42px; column-gap: 8px;
+  align-items: center; height: var(--line);
+}
+#panel .row label { overflow: hidden; line-height: 1.25; white-space: nowrap; text-overflow: ellipsis; }
+#panel .val { overflow: hidden; color: #bfe3f5; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+#panel select { grid-column: 2 / -1; width: 100%; min-width: 0; height: 21px; font: inherit; }
+#panel input[type=range] { width: 100%; height: 16px; margin: 0; accent-color: #4aa3df; }
+#panel input[type=checkbox] { justify-self: start; margin: 0; accent-color: #4aa3df; }
 .panel-foot { margin-top: 9px; padding-top: 7px; border-top: 1px solid rgba(190, 225, 245, .16); }
 #gpuinfo {
   margin-top: 6px; font-size: 11.5px; line-height: 1.4; color: #9db1be; white-space: pre-wrap;

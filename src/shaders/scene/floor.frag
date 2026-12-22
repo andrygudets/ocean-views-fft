@@ -14,7 +14,7 @@ void main(){
     col = floorColor(f, vWorld.xz, uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);
   }
   vec3 dir = normalize(vWorld - uCam);
-  if (rayStartsUnder(dir)) col = underFog(col, dir, dist, uSun);   /* the ray starts under water: water body instead of haze and fog */
+  if (rayStartsUnder(dir)){ underInit(); col = underFog(col, dir, dist); }   /* the ray starts under water: water body instead of haze and fog */
   else {
     if (uMist > 0.0) col = applyMist(col, uCam.y, vWorld.y, dist, uSun);   /* no haze — not computed */
     /* haze colour — as of water (water.frag): horizon in the view direction, at the nadir — without azimuth and without sun */

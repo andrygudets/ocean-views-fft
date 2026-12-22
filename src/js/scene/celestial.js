@@ -21,6 +21,16 @@ function celestial(lat, doy, day, hour){
            eq: [[0, 1, 2].map(i => M[i] * cl + W[i] * sl), [0, 1, 2].map(i => M[i] * sl - W[i] * cl), P] };
 }
 
+/* The moon by the panel: mode 'auto' — by the calendar (c as it is), 'manual' — at elevation h, degrees, in the direction of the calendar one and with the
+   lit share lit (0 — new, 1 — full), 'off' — below the horizon. Its lit side always looks to the sun. c — celestial(…) */
+function placeMoon(c, m){
+  if (m.mode === 'auto') return c;
+  const h = (m.mode === 'off' ? -60 : m.h) * RAD, r = Math.hypot(c.moon[0], c.moon[2]), k = Math.cos(h) / Math.max(r, 1e-6);
+  const moon = r > 1e-6 ? [c.moon[0] * k, Math.sin(h), c.moon[2] * k] : [Math.cos(h), Math.sin(h), 0];
+  return Object.assign({}, c, { moon, elong: Math.acos(1 - 2 * m.lit) });
+}
+const moonLit = c => 0.5 * (1 - Math.cos(c.elong));   /* lit share of the moon disc */
+
 /* Brightness from day to night by the sun elevation, degrees: interpolation of the logarithm between the keys. Real light falls about
    10⁵–10⁶ times; here ~60 times, as for an eye or a camera that adapts. Chosen by eye. */
 function keyLog(keys, x){   /* keys: [elevation, value or colour], from high to low */
@@ -49,7 +59,7 @@ function discShape(e){
 function skyState(c, storm, fog){
   const Sy = c.sun[1], e = Math.asin(Math.max(-1, Math.min(1, Sy))) / RAD, y = Math.max(Sy, 0);
   const sf = 1 - smoothJS(0, 0.5, y), night = 1 - smoothJS(-11, -5, e), dayK = e > -5;
-  const lit = 0.5 * (1 - Math.cos(c.elong));   /* lit share of the moon disc */
+  const lit = moonLit(c);
   const moonK = night * lit * lit * smoothJS(-0.02, 0.12, c.moon[1]);
   const eM = Math.asin(Math.max(-1, Math.min(1, c.moon[1]))) / RAD;
   const tint = lightTint(eM).map((v, i) => v / [1, 0.95, 0.85][i]);   /* a low moon is orange */
@@ -101,9 +111,10 @@ function skyState(c, storm, fog){
     fogC: lit3([0.62, 0.66, 0.70], (0.3 + 0.9 * up) * (1 - 0.45 * storm), wF),
     mistC: lit3([0.82, 0.86, 0.90], (0.35 + 1.1 * up) * (1 - 0.4 * storm), wF),
     twiC: [0.9, 0.32, 0.10].map(v => v * tw * 0.55 * Math.pow(Math.min(1, K[0]), 0.5)), twiD: [c.sun[0] / sl, c.sun[2] / sl],
-    moon: c.moon, moonAx: ax, moonPh: [Math.sin(c.elong), -Math.cos(c.elong)],
-    moonC: tint.map((v, i) => v * Math.sqrt(v) * [1, 0.96, 0.88][i] * (0.6 + 0.4 * smoothJS(0, 15, eM)) * (0.3 + 1.1 * night) * smoothJS(-0.02, 0.02, c.moon[1])),
+    moon: c.moon, moonAx: ax, moonPh: [Math.abs(Math.sin(c.elong)), -Math.cos(c.elong)],   /* the axis looks to the sun, for a waning moon (elong > π) too */
+    moonC: tint.map((v, i) => v * Math.sqrt(v) * [1, 0.96, 0.88][i] * (0.6 + 0.4 * smoothJS(0, 15, eM)) * (0.6 + 0.8 * night) * smoothJS(-0.02, 0.02, c.moon[1])),
     moonQ: discM, moonG: tint.map((v, i) => v * [1, 0.98, 0.94][i] * 0.22 * lit * night * smoothJS(-0.01, 0.03, c.moon[1]) * (1 - 0.8 * storm)),
+    bioK: 1 - smoothJS(-9, -1, e),   /* plankton glows only at night: by day the cells are inhibited */
     stars: (1 - smoothJS(-14, -6, e)) * (1 - 0.5 * moonK), eq: c.eq,
   };
 }

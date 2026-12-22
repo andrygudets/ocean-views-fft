@@ -28,6 +28,7 @@
     "js/scene/celestial.js",
     "js/scene/env.js",
     "js/scene/ripples.js",
+    "js/scene/underwater.js",
     "js/scene/render.js",
     "js/app/controls.js",
     "js/app/main.js"
@@ -181,6 +182,16 @@
       "about": "Lighting: absorption in water, sky, fog, sea spray haze, tone mapping, light on the floor from waves, floor colour."
     },
     {
+      "name": "PLANKTON",
+      "file": "shaders/common/plankton.glsl",
+      "about": "Noise tile fetch and the patches of the plankton."
+    },
+    {
+      "name": "UNDERWATER",
+      "file": "shaders/common/underwater.glsl",
+      "about": "Light in the water for a camera under water."
+    },
+    {
       "name": "BREAKFIELD",
       "file": "shaders/common/breakfield.glsl",
       "about": "Breaking shift of a crest: smooth mask and direction fields in world coordinates, the height profile φ; shared by the water vertices, the rest-point solve, the waterline and the probe.",
@@ -232,6 +243,8 @@
         "NOISE",
         "SCENE",
         "LIGHTING",
+        "PLANKTON",
+        "UNDERWATER",
         "WATERLINE",
         "CUBIC",
         "BREAKFIELD"
@@ -302,6 +315,17 @@
       "trailingNewline": false
     },
     {
+      "name": "FLOORPROBE_FS",
+      "file": "shaders/scene/floorprobe.frag",
+      "about": "Height of the floor under the camera, one pixel.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "FLOOR_FS",
       "file": "shaders/scene/floor.frag",
       "about": "Floor: colour and light.",
@@ -310,6 +334,7 @@
         "NOISE",
         "SCENE",
         "LIGHTING",
+        "UNDERWATER",
         "WATERLINE"
       ],
       "trailingNewline": false
@@ -332,6 +357,7 @@
         "NOISE",
         "SCENE",
         "LIGHTING",
+        "UNDERWATER",
         "WATERLINE"
       ],
       "trailingNewline": false
@@ -347,6 +373,59 @@
         "LIGHTING",
         "WATERLINE",
         "PLUME_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SUNMAP_FS",
+      "file": "shaders/scene/sunmap.frag",
+      "about": "Focusing of the light by the waves around the camera, for the shafts under water.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "LIGHTING"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "UNDERSHAFT_FS",
+      "file": "shaders/scene/undershaft.frag",
+      "about": "Shafts of light and plankton along the view rays under water, half resolution.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "LIGHTING",
+        "PLANKTON",
+        "UNDERWATER",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SNOW_VS",
+      "file": "shaders/scene/snow.vert",
+      "about": "Particles in the water around the camera: places and flashes.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "LIGHTING"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SNOW_FS",
+      "file": "shaders/scene/snow.frag",
+      "about": "Particles in the water: light.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE"
       ],
       "trailingNewline": false
     },

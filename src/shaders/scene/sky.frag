@@ -52,7 +52,11 @@ vec3 starSky(vec3 d){
 
 void main(){
   vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
-  if (rayStartsUnder(d)){ frag = vec4(tone(underColor(d, uSun)), 1.0); return; }   /* the ray starts under water: the background is the water body */
+  if (rayStartsUnder(d)){
+    underInit();
+    frag = vec4(tone(underBody(d, uCamDepth)) + (hash21(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
+    return;
+  }   /* the ray starts under water: the background is the water body */
   vec3 dU = vec3(d.x, max(d.y, 0.0), d.z);
   vec3 c = skySun(dU, uSun);
   float cloud = cloudA(dU), open = 1.0 - cloud;   /* what the clouds leave of the moon and the stars */
@@ -83,7 +87,7 @@ void main(){
   }
   /* A downward ray that missed the water goes through the water body (the lens is partly under a wave): the water colour instead of the sky.
      A narrow band at the horizon stays sky: there the water mesh ends at the far radius. */
-  if (d.y < -0.03) c = mix(c, underColor(d, uSun), smoothstep(0.03, 0.08, -d.y));   /* above that the weight is 0 */
+  if (d.y < -0.03) c = mix(c, underBody(d, uCamDepth), smoothstep(0.03, 0.08, -d.y));   /* above that the weight is 0 */
   /* ±half a level of noise: the dark night gradient takes few 8-bit levels and would show as bands */
   frag = vec4(tone(c) + (hash21(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
 }

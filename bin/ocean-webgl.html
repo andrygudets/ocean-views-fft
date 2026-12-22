@@ -13,13 +13,14 @@ canvas:active { cursor: grabbing; }
 
 #panel {
   display: flex; flex-direction: column; position: fixed; top: 12px; left: 12px;
-  width: min(460px, calc(100vw - 24px));
+  width: min(340px, calc(100vw - 24px));
   max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
   padding: 12px 14px; overflow: hidden;
   background: rgba(10, 20, 30, .72); color: #e8f2f8; border-radius: 10px;
   backdrop-filter: blur(6px); font-size: 13px; user-select: none;
 }
-#panel.open { width: min(640px, calc(100vw - 24px)); }
+#panel.open { width: min(660px, calc(100vw - 24px)); }
+@media (max-height: 880px) and (min-width: 1000px) { #panel.open { width: 970px; } }    
 body.phone #panel, body.phone #panel.open {
   top: 8px; left: 8px; width: calc(100vw - 16px);
   max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
@@ -46,29 +47,27 @@ body.phone #panel, body.phone #panel.open {
 .panel-toggle:hover { background: rgba(255, 255, 255, .16); }
 .panel-toggle:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
 
-.panel-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-  gap: 8px 12px; align-items: start;
-}
+
+
+#panel { --line: 24px; }
+body.phone #panel { --line: 32px; }
+.panel-grid { columns: 3 280px; column-gap: 28px; }
 #advanced { display: contents; }
-#panel .field { min-width: 0; }
-#panel .field label {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
-  margin: 0 0 2px; line-height: 1.25;
-}
-#panel .field label span[id] { color: #bfe3f5; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#panel select { display: block; width: 100%; min-width: 0; }    
-#panel input[type=range] { display: block; width: 100%; margin: 0; accent-color: #4aa3df; }
-#panel .row {
-  grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-height: 24px;
-  margin: 0;
-}
-#panel .row label { margin: 0; line-height: 1.25; }
-#panel input[type=checkbox] { flex: none; margin: 0; accent-color: #4aa3df; }
+#panel .group { break-inside: avoid; }
 #panel .section-title {
-  grid-column: 1 / -1; margin: 2px 0 -2px; font-size: 11px; line-height: 1.2;
-  letter-spacing: .04em; text-transform: uppercase; opacity: .55;
+  height: var(--line); padding-top: 9px; font-size: 11px; line-height: 14px;
+  letter-spacing: .04em; text-transform: uppercase; opacity: .55; white-space: nowrap;
 }
+body.phone #panel .section-title { padding-top: 14px; }
+#panel .row {
+  display: grid; grid-template-columns: 140px minmax(0, 1fr) 42px; column-gap: 8px;
+  align-items: center; height: var(--line);
+}
+#panel .row label { overflow: hidden; line-height: 1.25; white-space: nowrap; text-overflow: ellipsis; }
+#panel .val { overflow: hidden; color: #bfe3f5; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+#panel select { grid-column: 2 / -1; width: 100%; min-width: 0; height: 21px; font: inherit; }
+#panel input[type=range] { width: 100%; height: 16px; margin: 0; accent-color: #4aa3df; }
+#panel input[type=checkbox] { justify-self: start; margin: 0; accent-color: #4aa3df; }
 .panel-foot { margin-top: 9px; padding-top: 7px; border-top: 1px solid rgba(190, 225, 245, .16); }
 #gpuinfo {
   margin-top: 6px; font-size: 11.5px; line-height: 1.4; color: #9db1be; white-space: pre-wrap;
@@ -107,126 +106,227 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
   </div>
   <div class="panel-scroll">
   <div class="panel-grid">
-    <div class="field">
-      <label for="amp"><span data-i18n="amp">Wind speed, m/s</span> <span id="vAmp"></span></label>
-      <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
-    </div>
-    <div class="field">
-      <label for="fetch"><span data-i18n="fetch">Fetch, km</span> <span id="vFetch"></span></label>
-      <input type="range" id="fetch" min="10" max="800" step="10" value="100">
-    </div>
-    <div class="field">
-      <label for="swell"><span data-i18n="swell">Swell, m</span> <span id="vSwell"></span></label>
-      <input type="range" id="swell" min="0" max="5" step="0.1" value="0">
-    </div>
-    <div class="field">
-      <label for="sea" data-i18n="sea">Sea</label>
-      <select id="sea">
-        <option value="pacific" data-i18n="seaPacific">Pacific Ocean (open)</option>
-        <option value="med" data-i18n="seaMed">Mediterranean Sea</option>
-        <option value="black" data-i18n="seaBlack">Black Sea</option>
-        <option value="carib" data-i18n="seaCarib">Caribbean Sea</option>
-        <option value="surin" data-i18n="seaSurin">Surin (Andaman Sea)</option>
-      </select>
-    </div>
-    <div class="row"><input type="checkbox" id="boat"><label for="boat" data-i18n="boat">Camera on a boat</label></div>
-    <div id="advanced" hidden>
-      <div class="section-title" data-i18n="secWaves">Waves</div>
-      <div class="field">
-        <label for="wind"><span data-i18n="wind">Wind direction (0 — to the east)</span> <span id="vWind"></span></label>
+    <div class="group">
+      <div class="section-title" data-i18n="secSea">Sea and wind</div>
+      <div class="row">
+        <label for="sea" title="Loads the settings of a typical summer day there" data-i18n-title="seaTip" data-i18n="sea">Sea</label>
+        <select id="sea">
+          <option value="pacific" data-i18n="seaPacific">Pacific Ocean (open)</option>
+          <option value="med" data-i18n="seaMed">Mediterranean Sea</option>
+          <option value="black" data-i18n="seaBlack">Black Sea</option>
+          <option value="carib" data-i18n="seaCarib">Caribbean Sea</option>
+          <option value="surin" data-i18n="seaSurin">Surin (Andaman Sea)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="amp" data-i18n="amp">Wind speed, m/s</label>
+        <input type="range" id="amp" min="3" max="100" step="0.5" value="20">
+        <span class="val" id="vAmp"></span>
+      </div>
+      <div class="row">
+        <label for="wind" title="0 — to the east, 90 — to the south" data-i18n-title="windTip" data-i18n="wind">Wind direction, °</label>
         <input type="range" id="wind" min="-180" max="180" step="1" value="0">
+        <span class="val" id="vWind"></span>
       </div>
-      <div class="field">
-        <label for="chop"><span data-i18n="chop">Crest sharpness</span> <span id="vChop"></span></label>
-        <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
+      <div class="row">
+        <label for="fetch" title="Distance over which the wind raises the waves" data-i18n-title="fetchTip" data-i18n="fetch">Fetch, km</label>
+        <input type="range" id="fetch" min="10" max="800" step="10" value="100">
+        <span class="val" id="vFetch"></span>
       </div>
-      <div class="field">
-        <label for="rip"><span data-i18n="rip">Ripples</span> <span id="vRip"></span></label>
-        <input type="range" id="rip" min="0" max="1" step="0.01" value="1">
+      <div class="row">
+        <label for="swell" title="Height of the waves that came from afar" data-i18n-title="swellTip" data-i18n="swell">Swell, m</label>
+        <input type="range" id="swell" min="0" max="5" step="0.1" value="0">
+        <span class="val" id="vSwell"></span>
       </div>
-      <div class="field">
-        <label for="glint"><span data-i18n="glint">Sun glitter</span> <span id="vGlint"></span></label>
-        <input type="range" id="glint" min="0" max="1" step="0.01" value="1">
+    </div>
+    <div class="group">
+      <div class="section-title" data-i18n="secView">Camera and view</div>
+      <div class="row">
+        <label for="boat" data-i18n="boat">Camera on a boat</label>
+        <input type="checkbox" id="boat">
       </div>
-      <div class="field">
-        <label for="brk"><span data-i18n="brk">Crest breaking</span> <span id="vBrk"></span></label>
-        <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
+      <div class="row">
+        <label for="wire" data-i18n="wire">Wireframe</label>
+        <input type="checkbox" id="wire">
       </div>
-
-      <div class="section-title" data-i18n="secFoam">Foam and spray</div>
-      <div class="field">
-        <label for="foam"><span data-i18n="foam">Foam</span> <span id="vFoam"></span></label>
-        <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
+    </div>
+    <div id="advanced" hidden>
+      <div class="group">
+        <div class="section-title" data-i18n="secWaves">Water surface</div>
+        <div class="row">
+          <label for="chop" data-i18n="chop">Crest sharpness</label>
+          <input type="range" id="chop" min="0.5" max="1.8" step="0.05" value="1.3">
+          <span class="val" id="vChop"></span>
+        </div>
+        <div class="row">
+          <label for="brk" data-i18n="brk">Crest breaking</label>
+          <input type="range" id="brk" min="0" max="1" step="0.01" value="0.6">
+          <span class="val" id="vBrk"></span>
+        </div>
+        <div class="row">
+          <label for="rip" data-i18n="rip">Ripples</label>
+          <input type="range" id="rip" min="0" max="1" step="0.01" value="1">
+          <span class="val" id="vRip"></span>
+        </div>
+        <div class="row">
+          <label for="glint" data-i18n="glint">Sun glitter</label>
+          <input type="range" id="glint" min="0" max="1" step="0.01" value="1">
+          <span class="val" id="vGlint"></span>
+        </div>
       </div>
-      <div class="field">
-        <label for="sprayAmt"><span data-i18n="sprayAmt">Spray</span> <span id="vSprayAmt"></span></label>
-        <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
+      <div class="group">
+        <div class="section-title" data-i18n="secFoam">Foam and spray</div>
+        <div class="row">
+          <label for="foam" data-i18n="foam">Foam amount</label>
+          <input type="range" id="foam" min="0" max="0.03" step="0.0001" value="0.015">
+          <span class="val" id="vFoam"></span>
+        </div>
+        <div class="row">
+          <label for="ftex" data-i18n="ftex">Foam texture</label>
+          <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+          <span class="val" id="vFtex"></span>
+        </div>
+        <div class="row">
+          <label for="foamBreakup" title="How fast the foam tears into shreds" data-i18n-title="foamBreakupTip" data-i18n="foamBreakup">Foam breakup</label>
+          <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
+          <span class="val" id="vFoamBreakup"></span>
+        </div>
+        <div class="row">
+          <label for="foamDecay" data-i18n="foamDecay">Foam decay, 1/s</label>
+          <input type="range" id="foamDecay" min="0.2" max="2" step="0.01" value="0.7">
+          <span class="val" id="vFoamDecay"></span>
+        </div>
+        <div class="row">
+          <label for="sprayAmt" data-i18n="sprayAmt">Spray</label>
+          <input type="range" id="sprayAmt" min="0" max="1" step="0.01" value="0.3">
+          <span class="val" id="vSprayAmt"></span>
+        </div>
+        <div class="row">
+          <label for="mist" title="In wind from 12 m/s" data-i18n-title="mistTip" data-i18n="mist">Sea spray haze</label>
+          <input type="range" id="mist" min="0" max="1" step="0.01" value="0.2">
+          <span class="val" id="vMist"></span>
+        </div>
       </div>
-      <div class="field">
-        <label for="ftex"><span data-i18n="ftex">Foam texture</span> <span id="vFtex"></span></label>
-        <input type="range" id="ftex" min="0" max="1" step="0.01" value="0.6">
+      <div class="group">
+        <div class="section-title" data-i18n="secWater">Water body</div>
+        <div class="row">
+          <label for="clar" title="Depth at which a white (Secchi) disc disappears" data-i18n-title="clarTip" data-i18n="clar">Clarity, m</label>
+          <input type="range" id="clar" min="1" max="60" step="0.5" value="38">
+          <span class="val" id="vClar"></span>
+        </div>
+        <div class="row">
+          <label for="scat" data-i18n="scat">Light in water</label>
+          <input type="range" id="scat" min="0" max="4" step="0.05" value="1">
+          <span class="val" id="vScat"></span>
+        </div>
+        <div class="row">
+          <label for="glow" data-i18n="glow">Crest glow</label>
+          <input type="range" id="glow" min="0" max="4" step="0.05" value="1">
+          <span class="val" id="vGlow"></span>
+        </div>
+        <div class="row">
+          <label for="glowFrom" title="Where on the wave the crest glow starts: −1 — trough, 0 — mid-wave" data-i18n-title="glowFromTip" data-i18n="glowFrom">Glow from height</label>
+          <input type="range" id="glowFrom" min="-1" max="1.5" step="0.05" value="-0.25">
+          <span class="val" id="vGlowFrom"></span>
+        </div>
+        <div class="row">
+          <label for="rays" title="Seen from under water; by themselves they follow the height of the sun or the moon, clouds and fog. −1 — none, 1 — stronger" data-i18n-title="raysTip" data-i18n="rays">Shafts of light</label>
+          <input type="range" id="rays" min="-1" max="1" step="0.05" value="0">
+          <span class="val" id="vRays"></span>
+        </div>
+        <div class="row">
+          <label for="snow" title="Seen from under water" data-i18n-title="snowTip" data-i18n="snow">Particles</label>
+          <input type="range" id="snow" min="0" max="1" step="0.01" value="1">
+          <span class="val" id="vSnow"></span>
+        </div>
       </div>
-      <div class="field">
-        <label for="foamDecay"><span data-i18n="foamDecay">Foam decay, 1/s</span> <span id="vFoamDecay"></span></label>
-        <input type="range" id="foamDecay" min="0.2" max="2" step="0.01" value="0.7">
+      <div class="group">
+        <div class="section-title" data-i18n="secPlk">Plankton</div>
+        <div class="row">
+          <label for="plk" title="Amount of plankton: the water turns green and murky" data-i18n-title="plkTip" data-i18n="plk">Chlorophyll, mg/m³</label>
+          <input type="range" id="plk" min="0" max="1" step="0.01" value="0">
+          <span class="val" id="vPlk"></span>
+        </div>
+        <div class="row">
+          <label for="plkVar" title="0 — spread evenly, 1 — clouds and rows along the wind" data-i18n-title="plkVarTip" data-i18n="plkVar">Patches</label>
+          <input type="range" id="plkVar" min="0" max="1" step="0.05" value="1">
+          <span class="val" id="vPlkVar"></span>
+        </div>
+        <div class="row">
+          <label for="cocco" title="Coccolithophores, million cells per litre" data-i18n-title="coccoTip" data-i18n="cocco">Turquoise bloom</label>
+          <input type="range" id="cocco" min="0" max="20" step="0.5" value="0">
+          <span class="val" id="vCocco"></span>
+        </div>
+        <div class="row">
+          <label for="bio" title="Plankton flashes where the water is shaken" data-i18n-title="bioTip" data-i18n="bio">Glow at night</label>
+          <input type="range" id="bio" min="0" max="2" step="0.05" value="0">
+          <span class="val" id="vBio"></span>
+        </div>
       </div>
-      <div class="field">
-        <label for="foamBreakup"><span data-i18n="foamBreakup">Foam breakup</span> <span id="vFoamBreakup"></span></label>
-        <input type="range" id="foamBreakup" min="0" max="1" step="0.01" value="0.5">
+      <div class="group">
+        <div class="section-title" data-i18n="secFloor">Sea floor</div>
+        <div class="row">
+          <label for="bottom" title="Type and depth by the sea" data-i18n-title="bottomTip" data-i18n="bottom">Sea floor</label>
+          <input type="checkbox" id="bottom">
+        </div>
+        <div class="row">
+          <label for="silt" title="Only with the floor on" data-i18n-title="siltTip" data-i18n="silt">Silt from waves</label>
+          <input type="range" id="silt" min="0" max="3" step="0.05" value="1">
+          <span class="val" id="vSilt"></span>
+        </div>
       </div>
-
-      <div class="section-title" data-i18n="secWater">Water</div>
-      <div class="field">
-        <label for="clar"><span data-i18n="clar">Clarity (Secchi depth), m</span> <span id="vClar"></span></label>
-        <input type="range" id="clar" min="1" max="60" step="0.5" value="38">
+      <div class="group">
+        <div class="section-title" data-i18n="secSky">Time and sky</div>
+        <div class="row">
+          <label for="hour" title="Local solar time" data-i18n-title="hourTip" data-i18n="hour">Time of day</label>
+          <input type="range" id="hour" min="0" max="24" step="0.05" value="16.5">
+          <span class="val" id="vHour"></span>
+        </div>
+        <div class="row">
+          <label for="auto" title="Sun, moon and stars move" data-i18n-title="autoTip" data-i18n="auto">Time runs</label>
+          <input type="checkbox" id="auto" checked>
+        </div>
+        <div class="row">
+          <label for="speed" data-i18n="speed">Speed of time</label>
+          <input type="range" id="speed" min="1" max="24" step="1" value="8">
+          <span class="val" id="vSpeed"></span>
+        </div>
+        <div class="row">
+          <label for="cloud" data-i18n="cloud">Cloud cover</label>
+          <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
+          <span class="val" id="vCloud"></span>
+        </div>
+        <div class="row">
+          <label for="fog" data-i18n="fog">Fog</label>
+          <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
+          <span class="val" id="vFog"></span>
+        </div>
       </div>
-      <div class="field">
-        <label for="silt"><span data-i18n="silt">Silt from waves (with the floor)</span> <span id="vSilt"></span></label>
-        <input type="range" id="silt" min="0" max="3" step="0.05" value="1">
+      <div class="group">
+        <div class="section-title" data-i18n="secMoon">Moon</div>
+        <div class="row">
+          <label for="moon" data-i18n="moon">Moon</label>
+          <select id="moon">
+            <option value="auto" data-i18n="moonAuto">By the calendar</option>
+            <option value="manual" data-i18n="moonManual">Manual</option>
+            <option value="off" data-i18n="moonOff">Hidden</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="moonH" data-i18n="moonH" title="Above the horizon; moving it switches the moon to manual" data-i18n-title="moonHTip">Height, °</label>
+          <input type="range" id="moonH" min="-20" max="90" step="1" value="30">
+          <span class="val" id="vMoonH"></span>
+        </div>
+        <div class="row">
+          <label for="moonPh" data-i18n="moonPh" title="0 — new moon, 1 — full; moving it switches the moon to manual" data-i18n-title="moonPhTip">Phase</label>
+          <input type="range" id="moonPh" min="0" max="1" step="0.01" value="1">
+          <span class="val" id="vMoonPh"></span>
+        </div>
       </div>
-      <div class="field">
-        <label for="scat"><span data-i18n="scat">Light in water</span> <span id="vScat"></span></label>
-        <input type="range" id="scat" min="0" max="4" step="0.05" value="1">
-      </div>
-      <div class="field">
-        <label for="glow"><span data-i18n="glow">Crest glow</span> <span id="vGlow"></span></label>
-        <input type="range" id="glow" min="0" max="4" step="0.05" value="1">
-      </div>
-      <div class="field">
-        <label for="glowFrom"><span data-i18n="glowFrom">Glow from height (0 — mid-wave)</span> <span id="vGlowFrom"></span></label>
-        <input type="range" id="glowFrom" min="-1" max="1.5" step="0.05" value="0">
-      </div>
-
-      <div class="section-title" data-i18n="secSky">Time, sky and fog</div>
-      <div class="field">
-        <label for="hour"><span data-i18n="hour">Time of day (solar)</span> <span id="vHour"></span></label>
-        <input type="range" id="hour" min="0" max="24" step="0.05" value="16.5">
-      </div>
-      <div class="field">
-        <label for="speed"><span data-i18n="speed">Speed of time</span> <span id="vSpeed"></span></label>
-        <input type="range" id="speed" min="1" max="24" step="1" value="8">
-      </div>
-      <div class="field">
-        <label for="cloud"><span data-i18n="cloud">Cloud cover</span> <span id="vCloud"></span></label>
-        <input type="range" id="cloud" min="0" max="1" step="0.01" value="0">
-      </div>
-      <div class="field">
-        <label for="fog"><span data-i18n="fog">Fog</span> <span id="vFog"></span></label>
-        <input type="range" id="fog" min="0" max="1" step="0.01" value="0">
-      </div>
-      <div class="field">
-        <label for="mist"><span data-i18n="mist">Sea spray haze (wind from 12 m/s)</span> <span id="vMist"></span></label>
-        <input type="range" id="mist" min="0" max="1" step="0.01" value="0.2">
-      </div>
-
-      <div class="section-title" data-i18n="secScene">Scene</div>
-      <div class="row"><input type="checkbox" id="bottom"><label for="bottom" data-i18n="bottom">Sea floor (type and depth by sea, light from waves)</label></div>
-      <div class="row"><input type="checkbox" id="auto" checked><label for="auto" data-i18n="auto">Time runs: sun, moon and stars move</label></div>
-      <div class="row"><input type="checkbox" id="wire"><label for="wire" data-i18n="wire">Wireframe</label></div>
     </div>
   </div>
   <div id="panelFoot" class="panel-foot" hidden>
-    <div class="hint" data-i18n="hint">Mouse: drag to rotate the camera, wheel to zoom. On the boat: mouse looks around, wheel sets the eye height above the water. Touch: one finger rotates, two zoom in or out. A short fetch gives a young, steep storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.</div>
+    <div class="hint" data-i18n="hint">Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, down to 10 m, where it can look up. On the boat: mouse looks around, wheel sets the eye height above the water. Touch: one finger rotates, two zoom in or out. A short fetch gives a young, steep storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.</div>
     <div id="gpuinfo"></div>
   </div>
   <div class="lang" role="group" aria-label="Language" data-i18n-aria="lang">
@@ -255,48 +355,87 @@ const I18N = {
   collapse:    ['Collapse', 'Свернуть'],
   head:        ['Ocean', 'Океан'],
   headSub:     ['(FFT, JONSWAP spectrum)', '(FFT, спектр JONSWAP)'],
-  amp:         ['Wind speed, m/s', 'Скорость ветра, м/с'],
-  fetch:       ['Fetch, km', 'Разгон волны, км'],
-  swell:       ['Swell, m', 'Зыбь, м'],
-  sea:         ['Sea', 'Море'],
+  secSea:         ['Sea and wind', 'Море и ветер'],
+  sea:            ['Sea', 'Море'],
+  seaTip:         ['Loads the settings of a typical summer day there', 'Загружает настройки обычного летнего дня'],
   seaPacific:  ['Pacific Ocean (open)', 'Тихий океан (открытый)'],
   seaMed:      ['Mediterranean Sea', 'Средиземное море'],
   seaBlack:    ['Black Sea', 'Чёрное море'],
   seaCarib:    ['Caribbean Sea', 'Карибский бассейн'],
   seaSurin:    ['Surin (Andaman Sea)', 'Сурин (Андаманское море)'],
-  boat:        ['Camera on a boat', 'Камера на лодке'],
-  secWaves:    ['Waves', 'Волны'],
-  wind:        ['Wind direction (0 — to the east)', 'Направление ветра (0 — на восток)'],
-  chop:        ['Crest sharpness', 'Острота гребней'],
-  rip:         ['Ripples', 'Рябь'],
-  glint:       ['Sun glitter', 'Искры на воде'],
-  brk:         ['Crest breaking', 'Обрушение гребней'],
-  secFoam:     ['Foam and spray', 'Пена и брызги'],
-  foam:        ['Foam', 'Пена'],
-  sprayAmt:    ['Spray', 'Брызги'],
-  ftex:        ['Foam texture', 'Фактура пены'],
-  foamDecay:   ['Foam decay, 1/s', 'Таяние пены, 1/с'],
-  foamBreakup: ['Foam breakup', 'Распад пены'],
-  secWater:    ['Water', 'Вода'],
-  clar:        ['Clarity (Secchi depth), m', 'Прозрачность (белый диск), м'],
-  silt:        ['Silt from waves (with the floor)', 'Муть от волн (с дном)'],
-  scat:        ['Light in water', 'Свет в толще'],
-  glow:        ['Crest glow', 'Свечение гребней'],
-  glowFrom:    ['Glow from height (0 — mid-wave)', 'Свечение от высоты (0 — середина волны)'],
-  secSky:      ['Time, sky and fog', 'Время, небо и туман'],
-  hour:        ['Time of day (solar)', 'Час суток (солнечное время)'],
-  speed:       ['Speed of time', 'Ускорение времени'],
-  cloud:       ['Cloud cover', 'Облачность'],
-  fog:         ['Fog', 'Туман'],
-  mist:        ['Sea spray haze (wind from 12 m/s)', 'Водяная пыль (при ветре от 12 м/с)'],
-  secScene:    ['Scene', 'Сцена'],
-  bottom:      ['Sea floor (type and depth by sea, light from waves)', 'Дно (тип и глубина — по морю, свет от волн)'],
-  auto:        ['Time runs: sun, moon and stars move', 'Время идёт: солнце, луна и звёзды движутся'],
-  wire:        ['Wireframe', 'Сетка (wireframe)'],
-  hint:        ['Mouse: drag to rotate the camera, wheel to zoom. On the boat: mouse looks around, wheel sets the eye ' +
+  amp:            ['Wind speed, m/s', 'Скорость ветра, м/с'],
+  wind:           ['Wind direction, °', 'Направление ветра, °'],
+  windTip:        ['0 — to the east, 90 — to the south', '0 — на восток, 90 — на юг'],
+  fetch:          ['Fetch, km', 'Разгон волны, км'],
+  fetchTip:       ['Distance over which the wind raises the waves', 'Расстояние, на котором ветер разгоняет волну'],
+  swell:          ['Swell, m', 'Зыбь, м'],
+  swellTip:       ['Height of the waves that came from afar', 'Высота волн, пришедших издалека'],
+  secView:        ['Camera and view', 'Камера и вид'],
+  boat:           ['Camera on a boat', 'Камера на лодке'],
+  wire:           ['Wireframe', 'Сетка (wireframe)'],
+  secWaves:       ['Water surface', 'Поверхность воды'],
+  chop:           ['Crest sharpness', 'Острота гребней'],
+  brk:            ['Crest breaking', 'Обрушение гребней'],
+  rip:            ['Ripples', 'Рябь'],
+  glint:          ['Sun glitter', 'Искры на воде'],
+  secFoam:        ['Foam and spray', 'Пена и брызги'],
+  foam:           ['Foam amount', 'Количество пены'],
+  ftex:           ['Foam texture', 'Фактура пены'],
+  foamBreakup:    ['Foam breakup', 'Распад пены'],
+  foamBreakupTip: ['How fast the foam tears into shreds', 'Как быстро пена рвётся на клочья'],
+  foamDecay:      ['Foam decay, 1/s', 'Таяние пены, 1/с'],
+  sprayAmt:       ['Spray', 'Брызги'],
+  mist:           ['Sea spray haze', 'Водяная пыль'],
+  mistTip:        ['In wind from 12 m/s', 'При ветре от 12 м/с'],
+  secWater:       ['Water body', 'Толща воды'],
+  clar:           ['Clarity, m', 'Прозрачность, м'],
+  clarTip:        ['Depth at which a white (Secchi) disc disappears', 'Глубина, на которой пропадает из виду белый диск'],
+  scat:           ['Light in water', 'Свет в толще'],
+  glow:           ['Crest glow', 'Свечение гребней'],
+  glowFrom:       ['Glow from height', 'Свечение от высоты'],
+  glowFromTip:    ['Where on the wave the crest glow starts: −1 — trough, 0 — mid-wave', 'С какого места волны светится гребень: −1 — впадина, 0 — середина'],
+  rays:           ['Shafts of light', 'Лучи света'],
+  raysTip:        ['Seen from under water; by themselves they follow the height of the sun or the moon, clouds and fog. −1 — none, 1 — stronger',
+                   'Видны из-под воды; сами следуют за высотой солнца или луны, облаками и туманом. −1 — нет, 1 — сильнее'],
+  snow:           ['Particles', 'Взвесь'],
+  snowTip:        ['Seen from under water', 'Видна из-под воды'],
+  secPlk:         ['Plankton', 'Планктон'],
+  plk:            ['Chlorophyll, mg/m³', 'Хлорофилл, мг/м³'],
+  plkTip:         ['Amount of plankton: the water turns green and murky', 'Количество планктона: вода зеленеет и мутнеет'],
+  plkVar:         ['Patches', 'Пятна'],
+  plkVarTip:      ['0 — spread evenly, 1 — clouds and rows along the wind', '0 — ровно, 1 — облака и полосы вдоль ветра'],
+  cocco:          ['Turquoise bloom', 'Бирюзовое цветение'],
+  coccoTip:       ['Coccolithophores, million cells per litre', 'Кокколитофориды, млн клеток на литр'],
+  bio:            ['Glow at night', 'Свечение ночью'],
+  bioTip:         ['Plankton flashes where the water is shaken', 'Планктон вспыхивает там, где воду встряхивает'],
+  secFloor:       ['Sea floor', 'Дно'],
+  bottom:         ['Sea floor', 'Дно'],
+  bottomTip:      ['Type and depth by the sea', 'Тип и глубина — по морю'],
+  silt:           ['Silt from waves', 'Муть от волн'],
+  siltTip:        ['Only with the floor on', 'Только с включённым дном'],
+  secSky:         ['Time and sky', 'Время и небо'],
+  hour:           ['Time of day', 'Время суток'],
+  hourTip:        ['Local solar time', 'Местное солнечное время'],
+  auto:           ['Time runs', 'Время идёт'],
+  autoTip:        ['Sun, moon and stars move', 'Солнце, луна и звёзды движутся'],
+  speed:          ['Speed of time', 'Ускорение времени'],
+  cloud:          ['Cloud cover', 'Облачность'],
+  fog:            ['Fog', 'Туман'],
+  secMoon:        ['Moon', 'Луна'],
+  moon:           ['Moon', 'Луна'],
+  moonAuto:       ['By the calendar', 'По календарю'],
+  moonManual:     ['Manual', 'Вручную'],
+  moonOff:        ['Hidden', 'Скрыта'],
+  moonH:          ['Height, °', 'Высота, °'],
+  moonHTip:       ['Above the horizon; moving it switches the moon to manual', 'Над горизонтом; если сдвинуть, луна перейдёт в ручной режим'],
+  moonPh:         ['Phase', 'Фаза'],
+  moonPhTip:      ['0 — new moon, 1 — full; moving it switches the moon to manual', '0 — новолуние, 1 — полнолуние; если сдвинуть, луна перейдёт в ручной режим'],
+  hint:        ['Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, ' +
+                'down to 10 m, where it can look up. On the boat: mouse looks around, wheel sets the eye ' +
                 'height above the water. Touch: one finger rotates, two zoom in or out. A short fetch gives a young, steep ' +
                 'storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.',
-                'Мышь: вращать камеру, колесо — приблизить. На лодке: мышь — смотреть по сторонам, колесо — высота глаз ' +
+                'Мышь: вращать камеру, колесо — приблизить; дальше камера уходит под воду, ' +
+                'до 10 м, и там может смотреть вверх. На лодке: мышь — смотреть по сторонам, колесо — высота глаз ' +
                 'над водой. Тач: один палец — вращать, два — приблизить или отдалить. Короткий разгон даёт молодое крутое ' +
                 'штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.'],
   lang:        ['Language', 'Язык'],
@@ -308,6 +447,7 @@ function applyLang(){
   document.documentElement.lang = LANG;
   document.title = pick('title');
   for (const el of document.querySelectorAll('[data-i18n]')){ const s = pick(el.dataset.i18n); if (s !== null) el.textContent = s; }
+  for (const el of document.querySelectorAll('[data-i18n-title]')){ const s = pick(el.dataset.i18nTitle); if (s !== null) el.title = s; }
   for (const el of document.querySelectorAll('[data-i18n-aria]')){ const s = pick(el.dataset.i18nAria); if (s !== null) el.setAttribute('aria-label', s); }
   for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', b.dataset.lang === LANG ? 'true' : 'false');
 }
@@ -1053,10 +1193,14 @@ uniform float uScatK;
 uniform float uSurfLoss;   
 const float WATER_GP = 0.924, WATER_BBP = 0.0183;
 const float WATER_T = 0.5;    
-vec3 waterA(float t){ return uWaterA; }
-vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t); }
+
+
+uniform vec3 uPlkA, uPlkBp, uPlkBb;
+float gPlk = 1.0;
+vec3 waterA(float t){ return uWaterA + uPlkA * gPlk; }
+vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t) + uPlkBp * gPlk; }
  
-vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * waterBp(t); }
+vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * uWaterBp * mix(1.4, 0.6, t) + uPlkBb * gPlk; }
 
 
 vec3 waterCt(float t){ return waterA(t) + uWaterBw + waterBp(t) * (1.0 - WATER_GP); }
@@ -1169,29 +1313,6 @@ vec3 waterBubbles(float bb, float z, float vy, float t){
 
 vec3 waterLinf(vec3 T, float t){
   return waterRad(T, uEdUp, t) / (1.7689 * (1.0 - 1.7 * waterRrs(t)));
-}
-
-
-
-
-
-vec3 underColor(vec3 d, vec3 S){
-  vec3 Ed0 = uEdUp;
-  vec3 L = waterRad(d, Ed0 * exp(-uKdT * uCamDepth), WATER_T);
-  if (uBottom > 0.5 && d.y < 0.0){
-    float D = uFloorDepth + uFloorDrop;
-    vec3 Lf = floorAlbMean() * Ed0 * exp(-uKdT * D) * 0.31831;
-    vec3 tr = exp(-waterCt(WATER_T) * max(D - uCamDepth, 0.0) / max(-d.y, 0.05));
-    L = mix(L, Lf, tr);
-  }
-  return L;
-}
-
-
-
-vec3 underFog(vec3 col, vec3 d, float dist, vec3 S){
-  vec3 tr = exp(-waterCt(WATER_T) * dist);
-  return col * tr + underColor(d, S) * (1.0 - tr);
 }
 
  
@@ -1372,6 +1493,89 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   vec3 E = (Esun + waterEdSky(S) * (0.5 + 0.5 * Nf.y)) * exp(-ABSORB * depth);
   return alb * E * 0.31831;
 }
+`;
+const PLANKTON = `
+uniform sampler2D uNoiseT;    
+uniform vec2 uDriftPos;       
+uniform vec4 uPlkQ;           
+
+
+float fnoise(vec2 p, float f){ return 2.0 * textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).r - 1.0; }
+
+
+
+float plkField(vec2 x, float fp){
+  if (uPlkQ.x <= 0.0) return 1.0;
+  x -= uDriftPos;
+  vec2 y = x + 110.0 * vec2(fnoise(x / 310.0 + vec2(5.3, 1.1), fp / 310.0), fnoise(x / 310.0 + vec2(21.7, 9.4), fp / 310.0));
+  float n = fnoise(y / 190.0, fp / 190.0) + 0.7 * fnoise(y / 67.0 + 3.7, fp / 67.0) + 0.45 * fnoise(y / 23.0 + 8.9, fp / 23.0) + 0.25 * fnoise(y / 8.0 + 1.3, fp / 8.0);
+  if (uPlkQ.y > 0.0){
+    vec2 w = vec2(cos(uWindAng), sin(uWindAng));
+    n += uPlkQ.y * fnoise(vec2(dot(x, w) / 240.0, dot(x + 0.06 * (y - x), vec2(-w.y, w.x)) / 21.0) + 14.2, fp / 21.0);
+  }
+  return min(exp(uPlkQ.x * n - uPlkQ.w), 6.0);
+}
+`;
+const UNDERWATER = `
+
+
+
+
+uniform sampler2D uShaft;      
+uniform float uShaftOn;
+uniform vec2 uShaftK;          
+uniform vec3 uSunTr;           
+uniform float uBeam;           
+float gShaft = 1.0;
+ 
+void underInit(){
+  if (uShaftOn < 0.5) return;
+  vec2 q = textureLod(uShaft, gl_FragCoord.xy * uShaftK, 0.0).rg;
+  gShaft = q.r; gPlk = q.g;
+}
+ 
+vec3 pathInt(vec3 k, float t){
+  vec3 x = k * t;
+  x = mix(x, vec3(1e-3), lessThan(abs(x), vec3(1e-3)));
+  return t * (1.0 - exp(-x)) / x;
+}
+ 
+vec3 beamB(){ return max(waterBp(0.5), vec3(0.02)); }
+vec3 sunIn(vec3 d, float z, float t){
+  if (uSun.y <= 0.0 || uScatK <= 0.0) return vec3(0.0);
+  float mu = -uSunTr.y;
+  vec3 c = waterCt(0.5), b = beamB();
+  vec3 E = uSunE * uSun.y * (uBeam / mu) * (1.0 - uSurfLoss) * uScatK * exp(-c * z / mu);
+  vec3 amt = 1.0 - exp(-b * pathInt(c * (1.0 - d.y / mu), t));
+   
+  float tau = b.g * (min(t, 1.0 / c.g) + z / mu), g = max(WATER_GP * exp(-0.08 * tau), 0.6);
+  float ph = (1.0 - g * g) / (12.566 * pow(1.0 + g * g + 2.0 * g * dot(d, uSunTr), 1.5));
+  return E * amt * ph * gShaft;
+}
+vec3 underIn(vec3 d, float z, float t){
+  vec3 c = waterCt(0.5), k = c - uKdT * d.y;
+  
+
+
+  float v = min(d.y, 0.0);
+  vec3 r = waterRrs(0.5), eta = 0.5 * uWaterBw / waterBb(0.5);
+  vec3 hp = max((1.0 + (1.0 + v) * (0.45 * eta + 3.0 * (1.0 - eta) / (1.0 + 60.0 * r))) * (c - uKdT * v) / (c + uKdT), vec3(1.0));
+  vec3 L = r * (c + uKdT) * hp * uEdUp * exp(-uKdT * z) * pathInt(k, t);
+   
+  float sun = clamp(uBeam * uSunE.g * uSun.y * (1.0 - uSurfLoss) * uScatK / max(uEdUp.g, 1e-6), 0.0, 1.0) * exp(-beamB().g * z);
+  return L * mix(1.0, gShaft, 0.7 * sun) + sunIn(d, z, t);
+}
+ 
+vec3 underBody(vec3 d, float z){
+  float D = uFloorDepth + uFloorDrop, t = 1e4;
+  if (d.y > 0.0) t = min(z / max(d.y, 1e-4), t);
+  else if (uBottom > 0.5) t = min(max(D - z, 0.0) / max(-d.y, 1e-3), t);
+  vec3 L = underIn(d, z, t);
+  if (uBottom > 0.5 && d.y < 0.0) L += floorAlbMean() * uEdUp * exp(-uKdT * D - waterCt(0.5) * t) * 0.31831;
+  return L;
+}
+ 
+vec3 underFog(vec3 col, vec3 d, float dist){ return col * exp(-waterCt(0.5) * dist) + underIn(d, uCamDepth, dist); }
 `;
 const BREAKFIELD = `
 
@@ -1599,18 +1803,14 @@ void main(){
   vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
-const WATER_FS = HDR + NOISE + SCENE + LIGHTING + WATERLINE + CUBIC + BREAKFIELD + `
+const WATER_FS = HDR + NOISE + SCENE + LIGHTING + PLANKTON + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + `
 uniform sampler2D uAux1, uAux2, uAux3;    
 uniform sampler2D uSkyMap;                
 uniform sampler2D uFoamTex;    
 uniform sampler2D uJac;    
 uniform sampler2D uBreakM;    
-uniform sampler2D uNoiseT;    
 
 
-
-
-float fnoise(vec2 p, float f){ return 2.0 * textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).r - 1.0; }
 vec3 fnoiseD(vec2 p, float f){
   vec3 t = textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).rgb - 0.5;
   return vec3(2.0 * t.x, 6.0 * t.yz);
@@ -1621,10 +1821,15 @@ uniform vec3 uSunB, uSkyAnti, uLsea;
 uniform float uSunW;
 uniform float uFarR;    
 uniform float uCamAbove;    
+
+
+const bool WATER_FULL = true;
+uniform float uBio;        
+uniform vec3 uBioC;
+uniform float uBioS;       
 uniform float uMassOn;    
 uniform float uFoamK, uHs, uJT, uBreak, uTex;    
 uniform float uFoamAmt;    
-uniform vec2 uDriftPos;    
  
 uniform sampler2DArray uRipM;
 uniform vec4 uRipL[4];
@@ -2081,6 +2286,43 @@ vec3 reflSky(vec3 d, vec3 Lsea){
   return skyAt(d).rgb * F2 + Lsea * (1.0 - F2);    
 }
 
+
+
+vec3 skyThrough(vec3 I, vec3 N, float sig, vec3 body){
+  vec3 c = vec3(0.0);
+  for (int k = 0; k < 8; k++){
+    float a = 1.5707963 * float(k) + (k < 4 ? 0.0 : 0.7853982), r = sig * (k < 4 ? 1.082 : 2.613);
+    vec3 n = normalize(N + r * vec3(cos(a), 0.0, sin(a)));
+    float ci = max(dot(I, n), 0.0), c2 = 1.0 - 1.7689 * (1.0 - ci * ci), e = 1.2 * sig + 0.01, ct = sqrt(max(c2, 0.0));
+    float open = smoothstep(-e, e, c2);
+    if (open > 0.0){
+      vec3 d = 1.33 * I + (ct - 1.33 * ci) * n;
+      d = normalize(vec3(d.x, max(d.y, 0.01), d.z));
+      float x = 1.0 - ct, x2 = x * x;
+      vec4 kW = skyAt(d);
+      open *= 0.98 - 0.98 * x2 * x2 * x;
+      c += (k < 4 ? 0.2134 : 0.0366) * open * (addSun(kW.rgb, d, uSun, 0.0, kW.a, uFog) * 1.7689 - body);
+    }
+  }
+  return body + c;
+}
+
+
+
+float bioSparks(vec2 x, float px, float p){
+  float far = 1.0 - smoothstep(0.05, 0.16, px);
+  if (p <= 0.0 || far <= 0.0) return 0.0;
+  x /= 0.3;
+  vec2 i = floor(x);
+  uvec2 q = uvec2(ivec2(i)) * uvec2(HK1, HK2);
+  vec2 r = hash22Q(q);
+  float w = hashQ(q.x + 91u * HK1, q.y + 17u * HK2), T = 5.0 + 7.0 * w, c = uTime / T + 13.0 * w, s = fract(c) * T;
+  if (s > 0.6 || hashQ(q.x + uint(int(c)) * HK3, q.y) > p) return 0.0;
+  vec2 d = (x - i - 0.25 - 0.5 * r) * 0.3;
+  float R = max(0.012, 0.9 * px);
+  return 4.0 * far * smoothstep(0.0, 0.044, s) * exp(-s / 0.25) * exp(-dot(d, d) / (R * R)) * min(0.03 / R, 1.0);
+}
+
 void main(){
    
   if (uWire > 0.5){
@@ -2294,22 +2536,76 @@ void main(){
 
 
 
-  bool fromBelow = rayStartsUnder(-V);
-  if (fromBelow){
-    vec3 I = -V;                                   
-    vec3 Nd = -N;                                  
-    vec3 body = underColor(reflect(I, Nd), S);
-    vec3 Tr = refract(I, Nd, 1.33);                
-    vec3 cU = body;
-    if (dot(Tr, Tr) > 1e-4){
-      float xu = 1.0 - clamp(dot(Tr, N), 0.0, 1.0), xu2 = xu * xu;
-      float Fu = 0.02 + 0.98 * xu2 * xu2 * xu;
-      vec3 dW = normalize(vec3(Tr.x, max(Tr.y, 0.01), Tr.z));
-      vec4 kW = skyAt(dW);
-      cU = mix(addSun(kW.rgb, dW, S, 0.01, kW.a, uFog), body, Fu);
+  
+
+
+
+  vec3 bioL = vec3(0.0);
+  if (WATER_FULL && uPlkQ.z > 0.5) gPlk = plkField(rest, fpx);
+  if (WATER_FULL && uBio > 0.0){
+    float turb = 0.0;
+    if (uFoamK > 0.0){
+      vec3 tB = refract(-V, N, 0.75);
+      vec2 sh = rayStartsUnder(-V) ? vec2(0.0) : tB.xz / max(-tB.y, 0.4), uB = rest - ripOff;
+      float lB = log2(max(fpx / tx1, 1.0));
+      vec3 g = vec3(textureLod(uFoamTex, uB / uL1, max(lB, 1.0)).g, textureLod(uFoamTex, (uB + 0.6 * sh) / uL1, max(lB, 2.2)).g,
+                    textureLod(uFoamTex, (uB + uBub.y * sh) / uL1, max(lB, 3.4)).g);
+      g = g * g / (g * g + vec3(0.16, 0.10, 0.06));    
+      float gr = 0.5 + 0.9 * fnoise(pT / 0.45, fpx / 0.45) + 0.7 * fnoise(pT / 0.13 + 5.1, fpx / 0.13);
+      turb = 0.55 * g.x * clamp(2.0 * gr, 0.1, 2.5) + 0.40 * g.y + 0.25 * g.z;
     }
-    cU *= 1.0 - 0.55 * clamp(uFoamAmt * textureLod(uFoamTex, rest / uL1, 0.0).r, 0.0, 1.0);
-    frag = vec4(tone(underFog(cU, I, dist, S)), 1.0);
+    if (uBreak > 0.0) turb += 0.5 * front * min(breakAmp(uBreakM, rest / uL1), 1.0);    
+     
+    bioL = uBioC * uBio * (min(gPlk, 4.0) * turb + bioSparks(pT, fpR, uBioS * gust * gPlk));
+  }
+
+  if (WATER_FULL && rayStartsUnder(-V)){
+    vec3 I = -V;                                   
+    underInit();
+    
+
+
+
+     
+    vec3 tauB = 0.6 * beamB() * dist + dist * dist / 625.0, sharp = exp(-tauB);
+    float foot = max(dist * min(0.07 * sqrt(1.0 + tauB.g), 0.5), fpR);
+    vec3 lF = log2(max(foot / vec3(tC1, tC2, tC3), 1.0));
+    vec2 sF = textureLod(uNrm1, uv1, lF.x).xy + textureLod(uNrm2, uv2, lF.y).xy + textureLod(uNrm3, uv3, lF.z).xy;
+    float lf = clamp(log2(foot / 0.05), 0.0, 15.0);
+    int jf = int(floor(lf));
+    float vF = mix(uLostVar[jf], uLostVar[min(jf + 1, 15)], lf - float(jf)) + gust * uRipR;
+    
+
+    vec2 sN = -N.xz / max(N.y, 0.2), dF = sN - sF;
+    float sh = sharp.g, vM = mix(vF, varU, sh) + sh * (1.0 - sh) * dot(dF, dF);
+    vec3 nM = normalize(vec3(-mix(sF, sN, sh), 1.0).xzy), dR = reflect(I, -nM);
+    dR.y = -max(abs(dR.y), 0.02);
+    vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), underBody(normalize(dR), 0.0));
+    
+
+    float nI = dot(nM, I), nS = dot(nM, S);
+    if (nS > 0.0 && nI > 0.0){
+      vec3 hT = normalize(1.33 * I - S);
+      if (dot(hT, nM) < 0.0) hT = -hT;
+      float cH = dot(hT, nM), iH = abs(dot(I, hT)), sH = abs(dot(S, hT)), aT = clamp(vM, 0.002, 0.5);
+      vec3 nh = cross(nM, hT);
+      float s2 = dot(nh, nh), rT = aT / (aT * cH * cH + s2), den = 1.33 * iH - sH;
+      float bt = iH * sH * 1.7689 * 0.97 * rT * rT / (3.14159265 * aT) / max(nI * den * den, 1e-4) * nI / (nI + 0.08);    
+      cU += uSunB * uScatK * min(bt, 400.0) * exp(-beamB() * 0.924 * dist);
+    }
+     
+    float hU = vWorld.y / (0.5 * uHs + 0.3);
+    if (uScatK > 0.0 && uGlow.x > 0.0 && hU > uGlow.y){
+      float xS = max(dot(I, S), 0.0);
+      cU += uSunE * uScatK * uGlow.x * (hU - uGlow.y) / (2.0 - uGlow.y) * xS * xS * xS * exp(-waterMuD(0.5) * 3.0);
+    }
+     
+    vec2 fb = mix(textureLod(uFoamTex, rest / uL1, max(log2(foot / tx1), 0.0)).rg, textureLod(uFoamTex, rest / uL1, max(log2(fpx / tx1), 0.0)).rg, sharp.g);
+    vec3 lit = uEdUp * 0.31831;
+    cU = mix(cU, lit * vec3(0.75, 0.9, 0.93), (1.0 - exp(-14.0 * uBub.x * fb.g)) * uFoamK);
+    cU = mix(cU, lit * 0.6, 0.85 * smoothstep(0.15, 0.8, uFoamAmt * fb.r) * uFoamK);
+    cU += bioL;
+    frag = vec4(tone(underFog(cU, I, dist)), 1.0);
     return;
   }
   float nv = dot(N, V);
@@ -2343,7 +2639,8 @@ void main(){
   
 
   float hFloor = (uBottom > 0.5) ? vWorld.y - vFloorY : 0.0;
-  if (hFloor > 0.0){
+  if (hFloor > 0.0 && min(cT.g, cT.b) * hFloor > 6.9 * max(-T.y, 0.1)) depthHere = hFloor;    
+  else if (hFloor > 0.0){
     depthHere = hFloor;
     float ty = max(-T.y, 0.1);
     float len = depthHere / ty;
@@ -2370,8 +2667,8 @@ void main(){
     }
     
 
-    vec3 trF = exp(-cT * len);
-    under = fc / 1.7689 * trF + Linf * (1.0 - trF);
+     
+    under = fc / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len));
   }
 
   
@@ -2630,12 +2927,17 @@ void main(){
         float n = 0.0;
         if (wL1 > 0.0) n += 0.65 * wL1 * fnoise(qL * 0.8 + vec2(13.7, 4.1), 0.8 * fpS);
         if (wL2 > 0.0) n += 0.35 * wL2 * fnoise(qL * 2.0 + vec2(2.9, 21.3), 2.0 * fpS);
+         
+        float wL3 = 1.0 - smoothstep(0.12, 0.35, 5.3 * fpS), wL4 = 1.0 - smoothstep(0.12, 0.35, 13.0 * fpS);
+        if (wL3 > 0.0) n += 0.30 * wL3 * fnoise(vec2(0.8 * qL.x - 0.6 * qL.y, 0.6 * qL.x + 0.8 * qL.y) * 5.3 + vec2(7.3, 1.9), 5.3 * fpS);
+        if (wL4 > 0.0) n += 0.20 * wL4 * fnoise(qL * 13.0 + vec2(17.1, 11.7), 13.0 * fpS);
         nL += fwt[j] * n;
       }
       float tL = clamp(0.5 + 1.1 * nL, 0.0, 1.0);
       float holeTh = age * (0.2 + 0.35 * (1.0 - min(dens, 1.0))) * uLaceK;
-      float lace = (1.0 - smoothstep(holeTh - 0.08, holeTh + 0.04, tL)) * smoothstep(0.0, 0.15, age)
+      float lace = (1.0 - smoothstep(holeTh - 0.24, holeTh + 0.18, tL)) * smoothstep(0.0, 0.15, age)
                  * (1.0 - smoothstep(0.12, 0.35, 0.8 * fpS));    
+      lace *= clamp(0.85 + 1.1 * fnoise(pT * 0.45 + 23.1, 0.45 * fpS), 0.4, 1.0);    
       foam *= 1.0 - uTex * wTex * lace * uHoleOn;
     }
     
@@ -2689,6 +2991,8 @@ void main(){
                  + uSunE * 0.15 * glint;                 
     col = mix(col, foamCol, foam);
   }
+
+  col += bioL * (1.0 - 0.45 * foam);    
 
    
   if (uMist > 0.0){    
@@ -2861,7 +3165,20 @@ void main(){
   vWorld = vec3(p0.x, floorHc(p0, 0.0), p0.y);
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
-const FLOOR_FS = HDR + NOISE + SCENE + LIGHTING + WATERLINE + `
+const FLOORPROBE_FS = HDR + NOISE + SCENE + `
+
+
+uniform vec2 uCamP;
+out vec4 frag;
+void main(){
+  float h = floorHc(uCamP, 0.0);
+  for (int i = 0; i < 16; i++){
+    float a = 0.785398 * float(i), r = i < 8 ? 0.45 : 0.9;
+    h = max(h, floorHc(uCamP + r * vec2(cos(a), sin(a)), 0.0));
+  }
+  frag = vec4(h, 0.0, 0.0, 1.0);
+}`;
+const FLOOR_FS = HDR + NOISE + SCENE + LIGHTING + UNDERWATER + WATERLINE + `
 uniform vec3 uCam;
 in vec3 vWorld;
 uniform float uWire;
@@ -2878,7 +3195,7 @@ void main(){
     col = floorColor(f, vWorld.xz, uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);
   }
   vec3 dir = normalize(vWorld - uCam);
-  if (rayStartsUnder(dir)) col = underFog(col, dir, dist, uSun);    
+  if (rayStartsUnder(dir)){ underInit(); col = underFog(col, dir, dist); }    
   else {
     if (uMist > 0.0) col = applyMist(col, uCam.y, vWorld.y, dist, uSun);    
      
@@ -2894,7 +3211,7 @@ const SKY_VS = HDR + `
 layout(location = 0) in vec2 aUV;
 out vec2 vUV;
 void main(){ vUV = aUV; gl_Position = vec4(aUV, 1.0, 1.0); }`;
-const SKY_FS = HDR + NOISE + SCENE + LIGHTING + WATERLINE + `
+const SKY_FS = HDR + NOISE + SCENE + LIGHTING + UNDERWATER + WATERLINE + `
 uniform vec3 uF, uR, uU, uCam;
 uniform float uPixAng;                  
 uniform vec3 uMoon, uMoonAx, uMoonC;    
@@ -2949,7 +3266,11 @@ vec3 starSky(vec3 d){
 
 void main(){
   vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
-  if (rayStartsUnder(d)){ frag = vec4(tone(underColor(d, uSun)), 1.0); return; }    
+  if (rayStartsUnder(d)){
+    underInit();
+    frag = vec4(tone(underBody(d, uCamDepth)) + (hash21(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
+    return;
+  }    
   vec3 dU = vec3(d.x, max(d.y, 0.0), d.z);
   vec3 c = skySun(dU, uSun);
   float cloud = cloudA(dU), open = 1.0 - cloud;    
@@ -2980,7 +3301,7 @@ void main(){
   }
   
 
-  if (d.y < -0.03) c = mix(c, underColor(d, uSun), smoothstep(0.03, 0.08, -d.y));    
+  if (d.y < -0.03) c = mix(c, underBody(d, uCamDepth), smoothstep(0.03, 0.08, -d.y));    
    
   frag = vec4(tone(c) + (hash21(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
 }`;
@@ -3061,6 +3382,134 @@ void main(){
   col = mix(vec3(0.0), col, greaterThanEqual(col, vec3(0.0)));
   col = min(col, vec3(1.0));
   frag = vec4(col * al, al);
+}`;
+const SUNMAP_FS = HDR + NOISE + SCENE + LIGHTING + `
+
+
+
+uniform vec4 uSunWin;         
+uniform sampler2D uFoamTex;
+uniform float uFoamAmt;
+out vec4 frag;
+vec2 slopeF(vec2 x, vec2 lod){ return textureLod(uNrm2, tile2(x), lod.x).xy + textureLod(uNrm3, tile3(x), lod.y).xy; }
+float focusAt(vec2 x0, float D){
+  float foot = max(0.05 * D, 0.35), kd = 0.25 * D;
+  vec2 lod = max(log2(foot * 256.0 / vec2(TILE2_M, TILE3_M)), 0.0), x = x0 - kd * slopeF(x0, lod), e = vec2(foot, 0.0);
+  vec2 dx = (slopeF(x + e.xy, lod) - slopeF(x - e.xy, lod)) / (2.0 * foot), dz = (slopeF(x + e.yx, lod) - slopeF(x - e.yx, lod)) / (2.0 * foot);
+  float hxz = 0.5 * (dx.y + dz.x);
+  return min(1.05 / (abs((1.0 + kd * dx.x) * (1.0 + kd * dz.y) - kd * kd * hxz * hxz) + 0.2), 5.0);
+}
+void main(){
+  vec2 x = uSunWin.xy + (gl_FragCoord.xy * uSunWin.w * 2.0 - 1.0) * uSunWin.z;
+  float shade = 1.0 - 0.6 * clamp(uFoamAmt * textureLod(uFoamTex, x / uL1, 0.0).r, 0.0, 1.0);
+  frag = vec4(focusAt(x, 1.5), focusAt(x, 4.5), focusAt(x, 13.5), focusAt(x, 40.5)) * (shade / 5.0);
+}`;
+const UNDERSHAFT_FS = HDR + NOISE + SCENE + LIGHTING + PLANKTON + UNDERWATER + WATERLINE + `
+
+
+
+uniform vec3 uF, uR, uU, uCam;
+uniform sampler2D uSunT;
+uniform vec4 uSunWin;
+uniform float uRays, uRange;    
+in vec2 vUV;
+out vec4 frag;
+const int STEPS = 16;
+const float SHAFT_GAIN = 4.0;     
+const float SHAFT_FAR = 45.0;    
+void main(){
+  vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
+  frag = vec4(1.0);
+  if (!rayStartsUnder(d)) return;
+  float tE = uRange, mu = -uSunTr.y;
+  if (d.y > 0.0) tE = min(tE, uCamDepth / max(d.y, 1e-4));
+  else if (uBottom > 0.5) tE = min(tE, max(uFloorDepth + uFloorDrop - uCamDepth, 0.1) / max(-d.y, 1e-3));
+  float tM = min(tE, SHAFT_FAR), c = waterCt(0.5).g, k = c * (1.0 - d.y / mu), b = beamB().g;
+  float jit = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+  vec2 r0 = uSunTr.xz / mu, lat = d.xz + d.y * r0;        
+  bool rays = uRays > 0.0 && uSun.y > 0.0, plk = uPlkQ.z > 0.5 && uPlkQ.x > 0.0;
+  vec4 mean = max(textureLod(uSunT, vec2(0.5), 8.0), vec4(0.02));
+  float sC = 0.0, sW = 0.0, sP = 0.0, sQ = 0.0;
+  for (int i = 0; i < STEPS; i++){
+    float u = (float(i) + jit) / float(STEPS), t = tM * u * u, dt = 2.0 * tM * u / float(STEPS), C = 1.0;
+    vec3 p = uCam + d * t;
+    float D = max(uCamDepth - d.y * t, 0.0);
+    if (rays){
+      vec2 q = (p.xz - D * r0 - uSunWin.xy) / uSunWin.z, qa = abs(q);
+      float lod = log2(max(0.5 * dt * length(lat) / (2.0 * uSunWin.z * uSunWin.w), 1.0)), l = clamp(log(max(D, 1.5) / 1.5) / 1.0986, 0.0, 3.0);
+      vec4 m = textureLod(uSunT, q * 0.5 + 0.5, lod) / mean, w = max(1.0 - abs(vec4(0.0, 1.0, 2.0, 3.0) - l), 0.0);
+      float fade = min(D / 1.5, 1.0) * exp(-0.3 * b * D / mu) * (1.0 - smoothstep(0.8, 1.0, max(qa.x, qa.y))) * (1.0 - smoothstep(0.6, 1.0, t / SHAFT_FAR));
+      C = max(1.0 + (dot(m, w) - 1.0) * fade * uRays, 0.0);
+    }
+    float w = dt * exp(-k * t);
+    sC += w * C; sW += w;
+    if (plk && (i & 1) == 0){    
+      float v = 2.0 * dt * exp(-c * t), P = plkField(p.xz, 0.1 * t);
+      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3((p.xz - uDriftPos) / 13.0, (p.y + 60.0) / 1.7)), min(uPlkQ.x, 1.0));
+      sP += v * P; sQ += v;
+    }
+  }
+  float rest = max(pathInt(vec3(k), tE).g - pathInt(vec3(k), tM).g, 0.0);
+  frag.r = clamp(1.0 + ((sC + rest) / max(sW + rest, 1e-5) - 1.0) * SHAFT_GAIN, 0.0, 3.0);
+  if (plk){
+    float restP = max(pathInt(vec3(c), tE).g - pathInt(vec3(c), tM).g, 0.0);
+    frag.g = (sP + restP) / max(sQ + restP, 1e-5);
+  }
+}`;
+const SNOW_VS = HDR + NOISE + SCENE + LIGHTING + `
+
+
+
+uniform mat4 uVP;
+uniform vec3 uCam, uSnowO;        
+uniform float uPixAng, uSnowN, uBio;
+uniform float uBioH;              
+out vec3 vRel;
+out vec3 vK;                      
+const float SNOW_BOX = 6.0;
+void main(){
+  uint id = uint(gl_VertexID);
+  vec2 a = hash22Q(uvec2(id * HK1, id * HK2 + 77u)), b = hash22Q(uvec2(id * HK2 + 1234567u, id * HK1 + 991u));
+  float fly = float(id) >= uSnowN ? 1.0 : 0.0;
+  vec3 sw = 0.004 * sin(uTime * vec3(0.5, 0.37, 0.43) + 6.2832 * vec3(b.x, a.y, b.y) * 3.0);    
+  vec3 rel = (fract(vec3(a, b.x) + uSnowO + sw) - 0.5) * SNOW_BOX;
+  float dist = length(rel), z = uCamDepth - rel.y;
+  float rad = 0.0004 + 0.0018 * b.y * b.y * b.y;                  
+  float px = rad / (max(dist, 0.05) * uPixAng), size = max(px, 0.9);
+  float fade = smoothstep(0.15, 0.4, dist) * (1.0 - smoothstep(0.32, 0.48, dist / SNOW_BOX)) * smoothstep(0.02, 0.2, z);
+  float fl = 0.0;
+  if (fly > 0.5){
+     
+    float T = 5.0 + 9.0 * a.y, s = fract(uTime / T + b.y) * T;
+     
+    if (hashQ(id * HK3, 5u) > 0.12 + 0.88 * exp(-max(z, 0.0) / uBioH)) s = 1.0;
+    fl = smoothstep(0.0, 0.044, s) * exp(-s / 0.25) * step(s, 0.6) * uBio * 2.5;
+    size = max(px, 1.8);
+  }
+  vRel = rel;
+  vK = vec3(fade * (1.0 - fly) * min(px * px / (size * size), 1.0) * (0.35 + 0.5 * a.x), fade * min(fl, 1.0), 0.6 + 0.8 * a.y);
+  gl_PointSize = min(2.0 * size + 1.0, 32.0);
+  gl_Position = (fade <= 0.0 || (fly > 0.5 && fl < 0.01)) ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(uCam + rel, 1.0);
+}`;
+const SNOW_FS = HDR + NOISE + SCENE + LIGHTING + UNDERWATER + WATERLINE + `
+ 
+in vec3 vRel;
+in vec3 vK;
+uniform vec3 uBioC;
+out vec4 frag;
+void main(){
+  vec2 q = 2.0 * gl_PointCoord - 1.0;
+  float a = 1.0 - smoothstep(0.35, 1.0, dot(q, q));
+  float dist = length(vRel);
+  vec3 d = vRel / max(dist, 1e-3);
+  if (a <= 0.0 || !rayStartsUnder(d)) discard;
+  underInit();
+  float z = max(uCamDepth - vRel.y, 0.0), f = 0.5 + 0.5 * max(-dot(d, uSunTr), 0.0);
+  vec3 L = uEdUp * exp(-uKdT * z) * 0.31831 * 0.7 * vK.z * (0.6 + 2.2 * f * f * f * f * gShaft * uBeam);
+  a *= exp(-waterCt(0.5).g * dist);
+  float al = a * vK.x, fl = a * vK.y;
+   
+  frag = vec4(tone(underFog(L, d, dist)) * al + tone(uBioC * 4.0) * fl, al);
 }`;
 const AA_FS = HDR + `
 uniform sampler2D uFrame;     
@@ -3985,8 +4434,19 @@ function gpuMesh(verts, comps, tri, line){
   };
 }
  
+function gpuPoints(){
+  const a = gl.createVertexArray();
+  return { of: n => ({ draw(){ gl.bindVertexArray(a); gl.drawArrays(gl.POINTS, 0, n); } }) };
+}
+ 
 function gpuEndFrame(){ gl.bindVertexArray(null); }
 
+ 
+function gpuReadNow(target, w, h, out){
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, out);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
 
 
 
@@ -4379,6 +4839,27 @@ function siltB(floor, P){
  
 const SILT_A = [0.01, 0.02, 0.05];
 
+
+
+
+
+
+const CHL_A = [0.0085, 0.0118, 0.0479], CHL_E = [0.8049, 0.8385, 0.6151], LAMBDA = [600, 550, 450];
+function planktonIOP(chl, cocco){
+  const r = { a: [0, 0, 0], bp: [0, 0, 0], bb: [0, 0, 0] };
+  if (chl > 0){
+    const lg = Math.log10(Math.max(chl, 0.02)), nu = chl < 2 ? 0.5 * (lg - 0.3) : 0, ay = 0.2 * 0.0520 * Math.pow(chl, 0.6350);
+    LAMBDA.forEach((l, i) => {
+      const w = Math.pow(l / 550, nu), bp = 0.416 * Math.pow(chl, 0.766) * w;
+      r.a[i] = CHL_A[i] * Math.pow(chl, CHL_E[i]) + ay * Math.exp(-0.014 * (l - 440));
+      r.bp[i] = bp;
+      r.bb[i] = bp * (0.002 + 0.01 * (0.5 - 0.25 * lg) * w);
+    });
+  }
+  LAMBDA.forEach((l, i) => { const bb = 0.003 * cocco * Math.pow(550 / l, 1.2); r.bb[i] += bb; r.bp[i] += bb / 0.02; });
+  return r;
+}
+
  
 let hs = 0, hsWind = 0, sigma = 0, jFoam = -10, foamAmt = 0;
 const SPRAY_FADE = 2.5;    
@@ -4637,7 +5118,11 @@ const ocean = {
 };
 
  
-const progWater = program('water',   WATER_VS, WATER_FS);
+ 
+const WATER_FULL = 'const bool WATER_FULL = true;';
+if (!WATER_FS.includes(WATER_FULL)) fail('water.frag: WATER_FULL');
+const progWater = program('water', WATER_VS, WATER_FS.replace(WATER_FULL, WATER_FULL.replace('true', 'false')));
+const progWaterF = program('water, full', WATER_VS, WATER_FS);
 const progFloor = program('floor',   FLOOR_VS, FLOOR_FS);
 const progSky   = program('sky',     SKY_VS, SKY_FS);
 const progWaterline = program('waterline', FS_VS, WATERLINE_FS);    
@@ -4795,6 +5280,31 @@ function floorTexDrop(){
 
 
 
+const FLOOR_CLEAR = 1;    
+const progFloorProbe = program('floorprobe', FS_VS, FLOORPROBE_FS);
+const floorProbeFB = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: 1 })], 1, 1), floorProbeRead = gpuReadback(floorProbeFB, 1, 1);
+const floorProbeOut = new Float32Array(4);
+let floorH = 0, floorAsked = -1;    
+function floorUnder(x, z, type){
+  const fresh = type !== ftType, busy = floorProbeRead.pending();
+  if (busy && floorProbeRead.poll(floorProbeOut) && floorAsked === type && !fresh) floorH = floorProbeOut[0];
+  if (!fresh && floorProbeRead.pending()) return floorH;
+  const [a, b] = floorTexUpdate(type);
+  gpuPass({ prog: progFloorProbe, target: floorProbeFB, tex: { uFloorA: a, uFloorB: b },
+    uni: { uCamP: [x, z], uFloorType: type, uFloorDepth: 0, uFloorDrop: 0 } });
+  if (fresh){
+    gpuReadNow(floorProbeFB, 1, 1, floorProbeOut);
+    floorH = floorProbeOut[0];
+    floorAsked = -1;    
+  } else {
+    floorProbeRead.request();
+    floorAsked = type;
+  }
+  return floorH;
+}
+
+
+
 
 const RAD = Math.PI / 180, MOON_AGE0 = 10;    
 
@@ -4815,6 +5325,16 @@ function celestial(lat, doy, day, hour){
   return { sun: dir(s), moon: dir(m), elong,
            eq: [[0, 1, 2].map(i => M[i] * cl + W[i] * sl), [0, 1, 2].map(i => M[i] * sl - W[i] * cl), P] };
 }
+
+
+
+function placeMoon(c, m){
+  if (m.mode === 'auto') return c;
+  const h = (m.mode === 'off' ? -60 : m.h) * RAD, r = Math.hypot(c.moon[0], c.moon[2]), k = Math.cos(h) / Math.max(r, 1e-6);
+  const moon = r > 1e-6 ? [c.moon[0] * k, Math.sin(h), c.moon[2] * k] : [Math.cos(h), Math.sin(h), 0];
+  return Object.assign({}, c, { moon, elong: Math.acos(1 - 2 * m.lit) });
+}
+const moonLit = c => 0.5 * (1 - Math.cos(c.elong));    
 
 
 
@@ -4844,7 +5364,7 @@ function discShape(e){
 function skyState(c, storm, fog){
   const Sy = c.sun[1], e = Math.asin(Math.max(-1, Math.min(1, Sy))) / RAD, y = Math.max(Sy, 0);
   const sf = 1 - smoothJS(0, 0.5, y), night = 1 - smoothJS(-11, -5, e), dayK = e > -5;
-  const lit = 0.5 * (1 - Math.cos(c.elong));    
+  const lit = moonLit(c);
   const moonK = night * lit * lit * smoothJS(-0.02, 0.12, c.moon[1]);
   const eM = Math.asin(Math.max(-1, Math.min(1, c.moon[1]))) / RAD;
   const tint = lightTint(eM).map((v, i) => v / [1, 0.95, 0.85][i]);    
@@ -4896,9 +5416,10 @@ function skyState(c, storm, fog){
     fogC: lit3([0.62, 0.66, 0.70], (0.3 + 0.9 * up) * (1 - 0.45 * storm), wF),
     mistC: lit3([0.82, 0.86, 0.90], (0.35 + 1.1 * up) * (1 - 0.4 * storm), wF),
     twiC: [0.9, 0.32, 0.10].map(v => v * tw * 0.55 * Math.pow(Math.min(1, K[0]), 0.5)), twiD: [c.sun[0] / sl, c.sun[2] / sl],
-    moon: c.moon, moonAx: ax, moonPh: [Math.sin(c.elong), -Math.cos(c.elong)],
-    moonC: tint.map((v, i) => v * Math.sqrt(v) * [1, 0.96, 0.88][i] * (0.6 + 0.4 * smoothJS(0, 15, eM)) * (0.3 + 1.1 * night) * smoothJS(-0.02, 0.02, c.moon[1])),
+    moon: c.moon, moonAx: ax, moonPh: [Math.abs(Math.sin(c.elong)), -Math.cos(c.elong)],    
+    moonC: tint.map((v, i) => v * Math.sqrt(v) * [1, 0.96, 0.88][i] * (0.6 + 0.4 * smoothJS(0, 15, eM)) * (0.6 + 0.8 * night) * smoothJS(-0.02, 0.02, c.moon[1])),
     moonQ: discM, moonG: tint.map((v, i) => v * [1, 0.98, 0.94][i] * 0.22 * lit * night * smoothJS(-0.01, 0.03, c.moon[1]) * (1 - 0.8 * storm)),
+    bioK: 1 - smoothJS(-9, -1, e),    
     stars: (1 - smoothJS(-14, -6, e)) * (1 - 0.5 * moonK), eq: c.eq,
   };
 }
@@ -4951,10 +5472,10 @@ function edSkyJS(k, storm, time, surfLoss){
   return zenithJS(k, storm, time).map((v, i) => 3.14159 * 0.5 * (v + k.hor[i]) * 0.94 * (1 - surfLoss));
 }
  
-function kdJS(a, bp, bw, Sy){
+function kdJS(a, bbp, bw, Sy){
   const th = Math.acos(Math.min(Math.max(Sy, 0), 1)) * 180 / Math.PI;
   return a.map((ai, i) => {
-    const bb = 0.5 * bw[i] + 0.0183 * bp[i], eta = 0.5 * bw[i] / bb;
+    const bb = 0.5 * bw[i] + bbp[i], eta = 0.5 * bw[i] / bb;
     return (1 + 0.005 * th) * ai + 4.259 * (1 - 0.265 * eta) * (1 - 0.52 * Math.exp(-10.8 * ai)) * bb;
   });
 }
@@ -4968,13 +5489,14 @@ function waterEdUpJS(sunE, Sy, scat, surfLoss, edSky){
   return sunE.map((v, i) => v * Math.min(Math.max(Sy, 0), 1) * scat * (1 - surfLoss) + edSky[i]);
 }
  
-function lseaJS(a, bp, bw, edUp){
+function lseaJS(a, bbp, bw, edUp){
   return a.map((ai, i) => {
-    const bb = 0.5 * bw[i] + 0.0183 * bp[i], u = bb / (ai + bb), r = 0.089 * u + 0.125 * u * u;
+    const bb = 0.5 * bw[i] + bbp[i], u = bb / (ai + bb), r = 0.089 * u + 0.125 * u * u;
     return edUp[i] * r / (1.7689 * (1 - 1.7 * r));
   });
 }
 
+const PLK_VAR = 0.0316;    
  
 function sceneEnv(P, time){
   const sea = SEAS[P.sea];
@@ -4984,16 +5506,31 @@ function sceneEnv(P, time){
   const silt = P.bottom ? siltB(sea.floor, P) : 0;
   wIOP.a = wIOP.a.map((v, i) => v + silt * SILT_A[i]);
   wIOP.bp = wIOP.bp.map(v => v + silt);
-  const k = skyState(celestial(sea.lat, sea.doy, P.day, P.hour), P.cloud, P.fog), sun = k.light;
+   
+  const plk = planktonIOP(P.plk, P.cocco), aAll = wIOP.a.map((v, i) => v + plk.a[i]), bbp = wIOP.bp.map((v, i) => 0.0183 * v + plk.bb[i]);
+  const k = skyState(placeMoon(celestial(sea.lat, sea.doy, P.day, P.hour), P.moon), P.cloud, P.fog), sun = k.light;
   const surfLoss = 0.5 * Math.min(3.84e-6 * Math.pow(P.U, 3.41), 1);
   const edSky = edSkyJS(k, P.cloud, time, surfLoss);
   const edUp = waterEdUpJS(k.sunE, sun[1], P.scat, surfLoss, edSky);
    
   const kdS = 0.65 + (Math.max(sun[1], 0) - 0.65) * Math.min(1, k.lightW * 4);
+   
+  const sy = Math.max(sun[1], 0), sunTr = [-sun[0] / 1.33, -Math.sqrt(1 - (1 - sy * sy) / 1.7689), -sun[2] / 1.33];
+  
+
+  const ci = Math.max(sun[1], 1e-3), ct = -sunTr[1], rs = (ci - 1.33 * ct) / (ci + 1.33 * ct), rp = (1.33 * ci - ct) / (1.33 * ci + ct);
+  const beam = (1 - 0.5 * (rs * rs + rp * rp)) * Math.max(k.sunB[1] / Math.max(k.sunE[1], 1e-6), 0.1);
+  const bio = P.bio * k.bioK, sig = 5.5 * P.plkVar, row = 0.8 * smooth(3, 8, P.U);
   return {
+    sunTr, beam: Math.min(beam, 1), plkA: plk.a, plkBp: plk.bp, plkBb: plk.bb,
+     
+    plkQ: [sig, row, P.plk > 0 || P.cocco > 0 || bio > 0 ? 1 : 0, 0.5 * sig * sig * PLK_VAR * (1.755 + row * row)],
+     
+    bioS: 0.5 * smooth(0.02, 0.4, 1.2e-3 * (0.8 + 0.065 * P.U) * P.U * P.U),
+    bio, bioC: [0.02, 0.30, 0.85],    
     sea, sun, sky: k, edSky, edUp,
-    lsea: lseaJS(wIOP.a, wIOP.bp, WATER_BW, edUp),
-    kdT: kdJS(wIOP.a, wIOP.bp, WATER_BW, kdS),
+    lsea: lseaJS(aAll, bbp, WATER_BW, edUp),
+    kdT: kdJS(aAll, bbp, WATER_BW, kdS),
     storm: P.cloud,    
     fog: P.fog,
     mist: P.mist * smooth(12, 30, P.U),    
@@ -5041,6 +5578,58 @@ function rippleFrame(wind, D, W){
   }
   gpuPass({ prog: progRipMap, target: ripFB, tex: { uRipT: ripFieldTex }, uni: { uRipS: GPU.v2a(ripS), uRipSide: RIP_SIDE } });
   gpuMips(ripTex);
+}
+
+
+
+const SUNMAP_N = 256, SUNMAP_R = 40;    
+const progSunMap = program('sunmap', FS_VS, SUNMAP_FS);
+const progShaft = program('undershaft', SKY_VS, UNDERSHAFT_FS);
+const progSnow = program('snow', SNOW_VS, SNOW_FS);
+const sunMapTex = gpuTexTile('rgba8', SUNMAP_N), sunMapFB = gpuTarget([sunMapTex], SUNMAP_N, SUNMAP_N);
+const snowPoints = gpuPoints();
+const SNOW_BOX_JS = 6;    
+
+ 
+let shaftFB = null;
+const shaftFmt = pickFmt(['rg16f', 'rgba16f', 'rgba32f'], true, true);
+function shaftTarget(W, H){
+  const w = Math.max(1, W >> 1), h = Math.max(1, H >> 1);
+  if (shaftFB && w === shaftFB.w && h === shaftFB.h) return;
+  if (shaftFB) gpuFree(shaftFB);
+  shaftFB = gpuTarget([gpuTex(shaftFmt, { size: [w, h], clamp: true })], w, h);
+}
+
+ 
+function underRange(env){
+  const c = env.waterA.map((a, i) => a + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924));
+  return Math.min(6.9 / Math.min(...c), 400);
+}
+
+ 
+function underLight(o, env, P){
+  const mu = -env.sunTr[1], cell = 2 * SUNMAP_R / SUNMAP_N;
+   
+  const at = [0, 2].map(i => Math.round((o.eye[i] - o.depth * env.sunTr[i] / mu) / cell) * cell), win = [at[0], at[1], SUNMAP_R, 1 / SUNMAP_N];
+  if (P.rays > 0){
+    gpuPass({ prog: progSunMap, target: sunMapFB, tex: { uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uFoamTex: ocean.foam },
+      uni: Object.assign({}, o.uni, { uSunWin: win, uFoamAmt: ocean.foamAmt }) });
+    gpuMips(sunMapTex);
+  }
+  shaftTarget(o.W, o.H);
+  gpuPass({ prog: progShaft, target: shaftFB, state: { depthMask: false }, tex: { uSunT: sunMapTex, uNoiseT: noiseTex, uWaterline: wlTex },
+    uni: Object.assign({}, o.uni, o.sky, { uSunWin: win, uRays: P.rays, uRange: o.range }) });
+}
+
+ 
+function underSnow(o, env, P, target, viewport){
+  const nSnow = Math.min(Math.round(60000 * P.snow * (1 + 0.1 * P.plk)), 100000), nBio = env.bio > 0 ? 4000 : 0;
+  if (nSnow + nBio === 0) return;
+  const B = SNOW_BOX_JS, dr = ocean.drift, off = [dr[0], 0, dr[1]].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
+  gpuPass({ prog: progSnow, target, viewport, state: { blend: 'premul', depth: true, depthMask: false },
+    tex: { uShaft: shaftFB.tex[0], uWaterline: wlTex },
+    uni: Object.assign({}, o.uni, { uVP: GPU.m4(o.VP), uCam: o.eye, uSnowO: off, uPixAng: o.pix, uSnowN: nSnow, uBio: env.bio, uBioC: env.bioC, uBioH: 0.5 + 0.5 * ocean.hsWind }),
+    mesh: snowPoints.of(nSnow + nBio) });
 }
 
 
@@ -5101,7 +5690,7 @@ function sceneView(eye, Fw, Up, fov, W, H){
   const Rt = norm(cross(Fw, Up)), Ut = cross(Rt, Fw);
   const VP = mul(perspective(fov, asp, CAM_NEAR, 4000),
                  lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], Up));
-  return { eye, Fw, Rt, Ut, fov, asp, th: Math.tan(fov / 2), W, H, VP };
+  return { eye, Fw, Rt, Ut, Up, fov, asp, th: Math.tan(fov / 2), W, H, VP, sway: [0, 0, 0] };
 }
 
 function renderScene(v, env, P, time){
@@ -5132,6 +5721,11 @@ function renderScene(v, env, P, time){
                              psiLo: Math.min(fpUp.psiLo, fpDown.psiLo), psiHi: Math.max(fpUp.psiHi, fpDown.psiHi) }
                          : (under ? fpUp : fpDown);
 
+  
+
+  const range = underRange(env);
+  const VP = under && !nearSurf ? mul(perspective(fov, asp, CAM_NEAR, range), lookAt(eye, [eye[0] + Fw[0], eye[1] + Fw[1], eye[2] + Fw[2]], v.Up)) : v.VP;
+
    
   const camR = Rt.map(a => a * th * asp), camU = Ut.map(a => a * th);
   const camFrame = { uCamF: Fw, uCamR: camR, uCamU: camU };
@@ -5139,8 +5733,8 @@ function renderScene(v, env, P, time){
   const sceneUni = Object.assign({
     uTime: time, uWindAng: P.wind, uStorm: env.storm, uFog: env.fog, uMist: env.mist, uBottom: env.bottom,
     uFloorDrop: env.floorDrop, uFloorDepth: env.floorDepth, uFloorType: env.sea.floor,
-    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uSurfLoss: env.surfLoss, uScatK: env.scatK,
-    uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth,
+    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkQ: env.plkQ, uDriftPos: ocean.drift, uSurfLoss: env.surfLoss, uScatK: env.scatK,
+    uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,    
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,    
     uTwiC: env.sky.twiC, uTwiD: env.sky.twiD, uCloudC: env.sky.cloudC, uFogC: env.sky.fogC, uMistC: env.sky.mistC,
@@ -5173,6 +5767,16 @@ function renderScene(v, env, P, time){
                            uL1: ocean.L1, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk }, camFrame) });
   }
 
+   
+  const wet = !wire && (under || nearSurf);
+  const uw = { eye, depth: camDepth, W, H, VP, range, sway: v.sway, pix: 2 * th / H, uni: sceneUni, sky: { uF: Fw, uR: camR, uU: camU, uCam: eye } };
+  if ((wet && (P.rays > 0 || env.plkQ[2] > 0)) || warm){
+    underLight(uw, env, P);
+    if (wet) sceneUni.uShaftOn = 1;
+  }
+  if (wet && !shaftFB) shaftTarget(W, H);    
+  const shaftTex = shaftFB ? shaftFB.tex[0] : noiseTex;
+
   frameTarget(W, H);
   gpuClear(frameFB, wire ? [0.02, 0.03, 0.05, 1] : [0, 0, 0, 1], true);
 
@@ -5185,8 +5789,8 @@ function renderScene(v, env, P, time){
     gpuPass({ prog: progFloor, target: frameFB, viewport: screen, state: { depth: true },
       scissor: floorOn ? null : [0, 0, 1, 1],    
       tex: { uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uWaterline: wlTex,    
-             uFloorA: ftA, uFloorB: ftB, uCloudTex: cloudTex },
-      uni: Object.assign({}, sceneUni, { uVP: GPU.m4(v.VP), uCam: eye, uWire: wire ? 1 : 0 }, radUniforms(floorFp)),
+             uFloorA: ftA, uFloorB: ftB, uCloudTex: cloudTex, uShaft: shaftTex },
+      uni: Object.assign({}, sceneUni, { uVP: GPU.m4(VP), uCam: eye, uWire: wire ? 1 : 0 }, radUniforms(floorFp)),
       mesh: radMeshOf(floorFp), wire });
   }
 
@@ -5208,15 +5812,15 @@ function renderScene(v, env, P, time){
   const glD = ocean.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
-  gpuPass({ prog: progWater, target: frameFB, viewport: screen, state: { blend: 'alpha', depth: true },
+  const waterPass = (prog, scissor) => gpuPass({ prog, scissor, target: frameFB, viewport: screen, state: { blend: 'alpha', depth: true },
     tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3,
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,    
            uBreakM: ocean.breakMask,    
-           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex, uRipM: ripTex },
+           uWaterline: wlTex, uFloorA: ftA, uFloorB: ftB, uNoiseT: noiseTex, uRipM: ripTex, uShaft: shaftTex },
     uni: Object.assign({}, sceneUni, {
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,    
-      uVP: GPU.m4(v.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
+      uVP: GPU.m4(VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,    
       uHs: hs, uHsW: hsW,
       uJT: ocean.jT,    
@@ -5229,7 +5833,7 @@ function renderScene(v, env, P, time){
       uBreak: P.brk, uTex: P.ftex,
       uMassOn: Math.max(env.waterBp[0], env.waterBp[1], env.waterBp[2]) > 0 ? 1 : 0,    
       uAgeK: Math.pow(2, 2 * bu - 1), uLaceK: Math.pow(2, 1.2 * (bu - 0.5)), uHoleOn: smooth(0, 0.5, bu),
-      uDriftPos: ocean.drift,    
+      uBio: env.bio, uBioC: env.bioC, uBioS: env.bioS,
       uRipL: GPU.v4a(ripL),
       uGlintDi: GPU.iv2(glDi), uGlintDf: glDf, uGlintTi: GPU.i(glTi), uGlintTf: glTf,
        
@@ -5248,12 +5852,15 @@ function renderScene(v, env, P, time){
     }, radUniforms(radFp)),
     mesh: radMeshOf(radFp), wire });
 
+  if (warm) waterPass(progWaterF, [0, 0, 1, 1]);    
+  waterPass(under || nearSurf || env.plkQ[2] > 0 ? progWaterF : progWater, null);
+
   
 
 
   if (!wire){
     gpuPass({ prog: progSky, target: frameFB, viewport: screen, state: { depth: true, depthMask: false, depthRange: [1, 1] },
-      tex: { uWaterline: wlTex, uCloudTex: cloudTex },
+      tex: { uWaterline: wlTex, uCloudTex: cloudTex, uShaft: shaftTex },
       uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye, uPixAng: 2 * th / H,
         uMoon: env.sky.moon, uMoonAx: env.sky.moonAx, uMoonC: env.sky.moonC, uMoonPh: env.sky.moonPh, uMoonQ: env.sky.moonQ, uMoonG: env.sky.moonG,
         uStarK: env.sky.stars, uEqX: env.sky.eq[0], uEqY: env.sky.eq[1], uEqZ: env.sky.eq[2] }) });
@@ -5273,6 +5880,9 @@ function renderScene(v, env, P, time){
   }
 
    
+  if (wet || warm) underSnow(uw, env, P, frameFB, screen);
+
+   
   gpuPass({ prog: progAA, target: null, viewport: screen, tex: { uFrame: frameFB.tex[0], uDepthT: frameFB.depth },
     uni: { uAll: wire ? 1 : 0 } });
 
@@ -5280,8 +5890,11 @@ function renderScene(v, env, P, time){
 }
 
  
-const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45 };
+ 
+const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45, sink: 0, sinkTo: 0 };
+const CAM_DIST0 = 1.5, SINK_MAX = 10, SINK_RATE = 8;    
 const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };    
+
 
 const pointers = new Map();
 let dragging = false, lx = 0, ly = 0, pinchDist = 0;
@@ -5298,7 +5911,13 @@ function pinchDistance(){
 function zoomBy(factor){
   if (!(factor > 0) || !isFinite(factor)) return;
   if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH / factor));
-  else cam.dist = Math.min(300, Math.max(1.5, cam.dist / factor));
+  else {
+     
+    let s = Math.log(cam.dist / CAM_DIST0) - cam.sinkTo / SINK_RATE - Math.log(factor);
+    s = Math.min(Math.log(300 / CAM_DIST0), Math.max(-SINK_MAX / SINK_RATE, s));
+    cam.dist = CAM_DIST0 * Math.exp(Math.max(s, 0));
+    cam.sinkTo = Math.max(-s, 0) * SINK_RATE;
+  }
 }
 
 canvas.addEventListener('pointerdown', e => {
@@ -5359,8 +5978,8 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','fog','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', fog:'vFog', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
  
 const clock = { hour: parseFloat(ui.hour.value), day: 0 };
 function hourText(h){
@@ -5368,17 +5987,44 @@ function hourText(h){
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 }
  
+function skyNow(){
+  const s = SEAS[ui.sea.value], c = celestial(s.lat, s.doy, clock.day, clock.hour);
+  return placeMoon(c, { mode: ui.moon.value, h: parseFloat(ui.moonH.value), lit: parseFloat(ui.moonPh.value) });
+}
+ 
+function moonShow(){
+  if (ui.moon.value !== 'auto') return;
+  const c = skyNow(), h = Math.round(Math.asin(c.moon[1]) * 180 / Math.PI), l = +moonLit(c).toFixed(2);
+  if (+ui.moonPh.value !== l || moonShow.h !== h){
+    ui.moonH.value = moonShow.h = h;
+    ui.moonPh.value = l;
+    document.getElementById(labels.moonH).textContent = h;
+    document.getElementById(labels.moonPh).textContent = l;
+  }
+}
+ 
 function clockStep(dt){
   clock.hour += dt * parseFloat(ui.speed.value) / 3600;
   if (clock.hour >= 24){ clock.hour -= 24; clock.day++; }
   const s = String(Math.floor(clock.hour * 20) / 20);
   if (ui.hour.value !== s) ui.hour.value = s;
+  moonShow();
   const t = hourText(clock.hour), el = document.getElementById(labels.hour);
   if (el.textContent !== t) el.textContent = t;
 }
+
+
+function chlOf(){ return 10 * Math.pow(parseFloat(ui.plk.value), 3); }
+ 
+function valueText(k){
+  if (k === 'hour') return hourText(clock.hour);
+  const v = k === 'plk' ? chlOf() : parseFloat(ui[k].value) / (k === 'foam' ? 0.015 : 1);
+  return String(+v.toFixed(2)) + (k === 'speed' ? '×' : '');
+}
 function refreshLabels(){
-  for (const k in labels) document.getElementById(labels[k]).textContent =
-    k === 'hour' ? hourText(clock.hour) : (k === 'speed' ? ui[k].value + '×' : ui[k].value);
+  for (const k in labels) document.getElementById(labels[k]).textContent = valueText(k);
+  moonShow.h = NaN;
+  moonShow();
 }
 
 
@@ -5401,15 +6047,19 @@ function readParams(){
     depth: bottom ? floorDepthAt(f('amp'), f('fetch') * 1000, f('swell'), SEAS[ui.sea.value].floorDepth) : 2000,
     ftex: f('ftex'), rip: f('rip'), glint: f('glint'), scat: f('scat'), glow: f('glow'), glowFrom: f('glowFrom'),
     sea: ui.sea.value, clar: f('clar'), silt: f('silt'),
+    moon: { mode: ui.moon.value, h: f('moonH'), lit: f('moonPh') },
     hour: clock.hour, day: clock.day,          
     cloud: f('cloud'), fog: f('fog'), mist: f('mist'),
+    rays: f('rays') > 0 ? 1 + 2 * f('rays') : 1 + f('rays'),    
+    snow: f('snow'),                           
+    plk: chlOf(), plkVar: f('plkVar'), cocco: f('cocco'), bio: f('bio'),    
     bottom, wire: ui.wire.checked,
   };
 }
 
 
 
-const SEA_KEEP = ['sea', 'hour', 'speed', 'boat', 'auto', 'wire'];
+const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire'];
 function applySea(){
   const s = SEAS[ui.sea.value];
   for (const k in ui){
@@ -5419,7 +6069,7 @@ function applySea(){
     else if (e.type === 'range') e.value = v !== undefined ? v : e.defaultValue;
   }
   ui.clar.value = s.secchi || Math.round(secchiOf(s.type) * 2) / 2;
-  const c = celestial(s.lat, s.doy, clock.day, clock.hour);
+  const c = skyNow();
   const b = c.sun[1] > -0.1 ? c.sun : (c.moon[1] > 0 ? c.moon : null);
   if (b){
     const a = Math.atan2(b[2], b[0]) - 25 * Math.PI / 180;
@@ -5430,6 +6080,7 @@ function applySea(){
 }
 ui.sea.addEventListener('change', applySea);
 ui.hour.addEventListener('input', () => { clock.hour = Math.min(parseFloat(ui.hour.value), 23.999); });
+for (const k of ['moonH', 'moonPh']) ui[k].addEventListener('input', () => { ui.moon.value = 'manual'; });    
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
 applySea();
@@ -5535,6 +6186,14 @@ const boat = { ready: false, x: 0, y: 0, z: 0, sx: 0, sz: 0, tx: 0, ty: 0, tz: 0
                ux: 0, uy: 0, uz: 0, usx: 0, usz: 0,    
                tRead: 0 };                             
 
+
+
+function waterCarry(d){
+  const e = Math.exp(-0.25 / Math.max(ocean.hs, 0.1) * d), f = e + 0.7 * (1 - e);    
+  const sway = [boat.x * e, boat.y * e, boat.z * e];
+  return { sway, cam: sway.map(v => v * f) };
+}
+
 function frame(now){
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const W = Math.floor(canvas.clientWidth * dpr), H = Math.floor(canvas.clientHeight * dpr);
@@ -5585,7 +6244,7 @@ function frame(now){
   spring('sz', 'usz', boat.tsz + boat.vsz * ahead, 2.5);
 
   const fov = 60 * Math.PI / 180;
-  let eye, Fw, Up;
+  let eye, Fw, Up, sway = [0, 0, 0];
   if (ui.boat.checked){
      
     const n = norm([-boat.sx, 1, -boat.sz]);
@@ -5598,16 +6257,31 @@ function frame(now){
   } else {
      
     const hMin = 0.5;
-    cam.pitch = Math.min(1.5, Math.max(Math.asin(Math.min(0.95, hMin / cam.dist)), cam.pitch));
+    
+
+    cam.sink += (cam.sinkTo - cam.sink) * (1 - Math.exp(-6 * dt));
+    if (Math.abs(cam.sinkTo - cam.sink) < 1e-3) cam.sink = cam.sinkTo;
+    const w = smooth(0, 2, cam.sink), pMin = Math.asin(Math.min(0.95, hMin / cam.dist));
+    cam.pitch = Math.min(1.5, Math.max(pMin + (-1.5 - pMin) * w, cam.pitch));
     eye = [cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),
            cam.dist * Math.sin(cam.pitch),
            cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
     Fw = norm(sub([0, 0, 0], eye));
+    if (cam.sink > 0){
+      eye[1] = Math.max(eye[1] - cam.sink, -SINK_MAX);
+      const c = waterCarry(Math.max(-eye[1], 0));
+      sway = c.sway.map(v => v * w);
+      eye = eye.map((v, i) => v + c.cam[i] * w);
+    }
     Up = [0, 1, 0];
   }
+   
+  if (P.bottom) eye[1] = Math.max(eye[1], -P.depth + floorUnder(eye[0], eye[2], SEAS[P.sea].floor) + FLOOR_CLEAR);
   probeEye = eye;
 
-  renderScene(sceneView(eye, Fw, Up, fov, W, H), env, P, time);
+  const view = sceneView(eye, Fw, Up, fov, W, H);
+  view.sway = sway;
+  renderScene(view, env, P, time);
 
   frames++;
   if (now - fpsT > 500){

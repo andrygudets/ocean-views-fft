@@ -1,5 +1,9 @@
 /* Scene programs: water, floor, sky, waterline at the lens, spray fog and its compositing. */
-const progWater = program('water',   WATER_VS, WATER_FS);
+/* Water in two programs: progWater — the usual view from above, without plankton; progWaterF — everything: a camera at or under the water, plankton */
+const WATER_FULL = 'const bool WATER_FULL = true;';
+if (!WATER_FS.includes(WATER_FULL)) fail('water.frag: WATER_FULL');
+const progWater = program('water', WATER_VS, WATER_FS.replace(WATER_FULL, WATER_FULL.replace('true', 'false')));
+const progWaterF = program('water, full', WATER_VS, WATER_FS);
 const progFloor = program('floor',   FLOOR_VS, FLOOR_FS);
 const progSky   = program('sky',     SKY_VS, SKY_FS);
 const progWaterline = program('waterline', FS_VS, WATERLINE_FS);   /* waterline at the near plane */

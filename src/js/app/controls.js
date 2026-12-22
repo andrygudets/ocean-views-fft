@@ -1,6 +1,9 @@
 /* Camera, mouse, touch gestures, sliders and labels. */
-const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45 };
+/* The orbit. Zooming in past the nearest distance lowers its centre under the water: sinkTo — the depth asked for, m, sink — the smoothed one (main.js) */
+const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45, sink: 0, sinkTo: 0 };
+const CAM_DIST0 = 1.5, SINK_MAX = 10, SINK_RATE = 8;   /* nearest distance, m; deepest point; metres per e times of zoom */
 const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* on the boat: we look downwind (+x) */
+
 
 const pointers = new Map();
 let dragging = false, lx = 0, ly = 0, pinchDist = 0;
@@ -17,7 +20,13 @@ function pinchDistance(){
 function zoomBy(factor){
   if (!(factor > 0) || !isFinite(factor)) return;
   if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH / factor));
-  else cam.dist = Math.min(300, Math.max(1.5, cam.dist / factor));
+  else {
+    /* one path of the zoom: ln of the distance above the water, then the depth */
+    let s = Math.log(cam.dist / CAM_DIST0) - cam.sinkTo / SINK_RATE - Math.log(factor);
+    s = Math.min(Math.log(300 / CAM_DIST0), Math.max(-SINK_MAX / SINK_RATE, s));
+    cam.dist = CAM_DIST0 * Math.exp(Math.max(s, 0));
+    cam.sinkTo = Math.max(-s, 0) * SINK_RATE;
+  }
 }
 
 canvas.addEventListener('pointerdown', e => {
@@ -78,13 +87,29 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','fog','mist','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', fog:'vFog', mist:'vMist' };
+['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','fog','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', fog:'vFog', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
 /* Local solar time of the scene: hour — 0…24, day — whole days since the start (phase of the moon, stars). The slider shows it rounded. */
 const clock = { hour: parseFloat(ui.hour.value), day: 0 };
 function hourText(h){
   const m = Math.floor(h * 60 + 0.01) % 1440;
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+}
+/* Sun and moon now, for the sea chosen; the moon as the panel sets it */
+function skyNow(){
+  const s = SEAS[ui.sea.value], c = celestial(s.lat, s.doy, clock.day, clock.hour);
+  return placeMoon(c, { mode: ui.moon.value, h: parseFloat(ui.moonH.value), lit: parseFloat(ui.moonPh.value) });
+}
+/* By the calendar the sliders of the moon only show where it is, as the slider of the time does; touched, they take over (below) */
+function moonShow(){
+  if (ui.moon.value !== 'auto') return;
+  const c = skyNow(), h = Math.round(Math.asin(c.moon[1]) * 180 / Math.PI), l = +moonLit(c).toFixed(2);
+  if (+ui.moonPh.value !== l || moonShow.h !== h){
+    ui.moonH.value = moonShow.h = h;
+    ui.moonPh.value = l;
+    document.getElementById(labels.moonH).textContent = h;
+    document.getElementById(labels.moonPh).textContent = l;
+  }
 }
 /* one frame of dt seconds: the «Speed of time» slider, 1 — real time */
 function clockStep(dt){
@@ -92,12 +117,23 @@ function clockStep(dt){
   if (clock.hour >= 24){ clock.hour -= 24; clock.day++; }
   const s = String(Math.floor(clock.hour * 20) / 20);
   if (ui.hour.value !== s) ui.hour.value = s;
+  moonShow();
   const t = hourText(clock.hour), el = document.getElementById(labels.hour);
   if (el.textContent !== t) el.textContent = t;
 }
+/* Chlorophyll of the slider «Plankton», mg/m³: the cube of its position, 10 at the end. The colour of the water changes most at the lowest values, and
+   a linear slider turned the water green at its first steps */
+function chlOf(){ return 10 * Math.pow(parseFloat(ui.plk.value), 3); }
+/* Text of a value: no more than two decimals. Foam is shown to its usual amount (0.015 of the slider): 1 — usual, 2 — twice as much */
+function valueText(k){
+  if (k === 'hour') return hourText(clock.hour);
+  const v = k === 'plk' ? chlOf() : parseFloat(ui[k].value) / (k === 'foam' ? 0.015 : 1);
+  return String(+v.toFixed(2)) + (k === 'speed' ? '×' : '');
+}
 function refreshLabels(){
-  for (const k in labels) document.getElementById(labels[k]).textContent =
-    k === 'hour' ? hourText(clock.hour) : (k === 'speed' ? ui[k].value + '×' : ui[k].value);
+  for (const k in labels) document.getElementById(labels[k]).textContent = valueText(k);
+  moonShow.h = NaN;
+  moonShow();
 }
 /* Frame parameters — the only thing the rest of the code knows about the panel. The spectrum recomputes
    itself when the wind, the fetch, the direction, the swell or the depth change (ocean/simulate.js). */
@@ -120,15 +156,19 @@ function readParams(){
     depth: bottom ? floorDepthAt(f('amp'), f('fetch') * 1000, f('swell'), SEAS[ui.sea.value].floorDepth) : 2000,
     ftex: f('ftex'), rip: f('rip'), glint: f('glint'), scat: f('scat'), glow: f('glow'), glowFrom: f('glowFrom'),
     sea: ui.sea.value, clar: f('clar'), silt: f('silt'),
+    moon: { mode: ui.moon.value, h: f('moonH'), lit: f('moonPh') },
     hour: clock.hour, day: clock.day,         /* local solar time: sun, moon and stars (scene/celestial.js) */
     cloud: f('cloud'), fog: f('fog'), mist: f('mist'),
+    rays: f('rays') > 0 ? 1 + 2 * f('rays') : 1 + f('rays'),   /* shafts of light under water: −1 — none, 0 — by the light, 1 — three times stronger */
+    snow: f('snow'),                          /* particles under water */
+    plk: chlOf(), plkVar: f('plkVar'), cocco: f('cocco'), bio: f('bio'),   /* plankton: chlorophyll, patches, chalk bloom, night glow */
     bottom, wire: ui.wire.checked,
   };
 }
 /* Choosing a sea loads its profile: a typical summer day there (seas.js: set, clarity), the other settings return to the defaults of the
-   markup. Kept are the time, its speed and the view toggles (boat camera, moving sun, wire). The camera turns to the light, 25° aside from the
+   markup. Kept are the time, its speed, the moon and the view toggles (boat camera, moving sun, wire). The camera turns to the light, 25° aside from the
    sun (or the moon at night), so that every sea opens with the same light. */
-const SEA_KEEP = ['sea', 'hour', 'speed', 'boat', 'auto', 'wire'];
+const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire'];
 function applySea(){
   const s = SEAS[ui.sea.value];
   for (const k in ui){
@@ -138,7 +178,7 @@ function applySea(){
     else if (e.type === 'range') e.value = v !== undefined ? v : e.defaultValue;
   }
   ui.clar.value = s.secchi || Math.round(secchiOf(s.type) * 2) / 2;
-  const c = celestial(s.lat, s.doy, clock.day, clock.hour);
+  const c = skyNow();
   const b = c.sun[1] > -0.1 ? c.sun : (c.moon[1] > 0 ? c.moon : null);
   if (b){
     const a = Math.atan2(b[2], b[0]) - 25 * Math.PI / 180;
@@ -149,6 +189,7 @@ function applySea(){
 }
 ui.sea.addEventListener('change', applySea);
 ui.hour.addEventListener('input', () => { clock.hour = Math.min(parseFloat(ui.hour.value), 23.999); });
+for (const k of ['moonH', 'moonPh']) ui[k].addEventListener('input', () => { ui.moon.value = 'manual'; });   /* before refreshLabels: by the calendar it would take the value back */
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
 applySea();

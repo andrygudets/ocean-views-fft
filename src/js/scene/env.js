@@ -46,10 +46,10 @@ function edSkyJS(k, storm, time, surfLoss){
   return zenithJS(k, storm, time).map((v, i) => 3.14159 * 0.5 * (v + k.hor[i]) * 0.94 * (1 - surfLoss));
 }
 /* waterKd(WATER_T): diffuse attenuation by Lee for mean water (b_p · mix(1.4; 0.6; 0.5) = b_p) */
-function kdJS(a, bp, bw, Sy){
+function kdJS(a, bbp, bw, Sy){
   const th = Math.acos(Math.min(Math.max(Sy, 0), 1)) * 180 / Math.PI;
   return a.map((ai, i) => {
-    const bb = 0.5 * bw[i] + 0.0183 * bp[i], eta = 0.5 * bw[i] / bb;
+    const bb = 0.5 * bw[i] + bbp[i], eta = 0.5 * bw[i] / bb;
     return (1 + 0.005 * th) * ai + 4.259 * (1 - 0.265 * eta) * (1 - 0.52 * Math.exp(-10.8 * ai)) * bb;
   });
 }
@@ -63,13 +63,14 @@ function waterEdUpJS(sunE, Sy, scat, surfLoss, edSky){
   return sunE.map((v, i) => v * Math.min(Math.max(Sy, 0), 1) * scat * (1 - surfLoss) + edSky[i]);
 }
 /* waterLinf(straight down, WATER_T): r_rs of average water × irradiance, on the way out into air */
-function lseaJS(a, bp, bw, edUp){
+function lseaJS(a, bbp, bw, edUp){
   return a.map((ai, i) => {
-    const bb = 0.5 * bw[i] + 0.0183 * bp[i], u = bb / (ai + bb), r = 0.089 * u + 0.125 * u * u;
+    const bb = 0.5 * bw[i] + bbp[i], u = bb / (ai + bb), r = 0.089 * u + 0.125 * u * u;
     return edUp[i] * r / (1.7689 * (1 - 1.7 * r));
   });
 }
 
+const PLK_VAR = 0.0316;   /* measured on the tile */
 /* Frame environment. Called before the simulation step: the floor drop takes Hs of the previous frame. */
 function sceneEnv(P, time){
   const sea = SEAS[P.sea];
@@ -79,16 +80,31 @@ function sceneEnv(P, time){
   const silt = P.bottom ? siltB(sea.floor, P) : 0;
   wIOP.a = wIOP.a.map((v, i) => v + silt * SILT_A[i]);
   wIOP.bp = wIOP.bp.map(v => v + silt);
-  const k = skyState(celestial(sea.lat, sea.doy, P.day, P.hour), P.cloud, P.fog), sun = k.light;
+  /* plankton: its mean density; bbp — backscattering of all particles, for the per-frame constants */
+  const plk = planktonIOP(P.plk, P.cocco), aAll = wIOP.a.map((v, i) => v + plk.a[i]), bbp = wIOP.bp.map((v, i) => 0.0183 * v + plk.bb[i]);
+  const k = skyState(placeMoon(celestial(sea.lat, sea.doy, P.day, P.hour), P.moon), P.cloud, P.fog), sun = k.light;
   const surfLoss = 0.5 * Math.min(3.84e-6 * Math.pow(P.U, 3.41), 1);
   const edSky = edSkyJS(k, P.cloud, time, surfLoss);
   const edUp = waterEdUpJS(k.sunE, sun[1], P.scat, surfLoss, edSky);
   /* zenith angle of the light for Kd: where the light is weak it is the diffuse light of the sky (~50°) */
   const kdS = 0.65 + (Math.max(sun[1], 0) - 0.65) * Math.min(1, k.lightW * 4);
+  /* the beam of the light refracted by flat water, down */
+  const sy = Math.max(sun[1], 0), sunTr = [-sun[0] / 1.33, -Math.sqrt(1 - (1 - sy * sy) / 1.7689), -sun[2] / 1.33];
+  /* The direct beam under water, on which the shafts of light and the glow around the sun depend. At the surface a low sun or moon is mostly reflected (Fresnel);
+     clouds and fog leave of the direct light sunB / sunE; a tenth stays under full cover, so that the shafts never vanish while there is light */
+  const ci = Math.max(sun[1], 1e-3), ct = -sunTr[1], rs = (ci - 1.33 * ct) / (ci + 1.33 * ct), rp = (1.33 * ci - ct) / (1.33 * ci + ct);
+  const beam = (1 - 0.5 * (rs * rs + rp * rp)) * Math.max(k.sunB[1] / Math.max(k.sunE[1], 1e-6), 0.1);
+  const bio = P.bio * k.bioK, sig = 5.5 * P.plkVar, row = 0.8 * smooth(3, 8, P.U);
   return {
+    sunTr, beam: Math.min(beam, 1), plkA: plk.a, plkBp: plk.bp, plkBb: plk.bb,
+    /* patches (common/plankton.glsl): a log-normal density with the mean kept at 1; PLK_VAR — variance of one noise of the tile */
+    plkQ: [sig, row, P.plk > 0 || P.cocco > 0 || bio > 0 ? 1 : 0, 0.5 * sig * sig * PLK_VAR * (1.755 + row * row)],
+    /* wind stress on the skin of the water, Pa: ρ·Cd·U² with Cd = (0.8 + 0.065·U)·10⁻³ (Wu 1982), against the thresholds of the cells, 0.02–0.3 Pa; the largest share is by eye */
+    bioS: 0.5 * smooth(0.02, 0.4, 1.2e-3 * (0.8 + 0.065 * P.U) * P.U * P.U),
+    bio, bioC: [0.02, 0.30, 0.85],   /* flashes of ~475 nm; the brightness is by eye, as the night of the scene is brighter than in nature */
     sea, sun, sky: k, edSky, edUp,
-    lsea: lseaJS(wIOP.a, wIOP.bp, WATER_BW, edUp),
-    kdT: kdJS(wIOP.a, wIOP.bp, WATER_BW, kdS),
+    lsea: lseaJS(aAll, bbp, WATER_BW, edUp),
+    kdT: kdJS(aAll, bbp, WATER_BW, kdS),
     storm: P.cloud,   /* cloud cover — separate from wind */
     fog: P.fog,
     mist: P.mist * smooth(12, 30, P.U),   /* sea spray haze — only at strong wind */

@@ -197,9 +197,20 @@ function gpuMesh(verts, comps, tri, line){
     }
   };
 }
+/* Points without vertex data: the shader places them by gl_VertexID. of(n) — a mesh of n points for gpuPass */
+function gpuPoints(){
+  const a = gl.createVertexArray();
+  return { of: n => ({ draw(){ gl.bindVertexArray(a); gl.drawArrays(gl.POINTS, 0, n); } }) };
+}
 /* End of frame: unbind the mesh so the next frame starts from a clean state. */
 function gpuEndFrame(){ gl.bindVertexArray(null); }
 
+/* The same at once: the program waits for the GPU. For rare events only, not for every frame. */
+function gpuReadNow(target, w, h, out){
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, out);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
 /* Asynchronous readback of a float target w × h through a PBO and a fence, without stopping the GPU.
    request() — queue the read after the commands already submitted; poll(out) — true if read
    (data in out), false — the GPU has not got there yet or there was no read. */

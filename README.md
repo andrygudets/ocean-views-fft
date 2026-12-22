@@ -11,17 +11,17 @@ To run: open `bin/ocean-webgl.html` in a browser. WebGL2 and the extension
 an error message.
 
 Controls: on a wide screen the panel opens with the "Settings" button and by default is collapsed to
-the wind speed, fetch and swell sliders, the "Sea" list and the "Camera on a boat" checkbox; on a phone it is hidden entirely in
-a single "Settings" button in the corner and opens all the settings. On a narrow screen the fields rearrange into
-columns and scroll. The mouse rotates the camera, the wheel zooms; on a touch screen one finger rotates,
-two zoom in or out. The "Camera on a boat" checkbox puts the camera on the water: it pitches and rolls
+the groups "Sea and wind" (sea, wind speed and direction, fetch, swell) and "Camera and view" (camera on a boat, wireframe); on a phone it is hidden entirely in
+a single "Settings" button in the corner and opens all the settings. The groups stand in one, two or three
+columns by the size of the window and scroll only when they do not fit; a tooltip on a name explains it. The mouse rotates the camera, the wheel zooms; on a touch screen one finger rotates,
+two zoom in or out. Zooming in past the nearest point takes the camera under water, down to 10 m (§4.7). The "Camera on a boat" checkbox puts the camera on the water: it pitches and rolls
 with the wave. The "Wireframe" checkbox draws the water and floor mesh as lines instead of a shaded
 surface. The "Spray" slider sets the amount of spray fog independently of the foam; at zero spray is
-switched off completely. The "Waves" section holds wind direction, crest sharpness, ripples, sun glitter
-and crest breaking; the "Foam and spray" section holds foam, spray, foam texture and foam decay, foam breakup.
+switched off completely. The other groups: "Water surface" (crests, ripples, glitter), "Foam and spray" (with the sea spray haze),
+"Water body" (clarity, light, crest glow, shafts of light, particles), "Plankton" (§4.9), "Sea floor" (with the silt from waves), "Time and sky", "Moon".
 Changing the sea loads its typical summer day: wind, waves, foam, clouds, clarity and floor (§4.2). The time of day, its
-speed and the view toggles (camera on a boat, running time, wireframe) are kept, and the camera turns towards the sun, or the moon at
-night. The "Time, sky and fog" section holds the time of day and the speed of time, from real time to 24×, 8× by default (§4.5). The interface is in English or Russian: the flag buttons at the
+speed and the view toggles (camera on a boat, running time, wireframe) and the moon are kept, and the camera turns towards the sun, or the moon at
+night. The speed of time goes from real time to 24×, 8× by default (§4.5). The interface is in English or Russian: the flag buttons at the
 bottom of the panel switch the language, and the page remembers the choice.
 
 The sources are in `src/`, the page is built by `python3 build.py`. The rules for working with the code are in
@@ -312,10 +312,10 @@ mask and exhaustion as in section 2.1.
 
 The fraction of the sea under foam grows with wind by Monahan's formula [4]: `W = 3.84·10⁻⁶·U^3.41`. Where foam
 is born is set by the wind: the birth threshold is the area fraction at which the target fraction of visible foam is
-`0.15 · min(2·W, 45 %)`. The threshold does not depend on the "Foam" slider, so spray, the breaking shift and the white water
+`0.15 · min(2·W, 45 %)`. The threshold does not depend on the "Foam amount" slider, so spray, the breaking shift and the white water
 (section 3, section 1.5) do not depend on it either.
 
-The "Foam" slider (0–0.03, default 0.015) amplifies the displayed foam density, linearly in visible
+The "Foam amount" slider (0–0.03, default 0.015; the panel shows `value / 0.015`, 0 to 2) amplifies the displayed foam density, linearly in visible
 foam: `value / 0.015` is how many times more visible foam there is than by default; 0 is no foam,
 0.03 is twice as much. The visible fraction grows non-linearly with the gain (at half the gain about
 15 % of the visible foam remains), so a table inverts it (`FOAM_R`, `FOAM_K`, `foamGain`). The table was
@@ -471,11 +471,13 @@ consists of two parts:
 7. Waterline on the lens (`scene/waterline.frag`): only when the lens can touch the water
    (section 4.7).
 8. Before the scene: the cloud field (`scene/clouds.frag`, 256² 8-bit, only under cloud cover, §4.5) and, once when the
-   floor is switched on or its type changes, the floor tile (`scene/floortex.frag`, §4.3).
-9. Scene: floor, water, sky, spray fog. The floor is drawn as a separate pass only under water, right at the
+   floor is switched on or its type changes, the floor tile (`scene/floortex.frag`, §4.3). With the camera at or under the water:
+   the focusing of the light by the waves (`scene/sunmap.frag`) and the shafts and plankton along the rays (`scene/undershaft.frag`), §4.7.
+9. Scene: floor, water, sky, spray fog, particles in the water (§4.7). The floor is drawn as a separate pass only under water, right at the
    water surface and in wireframe mode; from above it is drawn by the water shader along the refracted ray. The sky is drawn after
    the water, at the far depth: the early depth test discards it where there is already water. The water shader
-   has no `discard`, so that the early depth test works for it too.
+   has no `discard`, so that the early depth test works for it too. It is compiled twice (`js/scene/programs.js`): the usual view from above
+   has no code of the plankton and of the view from below, which cost 1.0–1.5 ms per frame at 2880×1620 even when switched off.
 10. Edge smoothing (`scene/aa.frag`). The scene is drawn into its own `RGBA8` texture with a 24-bit depth, and this pass writes
     it to the canvas. It smooths by the FXAA scheme [37] only where the depth has an edge: a crest against the water behind it
     or the sky. Sun glitter, ripples and foam texture stay sharp. In wireframe mode all lines are smoothed. It replaces
@@ -617,7 +619,7 @@ second: a sparkle is a soft spot of 3–4 pixels, as for a camera and the eye. T
 computed in JavaScript from the accumulated drift, so the pattern does not lose precision over a long session.
 
 **Light from the water body at the crest.** The floor and the water body are mixed along the path to the floor as
-`floor·exp(−c·path) + water_body·(1 − exp(−c·path))`, so the opacity grows gradually with the path. The view ray is not traced
+`floor·exp(−c·path) + water_body·(1 − exp(−(c + Kd·cos θ)·path))`, θ is the angle of the ray to the vertical (the light itself fades with depth), so the opacity grows gradually with the path. The view ray is not traced
 through the crest to the sky behind it: on the rendered views that search did not change the picture and cost about 5 ms per
 frame. On top of the water body comes
 the glow of the crests against the sun, after the scheme of "Atlas" [30]. It is stronger:
@@ -629,14 +631,14 @@ the glow of the crests against the sun, after the scheme of "Atlas" [30]. It is 
 
 The colour is `exp(−μ·path)` with diffuse attenuation `μ = √(3a(a + b′))` and a path from 1.5 m at a thin edge to 6 m in the body of the
 wave. This part is a heuristic with fitted gains, not a scattering computation. The "Crest glow" slider (0–4, default 1) sets its
-strength, 0 switches it off. "Glow from height" (−1 to 1.5, default 0) sets where on the wave it starts: −1 is the trough, 0 the mean
+strength, 0 switches it off. "Glow from height" (−1 to 1.5, default −0.25) sets where on the wave it starts: −1 is the trough, 0 the mean
 level, 1 the height of half of Hs.
 
 **Bubbles under the foam.** A breaking crest drives bubbles into the water. They are born together with the foam and are carried
 by the same current, but live 1.5–4 times longer, the longer the higher the waves (channel G of the foam texture, §2.1). They are
 not drawn on the surface: the water scatters more light where they are (`waterBubbles`, fitted to the same Monte Carlo), so a turquoise trail
 stays behind the crest. There are two layers, 0.5 m deep (the fresh cloud) and 1.2–3 m deep (the old trail, softer), each found along the
-refracted view ray, and the light weakens on the way down and back. The amount grows with the wave height and the "Foam" slider; at 0
+refracted view ray, and the light weakens on the way down and back. The amount grows with the wave height and the "Foam amount" slider; at 0
 there are no bubbles.
 
 ### 4.3. The floor and the light on it
@@ -706,7 +708,8 @@ ripples and sand work this way.
 ### 4.5. Sky, haze, colour on screen
 
 - The sun, the moon and the stars move by the local solar time, the latitude of the sea and the day of its summer (`js/scene/celestial.js`). The
-  moon goes along the ecliptic, its phase changes with the days; at the start it is three quarters lit and sets about 2 at night.
+  moon goes along the ecliptic, its phase changes with the days; at the start it is three quarters lit and sets about 2 at night. The "Moon" group can hide it or set
+  its height and phase by hand, by day and by night (`placeMoon`); its direction stays that of the calendar, its lit side looks to the sun.
 - One light source works at a time: the sun down to −5° of elevation, then the moon. At the change the direct light of both is zero, so there
   is no jump. Twilight lasts to −18°, with a glow at the horizon over the sun. The night is brighter than in nature: the light falls about
   60 times and not 10⁵–10⁶, as for a camera that adapts.
@@ -760,15 +763,29 @@ noisy.
 If the camera is below the water height above it (the third pixel of the probe: the height of the drawn water, with
 the breaking shift), the underwater view is switched on:
 
-- The background instead of the sky is the water body (`underColor`): radiance by direction (`waterRad`, §4.2) at the irradiance
-  at the camera depth `E(0)·exp(−Kd·z)`. Near the surface it is bright, with depth darker and bluer; foam on
-  the surface (according to the wind) weakens the light. With a floor, the view down sees the floor (type albedo · irradiance at
-  its depth / π), attenuated along the path.
-- The surface from below. In a cone of about 97° overhead (Snell's window) the sky is seen through refraction.
-  Outside the cone, total internal reflection shows the water body. Foam darkens the surface.
-- The path to the floor and to the surface is computed with the same formulas as from above (`underFog`): the image
-  is attenuated by `exp(−c·path)`, the scattered light of the water body grows as `1 − exp(−c·path)`. The floor seen from below fades with
-  distance the same way as from above and does not show through to the horizon.
+- The light of the water along the ray (`underIn`, `common/underwater.glsl`): each metre adds `r_rs·(c + Kd)·E(z)`, and the irradiance
+  `E(z) = E(0)·exp(−Kd·z)` itself changes along the ray, so the sum is `(1 − exp(−k·path))/k`, `k = c − Kd·d_y`, `d_y` is the vertical part of the ray. In clear water the
+  horizon is up to twice as bright as the view down, which agrees with a Monte Carlo of the scattering (type I) within 5–23 % up to 40° above the horizon. The image is attenuated by `exp(−c·path)`, as from above.
+- The glow around the sun (`sunIn`): particles scatter the direct beam forward (Henyey–Greenstein with their mean cosine; it widens with the
+  path). In the clearest waters the scattering of particles is taken not below 0.02 1/m, chlorophyll of ~0.02 mg/m³: type I of the tables has none.
+- Shafts of light. A window of 80 m around the camera (256²) holds how the waves focus the beams at four depths, 1.5 to 40 m, by the same
+  formula as the light on the floor (§4.3), with shade under foam. Each ray sums it over 16 steps up to 45 m at half resolution. A ray crosses many
+  shafts, and the sum differs from the mean by only ~5 %, so the difference is amplified 4 times, by eye.
+  Their strength follows the direct beam: the height of the sun or the moon (reflection at the surface, share of the sky light), clouds and fog. The "Shafts of light" slider (−1 to 1, default 0) only
+  weakens them, to none at −1, or makes them up to 3 times stronger.
+- The surface from below. In a cone of about 97° overhead (Snell's window) the sky is seen through refraction, its radiance n² = 1.77 times
+  higher; the sun is refracted by the rough surface (Walter et al. [44]). Outside the cone, total internal reflection shows the water body and
+  the floor. Crests glow against the sun, foam and bubbles let diffuse light through.
+  The picture blurs with distance by the turbidity: `exp(−0.6·b·path − (path/25 m)²)` of it stays sharp (0.4 of the scattered light hardly turns, an estimate; the second term is beyond nature, by eye, for a soft
+  distance in the clear seas), the rest, turned by particles, shows only waves longer than a spot of
+  0.07 rad and more, with the slopes of the shorter ones as roughness. At 10 m that is ~25 % in the clear seas and ~95 % in the Black Sea and at Surin.
+- Particles: a cube of 6 m around the camera with fixed places in the water, 0.4–2.2 mm in radius. Their number (60,000 at the slider's default and maximum 1, ~280 per m³) is chosen by eye.
+- Range of sight: farther than `6.9/c` in the clearest channel a thousandth of the light is left. The water and the floor beyond it are not drawn.
+  The same bound ends the search for the floor from above.
+- The way down: zooming in past the nearest distance (1.5 m) sinks the centre of the orbit, to 10 m; over the first 2 m the lower limit of the pitch opens, and the
+  camera can look up; zooming out brings it back. The depth is
+  counted from the water; the waves carry the camera, less with depth. No camera comes nearer to the floor than 1 m: its height with ridges and
+  corals under the camera and 0.9 m around is read back from the GPU (`scene/floorprobe.frag`).
 - The mesh is built for the camera mirrored in the water plane: it covers the same area. The spray
   fog is not drawn under water.
 
@@ -821,6 +838,22 @@ garbage per channel.
 A short list of the chosen formats and options is shown in grey at the bottom of the expanded panel, after the
 description of the controls (`#gpuinfo`).
 
+### 4.9. Plankton
+
+The amount, the bloom and the glow are 0 by default: the water types already contain the usual plankton of their seas, this is what comes on top.
+
+- "Chlorophyll" is the amount of plankton, up to 10 mg/m³ by the cube of the slider position: the colour changes most at the lowest values. Absorption `A·chl^E` (Bricaud et al. [45]) with 20 % of dissolved matter, scattering `0.416·chl^0.766` and its backward
+  share after Morel et al. [46] (`planktonIOP`, `js/ocean/seas.js`). It adds to the properties of the sea, so the water turns green and murky from above, from
+  below and over the floor alike.
+- "Patches" (0 — even, default and maximum 1): the density is log-normal with the mean kept (`plkField`, `common/plankton.glsl`): clouds and filaments of 8–300 m that
+  travel with the current, and rows along the wind from 3–8 m/s (Langmuir circulation); under water also thin layers. The shape is an estimate.
+- "Turquoise bloom": coccolithophores, million cells per litre; in the Black Sea up to 9–20 [47]. Their chalk plates scatter light and hardly absorb it. The
+  backscattering of 0.003 1/m per million cells is an estimate.
+- "Glow at night": flashes of ~475 nm lasting ~0.6 s [48] where the shear of the water is above the threshold of the cells, 0.02–0.3 Pa by species [49]. So it is the shaken water that
+  glows and not the foam: the spilling crest, the cloud under and around the breaker down to 1.2–3 m with a soft halo, and its trail. The wind drags the skin of the water at ~0.1 Pa, about the
+  threshold: in fresh wind single sparks flash all over the sea, calm water is dark. The brightness follows the density of the plankton: its clouds glow, between them it is almost dark. Under water the sparks thin out with depth. Only
+  at night; the brightness is chosen by eye.
+
 ## 5. Limitations of the model
 
 - A crest does not curl into a tube: breaking is an imitation on top of a height-field model.
@@ -837,8 +870,8 @@ description of the controls (`#gpuinfo`).
 - Foam does not shade the floor, and the spray fog is not reflected in the water.
 - The spray fog is computed at half resolution and stretched over the frame: at a sharp crest edge
   a bright halo is possible. The plume field with a cell of ~2 m cannot hold a plume narrower than ~3 m.
-- The colour of the water body under water is taken by the camera depth from the probe measurement, which arrives one to three
-  frames late, and is the same for the whole frame. The shape of the underwater radiance distribution by direction
+- The camera depth under water comes from the probe measurement, which arrives one to three frames late. Shafts of light are computed for a flat
+  surface and without the shortest waves; plankton does not change the light that reaches the depth under a patch. The shape of the underwater radiance distribution by direction
   is fitted, not measured. The crest glow is a heuristic, not a scattering computation.
 - Edges are smoothed over the finished frame: thin details within one surface are not smoothed.
 
@@ -964,3 +997,14 @@ description of the controls (`#gpuinfo`).
 42. Kasten F., Young A. T. Revised optical air mass tables and approximation formula. Applied Optics 28, 1989; sea haze: Smirnov A. et al. Maritime
     Aerosol Network as a component of Aerosol Robotic Network. J. Geophys. Res. 114, 2009.
 43. Open-Meteo Marine Weather API: swell height, period and direction. https://open-meteo.com/en/docs/marine-weather-api
+44. Walter B. et al. Microfacet Models for Refraction through Rough Surfaces. EGSR, 2007.
+45. Bricaud A. et al. Variations of light absorption by suspended particles with chlorophyll a concentration in oceanic (case 1) waters. J. Geophys. Res.
+    103(C13), 1998; the table: Ocean Optics Web Book, https://www.oceanopticsbook.info/view/optical-constituents-of-the-ocean/level-2/new-iop-model-case-1-water
+46. Morel A., Antoine D., Gentili B. Bidirectional reflectance of oceanic waters. Applied Optics 41, 2002.
+47. Vazyulya S. et al. Regional Algorithm for Estimating High Coccolithophore Concentration in the Northeastern Part of the Black Sea. Remote Sensing 15(9), 2023.
+    https://mdpi.com/2072-4292/15/9/2219; 2012: https://meetingorganizer.copernicus.org/EGU2013/EGU2013-8115.pdf
+48. Wavelength: https://pmc.ncbi.nlm.nih.gov/articles/PMC5029497; duration of a flash of Noctiluca:
+    https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2023.1299602/full
+49. Latz M. I. et al. Bioluminescence response of four species of dinoflagellates to fully developed pipe flow. J. Plankton Res. 26(12), 2004.
+    https://academic.oup.com/plankt/article/26/12/1529/1561942; breaking waves: Stokes M. D. et al. Bioluminescence imaging of wave-induced turbulence. J. Geophys. Res.
+    109, 2004, https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2003JC001871
