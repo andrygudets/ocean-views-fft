@@ -145,7 +145,8 @@ function gpuClear(target, rgba, depth){
 /* Pass: o.prog — program; o.target — target (null — the frame); o.viewport — [x, y, w, h] (the whole target
    by default); o.state — state (gpuState); o.tex — { uniform name: texture }, texture units in order;
    o.uni — { name: value }; o.mesh — mesh (fullscreen rectangle otherwise), o.wire — wire mode;
-   o.scissor — [x, y, w, h]: draw only inside this target rectangle. */
+   o.scissor — [x, y, w, h]: draw only inside this target rectangle; o.draws — [{ mesh, uni }]: several meshes in one pass instead of
+   o.mesh, each with uniforms of its own. */
 function gpuPass(o){
   gl.bindFramebuffer(gl.FRAMEBUFFER, o.target ? o.target.fb : null);
   const v = o.viewport || [0, 0, o.target.w, o.target.h];
@@ -157,7 +158,8 @@ function gpuPass(o){
   let unit = 0;
   if (o.tex) for (const n in o.tex) bindTex(o.prog, n, o.tex[n], unit++);
   if (o.uni) for (const n in o.uni) gpuUniform(o.prog, n, o.uni[n]);
-  if (o.mesh) o.mesh.draw(o.wire); else fullscreen();
+  if (o.draws) for (const d of o.draws){ for (const n in d.uni) gpuUniform(o.prog, n, d.uni[n]); d.mesh.draw(o.wire); }
+  else if (o.mesh) o.mesh.draw(o.wire); else fullscreen();
 }
 
 /* Mesh: vertices with comps numbers per vertex in attribute 0, triangles tri and lines line (Uint32Array).

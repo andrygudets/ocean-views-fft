@@ -1,4 +1,4 @@
-/* Water and floor mesh: radial, in camera coordinates.
+/* Water mesh: radial, in camera coordinates.
    A vertex is set by two angles from the camera: azimuth relative to the horizontal view direction
    and angle below the horizon. A ray with these angles meets the mean water level (y = 0), and the vertex
    stands there: rings around the point under the camera and rays from it. The angle ranges are fitted each

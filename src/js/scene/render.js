@@ -120,6 +120,7 @@ function renderScene(v, env, P, time){
 
   /* floor tile: drawn once when the floor is enabled (scene/floortex.js); floor off — stubs */
   const [ftA, ftB] = env.bottom ? floorTexUpdate(env.sea.floor) : floorTexDrop();
+  if (env.bottom) floorKit(env.sea.floor);   /* its mesh is built now, not at the first dive */
 
   /* Warm-up: the first frame also draws the passes absent in the normal view — the whole waterline (64², cheap),
      the floor in a separate one-pixel pass. The driver builds their pipelines at start, not at the moment the camera
@@ -148,17 +149,18 @@ function renderScene(v, env, P, time){
   gpuClear(frameFB, wire ? [0.02, 0.03, 0.05, 1] : [0, 0, 0, 1], true);
 
   /* 1. floor: above water — mesh only in wire mode (in normal mode the water shader computes the floor colour);
-     underwater the floor is seen directly, drawn also in normal mode, with its own mesh fit: the camera at height
-     above the floor plane (−floorDepth − floorDrop, ridges up to 5 m), not reflected */
+     underwater the floor is seen directly, drawn also in normal mode, from pieces that stand still in the world (js/scene/floormesh.js) */
   const floorOn = env.bottom && (wire || under || nearSurf);
   if (floorOn || warm){
-    const floorFp = (under || nearSurf) ? radFootprint([eye[0], eye[1] + env.floorDepth + env.floorDrop - 5, eye[2]], Fw, Rt, Ut, fov, asp, 2) : radFp;
+    const floorY = 2 - env.floorDepth - env.floorDrop;   /* the relief is ~2 m high on the mean */
+    const draws = floorOn ? floorPieces(v, env.sea.floor, floorY, under || nearSurf ? range : FL_RANGE_DRY)
+                          : [{ mesh: floorKit(0)[0][0], uni: { uPiece: [eye[0], eye[2]] } }];
     gpuPass({ prog: progFloor, target: frameFB, viewport: screen, state: { depth: true },
       scissor: floorOn ? null : [0, 0, 1, 1],   /* warm-up — one pixel */
       tex: { uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uWaterline: wlTex,   /* wave slopes: they are used to compute the light on the floor */
              uFloorA: ftA, uFloorB: ftB, uCloudTex: cloudTex, uShaft: shaftTex },
-      uni: Object.assign({}, sceneUni, { uVP: GPU.m4(VP), uCam: eye, uWire: wire ? 1 : 0 }, radUniforms(floorFp)),
-      mesh: radMeshOf(floorFp), wire });
+      uni: Object.assign({}, sceneUni, { uVP: GPU.m4(VP), uCam: eye, uWire: wire ? 1 : 0 }),
+      draws, wire });
   }
 
   /* 2. water */

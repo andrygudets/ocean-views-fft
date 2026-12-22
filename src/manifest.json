@@ -26,6 +26,7 @@
     "js/scene/programs.js",
     "js/scene/radial.js",
     "js/scene/floortex.js",
+    "js/scene/floormesh.js",
     "js/scene/celestial.js",
     "js/scene/env.js",
     "js/scene/ripples.js",
@@ -307,7 +308,7 @@
     {
       "name": "FLOOR_VS",
       "file": "shaders/scene/floor.vert",
-      "about": "Floor: mesh by floor height.",
+      "about": "Floor: a piece of the mesh on the floor height.",
       "prepend": [
         "HDR",
         "NOISE",

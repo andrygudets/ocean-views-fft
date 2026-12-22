@@ -7,6 +7,8 @@ uniform vec2  uOrg;   /* origin of the local coordinates in the world, m (js/sce
 uniform float uFloorDrop;
 uniform float uFloorDepth;   /* floor depth of the selected sea, m */
 uniform float uFloorType;    /* 0 — sand with seagrass meadows, 1 — white carbonate sand, 2 — coral with sand, 3 — dark mud */
+const int CORAL_N = int(FT_T / 4.0);   /* the heads repeat after the period of the floor tile: the mesh of the floor is built of ready pieces (js/scene/floormesh.js,
+                                          which has a copy of this function) */
 /* Coral heads (floor type 2): in a 4 m cell, with probability 0.55 — a head at a random point, radius 0.6–1.8 m,
    height 0.3–1.2 m, smooth dome H·(1 − r²)² (r — distance to the centre in fractions of the radius). Result: x — height, yz — its
    gradient, w — head share (0 — sand between heads, 1 — coral): for the floor colour. */
@@ -14,12 +16,10 @@ vec4 coralHeads(vec2 p){
   vec2 x = p / 4.0;
   vec2 i = floor(x), f = x - i;
   vec4 r = vec4(0.0);
-  /* lattice cell via integers: q = cell·K, neighbours and shifts via addition of constants (bit-exact same hash) */
-  uvec2 q0 = uvec2(ivec2(i)) * uvec2(HK1, HK2);
   for (int yy = -1; yy <= 1; yy++){
     for (int xx = -1; xx <= 1; xx++){
       vec2 c = vec2(float(xx), float(yy));
-      uvec2 qc = q0 + uvec2(ivec2(xx, yy)) * uvec2(HK1, HK2);
+      uvec2 qc = uvec2((ivec2(i) + ivec2(xx, yy)) & (CORAL_N - 1)) * uvec2(HK1, HK2);   /* shifts of the hash — via addition of constants */
       vec2 rk = hash22Q(qc + uvec2(71u * HK1, 29u * HK2));
       if (rk.y > 0.55) continue;
       float R = mix(0.15, 0.45, rk.x);
