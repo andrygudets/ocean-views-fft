@@ -1582,6 +1582,22 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   vec3 E = (Esun + waterEdSky(S) * (0.5 + 0.5 * Nf.y)) * exp(-ABSORB * depth);
   return alb * E * 0.31831;
 }
+ 
+vec3 airFog(vec3 col, vec3 cam, vec3 p, vec3 dir, float dist){
+  if (uMist > 0.0) col = applyMist(col, cam.y, p.y, dist, uSun);    
+   
+  float lhD = length(dir.xz);
+  vec2 sAz = normalize(uSun.xz + 1e-4);
+  vec3 hazeC = skySun(vec3(-sAz.y, 0.0, sAz.x), uSun);
+  if (lhD > 1e-5) hazeC = mix(hazeC, skySun(vec3(dir.x / lhD, 0.0, dir.z / lhD), uSun), smoothstep(0.05, 0.25, lhD));
+  return applyHaze(col, hazeC, dist);
+}
+
+
+vec3 underLit(vec3 col, vec3 p, float z, float blur){
+  float c = uSun.y > 0.0 ? mix(1.0, waveCaustic(p, refract(-uSun, vec3(0.0, 1.0, 0.0), 0.75), blur), 0.6 * (1.0 - 0.6 * uStorm)) : 1.0;
+  return col * c * exp(-uKdT * z);
+}
 `;
 const PLANKTON = `
 uniform sampler2D uNoiseT;    
@@ -1627,7 +1643,7 @@ const UNDERWATER = `
 
 
 
-uniform sampler2D uShaft;      
+uniform highp sampler2D uShaft;      
 uniform float uShaftOn;
 uniform vec2 uShaftK;          
 uniform vec3 uSunTr;           
@@ -1839,6 +1855,14 @@ out float vBreak;
 out float vFloorY;                            
 
 
+out float vSee, vObj;
+uniform vec3 uCam, uSeeC, uSeeD;              
+uniform float uPixAng;
+uniform float uObjOn;
+uniform highp sampler2D uShaft;               
+const float SEE_MIN = 0.01;                   
+
+
 
 
 vec4 bilinFetch(sampler2D tex, vec2 uv){
@@ -1908,6 +1932,30 @@ void main(){
 
   vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
+
+  vSee = 0.0; vObj = 0.0;
+  if (uBottom < 0.5 && uObjOn < 0.5) return;
+  vec3 v = uCam - vWorld;
+  float dist = max(length(v), 0.01), c0 = min(abs(v.y) / dist, 1.0), sT = 0.75 * sqrt(1.0 - c0 * c0), cT = sqrt(1.0 - sT * sT), len = 1e4;
+  if (uBottom > 0.5){
+     
+    float h = max(vWorld.y - vFloorY, 0.0), cR = 1.0 - min(c0 + 0.3, 1.0);
+    vec3 e = exp(-h * (uSeeC / min(cT + 0.1, 1.0) + uSeeD));
+    vSee = max(e.r, max(e.g, e.b)) * (1.0 - cR * cR * cR * cR * cR);
+    len = h / cT;
+  }
+  if (uObjOn > 0.5){
+    vec3 k = uSeeC + uSeeD * cT;
+    len = min(len, -log(SEE_MIN) / min(k.r, min(k.g, k.b)));
+    vec4 a = gl_Position, b = uVP * vec4(vWorld + vec3(-v.xz / max(length(v.xz), 1e-3) * sT, -cT).xzy * len, 1.0);
+    if (a.w < 0.2 || b.w < 0.2) vObj = 1.0;
+    else {
+       
+      vec2 n = vec2(textureSize(uShaft, 0)), qa = 0.5 + 0.5 * a.xy / a.w, qb = 0.5 + 0.5 * b.xy / b.w;
+      float rad = 0.5 * length((qb - qa) * n) + (0.3 * len + max(st, sr * c0)) / (dist * 2.0 * uPixAng) + 1.0;
+      vObj = abs(textureLod(uShaft, 0.5 * (qa + qb), log2(2.0 * rad)).a) > 0.0 ? 1.0 : 0.0;
+    }
+  }
 }`;
 const WATER_FS = HDR + NOISE + SCENE + TONE + LIGHTING + PLANKTON + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + `
 uniform sampler2D uAux1, uAux2, uAux3;    
@@ -1953,6 +2001,10 @@ uniform vec2 uGlow;
 uniform vec4 uBub;        
 uniform float uPixAng;    
 uniform float uWire;    
+uniform float uObjOn;    
+in float vSee, vObj;               
+const float SEE_MIN = 0.01;        
+uniform mat4 uVP;
 uniform float uRipple;    
 uniform vec3 uCam;
 uniform float uRipR;      
@@ -2430,6 +2482,46 @@ float bioSparks(vec2 x, float px, float p){
   return 4.0 * far * smoothstep(0.0, 0.044, s) * exp(-s / 0.25) * exp(-dot(d, d) / (R * R)) * min(0.03 / R, 1.0);
 }
 
+
+
+
+vec2 objAt(vec3 p){ vec4 q = uVP * vec4(p, 1.0); return q.w > 0.0 ? 0.5 + 0.5 * q.xy / q.w : vec2(-1.0); }
+float objGap(vec3 p, vec2 n){    
+  vec2 uv = objAt(p);
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return -1e4;
+  float w = texelFetch(uShaft, ivec2(uv * n), 0).a;
+  return w > 0.0 ? distance(p, uCam) - 1.0 / w : -1e4;
+}
+vec4 objUnder(vec3 p, vec3 T, float len, out float hit){
+  hit = 0.0;
+  vec2 n = vec2(textureSize(uShaft, 0)), a = objAt(p), b = objAt(p + T * len);
+  float L = length((b - a) * n);
+   
+  if (textureLod(uShaft, 0.5 * (a + b), log2(max(L, 1.0))).a == 0.0) return vec4(0.0);
+  int N = int(clamp(0.5 * L, 3.0, 12.0));
+  float was = -1e4, s = 0.0, s0 = 0.0;
+  bool met = false;
+  for (int i = 0; i <= N; i++){
+    s0 = s;
+    s = float(i) / float(N); s *= (0.4 + 0.6 * s) * len;    
+    float g = objGap(p + T * s, n);
+    if (g > 0.0 && (g < 0.15 + 0.6 * (s - s0) || (was < 0.0 && was > -1e3))){ met = true; break; }
+    was = g;
+  }
+  if (!met) return vec4(0.0);
+  if (was < 0.0 && was > -1e3){
+    float lo = s0, hi = s;
+    for (int i = 0; i < 4; i++){ s = 0.5 * (lo + hi); if (objGap(p + T * s, n) > 0.0) hi = s; else lo = s; }
+    s = hi;
+  }
+  vec2 uv = objAt(p + T * s);
+  vec4 c = textureLod(uShaft, uv, 0.0);
+  float w = texelFetch(uShaft, ivec2(uv * n), 0).a, k = clamp(c.a / max(w, 1e-6), 0.0, 1.0);
+  if (w <= 0.0 || k < 0.02) return vec4(0.0);
+  hit = s;
+  return vec4(c.rgb / k, k);
+}
+
 void main(){
    
   if (uWire > 0.5){
@@ -2743,10 +2835,12 @@ void main(){
 
   vec3 Linf = waterLinf(T, massT);
   vec3 under = Linf;
+  vec3 kSee = cT + uKdT * -T.y;
+  float lenF = -log(SEE_MIN) / min(kSee.r, min(kSee.g, kSee.b));    
   
 
   float hFloor = (uBottom > 0.5) ? vWorld.y - vFloorY : 0.0;
-  if (hFloor > 0.0 && min(cT.g, cT.b) * hFloor > 6.9 * max(-T.y, 0.1)) depthHere = hFloor;    
+  if (hFloor > 0.0 && vSee <= SEE_MIN) depthHere = hFloor;    
   else if (hFloor > 0.0){
     depthHere = hFloor;
     float ty = max(-T.y, 0.1);
@@ -2765,7 +2859,7 @@ void main(){
     FloorPt fP = floorAt(p.xz, fpF);
     p.y = fP.h;
     len = length(p - vWorld);
-    float wFar = smoothstep(150.0, 400.0, dist);
+    float wFar = max(smoothstep(150.0, 400.0, dist), 1.0 - smoothstep(0.06, 0.15, vSee));    
     vec3 fc;
     if (wFar >= 1.0) fc = floorColorFar(p, S);
     else {
@@ -2776,6 +2870,16 @@ void main(){
 
      
     under = fc / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len));
+    under = mix(Linf, under, smoothstep(SEE_MIN, 3.0 * SEE_MIN, vSee));    
+    lenF = min(lenF, len);
+  }
+  if (uObjOn > 0.5 && vObj > 0.0){
+    float sO;
+    vec4 ob = objUnder(vWorld, T, lenF, sO);
+    if (ob.a > 0.0){
+      vec3 cO = underLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO) / 1.7689;
+      under = mix(under, cO * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a);
+    }
   }
 
   
@@ -3306,23 +3410,58 @@ void main(){
   float dist = length(uCam - vWorld);
   float fw = length(fwidth(vWorld.xz));    
    
-  vec3 col;
-  if (dist > 160.0) col = floorColorFar(vWorld, uSun);
+  vec3 col, dir = normalize(vWorld - uCam);
+  bool wet = rayStartsUnder(dir);
+   
+  vec3 cW = waterCt(0.5);
+  bool dim = !wet || min(cW.r, min(cW.g, cW.b)) * dist + min(uKdT.r, min(uKdT.g, uKdT.b)) * max(uCamDepth - dir.y * dist, 0.0) > 2.3;
+  if (dist > 160.0 || dim) col = floorColorFar(vWorld, uSun);
   else {
     FloorPt f = floorAt(vWorld.xz, fw);    
     col = floorColor(f, vWorld.xz, uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);
   }
-  vec3 dir = normalize(vWorld - uCam);
-  if (rayStartsUnder(dir)){ underInit(); col = underFog(col, dir, dist); }    
-  else {
-    if (uMist > 0.0) col = applyMist(col, uCam.y, vWorld.y, dist, uSun);    
-     
-    float lhD = length(dir.xz);
-    vec2 sAz = normalize(uSun.xz + 1e-4);
-    vec3 hazeC = skySun(vec3(-sAz.y, 0.0, sAz.x), uSun);
-    if (lhD > 1e-5) hazeC = mix(hazeC, skySun(vec3(dir.x / lhD, 0.0, dir.z / lhD), uSun), smoothstep(0.05, 0.25, lhD));
-    col = applyHaze(col, hazeC, dist);
-  }
+  if (wet){ underInit(); col = underFog(col, dir, dist); }    
+  else col = airFog(col, uCam, vWorld, dir, dist);
+  frag = vec4(tone(col), 1.0);
+}`;
+const OBJPACK_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
+
+
+
+uniform sampler2D uObjC;          
+uniform highp sampler2D uObjD;    
+uniform vec2 uObjQ;                
+uniform vec3 uF, uR, uU;
+in vec2 vUV;
+out vec4 frag;
+void main(){
+  vec3 q = uF + uR * vUV.x + uU * vUV.y;
+  if (rayStartsUnder(normalize(q))){ frag = vec4(textureLod(uShaft, vUV * 0.5 + 0.5, 0.0).rg, 0.0, -1.0); return; }
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float z = texelFetch(uObjD, p, 0).r;
+  frag = z >= 1.0 ? vec4(0.0) : vec4(texelFetch(uObjC, p, 0).rgb, (2.0 * z - 1.0 + uObjQ.x) / (uObjQ.y * length(q)));
+}`;
+const OBJECTS_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
+
+
+uniform sampler2D uObjC;          
+uniform highp sampler2D uObjD;    
+uniform vec2 uObjQ;
+uniform vec3 uF, uR, uU, uCam;
+in vec2 vUV;
+out vec4 frag;
+void main(){
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  float z = texelFetch(uObjD, px, 0).r;
+  vec3 q = uF + uR * vUV.x + uU * vUV.y, d = normalize(q);
+  if (z >= 1.0) discard;
+  gl_FragDepth = z;
+  float dist = uObjQ.y / (2.0 * z - 1.0 + uObjQ.x) * length(q);
+  vec3 p = uCam + d * dist, col = texelFetch(uObjC, px, 0).rgb;
+  if (rayStartsUnder(d)){
+    underInit();
+    col = underFog(underLit(col, p, max(uCamDepth - d.y * dist, 0.0), FLOOR_BLUR_K * dist), d, dist);
+  } else col = airFog(col, uCam, p, d, dist);
   frag = vec4(tone(col), 1.0);
 }`;
 const SKY_VS = HDR + `
@@ -3629,7 +3768,7 @@ void main(){
 }`;
 const AA_FS = HDR + TONE + `
 uniform sampler2D uFrame;     
-uniform sampler2D uDepthT;    
+uniform highp sampler2D uDepthT;    
 uniform float uAll;           
 out vec4 frag;
 
@@ -3722,6 +3861,12 @@ void main(){
                  waterHeightAt(p + vec2(0.0, 0.25), uWd) - waterHeightAt(p - vec2(0.0, 0.25), uWd), 1.0);
   frag.yz /= 0.5;
 }`;
+const FLOORS_FS = HDR + NOISE + SCENE + `
+const int HEIGHTS_N = 64;        
+uniform vec2 uPts[HEIGHTS_N];    
+out vec4 frag;
+ 
+void main(){ frag = vec4(floorHc(uPts[int(gl_FragCoord.x)], 0.3), 0.0, 0.0, 1.0); }`;
 const PROBE_WRITE_FS = HDR + `
 uniform int uMode;           
 uniform vec4 uColor;
@@ -5318,12 +5463,11 @@ const ocean = {
 
 
 const HEIGHTS_N = 64;    
-let heightsProg = null;
 
 
 
-function heightQuery(){
-  if (!heightsProg) heightsProg = program('heights', FS_VS, HEIGHTS_FS);
+
+function pointQuery(pass){
   const fb = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: [HEIGHTS_N, 1] })], HEIGHTS_N, 1), back = gpuReadback(fb, HEIGHTS_N, 1);
   const raw = new Float32Array(HEIGHTS_N * 4), pts = new Float32Array(HEIGHTS_N * 2);
   let asked = null, answer = null;
@@ -5335,13 +5479,12 @@ function heightQuery(){
   };
   return {
     ask(points, P, time){
-      if (points.length > HEIGHTS_N) fail('heightQuery: ' + points.length + ' > ' + HEIGHTS_N);
+      if (points.length > HEIGHTS_N) fail('pointQuery: ' + points.length + ' > ' + HEIGHTS_N);
       take();
       if (back.pending()) return false;
       points.forEach((p, i) => { pts[2 * i] = p[0] - world.ox; pts[2 * i + 1] = p[1] - world.oz; });
-      gpuPass({ prog: heightsProg, target: fb, viewport: [0, 0, Math.max(points.length, 1), 1],
-        tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac, uBreakM: ocean.breakMask },
-        uni: { uPts: GPU.v2a(pts), uWd: [Math.cos(P.wind), Math.sin(P.wind)], uL1: L1, uHs: hs, uHsW: hsWind, uJT: jFoam, uBreak: P.brk } });
+      const o = pass(P);
+      gpuPass({ ...o, target: fb, viewport: [0, 0, Math.max(points.length, 1), 1], uni: { ...o.uni, uPts: GPU.v2a(pts) } });
       back.request();
       asked = { time, points: points.map(p => [p[0], p[1]]) };
       return true;
@@ -5349,6 +5492,23 @@ function heightQuery(){
     read(){ take(); return answer; },
     free(){ gpuFree(fb); },
   };
+}
+let heightsProg = null, floorsProg = null;
+ 
+function heightQuery(){
+  if (!heightsProg) heightsProg = program('heights', FS_VS, HEIGHTS_FS);
+  return pointQuery(P => ({ prog: heightsProg,
+    tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac, uBreakM: ocean.breakMask },
+    uni: { uWd: [Math.cos(P.wind), Math.sin(P.wind)], uL1: L1, uHs: hs, uHsW: hsWind, uJT: jFoam, uBreak: P.brk } }));
+}
+ 
+function floorQuery(){
+  if (!floorsProg) floorsProg = program('floors', FS_VS, FLOORS_FS);
+  return pointQuery(P => {
+    const sea = SEAS[P.sea], [a, b] = floorTexUpdate(sea.floor);
+    return { prog: floorsProg, tex: { uFloorA: a, uFloorB: b },
+      uni: { uOrg: [world.ox, world.oz], uFloorType: sea.floor, uFloorDepth: sea.floorDepth, uFloorDrop: P.depth - sea.floorDepth } };
+  });
 }
 
 
@@ -5413,6 +5573,8 @@ const progWaterline = program('waterline', FS_VS, WATERLINE_FS);
 const progFog   = program('sprayfog', SKY_VS, SPRAYFOG_FS);            
 const progFogComp = program('fogcomp', SKY_VS, FOGCOMP_FS);            
 const progAA    = program('aa', FS_VS, AA_FS);                         
+ 
+const progObjPack = host.engine ? program('objpack', SKY_VS, OBJPACK_FS) : null, progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
  
 const noiseTex = gpuTexTile('rgb10a2', 512);
 gpuPass({ prog: program('noisetile', FS_VS, NOISETILE_FS), target: gpuTarget([noiseTex], 512, 512) });
@@ -5891,6 +6053,8 @@ function lseaJS(a, bbp, bw, edUp){
   });
 }
 
+ 
+const FLOOR_ALB = [[0.427, 0.400, 0.254], [0.518, 0.456, 0.339], [0.370, 0.317, 0.229], [0.08, 0.07, 0.05]];
 const PLK_VAR = 0.0316;    
  
 function sceneEnv(P, time){
@@ -6075,6 +6239,78 @@ function underSnow(o, env, P){
 
 
 
+ 
+function objectsSight(F){
+  if (F.under || F.nearSurf) return -Infinity;
+  const { c, d } = clearest(F.env);
+  return -(0.75 * ocean.hs + 0.3) - 3.9 / Math.min(...c.map((v, i) => v + d[i]));    
+}
+
+
+
+
+function objectsPlan(F, items){
+  const { v, env } = F, { eye, VP, H, th } = v, wave = 0.75 * ocean.hs + 0.3, air = !F.under || F.nearSurf, wet = F.under || F.nearSurf;
+  const { c: seeC, d: seeD } = clearest(env), lost = Math.min(...seeC.map((q, i) => q + seeD[i]));
+  const kx = Math.hypot(1, th * v.asp), ky = Math.hypot(1, th), direct = [], below = [];
+  let rect = null;
+  for (const { lo, hi } of items){
+    const X = 0.5 * (lo[0] + hi[0]) - eye[0], Y = 0.5 * (lo[1] + hi[1]) - eye[1], Z = 0.5 * (lo[2] + hi[2]) - eye[2];
+    const size = Math.sqrt((hi[0] - lo[0]) ** 2 + (hi[1] - lo[1]) ** 2 + (hi[2] - lo[2]) ** 2);
+    const flat = Math.hypot(Math.max(lo[0] - eye[0], eye[0] - hi[0], 0), Math.max(lo[2] - eye[2], eye[2] - hi[2], 0));    
+    const near = Math.max(Math.hypot(flat, Math.max(lo[1] - eye[1], eye[1] - hi[1], 0)), 0.1);
+     
+    const R0 = 0.5 * size + Math.max(-lo[1], 0) + wave, front = X * v.Fw[0] + Y * v.Fw[1] + Z * v.Fw[2];
+    const side = Math.abs(X * v.Rt[0] + Y * v.Rt[1] + Z * v.Rt[2]), high = Math.abs(X * v.Ut[0] + Y * v.Ut[1] + Z * v.Ut[2]);
+    if (size / near < 3 * th / H || front < -R0 || side > front * th * v.asp + R0 * kx || high > front * th + R0 * ky || (!air && near > F.range)){
+      direct.push(false); below.push(false);
+      continue;
+    }
+     
+    let on = false;
+    if (hi[1] > -wave || (wet && near < F.range)){
+      const r = [9, 9, -9, -9];
+      for (let k = 0; k < 8; k++){
+        const x = k & 1 ? hi[0] : lo[0], y = k & 2 ? hi[1] : lo[1], z = k & 4 ? hi[2] : lo[2], w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15];
+        if (w < 0.05){ r[0] = r[1] = -1; r[2] = r[3] = 1; break; }    
+        const px = (VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w, py = (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w;
+        r[0] = Math.min(r[0], px); r[1] = Math.min(r[1], py); r[2] = Math.max(r[2], px); r[3] = Math.max(r[3], py);
+      }
+      const q = [Math.max(r[0], -1), Math.max(r[1], -1), Math.min(r[2], 1), Math.min(r[3], 1)];
+      if (q[0] < q[2] && q[1] < q[3]){
+        on = true;
+        rect = rect ? [Math.min(rect[0], q[0]), Math.min(rect[1], q[1]), Math.max(rect[2], q[2]), Math.max(rect[3], q[3])] : q;
+      }
+    }
+    direct.push(on);
+     
+    let seen = false;
+    if (air && lo[1] < wave){
+      const up = Math.max(eye[1], 0.05), sinI = flat / Math.hypot(flat, up), sinT = 0.75 * sinI;
+      const cosI = Math.min(Math.sqrt(1 - sinI * sinI) + 0.12, 1), way = Math.max(-hi[1] - wave, 0) / Math.sqrt(1 - sinT * sinT);    
+      seen = Math.exp(-lost * way) * 0.98 * (1 - Math.pow(1 - cosI, 5)) > 0.02;
+    }
+    below.push(seen);
+  }
+  return { direct, below, rect, through: below.includes(true) };
+}
+
+
+
+function objectsUni(F){ const p = F.v.projection; return { ...F.uni, uF: F.v.Fw, uR: F.camR, uU: F.camU, uCam: F.v.eye, uObjQ: [p[10], p[14]] }; }
+function objectsPack(F, o){
+  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: objectsUni(F),
+    tex: { uObjC: o.colorLow, uObjD: o.depthLow, uShaft: F.shaftTex, uWaterline: wlTex } };
+}
+function objectsPart(F, o){    
+  return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rect: o.plan.rect,
+    tex: { uObjC: o.color, uObjD: o.depth, uShaft: F.shaftTex, uWaterline: wlTex, uCloudTex: cloudTex, uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3 } };
+}
+
+
+
+
+
 
 
 
@@ -6245,7 +6481,10 @@ function scenePrepare(v, env, P, time){
 
 
 const WARM = [0, 0, 1, 1];
-function sceneParts(F){ return [floorPart(F), ...waterParts(F), skyPart(F), sprayPart(F), snowPart(F)].filter(Boolean); }
+ 
+function sceneParts(F, objects){
+  return [floorPart(F), objects && objects.plan.rect ? objectsPart(F, objects) : null, ...waterParts(F, objects), skyPart(F), sprayPart(F), snowPart(F)].filter(Boolean);
+}
 
 
 
@@ -6263,7 +6502,13 @@ function floorPart(F){
 }
 
  
-function waterParts(F){
+ 
+function clearest(env){
+  const thin = env.plkQ[0] > 0 ? 0.1 : 1;
+  return { c: env.waterA.map((a, i) => a + thin * env.plkA[i] + WATER_BW[i] + (0.6 * env.waterBp[i] + thin * env.plkBp[i]) * (1 - 0.924)), d: env.kdT.map(v => v * (thin < 1 ? 0.3 : 0.8)) };
+}
+function waterParts(F, objects){
+  const through = !!objects && objects.plan.through, see = clearest(F.env);
   const { v, env, P, time, wire, radFp, camSurfY } = F, { eye, th, H } = v, hs = ocean.hs, hsW = ocean.hsWind;
   
 
@@ -6287,8 +6532,10 @@ function waterParts(F){
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,    
            uBreakM: ocean.breakMask,    
-           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: F.shaftTex },
+           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: through ? objects.packed : F.shaftTex },
     uni: Object.assign({}, F.uni, {
+      uSeeC: see.c, uSeeD: see.d,    
+      uObjOn: through ? 1 : 0,
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,    
       uVP: GPU.m4(F.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,    
@@ -6383,15 +6630,24 @@ const API = {
   floorLimit: (P, x, z) => P.bottom ? -P.depth + floorUnder(x, z, SEAS[P.sea].floor) + FLOOR_CLEAR : -Infinity,
 
    
-  heightQuery,
+  heightQuery, floorQuery,
 
   
 
   view: sceneView,
   prepare: (view, P, time) => scenePrepare(view, env, P, time),
-  parts: sceneParts,
+  parts: sceneParts,       
+  planObjects: objectsPlan, sightObjects: objectsSight, packObjects: objectsPack,    
   edges: progAA.src,    
   draw(view, P, time, target = null){ sceneDraw(scenePrepare(view, env, P, time), target); },
+
+  
+
+  light(){
+    const k = env.sky, sy = Math.max(env.sun[1], 0), sky = env.edSky.map((v, i) => v + (k.sunE[i] - k.sunB[i]) * sy);
+    return { dir: env.sun, direct: k.sunB, sky, water: env.lsea.map((v, i) => Math.PI * v + 0.05 * sky[i]
+      + (env.bottom ? 0.7 * FLOOR_ALB[env.sea.floor][i] * env.edUp[i] * Math.exp(-2 * env.kdT[i] * (env.floorDepth + env.floorDrop)) : 0)) };    
+  },
 
    
   gpu: { ...gpu, used: { disp: dispKey, norm: mipRGBAKey, foam: foamKey, spray: sprayKey, plume: plumeKey, plumeEnc, plumeManual } },

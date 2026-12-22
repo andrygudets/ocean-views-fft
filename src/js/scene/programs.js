@@ -10,6 +10,8 @@ const progWaterline = program('waterline', FS_VS, WATERLINE_FS);   /* waterline 
 const progFog   = program('sprayfog', SKY_VS, SPRAYFOG_FS);           /* spray fog, half resolution */
 const progFogComp = program('fogcomp', SKY_VS, FOGCOMP_FS);           /* compositing the spray fog */
 const progAA    = program('aa', FS_VS, AA_FS);                        /* edge smoothing of the finished frame */
+/* Objects of a host with an engine (objectParts, js/scene/render.js) */
+const progObjPack = host.engine ? program('objpack', SKY_VS, OBJPACK_FS) : null, progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
 /* Noise tile of the foam pattern (scene/noisetile.frag): RGB10_A2 512² with mip levels, 1.4 MB, drawn once here */
 const noiseTex = gpuTexTile('rgb10a2', 512);
 gpuPass({ prog: program('noisetile', FS_VS, NOISETILE_FS), target: gpuTarget([noiseTex], 512, 512) });

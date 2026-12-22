@@ -2,7 +2,7 @@
    - the diffuse light of the body by the reflectance r_rs and the irradiance of its depth: along the ray the irradiance itself changes with depth, so the light
      adds up with c − Kd·d.y — looking down the water darkens sooner, looking up it stays bright;
    - the direct beam of the sun scattered forward by particles: a bright glow around the sun, and in it the shafts of light (uShaft). */
-uniform sampler2D uShaft;     /* scene/undershaft.frag, half the frame: R — beam light along the ray to its mean, G — plankton along the ray to its mean */
+uniform highp sampler2D uShaft;     /* scene/undershaft.frag, half the frame: R — beam light along the ray to its mean, G — plankton along the ray to its mean */
 uniform float uShaftOn;
 uniform vec2 uShaftK;         /* 1 / size of the frame */
 uniform vec3 uSunTr;          /* the refracted beam of the light, down */

@@ -172,7 +172,10 @@ function scenePrepare(v, env, P, time){
 /* Parts of the frame F in the order of drawing: { name, prog, tex, uni, mesh or draws, state, wire, scissor } as gpuPass takes them, without the target.
    prog.src holds the shaders. A part that has nothing to draw is absent. scissor of one pixel — only a warm-up of the pipeline in the first frame. */
 const WARM = [0, 0, 1, 1];
-function sceneParts(F){ return [floorPart(F), ...waterParts(F), skyPart(F), sprayPart(F), snowPart(F)].filter(Boolean); }
+/* objects — solid objects of a host (js/scene/objects.js) */
+function sceneParts(F, objects){
+  return [floorPart(F), objects && objects.plan.rect ? objectsPart(F, objects) : null, ...waterParts(F, objects), skyPart(F), sprayPart(F), snowPart(F)].filter(Boolean);
+}
 
 /* Floor: above water — mesh only in wire mode (in normal mode the water shader computes the floor colour);
    underwater the floor is seen directly, drawn also in normal mode, from pieces that stand still in the world (js/scene/floormesh.js) */
@@ -190,7 +193,13 @@ function floorPart(F){
 }
 
 /* Water */
-function waterParts(F){
+/* Attenuation of the clearest water of the frame: between the clouds of plankton, in the patch with the fewest particles (waterBp, common/lighting.glsl) */
+function clearest(env){
+  const thin = env.plkQ[0] > 0 ? 0.1 : 1;
+  return { c: env.waterA.map((a, i) => a + thin * env.plkA[i] + WATER_BW[i] + (0.6 * env.waterBp[i] + thin * env.plkBp[i]) * (1 - 0.924)), d: env.kdT.map(v => v * (thin < 1 ? 0.3 : 0.8)) };
+}
+function waterParts(F, objects){
+  const through = !!objects && objects.plan.through, see = clearest(F.env);
   const { v, env, P, time, wire, radFp, camSurfY } = F, { eye, th, H } = v, hs = ocean.hs, hsW = ocean.hsWind;
   /* Foam breakup b (0..1), smooth mappings; at b = 0.5 — the previous numbers exactly:
      age threshold x 2^(2b-1) (0.5 / 1 / 2): with larger b foam "ages" at higher density;
@@ -214,8 +223,10 @@ function waterParts(F){
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and the direction of the breaking shift */
            uBreakM: ocean.breakMask,   /* breaking mask: the size of the breaking shift (common/breakfield.glsl) */
-           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: F.shaftTex },
+           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: through ? objects.packed : F.shaftTex },
     uni: Object.assign({}, F.uni, {
+      uSeeC: see.c, uSeeD: see.d,   /* what is seen under the water, at the vertices (water.vert) */
+      uObjOn: through ? 1 : 0,
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,   /* per-frame constants (scene/env.js) */
       uVP: GPU.m4(F.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,   /* 0 — no foam at all (including at the shore) */

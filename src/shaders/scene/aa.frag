@@ -1,5 +1,5 @@
 uniform sampler2D uFrame;    /* finished frame: after tone mapping, RGBA8, or linear for an engine (TONE_OUT 0) */
-uniform sampler2D uDepthT;   /* its depth */
+uniform highp sampler2D uDepthT;   /* its depth. highp: a sampler is lowp by default, and some drivers then read 16 bits: too few to tell a far crest from the water behind it */
 uniform float uAll;          /* 1 — smooth every contrast edge (wire mode), 0 — only the edges of the geometry */
 out vec4 frag;
 /* Edge smoothing of the finished frame, once per frame: FXAA (Lottes 2009, the short console variant) only where the

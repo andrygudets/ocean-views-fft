@@ -38481,6 +38481,22 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   vec3 E = (Esun + waterEdSky(S) * (0.5 + 0.5 * Nf.y)) * exp(-ABSORB * depth);
   return alb * E * 0.31831;
 }
+ 
+vec3 airFog(vec3 col, vec3 cam, vec3 p, vec3 dir, float dist){
+  if (uMist > 0.0) col = applyMist(col, cam.y, p.y, dist, uSun);    
+   
+  float lhD = length(dir.xz);
+  vec2 sAz = normalize(uSun.xz + 1e-4);
+  vec3 hazeC = skySun(vec3(-sAz.y, 0.0, sAz.x), uSun);
+  if (lhD > 1e-5) hazeC = mix(hazeC, skySun(vec3(dir.x / lhD, 0.0, dir.z / lhD), uSun), smoothstep(0.05, 0.25, lhD));
+  return applyHaze(col, hazeC, dist);
+}
+
+
+vec3 underLit(vec3 col, vec3 p, float z, float blur){
+  float c = uSun.y > 0.0 ? mix(1.0, waveCaustic(p, refract(-uSun, vec3(0.0, 1.0, 0.0), 0.75), blur), 0.6 * (1.0 - 0.6 * uStorm)) : 1.0;
+  return col * c * exp(-uKdT * z);
+}
 `;
 const PLANKTON = `
 uniform sampler2D uNoiseT;    
@@ -38526,7 +38542,7 @@ const UNDERWATER = `
 
 
 
-uniform sampler2D uShaft;      
+uniform highp sampler2D uShaft;      
 uniform float uShaftOn;
 uniform vec2 uShaftK;          
 uniform vec3 uSunTr;           
@@ -38738,6 +38754,14 @@ out float vBreak;
 out float vFloorY;                            
 
 
+out float vSee, vObj;
+uniform vec3 uCam, uSeeC, uSeeD;              
+uniform float uPixAng;
+uniform float uObjOn;
+uniform highp sampler2D uShaft;               
+const float SEE_MIN = 0.01;                   
+
+
 
 
 vec4 bilinFetch(sampler2D tex, vec2 uv){
@@ -38807,6 +38831,30 @@ void main(){
 
   vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
+
+  vSee = 0.0; vObj = 0.0;
+  if (uBottom < 0.5 && uObjOn < 0.5) return;
+  vec3 v = uCam - vWorld;
+  float dist = max(length(v), 0.01), c0 = min(abs(v.y) / dist, 1.0), sT = 0.75 * sqrt(1.0 - c0 * c0), cT = sqrt(1.0 - sT * sT), len = 1e4;
+  if (uBottom > 0.5){
+     
+    float h = max(vWorld.y - vFloorY, 0.0), cR = 1.0 - min(c0 + 0.3, 1.0);
+    vec3 e = exp(-h * (uSeeC / min(cT + 0.1, 1.0) + uSeeD));
+    vSee = max(e.r, max(e.g, e.b)) * (1.0 - cR * cR * cR * cR * cR);
+    len = h / cT;
+  }
+  if (uObjOn > 0.5){
+    vec3 k = uSeeC + uSeeD * cT;
+    len = min(len, -log(SEE_MIN) / min(k.r, min(k.g, k.b)));
+    vec4 a = gl_Position, b = uVP * vec4(vWorld + vec3(-v.xz / max(length(v.xz), 1e-3) * sT, -cT).xzy * len, 1.0);
+    if (a.w < 0.2 || b.w < 0.2) vObj = 1.0;
+    else {
+       
+      vec2 n = vec2(textureSize(uShaft, 0)), qa = 0.5 + 0.5 * a.xy / a.w, qb = 0.5 + 0.5 * b.xy / b.w;
+      float rad = 0.5 * length((qb - qa) * n) + (0.3 * len + max(st, sr * c0)) / (dist * 2.0 * uPixAng) + 1.0;
+      vObj = abs(textureLod(uShaft, 0.5 * (qa + qb), log2(2.0 * rad)).a) > 0.0 ? 1.0 : 0.0;
+    }
+  }
 }`;
 const WATER_FS = HDR + NOISE + SCENE + TONE + LIGHTING + PLANKTON + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + `
 uniform sampler2D uAux1, uAux2, uAux3;    
@@ -38852,6 +38900,10 @@ uniform vec2 uGlow;
 uniform vec4 uBub;        
 uniform float uPixAng;    
 uniform float uWire;    
+uniform float uObjOn;    
+in float vSee, vObj;               
+const float SEE_MIN = 0.01;        
+uniform mat4 uVP;
 uniform float uRipple;    
 uniform vec3 uCam;
 uniform float uRipR;      
@@ -39329,6 +39381,46 @@ float bioSparks(vec2 x, float px, float p){
   return 4.0 * far * smoothstep(0.0, 0.044, s) * exp(-s / 0.25) * exp(-dot(d, d) / (R * R)) * min(0.03 / R, 1.0);
 }
 
+
+
+
+vec2 objAt(vec3 p){ vec4 q = uVP * vec4(p, 1.0); return q.w > 0.0 ? 0.5 + 0.5 * q.xy / q.w : vec2(-1.0); }
+float objGap(vec3 p, vec2 n){    
+  vec2 uv = objAt(p);
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return -1e4;
+  float w = texelFetch(uShaft, ivec2(uv * n), 0).a;
+  return w > 0.0 ? distance(p, uCam) - 1.0 / w : -1e4;
+}
+vec4 objUnder(vec3 p, vec3 T, float len, out float hit){
+  hit = 0.0;
+  vec2 n = vec2(textureSize(uShaft, 0)), a = objAt(p), b = objAt(p + T * len);
+  float L = length((b - a) * n);
+   
+  if (textureLod(uShaft, 0.5 * (a + b), log2(max(L, 1.0))).a == 0.0) return vec4(0.0);
+  int N = int(clamp(0.5 * L, 3.0, 12.0));
+  float was = -1e4, s = 0.0, s0 = 0.0;
+  bool met = false;
+  for (int i = 0; i <= N; i++){
+    s0 = s;
+    s = float(i) / float(N); s *= (0.4 + 0.6 * s) * len;    
+    float g = objGap(p + T * s, n);
+    if (g > 0.0 && (g < 0.15 + 0.6 * (s - s0) || (was < 0.0 && was > -1e3))){ met = true; break; }
+    was = g;
+  }
+  if (!met) return vec4(0.0);
+  if (was < 0.0 && was > -1e3){
+    float lo = s0, hi = s;
+    for (int i = 0; i < 4; i++){ s = 0.5 * (lo + hi); if (objGap(p + T * s, n) > 0.0) hi = s; else lo = s; }
+    s = hi;
+  }
+  vec2 uv = objAt(p + T * s);
+  vec4 c = textureLod(uShaft, uv, 0.0);
+  float w = texelFetch(uShaft, ivec2(uv * n), 0).a, k = clamp(c.a / max(w, 1e-6), 0.0, 1.0);
+  if (w <= 0.0 || k < 0.02) return vec4(0.0);
+  hit = s;
+  return vec4(c.rgb / k, k);
+}
+
 void main(){
    
   if (uWire > 0.5){
@@ -39642,10 +39734,12 @@ void main(){
 
   vec3 Linf = waterLinf(T, massT);
   vec3 under = Linf;
+  vec3 kSee = cT + uKdT * -T.y;
+  float lenF = -log(SEE_MIN) / min(kSee.r, min(kSee.g, kSee.b));    
   
 
   float hFloor = (uBottom > 0.5) ? vWorld.y - vFloorY : 0.0;
-  if (hFloor > 0.0 && min(cT.g, cT.b) * hFloor > 6.9 * max(-T.y, 0.1)) depthHere = hFloor;    
+  if (hFloor > 0.0 && vSee <= SEE_MIN) depthHere = hFloor;    
   else if (hFloor > 0.0){
     depthHere = hFloor;
     float ty = max(-T.y, 0.1);
@@ -39664,7 +39758,7 @@ void main(){
     FloorPt fP = floorAt(p.xz, fpF);
     p.y = fP.h;
     len = length(p - vWorld);
-    float wFar = smoothstep(150.0, 400.0, dist);
+    float wFar = max(smoothstep(150.0, 400.0, dist), 1.0 - smoothstep(0.06, 0.15, vSee));    
     vec3 fc;
     if (wFar >= 1.0) fc = floorColorFar(p, S);
     else {
@@ -39675,6 +39769,16 @@ void main(){
 
      
     under = fc / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len));
+    under = mix(Linf, under, smoothstep(SEE_MIN, 3.0 * SEE_MIN, vSee));    
+    lenF = min(lenF, len);
+  }
+  if (uObjOn > 0.5 && vObj > 0.0){
+    float sO;
+    vec4 ob = objUnder(vWorld, T, lenF, sO);
+    if (ob.a > 0.0){
+      vec3 cO = underLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO) / 1.7689;
+      under = mix(under, cO * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a);
+    }
   }
 
   
@@ -40205,23 +40309,58 @@ void main(){
   float dist = length(uCam - vWorld);
   float fw = length(fwidth(vWorld.xz));    
    
-  vec3 col;
-  if (dist > 160.0) col = floorColorFar(vWorld, uSun);
+  vec3 col, dir = normalize(vWorld - uCam);
+  bool wet = rayStartsUnder(dir);
+   
+  vec3 cW = waterCt(0.5);
+  bool dim = !wet || min(cW.r, min(cW.g, cW.b)) * dist + min(uKdT.r, min(uKdT.g, uKdT.b)) * max(uCamDepth - dir.y * dist, 0.0) > 2.3;
+  if (dist > 160.0 || dim) col = floorColorFar(vWorld, uSun);
   else {
     FloorPt f = floorAt(vWorld.xz, fw);    
     col = floorColor(f, vWorld.xz, uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);
   }
-  vec3 dir = normalize(vWorld - uCam);
-  if (rayStartsUnder(dir)){ underInit(); col = underFog(col, dir, dist); }    
-  else {
-    if (uMist > 0.0) col = applyMist(col, uCam.y, vWorld.y, dist, uSun);    
-     
-    float lhD = length(dir.xz);
-    vec2 sAz = normalize(uSun.xz + 1e-4);
-    vec3 hazeC = skySun(vec3(-sAz.y, 0.0, sAz.x), uSun);
-    if (lhD > 1e-5) hazeC = mix(hazeC, skySun(vec3(dir.x / lhD, 0.0, dir.z / lhD), uSun), smoothstep(0.05, 0.25, lhD));
-    col = applyHaze(col, hazeC, dist);
-  }
+  if (wet){ underInit(); col = underFog(col, dir, dist); }    
+  else col = airFog(col, uCam, vWorld, dir, dist);
+  frag = vec4(tone(col), 1.0);
+}`;
+const OBJPACK_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
+
+
+
+uniform sampler2D uObjC;          
+uniform highp sampler2D uObjD;    
+uniform vec2 uObjQ;                
+uniform vec3 uF, uR, uU;
+in vec2 vUV;
+out vec4 frag;
+void main(){
+  vec3 q = uF + uR * vUV.x + uU * vUV.y;
+  if (rayStartsUnder(normalize(q))){ frag = vec4(textureLod(uShaft, vUV * 0.5 + 0.5, 0.0).rg, 0.0, -1.0); return; }
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float z = texelFetch(uObjD, p, 0).r;
+  frag = z >= 1.0 ? vec4(0.0) : vec4(texelFetch(uObjC, p, 0).rgb, (2.0 * z - 1.0 + uObjQ.x) / (uObjQ.y * length(q)));
+}`;
+const OBJECTS_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
+
+
+uniform sampler2D uObjC;          
+uniform highp sampler2D uObjD;    
+uniform vec2 uObjQ;
+uniform vec3 uF, uR, uU, uCam;
+in vec2 vUV;
+out vec4 frag;
+void main(){
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  float z = texelFetch(uObjD, px, 0).r;
+  vec3 q = uF + uR * vUV.x + uU * vUV.y, d = normalize(q);
+  if (z >= 1.0) discard;
+  gl_FragDepth = z;
+  float dist = uObjQ.y / (2.0 * z - 1.0 + uObjQ.x) * length(q);
+  vec3 p = uCam + d * dist, col = texelFetch(uObjC, px, 0).rgb;
+  if (rayStartsUnder(d)){
+    underInit();
+    col = underFog(underLit(col, p, max(uCamDepth - d.y * dist, 0.0), FLOOR_BLUR_K * dist), d, dist);
+  } else col = airFog(col, uCam, p, d, dist);
   frag = vec4(tone(col), 1.0);
 }`;
 const SKY_VS = HDR + `
@@ -40528,7 +40667,7 @@ void main(){
 }`;
 const AA_FS = HDR + TONE + `
 uniform sampler2D uFrame;     
-uniform sampler2D uDepthT;    
+uniform highp sampler2D uDepthT;    
 uniform float uAll;           
 out vec4 frag;
 
@@ -40621,6 +40760,12 @@ void main(){
                  waterHeightAt(p + vec2(0.0, 0.25), uWd) - waterHeightAt(p - vec2(0.0, 0.25), uWd), 1.0);
   frag.yz /= 0.5;
 }`;
+const FLOORS_FS = HDR + NOISE + SCENE + `
+const int HEIGHTS_N = 64;        
+uniform vec2 uPts[HEIGHTS_N];    
+out vec4 frag;
+ 
+void main(){ frag = vec4(floorHc(uPts[int(gl_FragCoord.x)], 0.3), 0.0, 0.0, 1.0); }`;
 const PROBE_WRITE_FS = HDR + `
 uniform int uMode;           
 uniform vec4 uColor;
@@ -42217,12 +42362,11 @@ const ocean = {
 
 
 const HEIGHTS_N = 64;    
-let heightsProg = null;
 
 
 
-function heightQuery(){
-  if (!heightsProg) heightsProg = program('heights', FS_VS, HEIGHTS_FS);
+
+function pointQuery(pass){
   const fb = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: [HEIGHTS_N, 1] })], HEIGHTS_N, 1), back = gpuReadback(fb, HEIGHTS_N, 1);
   const raw = new Float32Array(HEIGHTS_N * 4), pts = new Float32Array(HEIGHTS_N * 2);
   let asked = null, answer = null;
@@ -42234,13 +42378,12 @@ function heightQuery(){
   };
   return {
     ask(points, P, time){
-      if (points.length > HEIGHTS_N) fail('heightQuery: ' + points.length + ' > ' + HEIGHTS_N);
+      if (points.length > HEIGHTS_N) fail('pointQuery: ' + points.length + ' > ' + HEIGHTS_N);
       take();
       if (back.pending()) return false;
       points.forEach((p, i) => { pts[2 * i] = p[0] - world.ox; pts[2 * i + 1] = p[1] - world.oz; });
-      gpuPass({ prog: heightsProg, target: fb, viewport: [0, 0, Math.max(points.length, 1), 1],
-        tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac, uBreakM: ocean.breakMask },
-        uni: { uPts: GPU.v2a(pts), uWd: [Math.cos(P.wind), Math.sin(P.wind)], uL1: L1, uHs: hs, uHsW: hsWind, uJT: jFoam, uBreak: P.brk } });
+      const o = pass(P);
+      gpuPass({ ...o, target: fb, viewport: [0, 0, Math.max(points.length, 1), 1], uni: { ...o.uni, uPts: GPU.v2a(pts) } });
       back.request();
       asked = { time, points: points.map(p => [p[0], p[1]]) };
       return true;
@@ -42248,6 +42391,23 @@ function heightQuery(){
     read(){ take(); return answer; },
     free(){ gpuFree(fb); },
   };
+}
+let heightsProg = null, floorsProg = null;
+ 
+function heightQuery(){
+  if (!heightsProg) heightsProg = program('heights', FS_VS, HEIGHTS_FS);
+  return pointQuery(P => ({ prog: heightsProg,
+    tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac, uBreakM: ocean.breakMask },
+    uni: { uWd: [Math.cos(P.wind), Math.sin(P.wind)], uL1: L1, uHs: hs, uHsW: hsWind, uJT: jFoam, uBreak: P.brk } }));
+}
+ 
+function floorQuery(){
+  if (!floorsProg) floorsProg = program('floors', FS_VS, FLOORS_FS);
+  return pointQuery(P => {
+    const sea = SEAS[P.sea], [a, b] = floorTexUpdate(sea.floor);
+    return { prog: floorsProg, tex: { uFloorA: a, uFloorB: b },
+      uni: { uOrg: [world.ox, world.oz], uFloorType: sea.floor, uFloorDepth: sea.floorDepth, uFloorDrop: P.depth - sea.floorDepth } };
+  });
 }
 
 
@@ -42312,6 +42472,8 @@ const progWaterline = program('waterline', FS_VS, WATERLINE_FS);
 const progFog   = program('sprayfog', SKY_VS, SPRAYFOG_FS);            
 const progFogComp = program('fogcomp', SKY_VS, FOGCOMP_FS);            
 const progAA    = program('aa', FS_VS, AA_FS);                         
+ 
+const progObjPack = host.engine ? program('objpack', SKY_VS, OBJPACK_FS) : null, progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
  
 const noiseTex = gpuTexTile('rgb10a2', 512);
 gpuPass({ prog: program('noisetile', FS_VS, NOISETILE_FS), target: gpuTarget([noiseTex], 512, 512) });
@@ -42790,6 +42952,8 @@ function lseaJS(a, bbp, bw, edUp){
   });
 }
 
+ 
+const FLOOR_ALB = [[0.427, 0.400, 0.254], [0.518, 0.456, 0.339], [0.370, 0.317, 0.229], [0.08, 0.07, 0.05]];
 const PLK_VAR = 0.0316;    
  
 function sceneEnv(P, time){
@@ -42974,6 +43138,78 @@ function underSnow(o, env, P){
 
 
 
+ 
+function objectsSight(F){
+  if (F.under || F.nearSurf) return -Infinity;
+  const { c, d } = clearest(F.env);
+  return -(0.75 * ocean.hs + 0.3) - 3.9 / Math.min(...c.map((v, i) => v + d[i]));    
+}
+
+
+
+
+function objectsPlan(F, items){
+  const { v, env } = F, { eye, VP, H, th } = v, wave = 0.75 * ocean.hs + 0.3, air = !F.under || F.nearSurf, wet = F.under || F.nearSurf;
+  const { c: seeC, d: seeD } = clearest(env), lost = Math.min(...seeC.map((q, i) => q + seeD[i]));
+  const kx = Math.hypot(1, th * v.asp), ky = Math.hypot(1, th), direct = [], below = [];
+  let rect = null;
+  for (const { lo, hi } of items){
+    const X = 0.5 * (lo[0] + hi[0]) - eye[0], Y = 0.5 * (lo[1] + hi[1]) - eye[1], Z = 0.5 * (lo[2] + hi[2]) - eye[2];
+    const size = Math.sqrt((hi[0] - lo[0]) ** 2 + (hi[1] - lo[1]) ** 2 + (hi[2] - lo[2]) ** 2);
+    const flat = Math.hypot(Math.max(lo[0] - eye[0], eye[0] - hi[0], 0), Math.max(lo[2] - eye[2], eye[2] - hi[2], 0));    
+    const near = Math.max(Math.hypot(flat, Math.max(lo[1] - eye[1], eye[1] - hi[1], 0)), 0.1);
+     
+    const R0 = 0.5 * size + Math.max(-lo[1], 0) + wave, front = X * v.Fw[0] + Y * v.Fw[1] + Z * v.Fw[2];
+    const side = Math.abs(X * v.Rt[0] + Y * v.Rt[1] + Z * v.Rt[2]), high = Math.abs(X * v.Ut[0] + Y * v.Ut[1] + Z * v.Ut[2]);
+    if (size / near < 3 * th / H || front < -R0 || side > front * th * v.asp + R0 * kx || high > front * th + R0 * ky || (!air && near > F.range)){
+      direct.push(false); below.push(false);
+      continue;
+    }
+     
+    let on = false;
+    if (hi[1] > -wave || (wet && near < F.range)){
+      const r = [9, 9, -9, -9];
+      for (let k = 0; k < 8; k++){
+        const x = k & 1 ? hi[0] : lo[0], y = k & 2 ? hi[1] : lo[1], z = k & 4 ? hi[2] : lo[2], w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15];
+        if (w < 0.05){ r[0] = r[1] = -1; r[2] = r[3] = 1; break; }    
+        const px = (VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w, py = (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w;
+        r[0] = Math.min(r[0], px); r[1] = Math.min(r[1], py); r[2] = Math.max(r[2], px); r[3] = Math.max(r[3], py);
+      }
+      const q = [Math.max(r[0], -1), Math.max(r[1], -1), Math.min(r[2], 1), Math.min(r[3], 1)];
+      if (q[0] < q[2] && q[1] < q[3]){
+        on = true;
+        rect = rect ? [Math.min(rect[0], q[0]), Math.min(rect[1], q[1]), Math.max(rect[2], q[2]), Math.max(rect[3], q[3])] : q;
+      }
+    }
+    direct.push(on);
+     
+    let seen = false;
+    if (air && lo[1] < wave){
+      const up = Math.max(eye[1], 0.05), sinI = flat / Math.hypot(flat, up), sinT = 0.75 * sinI;
+      const cosI = Math.min(Math.sqrt(1 - sinI * sinI) + 0.12, 1), way = Math.max(-hi[1] - wave, 0) / Math.sqrt(1 - sinT * sinT);    
+      seen = Math.exp(-lost * way) * 0.98 * (1 - Math.pow(1 - cosI, 5)) > 0.02;
+    }
+    below.push(seen);
+  }
+  return { direct, below, rect, through: below.includes(true) };
+}
+
+
+
+function objectsUni(F){ const p = F.v.projection; return { ...F.uni, uF: F.v.Fw, uR: F.camR, uU: F.camU, uCam: F.v.eye, uObjQ: [p[10], p[14]] }; }
+function objectsPack(F, o){
+  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: objectsUni(F),
+    tex: { uObjC: o.colorLow, uObjD: o.depthLow, uShaft: F.shaftTex, uWaterline: wlTex } };
+}
+function objectsPart(F, o){    
+  return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rect: o.plan.rect,
+    tex: { uObjC: o.color, uObjD: o.depth, uShaft: F.shaftTex, uWaterline: wlTex, uCloudTex: cloudTex, uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3 } };
+}
+
+
+
+
+
 
 
 
@@ -43144,7 +43380,10 @@ function scenePrepare(v, env, P, time){
 
 
 const WARM = [0, 0, 1, 1];
-function sceneParts(F){ return [floorPart(F), ...waterParts(F), skyPart(F), sprayPart(F), snowPart(F)].filter(Boolean); }
+ 
+function sceneParts(F, objects){
+  return [floorPart(F), objects && objects.plan.rect ? objectsPart(F, objects) : null, ...waterParts(F, objects), skyPart(F), sprayPart(F), snowPart(F)].filter(Boolean);
+}
 
 
 
@@ -43162,7 +43401,13 @@ function floorPart(F){
 }
 
  
-function waterParts(F){
+ 
+function clearest(env){
+  const thin = env.plkQ[0] > 0 ? 0.1 : 1;
+  return { c: env.waterA.map((a, i) => a + thin * env.plkA[i] + WATER_BW[i] + (0.6 * env.waterBp[i] + thin * env.plkBp[i]) * (1 - 0.924)), d: env.kdT.map(v => v * (thin < 1 ? 0.3 : 0.8)) };
+}
+function waterParts(F, objects){
+  const through = !!objects && objects.plan.through, see = clearest(F.env);
   const { v, env, P, time, wire, radFp, camSurfY } = F, { eye, th, H } = v, hs = ocean.hs, hsW = ocean.hsWind;
   
 
@@ -43186,8 +43431,10 @@ function waterParts(F){
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,    
            uBreakM: ocean.breakMask,    
-           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: F.shaftTex },
+           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: through ? objects.packed : F.shaftTex },
     uni: Object.assign({}, F.uni, {
+      uSeeC: see.c, uSeeD: see.d,    
+      uObjOn: through ? 1 : 0,
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,    
       uVP: GPU.m4(F.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,    
@@ -43282,15 +43529,24 @@ const API = {
   floorLimit: (P, x, z) => P.bottom ? -P.depth + floorUnder(x, z, SEAS[P.sea].floor) + FLOOR_CLEAR : -Infinity,
 
    
-  heightQuery,
+  heightQuery, floorQuery,
 
   
 
   view: sceneView,
   prepare: (view, P, time) => scenePrepare(view, env, P, time),
-  parts: sceneParts,
+  parts: sceneParts,       
+  planObjects: objectsPlan, sightObjects: objectsSight, packObjects: objectsPack,    
   edges: progAA.src,    
   draw(view, P, time, target = null){ sceneDraw(scenePrepare(view, env, P, time), target); },
+
+  
+
+  light(){
+    const k = env.sky, sy = Math.max(env.sun[1], 0), sky = env.edSky.map((v, i) => v + (k.sunE[i] - k.sunB[i]) * sy);
+    return { dir: env.sun, direct: k.sunB, sky, water: env.lsea.map((v, i) => Math.PI * v + 0.05 * sky[i]
+      + (env.bottom ? 0.7 * FLOOR_ALB[env.sea.floor][i] * env.edUp[i] * Math.exp(-2 * env.kdT[i] * (env.floorDepth + env.floorDrop)) : 0)) };    
+  },
 
    
   gpu: { ...gpu, used: { disp: dispKey, norm: mipRGBAKey, foam: foamKey, spray: sprayKey, plume: plumeKey, plumeEnc, plumeManual } },
@@ -43331,7 +43587,7 @@ function createThreeOcean(THREE, renderer, host = {}){
 
   
 
-  const geometries = new WeakMap(), QUAD = {}, POINTS = {};
+  const geometries = new WeakMap(), QUAD = {}, RECT = {}, POINTS = {};
   function geometryNew(src, lines){
     const g = new THREE.BufferGeometry();
     if (src.verts){
@@ -43341,13 +43597,18 @@ function createThreeOcean(THREE, renderer, host = {}){
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
     return g;
   }
-  function geometryOf(mesh, lines){
-    const key = !mesh ? QUAD : mesh.src.points ? POINTS : mesh;
+  function geometryOf(mesh, lines, rect){
+    const key = rect ? RECT : !mesh ? QUAD : mesh.src.points ? POINTS : mesh;
     if (!geometries.has(key)) geometries.set(key, {});
     const g = geometries.get(key), k = lines ? 'line' : 'fill';
     if (!g[k]){
       g[k] = geometryNew(mesh ? mesh.src : { verts: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), comps: 2, tri: new Uint16Array([0, 1, 2, 2, 1, 3]) }, lines);
       if (!mesh) g[k].setAttribute('aUV', g[k].getAttribute('aPos'));
+    }
+    if (rect){    
+      const a = g[k].getAttribute('aUV');
+      [[0, 1], [2, 1], [0, 3], [2, 3]].forEach(([x, y], i) => a.setXY(i, rect[x], rect[y]));
+      a.needsUpdate = true;
     }
     if (mesh && mesh.src.points) g[k].setDrawRange(0, mesh.src.points);
     return g[k];
@@ -43385,7 +43646,7 @@ function createThreeOcean(THREE, renderer, host = {}){
 
 
 
-  const ORDER = { floor: 0, water: 1, sky: 2, spray: 1000, snow: 1001 };
+  const ORDER = { pack: 0, floor: 0, objects: 0.5, water: 1, sky: 2, spray: 1000, snow: 1001 };
   const group = new THREE.Group(), pool = {};
   group.name = 'ocean';
   function objectOf(kind, type, i){
@@ -43406,7 +43667,7 @@ function createThreeOcean(THREE, renderer, host = {}){
   }
   function show(parts, parent){
     const used = {};
-    for (const n in pool) for (const o of pool[n]) o.visible = false;
+    for (const n in pool) for (const o of pool[n]) if (o.parent === parent) o.visible = false;
     for (const p of parts){
       for (const d of p.draws || [{ mesh: p.mesh }]){
         const src = d.mesh && d.mesh.src, kinds = p.wire && src && src.line ? ['depth', 'line'] : ['fill'];
@@ -43418,7 +43679,7 @@ function createThreeOcean(THREE, renderer, host = {}){
           if (d.uni) feed(material.uniforms, d.uni, valueOf);
           o.name = 'ocean: ' + p.name;
           o.userData.uni = d.uni;
-          o.geometry = geometryOf(d.mesh, kind === 'line'); o.material = material;
+          o.geometry = geometryOf(d.mesh, kind === 'line', p.rect); o.material = material;
           o.renderOrder = ORDER[p.name] + (kind === 'line' ? 0.5 : 0); o.visible = true;
           if (o.parent !== parent) parent.add(o);
         }
@@ -43434,6 +43695,81 @@ function createThreeOcean(THREE, renderer, host = {}){
     renderer.render(scene, camera);
     renderer.setRenderTarget(...was);
     rt.dispose();
+  }
+
+  
+
+
+  const SOLID_LAYER = 1, solids = [];
+  const targetOf = depth => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, ...(depth ? { depthTexture: new THREE.DepthTexture(1, 1), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
+                                                                                                   : { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }) });
+  let rts = null, objects = null;
+  const packScene = new THREE.Scene(), packCamera = new THREE.Camera(), B = new THREE.Box3(), W3 = new THREE.Box3(), P3 = new THREE.Vector3();
+   
+  function boxesOf(root, out, low){
+    const { ox, oz } = core.origin;
+    root.updateWorldMatrix(true, true);
+    const whole = W3.makeEmpty();
+    root.traverseVisible(o => {
+      if (!o.isMesh) return;
+      const g = o.geometry;
+      if (o.userData.moves){    
+        const a = g.attributes.position, m = o.matrixWorld;
+        for (let k = 0; k < a.count; k++) if (P3.fromBufferAttribute(a, k).applyMatrix4(m).y > low) whole.expandByPoint(P3);
+        return;
+      }
+      const b = o.isInstancedMesh ? o : g;    
+      if (!b.boundingBox) b.computeBoundingBox();
+      whole.union(B.copy(b.boundingBox).applyMatrix4(o.matrixWorld));
+    });
+    if (!whole.isEmpty()) out.push({ root, lo: [whole.min.x - ox, whole.min.y, whole.min.z - oz], hi: [whole.max.x - ox, whole.max.y, whole.max.z - oz] });
+  }
+  function solidPlan(F, W, H){
+    const items = [], low = core.sightObjects(F);
+    for (const o of solids) if (o.visible) boxesOf(o, items, low);
+    if (!items.length) return null;
+    const plan = core.planObjects(F, items);
+    if (!plan.rect && !plan.through) return null;
+    if (!rts) rts = { full: targetOf(true), low: targetOf(true), packed: targetOf(false) };
+    const w = Math.max(1, W >> 1), h = Math.max(1, H >> 1);
+    if (rts.full.width !== W || rts.full.height !== H){ rts.full.setSize(W, H); rts.low.setSize(w, h); rts.packed.setSize(w, h); }
+    if (plan.rect){    
+      const [x0, y0, x1, y1] = plan.rect, x = Math.floor((x0 * 0.5 + 0.5) * W), y = Math.floor((y0 * 0.5 + 0.5) * H);
+      rts.full.scissorTest = true;
+      rts.full.scissor.set(x, y, Math.ceil((x1 * 0.5 + 0.5) * W) - x, Math.ceil((y1 * 0.5 + 0.5) * H) - y);
+    }
+    const pick = flags => new Set(items.filter((_, i) => flags[i]).map(q => q.root));
+    return { plan, direct: pick(plan.direct), below: pick(plan.below), color: rts.full.texture, depth: rts.full.depthTexture,
+             colorLow: rts.low.texture, depthLow: rts.low.depthTexture, packed: rts.packed.texture };
+  }
+  function drawSolids(scene, camera){
+    const mask = camera.layers.mask, shown = solids.map(o => o.visible);
+    scene.traverse(o => { if (o.isLight) o.layers.enable(SOLID_LAYER); });
+    camera.layers.set(SOLID_LAYER);
+    const draw = (roots, target) => {
+      solids.forEach((o, i) => { o.visible = shown[i] && roots.has(o); });
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+    };
+    if (objects.plan.rect) draw(objects.direct, rts.full);
+    if (objects.plan.through) draw(objects.below, rts.low);
+    solids.forEach((o, i) => { o.visible = shown[i]; });
+    camera.layers.mask = mask;
+    if (objects.plan.through){
+      renderer.setRenderTarget(rts.packed);
+      renderer.render(packScene, packCamera);
+    }
+  }
+
+   
+  const lights = new THREE.Group(), beam = new THREE.DirectionalLight(0xffffff, 1), dome = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+  lights.name = 'ocean: light';
+  lights.add(beam, beam.target, dome);
+  function shine(camera){
+    const l = core.light(), e = camera.matrixWorld.elements;
+    beam.target.position.set(e[12], e[13], e[14]);
+    beam.position.set(e[12] + 100 * l.dir[0], e[13] + 100 * l.dir[1], e[14] + 100 * l.dir[2]);
+    beam.color.setRGB(...l.direct); dome.color.setRGB(...l.sky); dome.groundColor.setRGB(...l.water);
   }
 
    
@@ -43457,27 +43793,42 @@ function createThreeOcean(THREE, renderer, host = {}){
     return core.view(camera.projectionMatrix.elements, m, W, H, sway);
   }
 
+  function queryOf(make){
+    const q = ours(make);
+    return { ask: (...a) => ours(() => q.ask(...a)), read: () => ours(() => q.read()), free: () => q.free() };
+  }
+
   const size = new THREE.Vector2();
   return {
     core,             
     object: group,    
+    lights,           
+     
+    addSolid(o){ o.traverse(c => c.layers.set(SOLID_LAYER)); solids.push(o); },
     textureOf,
     update: (...a) => ours(() => core.update(...a)),
     floorLimit: (...a) => ours(() => core.floorLimit(...a)),
-    heightQuery(){
-      const q = ours(() => core.heightQuery());
-      return { ask: (...a) => ours(() => q.ask(...a)), read: () => ours(() => q.read()), free: () => q.free() };
-    },
+    heightQuery: () => queryOf(core.heightQuery),
+    floorQuery: () => queryOf(core.floorQuery),
     
 
     prepare(camera, P, time, { W, H, sway } = {}){
       if (!W){ renderer.getDrawingBufferSize(size); W = size.x; H = size.y; }
       const view = viewOf(camera, W, H, sway), F = ours(() => core.prepare(view, P, time));
-      const parts = core.parts(F), warm = parts.filter(p => p.scissor);
+      objects = solidPlan(F, W, H);
+      shine(camera);
+      const parts = core.parts(F, objects), warm = parts.filter(p => p.scissor);
       if (warm.length) warmUp(warm);
       show(parts.filter(p => !p.scissor), group);
+      if (objects && objects.plan.through) show([core.packObjects(F, objects)], packScene);
       wire = F.wire;
       return F;
+    },
+     
+    render(scene, camera, target){
+      if (objects) drawSolids(scene, camera);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
     },
     
 
@@ -43487,6 +43838,341 @@ function createThreeOcean(THREE, renderer, host = {}){
       const u = edges.material.uniforms;
       u.uFrame.value = target.texture; u.uDepthT.value = target.depthTexture; u.uAll.value = wire ? 1 : 0;
       renderer.render(edges.scene, edges.camera);
+    },
+  };
+}
+
+
+
+
+
+
+
+
+class Buoy {
+  constructor(THREE, sea){
+    this.THREE = THREE;
+    this.hull = this.#hull(); this.rope = this.#rope(); this.anchor = this.#anchor();
+    this.objects = [this.hull, this.rope, this.anchor];
+    this.water = sea.heightQuery(); this.floor = sea.floorQuery();
+    this.up = new THREE.Vector3(0, 1, 0); this.n = new THREE.Vector3(); this.eye = new THREE.Vector3();
+    this.pos = [0, 0, 0]; this.vel = [0, 0, 0];       
+    this.tilt = [0, 0]; this.spin = [0, 0];           
+    this.flow = [0, 0];                               
+    this.wave = { a: null, rate: 0 };                 
+    this.depth = 0;                                   
+  }
+
+   
+  static R = 0.8; static DRAFT = 1.15; static HULL = 1.8;              
+  static EYE = -1.9;                                                   
+  static MASS = 1025 * Math.PI * 0.64 * 1.15;                          
+  static N = 36;                                                       
+  static ROPE = { r: 0.035, len: 3.12, away: 2.0 };                    
+  static EA = 1e6; static GIVE = 1.048;                                
+  static RING = [1.25, 0.5];                                           
+
+  update(on, P, time, dt, eye){
+    if (!on){ this.depth = 0; for (const o of this.objects) o.visible = false; return; }
+     
+    if (this.depth === 0 || Math.abs(P.depth / this.depth - 1) > 0.08) this.#lay(P);
+    this.water.ask([[this.pos[0], this.pos[2]]], P, time);
+    if (time - this.floorAsked > 0.3 && this.floor.ask(this.x.map(p => [p[0], p[2]]), P, time)) this.floorAsked = time;
+    this.#listen(P);
+    if (dt > 0){
+      const n = Math.ceil(dt / 0.008), h = dt / n;
+      for (let i = 0; i < n; i++) this.#step(P, time, h);
+    }
+    this.#show(P);
+    this.hull.visible = Math.hypot(...sub(eye, this.pos)) > 2.2;    
+    this.rope.visible = this.anchor.visible = true;
+  }
+
+   
+  #lay(P){
+    const { N, ROPE, EYE } = Buoy, D = P.depth, a = [-ROPE.away * D * Math.cos(P.wind), 0, -ROPE.away * D * Math.sin(P.wind)];
+    this.depth = D; this.seg = ROPE.len * D / N;
+    this.dir = [Math.cos(P.wind), Math.sin(P.wind)]; this.at = a;
+    this.relief = new Array(N + 1).fill(1.9);         
+    this.floorAsked = -1; this.floorAnswer = this.floor.read();
+    this.pos = [0, 0, 0]; this.vel = [0, 0, 0]; this.tilt = [0, 0]; this.spin = [0, 0]; this.flow = [0, 0];
+    this.wave = { a: null, rate: 0, old: this.water.read() };
+    this.off = [0, EYE, 0];                           
+    this.lead = [0, 0];                               
+     
+    const ring = this.#ring(P);
+    this.x = Array.from({ length: N + 1 }, (_, i) => this.off.map((v, c) => v + (ring[c] - v) * i / N));
+    this.v = this.x.map(() => [0, 0, 0]);
+    for (let i = 0; i < 700; i++) this.#step(P, 0, 0.01, true);
+  }
+  #ring(P){ const [l, y] = Buoy.RING; return [this.at[0] + l * this.dir[0], this.relief[Buoy.N] - P.depth + y, this.at[2] + l * this.dir[1]]; }
+
+   
+  #listen(P){
+    const w = this.wave, a = this.water.read();
+    if (a && a !== w.a && a !== w.old){
+      if (w.a && a.time > w.a.time && a.time - w.a.time < 0.3){
+        const p = a.points[0], q = w.a.points[0];     
+        const r = (a.y[0] - w.a.y[0] - this.#cap(a.sx[0]) * (p[0] - q[0]) - this.#cap(a.sz[0]) * (p[1] - q[1])) / (a.time - w.a.time);
+        w.rate += (Math.min(Math.max(r, -25), 25) - w.rate) * 0.6;
+      }
+      if (!w.a){ this.pos[1] = a.y[0]; this.x[0][1] = a.y[0] + this.off[1]; }
+      w.a = a;
+    }
+    const f = this.floor.read();
+    if (f && f !== this.floorAnswer){ this.floorAnswer = f; this.relief = f.y.map(y => y + P.depth); }
+  }
+  #cap(s){ return Math.min(Math.max(s, -1.5), 1.5); }
+
+   
+  #step(P, time, h, calm){
+    const { N, DRAFT, HULL, MASS } = Buoy, G = 9.81, x = this.x, v = this.v, p = this.pos, w = this.wave, a = w.a, was = x.map(q => [...q]);
+    const cur = 0.03 * P.U, wd = [Math.cos(P.wind), Math.sin(P.wind)];    
+    const amp = Math.max(1, 0.25 * Math.hypot(...this.flow) ** 2);        
+    let sx = 0, sz = 0, deep = 1, top = 0;
+    if (a && !calm){
+      const late = Math.min(Math.max(time - a.time, 0), 0.12);    
+      sx = this.#cap(a.sx[0]); sz = this.#cap(a.sz[0]);
+      top = a.y[0] + sx * (p[0] - a.points[0][0]) + sz * (p[2] - a.points[0][1]) + w.rate * late;
+      deep = Math.min(Math.max(top - p[1] + DRAFT, 0), HULL) / DRAFT;    
+      const k = 1 / (1 + sx * sx + sz * sz), V = this.vel, u = this.flow;
+       
+      u[0] += (-G * sx * k - 0.08 * u[0]) * h; u[1] += (-G * sz * k - 0.08 * u[1]) * h;
+       
+      V[0] -= G * sx * k * deep * h; V[2] -= G * sz * k * deep * h; V[1] += G * (deep - 1) * h;
+       
+      const over = Math.max(top - p[1], 0), dry = Math.min(Math.max(1 - (top - p[1]) / 2.5, 0), 1), wind = 1.1 * P.U * P.U / MASS * dry * h; V[0] += wind * wd[0]; V[2] += wind * wd[1];
+       
+      const e = Math.exp(-0.5 * over / amp), c = cur * (0.1 + 0.9 * Math.exp(-over / 2));    
+      const rx = V[0] - u[0] * e - c * wd[0], rz = V[2] - u[1] * e - c * wd[1], ry = V[1] - w.rate - sx * u[0] - sz * u[1];
+      const kh = Math.exp(-deep * (0.1 + 0.23 * Math.hypot(rx, rz)) * h), kv = Math.exp(-deep * (2.5 + 0.8 * Math.abs(ry)) * h);
+      V[0] += rx * (kh - 1); V[2] += rz * (kh - 1); V[1] += ry * (kv - 1);
+       
+      const d = sub(x[N], x[0]), l = Math.hypot(d[0], d[1], d[2]), full = this.seg * N;
+      if (l > full){
+        const k = Buoy.EA / (full * MASS), out = -(V[0] * d[0] + V[1] * d[1] + V[2] * d[2]) / l, f = Math.max(k * (l - full) + 0.4 * Math.sqrt(k) * out, 0) * h / l;
+        for (let c = 0; c < 3; c++) V[c] += f * d[c];
+      }
+      for (let c = 0; c < 3; c++) x[0][c] += V[c] * h;
+    }
+     
+    for (let i = 1; i < N; i++){
+      const q = x[i], z = Math.max(top - q[1], 0), e = calm ? 0 : Math.exp(-0.5 * z / amp), c = calm ? 0 : cur * (0.1 + 0.9 * Math.exp(-z / 2)), U = v[i];
+      U[1] -= 0.148 * G * h;
+      const rx = U[0] - this.flow[0] * e - c * wd[0], ry = U[1] - (calm ? 0 : w.rate * e), rz = U[2] - this.flow[1] * e - c * wd[1];
+      const k = 1 / (1 + 4.7 * Math.hypot(rx, ry, rz) * h) - 1;
+      U[0] += rx * k; U[1] += ry * k; U[2] += rz * k;
+      for (let j = 0; j < 3; j++) q[j] += U[j] * h;
+    }
+    x[N] = this.#ring(P);
+    
+
+    const free = [...x[0]], m0 = calm ? 0 : 1 / 330, L = this.seg * Math.min(Math.max(Math.hypot(...sub(x[0], x[N])) / (this.seg * N), 1), Buoy.GIVE), fy = i => this.relief[i] - P.depth + Buoy.ROPE.r;
+    const pull = (i, k) => {
+      const A = x[i], B = x[k], d = sub(B, A), l = Math.hypot(d[0], d[1], d[2]);
+      if (l <= L) return;
+      const wi = i === 0 ? m0 : 1, wk = k === N ? 0 : 1, s = (l - L) / l / (wi + wk);
+      for (let c = 0; c < 3; c++){ A[c] += d[c] * s * wi; B[c] -= d[c] * s * wk; }
+    };
+    for (let it = 0; it < 5; it++){
+      for (let i = 0; i < N; i++) pull(i, i + 1);
+      for (let i = N - 1; i >= 0; i--) pull(i, i + 1);
+      for (let i = calm ? 1 : 0; i < N; i++){
+        const d = sub(x[i], x[N]), l = Math.hypot(d[0], d[1], d[2]), r = (N - i) * L;
+        if (l > r) for (let c = 0; c < 3; c++) x[i][c] = x[N][c] + d[c] * r / l;
+        if (i > 0) x[i][1] = Math.max(x[i][1], fy(i));
+      }
+    }
+    for (let i = 1; i < N; i++){
+      const lies = x[i][1] <= fy(i) + 1e-3 ? Math.exp(-4 * h) : 1;    
+      for (let c = 0; c < 3; c++) v[i][c] = (x[i][c] - was[i][c]) / h * (c === 1 ? 1 : lies);
+    }
+    if (!a || calm) return;
+    for (let c = 0; c < 3; c++){
+      this.vel[c] = (x[0][c] - was[0][c]) / h;
+      p[c] = x[0][c] - this.off[c];
+    }
+     
+    const wet = Math.min(deep, 1), soft = 1 - Math.exp(-6 * h);
+    [0, 2].forEach((c, i) => {
+      const force = (x[0][c] - free[c]) / (h * h) / G;
+      this.lead[i] += (Math.min(Math.max(force, -0.8), 0.8) - this.lead[i]) * soft;
+      this.spin[i] += wet * (12 * ((i ? sz : sx) + 0.6 * this.lead[i] - this.tilt[i]) - 6 * this.spin[i]) * h;
+      this.tilt[i] += this.spin[i] * h;
+    });
+  }
+
+  #show(P){
+    const { THREE, hull, x } = this, { N, EYE } = Buoy;
+    hull.position.set(...this.pos);
+    hull.quaternion.setFromUnitVectors(this.up, this.n.set(-0.8 * this.tilt[0], 1, -0.8 * this.tilt[1]).normalize());
+    this.eye.set(0, EYE, 0).applyQuaternion(hull.quaternion);
+    this.off = this.eye.toArray();
+    for (let c = 0; c < 3; c++) x[0][c] = this.pos[c] + this.off[c];
+    this.anchor.position.set(this.at[0], this.relief[N] - P.depth, this.at[2]);
+    this.anchor.rotation.y = Math.atan2(-this.dir[1], this.dir[0]);
+     
+    const { K, S } = this.tube, g = this.rope.geometry, rp = g.attributes.position.array, rn = g.attributes.normal.array, M = N * K;
+    const at = j => {
+      const i = Math.min(Math.floor(j / K), N - 1), t = j / K - i, a = x[Math.max(i - 1, 0)], b = x[i], c = x[i + 1], d = x[Math.min(i + 2, N)];
+      return [0, 1, 2].map(k => b[k] + 0.5 * t * (c[k] - a[k] + t * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + t * (3 * (b[k] - c[k]) + d[k] - a[k]))));
+    };
+    const line = Array.from({ length: M + 1 }, (_, j) => at(j));
+    let u = [0.6, 0.1, 0.8];
+    for (let j = 0; j <= M; j++){
+      const e = sub(line[Math.min(j + 1, M)], line[Math.max(j - 1, 0)]), l = Math.hypot(...e) || 1, f = e.map(q => q / l), s = dot(u, f);
+      u = norm([u[0] - s * f[0] + 1e-6, u[1] - s * f[1], u[2] - s * f[2]]);
+      const w = [f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]];
+      for (let q = 0; q < S; q++){
+        const t = 2 * Math.PI * q / S, k = 3 * (j * S + q);
+        for (let c = 0; c < 3; c++){ rn[k + c] = u[c] * Math.cos(t) + w[c] * Math.sin(t); rp[k + c] = line[j][c] + Buoy.ROPE.r * rn[k + c]; }
+      }
+    }
+    g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
+  }
+
+   
+  #paint(color, roughness){ return new this.THREE.MeshStandardMaterial({ color, roughness }); }
+  #hull(){    
+    const { THREE } = this, o = new THREE.Group(), red = this.#paint(0xc8281c, 0.45), white = this.#paint(0xe8e6e0, 0.5), steel = this.#paint(0x50565c, 0.6), R = Buoy.R;
+    const drum = (r0, r1, h, y, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 32), m); c.position.y = y; o.add(c); };
+    drum(R, R, 1.3, -0.15, red); drum(0.62, R, 0.15, 0.575, red); drum(R, 0.5, 0.35, -0.975, red);    
+    drum(R + 0.015, R + 0.015, 0.16, 0.3, white);
+    drum(0.14, 0.14, 0.8, -1.5, steel);                                                                
+    drum(0.16, 0.42, 1.5, 1.4, red); drum(0.27, 0.32, 0.3, 1.45, white);                                
+    drum(0.0, 0.3, 0.45, 2.37, red);
+    o.name = 'buoy';
+    return o;
+  }
+  #rope(){
+    const { THREE } = this, K = 4, S = 6, M = Buoy.N * K, g = new THREE.BufferGeometry(), idx = [];
+    this.tube = { K, S };
+    for (let i = 0; i < M; i++) for (let j = 0; j < S; j++){
+      const a = i * S + j, b = i * S + (j + 1) % S;
+      idx.push(a, b, a + S, b, b + S, a + S);
+    }
+    for (const n of ['position', 'normal']) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * (M + 1) * S), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(idx);
+    const o = new THREE.Mesh(g, this.#paint(0xb09a68, 0.9));
+    o.frustumCulled = false;
+    o.userData.moves = true;    
+    return o;
+  }
+  #anchor(){    
+    const { THREE } = this, iron = this.#paint(0x3a3634, 0.85), o = new THREE.Group(), body = new THREE.Group();
+    const rod = (r0, r1, h, m) => new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 12), m);
+    const add = (mesh, x, y, z, rx = 0, ry = 0, rz = 0) => { mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz); body.add(mesh); };
+    add(rod(0.07, 0.11, 2.2, iron), 0, 0, 0, 0, 0, -Math.PI / 2);                                        
+    add(rod(0.05, 0.05, 1.7, iron), 0.85, 0, 0, Math.PI / 2);                                            
+    for (const s of [-1, 1]) add(new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), iron), 0.85, 0, 0.85 * s);
+    add(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 8, 20), iron), 1.25, 0, 0, Math.PI / 2);      
+    add(new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.09, 8, 24, 2.2), iron), -0.25, 0, 0, 0, 0, Math.PI - 1.1);    
+    for (const s of [-1, 1]){                                                                            
+      const b = 1.1 * s, f = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.55, 4), iron);
+      f.scale.z = 0.35;
+      add(f, -0.25 - 0.85 * Math.cos(b), 0.85 * Math.sin(b), 0, 0, 0, s > 0 ? -0.45 : Math.PI + 0.45);
+    }
+    body.rotation.z = Math.asin(Buoy.RING[1] / 1.35);    
+    o.add(body);
+    return o;
+  }
+}
+
+
+
+
+function caribProps(THREE, sea, scene){
+   
+  Object.assign(I18N, {
+    buoy: ['Buoy', 'Буй'], buoyTip: ['At the start point, on an anchor. Only with the floor on', 'В начальной точке, на якоре. Только с включённым дном'],
+    rocks: ['Rocks', 'Скалы'], rocksTip: ['On the sea floor, only with the floor on', 'На дне, только с включённым дном'],
+  });
+  const place = document.getElementById('bottom').closest('.group'), rows = {}, on = {};
+  for (const id of ['buoy', 'rocks']){
+    const row = rows[id] = document.createElement('div'), label = document.createElement('label'), box = on[id] = document.createElement('input');
+    row.className = 'row'; row.style.display = 'none';
+    label.htmlFor = box.id = id; label.dataset.i18n = id; label.dataset.i18nTitle = id + 'Tip';
+    box.type = 'checkbox'; box.checked = true;
+    box.addEventListener('input', () => { still.view = 'changed'; });    
+    row.append(label, box); place.append(row);
+  }
+  applyLang();
+  document.getElementById('sea').addEventListener('change', e => { for (const id in on) on[id].checked = e.target.value === 'carib'; });
+
+  
+
+  function rockGeometry(cols, rows, waves){
+    const g = new THREE.SphereGeometry(1, cols, rows), p = g.attributes.position, col = new Float32Array(3 * p.count);
+    const fold = (x, y, z) => {
+      let s = 0, a = 0.5;
+      for (let k = 0, f = 1.7; k < waves; k++, f *= 2.03, a *= 0.52)
+        s += a * (1 - 2 * Math.abs(Math.sin(f * (x + 0.31 * z) + 1.3 * k + Math.sin(f * 0.8 * y + 2.1 * k)) * Math.sin(f * (z - 0.27 * y) + 2.7 * k + 0.7 * Math.sin(f * x))));
+      return s;
+    };
+    for (let i = 0; i < p.count; i++){
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = fold(x, y, z), r = 0.86 + 0.22 * n, weed = Math.min(Math.max(0.5 * y + 0.5 * n + 0.2, 0), 1);
+      p.setXYZ(i, x * r, Math.min(y * r, 1), z * r);
+      const tone = 0.8 + 0.7 * n;
+      col.set([0.26 * tone * (1 - 0.55 * weed), 0.24 * tone * (1 - 0.25 * weed), 0.2 * tone * (1 - 0.6 * weed)], 3 * i);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    const m = g.attributes.normal;    
+    for (let j = 0; j <= rows; j++){
+      const a = j * (cols + 1), b = a + cols, v = new THREE.Vector3(m.getX(a) + m.getX(b), m.getY(a) + m.getY(b), m.getZ(a) + m.getZ(b)).normalize();
+      m.setXYZ(a, v.x, v.y, v.z); m.setXYZ(b, v.x, v.y, v.z);
+    }
+    return g;
+  }
+  
+
+  const TILE = 128, ROCKS = [[9, -7, 3.2, 2.6, 2.4, 0.4], [14.5, -10.5, 1.7, 1.6, 1.5, 2.1], [57, 41, 4.2, 2.7, 3.1, 1.2], [-44, 30, 2.6, 2.2, 3.4, 2.9], [-31, -52, 3.6, 2.5, 2.7, 4.0], [38, -47, 2.2, 1.9, 2.0, 5.2]];
+   
+  const NEAR = 45, SIDE = 7, stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  const kinds = [[128, 88, 7], [24, 16, 5]].map(a => new THREE.InstancedMesh(rockGeometry(...a), stone, ROCKS.length * SIDE * SIDE));
+  const rocks = new THREE.Group(), UP = new THREE.Vector3(0, 1, 0);
+  rocks.add(...kinds);
+  for (const o of kinds) o.frustumCulled = false;
+  const shapes = ROCKS.map(([x, z, sx, sy, sz, turn]) => new THREE.Matrix4().compose(new THREE.Vector3(x, 4 - sy, z), new THREE.Quaternion().setFromAxisAngle(UP, turn), new THREE.Vector3(sx, sy, sz)));
+  const M = new THREE.Matrix4(), laid = { x: NaN, z: NaN };
+  
+
+  function lay(x, z){
+    if (Math.hypot(x - laid.x, z - laid.z) < 4) return;
+    laid.x = x; laid.z = z;
+    const ci = Math.round(x / TILE), cj = Math.round(z / TILE), n = [0, 0], h = (SIDE - 1) / 2;
+    rocks.position.x = ci * TILE; rocks.position.z = cj * TILE;
+    for (let j = -h; j <= h; j++) for (let i = -h; i <= h; i++) ROCKS.forEach((q, a) => {
+      const k = Math.hypot((ci + i) * TILE + q[0] - x, (cj + j) * TILE + q[1] - z) < NEAR ? 0 : 1;
+      M.copy(shapes[a]); M.elements[12] += i * TILE; M.elements[14] += j * TILE;
+      kinds[k].setMatrixAt(n[k]++, M);
+    });
+    kinds.forEach((o, k) => { o.count = n[k]; o.visible = n[k] > 0; o.instanceMatrix.needsUpdate = true; o.computeBoundingBox(); });
+  }
+
+  const buoy = new Buoy(THREE, sea);
+  scene.add(rocks, ...buoy.objects);
+  for (const o of [rocks, ...buoy.objects]) sea.addSolid(o);
+
+  let last = 0, before = null;
+  return {
+     
+    update(P, time, camera){
+      const stand = P.sea === 'carib' && !!P.bottom, e = camera.matrixWorld.elements;
+       
+      if (stand !== before){
+        for (const id in rows){
+          rows[id].style.display = stand ? '' : 'none';
+          if (!stand) on[id].checked = false;
+        }
+        before = stand;
+      }
+      const dt = Math.min(Math.max(time - last, 0), 0.05);
+      last = time;
+      buoy.update(stand && on.buoy.checked, P, time, dt, [e[12], e[13], e[14]]);
+      rocks.visible = stand && on.rocks.checked;
+      rocks.position.y = -P.depth;
+      if (rocks.visible) lay(e[12], e[14]);
     },
   };
 }
@@ -43506,7 +44192,8 @@ renderer.debug.onShaderError = (gl, program, vs, fs) => showError([program, vs, 
 const gl = renderer.getContext();
 const sea = createThreeOcean(THREE, renderer, { fail: showError, L });
 const scene = new THREE.Scene(), camera3 = new THREE.PerspectiveCamera();
-scene.add(sea.object);
+scene.add(sea.object, sea.lights);
+const props = caribProps(THREE, sea, scene);    
 camera3.matrixAutoUpdate = false;
 
 
@@ -43534,11 +44221,11 @@ const ocean = Object.create(sea.core, Object.getOwnPropertyDescriptors({
     camera3.matrix.fromArray(v.view).invert();
     camera3.matrix.elements[12] += sea.core.origin.ox; camera3.matrix.elements[14] += sea.core.origin.oz;
     camera3.updateMatrixWorld(true);
+    props.update(P, time, camera3);
     sea.prepare(camera3, P, time, { sway: v.sway });
     if (frameRT.width !== v.W || frameRT.height !== v.H) frameRT.setSize(v.W, v.H);
     renderer.setClearColor(P.wire ? WIRE_BACK : BLACK, 1);
-    renderer.setRenderTarget(frameRT);
-    renderer.render(scene, camera3);
+    sea.render(scene, camera3, frameRT);
     renderer.setRenderTarget(null);
     sea.smoothEdges(frameRT);
   },

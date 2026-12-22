@@ -314,3 +314,19 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   vec3 E = (Esun + waterEdSky(S) * (0.5 + 0.5 * Nf.y)) * exp(-ABSORB * depth);
   return alb * E * 0.31831;
 }
+/* A point p seen from cam through the air: spray haze and clear-air haze, for the floor of the wire mode and the objects of a host */
+vec3 airFog(vec3 col, vec3 cam, vec3 p, vec3 dir, float dist){
+  if (uMist > 0.0) col = applyMist(col, cam.y, p.y, dist, uSun);   /* no haze — not computed */
+  /* haze colour — as of water (water.frag): horizon in the view direction, at the nadir — without azimuth and without sun */
+  float lhD = length(dir.xz);
+  vec2 sAz = normalize(uSun.xz + 1e-4);
+  vec3 hazeC = skySun(vec3(-sAz.y, 0.0, sAz.x), uSun);
+  if (lhD > 1e-5) hazeC = mix(hazeC, skySun(vec3(dir.x / lhD, 0.0, dir.z / lhD), uSun), smoothstep(0.05, 0.25, lhD));
+  return applyHaze(col, hazeC, dist);
+}
+/* An object of the host, lit as in air (col), at point p, z metres under the water: the light fades on the way down, and the waves gather it into veins, as on
+   the floor. The facet is not known here, so the veins are softer than on the floor (0.6, by eye) */
+vec3 underLit(vec3 col, vec3 p, float z, float blur){
+  float c = uSun.y > 0.0 ? mix(1.0, waveCaustic(p, refract(-uSun, vec3(0.0, 1.0, 0.0), 0.75), blur), 0.6 * (1.0 - 0.6 * uStorm)) : 1.0;
+  return col * c * exp(-uKdT * z);
+}

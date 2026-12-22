@@ -12,6 +12,14 @@ out vec2 vRest;
 out vec2 vLip;                               /* horizontal shift of the lip, m */
 out float vBreak;
 out float vFloorY;                           /* height of the floor under the vertex, m (if the floor is on) */
+/* What is worth looking for under the water is known here, at the vertices, and not anew in every pixel: a cell is ~23 × 4 pixels, and depth, angle and light change
+   slowly over it. vSee — share of the picture of the floor that comes to the eye, from above; vObj — above 0 there may be an object of the host near the refracted ray */
+out float vSee, vObj;
+uniform vec3 uCam, uSeeC, uSeeD;             /* attenuation of the clearest water of the frame, 1/m: of the picture, along the ray; of the light on its way down, by depth */
+uniform float uPixAng;
+uniform float uObjOn;
+uniform highp sampler2D uShaft;              /* picture of the objects with mip levels, while uObjOn is 1 (scene/objpack.frag) */
+const float SEE_MIN = 0.01;                  /* same as in water.frag */
 
 /* Bilinear sample of level 0 with weights in float: 4 texelFetch, tile repeat — by mod (as with REPEAT textures).
    The hardware filter computes weights in fixed point, and the grid moves with the camera: near vertices
@@ -83,4 +91,28 @@ void main(){
      (three steps over the exact height refine it) and the threshold of surf foam, and the floor of every sea lies deeper than 1 m under the water. */
   vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;
   gl_Position = uVP * vec4(vWorld, 1.0);
+
+  vSee = 0.0; vObj = 0.0;
+  if (uBottom < 0.5 && uObjOn < 0.5) return;
+  vec3 v = uCam - vWorld;
+  float dist = max(length(v), 0.01), c0 = min(abs(v.y) / dist, 1.0), sT = 0.75 * sqrt(1.0 - c0 * c0), cT = sqrt(1.0 - sT * sT), len = 1e4;
+  if (uBottom > 0.5){
+    /* margins for the slopes the vertices do not have: the ray goes steeper and reflects less than on flat water */
+    float h = max(vWorld.y - vFloorY, 0.0), cR = 1.0 - min(c0 + 0.3, 1.0);
+    vec3 e = exp(-h * (uSeeC / min(cT + 0.1, 1.0) + uSeeD));
+    vSee = max(e.r, max(e.g, e.b)) * (1.0 - cR * cR * cR * cR * cR);
+    len = h / cT;
+  }
+  if (uObjOn > 0.5){
+    vec3 k = uSeeC + uSeeD * cT;
+    len = min(len, -log(SEE_MIN) / min(k.r, min(k.g, k.b)));
+    vec4 a = gl_Position, b = uVP * vec4(vWorld + vec3(-v.xz / max(length(v.xz), 1e-3) * sT, -cT).xzy * len, 1.0);
+    if (a.w < 0.2 || b.w < 0.2) vObj = 1.0;
+    else {
+      /* one texel of a coarse level over the whole way of the ray, its turn by the waves and the cell of the mesh */
+      vec2 n = vec2(textureSize(uShaft, 0)), qa = 0.5 + 0.5 * a.xy / a.w, qb = 0.5 + 0.5 * b.xy / b.w;
+      float rad = 0.5 * length((qb - qa) * n) + (0.3 * len + max(st, sr * c0)) / (dist * 2.0 * uPixAng) + 1.0;
+      vObj = abs(textureLod(uShaft, 0.5 * (qa + qb), log2(2.0 * rad)).a) > 0.0 ? 1.0 : 0.0;
+    }
+  }
 }

@@ -68,6 +68,8 @@ function lseaJS(a, bbp, bw, edUp){
   });
 }
 
+/* Mean albedo of the floor by its type: a copy of floorAlbMean (common/lighting.glsl) */
+const FLOOR_ALB = [[0.427, 0.400, 0.254], [0.518, 0.456, 0.339], [0.370, 0.317, 0.229], [0.08, 0.07, 0.05]];
 const PLK_VAR = 0.0316;   /* measured on the tile */
 /* Frame environment. Called before the simulation step: the floor drop takes Hs of the previous frame. */
 function sceneEnv(P, time){

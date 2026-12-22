@@ -28,6 +28,7 @@
     "js/scene/ripples.js",
     "js/scene/plankton.js",
     "js/scene/underwater.js",
+    "js/scene/objects.js",
     "js/scene/render.js",
     "js/api.js"
   ],
@@ -56,6 +57,8 @@
         "js/app/i18n.js",
         "@core",
         "js/three/adapter.js",
+        "js/app/buoy.js",
+        "js/app/props.js",
         "js/app/page-three.js",
         "js/app/controls.js",
         "js/app/main.js"
@@ -383,6 +386,36 @@
       "trailingNewline": false
     },
     {
+      "name": "OBJPACK_FS",
+      "file": "shaders/scene/objpack.frag",
+      "about": "Objects of the host for the water shader, together with the shafts of light.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJECTS_FS",
+      "file": "shaders/scene/objects.frag",
+      "about": "Objects of the host over the frame: haze, water between, depth.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "SKY_VS",
       "file": "shaders/scene/sky.vert",
       "about": "Sky: fullscreen background.",
@@ -529,6 +562,17 @@
         "CUBIC",
         "BREAKFIELD",
         "WATERHEIGHT"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FLOORS_FS",
+      "file": "shaders/boat/floors.frag",
+      "about": "Height of the floor at many points.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE"
       ],
       "trailingNewline": false
     },

@@ -13,7 +13,8 @@ renderer.debug.onShaderError = (gl, program, vs, fs) => showError([program, vs, 
 const gl = renderer.getContext();
 const sea = createThreeOcean(THREE, renderer, { fail: showError, L });
 const scene = new THREE.Scene(), camera3 = new THREE.PerspectiveCamera();
-scene.add(sea.object);
+scene.add(sea.object, sea.lights);
+const props = caribProps(THREE, sea, scene);   /* buoy and rocks (js/app/props.js) */
 camera3.matrixAutoUpdate = false;
 
 /* The frame: linear brightness and depth. The tone mapping is our own curve, so that both pages show the same colours (toneCurve, shaders/common/tone.glsl);
@@ -41,11 +42,11 @@ const ocean = Object.create(sea.core, Object.getOwnPropertyDescriptors({
     camera3.matrix.fromArray(v.view).invert();
     camera3.matrix.elements[12] += sea.core.origin.ox; camera3.matrix.elements[14] += sea.core.origin.oz;
     camera3.updateMatrixWorld(true);
+    props.update(P, time, camera3);
     sea.prepare(camera3, P, time, { sway: v.sway });
     if (frameRT.width !== v.W || frameRT.height !== v.H) frameRT.setSize(v.W, v.H);
     renderer.setClearColor(P.wire ? WIRE_BACK : BLACK, 1);
-    renderer.setRenderTarget(frameRT);
-    renderer.render(scene, camera3);
+    sea.render(scene, camera3, frameRT);
     renderer.setRenderTarget(null);
     sea.smoothEdges(frameRT);
   },

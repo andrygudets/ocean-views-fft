@@ -23,16 +23,25 @@ const API = {
   /* The lowest height a camera may have at the local point (x, z), m */
   floorLimit: (P, x, z) => P.bottom ? -P.depth + floorUnder(x, z, SEAS[P.sea].floor) + FLOOR_CLEAR : -Infinity,
 
-  /* Height of the water at any points of the world, up to 64 per query (js/ocean/heights.js) */
-  heightQuery,
+  /* Height of the water, or of the floor while it is on, at any points of the world, up to 64 per query (js/ocean/heights.js) */
+  heightQuery, floorQuery,
 
   /* The frame. view — the camera by the matrices of the host. draw — all by our own means. Or: prepare returns the frame F, parts(F) — descriptions of its parts
      (js/scene/render.js), which the host draws itself */
   view: sceneView,
   prepare: (view, P, time) => scenePrepare(view, env, P, time),
-  parts: sceneParts,
+  parts: sceneParts,      /* (F, objects) — with solid objects of the host among them */
+  planObjects: objectsPlan, sightObjects: objectsSight, packObjects: objectsPack,   /* js/scene/objects.js */
   edges: progAA.src,   /* shaders of the last pass, which smooths the edges of the finished frame (scene/aa.frag) */
   draw(view, P, time, target = null){ sceneDraw(scenePrepare(view, env, P, time), target); },
+
+  /* Light on the objects of a host for the frame, in the units of the shaders (irradiance, a matte surface gives albedo·E/π): dir — unit direction to the sun or the moon,
+     direct — its beam; sky, water — irradiance from above and from below */
+  light(){
+    const k = env.sky, sy = Math.max(env.sun[1], 0), sky = env.edSky.map((v, i) => v + (k.sunE[i] - k.sunB[i]) * sy);
+    return { dir: env.sun, direct: k.sunB, sky, water: env.lsea.map((v, i) => Math.PI * v + 0.05 * sky[i]
+      + (env.bottom ? 0.7 * FLOOR_ALB[env.sea.floor][i] * env.edUp[i] * Math.exp(-2 * env.kdT[i] * (env.floorDepth + env.floorDrop)) : 0)) };   /* a shallow floor lights from below */
+  },
 
   /* What the graphics card can do and what was picked */
   gpu: { ...gpu, used: { disp: dispKey, norm: mipRGBAKey, foam: foamKey, spray: sprayKey, plume: plumeKey, plumeEnc, plumeManual } },

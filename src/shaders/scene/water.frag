@@ -41,6 +41,10 @@ uniform vec2 uGlow;      /* crest glow: strength (0 — off); height it starts f
 uniform vec4 uBub;       /* bubbles: backscattering of a fresh cloud, 1/m; depth of the lower layer, m; stretch along the wind; unevenness */
 uniform float uPixAng;   /* angle of one pixel at the frame centre, rad: 2·tan(fov/2) / H */
 uniform float uWire;   /* 1 — wire mode */
+uniform float uObjOn;   /* 1 — uShaft holds the picture of the objects of the host (scene/objpack.frag) */
+in float vSee, vObj;              /* counted at the vertices (water.vert) */
+const float SEE_MIN = 0.01;       /* less than this share of the floor or of an object is not looked for */
+uniform mat4 uVP;
 uniform float uRipple;   /* ripple strength: slider × wind dependence; 0 — no ripples */
 uniform vec3 uCam;
 uniform float uRipR;     /* leftover slope variance by Cox–Munk beyond FFT waves: 0.003 + 0.00512·U − FFT */
@@ -518,6 +522,46 @@ float bioSparks(vec2 x, float px, float p){
   return 4.0 * far * smoothstep(0.0, 0.044, s) * exp(-s / 0.25) * exp(-dot(d, d) / (R * R)) * min(0.03 / R, 1.0);
 }
 
+/* Objects of the host seen through the water. The refracted ray, from point p along T, up to len metres, is followed over the picture of the objects: where it goes behind
+   the surface seen there, it has met it. xyz — colour of the object, w — how much of the pixel it covers; hit — path to it, m. What another object hides from the
+   camera in the picture is not found: the water is drawn without it */
+vec2 objAt(vec3 p){ vec4 q = uVP * vec4(p, 1.0); return q.w > 0.0 ? 0.5 + 0.5 * q.xy / q.w : vec2(-1.0); }
+float objGap(vec3 p, vec2 n){   /* how far p is behind the object at its pixel, m; −1e4 — there is none */
+  vec2 uv = objAt(p);
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return -1e4;
+  float w = texelFetch(uShaft, ivec2(uv * n), 0).a;
+  return w > 0.0 ? distance(p, uCam) - 1.0 / w : -1e4;
+}
+vec4 objUnder(vec3 p, vec3 T, float len, out float hit){
+  hit = 0.0;
+  vec2 n = vec2(textureSize(uShaft, 0)), a = objAt(p), b = objAt(p + T * len);
+  float L = length((b - a) * n);
+  /* one texel of a coarse level, as big as the way of the ray over the picture, tells whether anything is near */
+  if (textureLod(uShaft, 0.5 * (a + b), log2(max(L, 1.0))).a == 0.0) return vec4(0.0);
+  int N = int(clamp(0.5 * L, 3.0, 12.0));
+  float was = -1e4, s = 0.0, s0 = 0.0;
+  bool met = false;
+  for (int i = 0; i <= N; i++){
+    s0 = s;
+    s = float(i) / float(N); s *= (0.4 + 0.6 * s) * len;   /* finer near the surface: a hull goes only decimetres down */
+    float g = objGap(p + T * s, n);
+    if (g > 0.0 && (g < 0.15 + 0.6 * (s - s0) || (was < 0.0 && was > -1e3))){ met = true; break; }
+    was = g;
+  }
+  if (!met) return vec4(0.0);
+  if (was < 0.0 && was > -1e3){
+    float lo = s0, hi = s;
+    for (int i = 0; i < 4; i++){ s = 0.5 * (lo + hi); if (objGap(p + T * s, n) > 0.0) hi = s; else lo = s; }
+    s = hi;
+  }
+  vec2 uv = objAt(p + T * s);
+  vec4 c = textureLod(uShaft, uv, 0.0);
+  float w = texelFetch(uShaft, ivec2(uv * n), 0).a, k = clamp(c.a / max(w, 1e-6), 0.0, 1.0);
+  if (w <= 0.0 || k < 0.02) return vec4(0.0);
+  hit = s;
+  return vec4(c.rgb / k, k);
+}
+
 void main(){
   /* Wire mode: lines are coloured by height (trough dark, crest light), orange — the breaking zone */
   if (uWire > 0.5){
@@ -831,10 +875,12 @@ void main(){
      up close looked matte. The «Light in water» slider — a multiplier of the sun part. */
   vec3 Linf = waterLinf(T, massT);
   vec3 under = Linf;
+  vec3 kSee = cT + uKdT * -T.y;
+  float lenF = -log(SEE_MIN) / min(kSee.r, min(kSee.g, kSee.b));   /* path to the floor, or how far anything is seen, m */
   /* Floor above the surface (the floor is at -35 m and below, so practically never): the point is treated as water without
      a visible floor. No discard: a discard in the shader may make the driver test depth after the shader. */
   float hFloor = (uBottom > 0.5) ? vWorld.y - vFloorY : 0.0;
-  if (hFloor > 0.0 && min(cT.g, cT.b) * hFloor > 6.9 * max(-T.y, 0.1)) depthHere = hFloor;   /* the floor is beyond the range of sight */
+  if (hFloor > 0.0 && vSee <= SEE_MIN) depthHere = hFloor;   /* the floor is not seen here through the water and the reflection */
   else if (hFloor > 0.0){
     depthHere = hFloor;
     float ty = max(-T.y, 0.1);
@@ -853,7 +899,7 @@ void main(){
     FloorPt fP = floorAt(p.xz, fpF);
     p.y = fP.h;
     len = length(p - vWorld);
-    float wFar = smoothstep(150.0, 400.0, dist);
+    float wFar = max(smoothstep(150.0, 400.0, dist), 1.0 - smoothstep(0.06, 0.15, vSee));   /* the pattern of a floor that is hardly seen is not counted */
     vec3 fc;
     if (wFar >= 1.0) fc = floorColorFar(p, S);
     else {
@@ -864,6 +910,16 @@ void main(){
        On the way out into air the radiance of the floor drops by n² = 1.7689, like that of the body (Linf already has it) */
     /* the light of the body fades with depth itself: on the way down it adds up with c + Kd */
     under = fc / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len));
+    under = mix(Linf, under, smoothstep(SEE_MIN, 3.0 * SEE_MIN, vSee));   /* it melts away before it is dropped */
+    lenF = min(lenF, len);
+  }
+  if (uObjOn > 0.5 && vObj > 0.0){
+    float sO;
+    vec4 ob = objUnder(vWorld, T, lenF, sO);
+    if (ob.a > 0.0){
+      vec3 cO = underLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO) / 1.7689;
+      under = mix(under, cO * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a);
+    }
   }
 
   /* Pixel size on the drawn surface for the foam pattern: distance × pixel angle over the cosine of the view to the large
