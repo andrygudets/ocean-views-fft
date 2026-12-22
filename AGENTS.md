@@ -20,7 +20,7 @@ src/js/engine/         WebGL plumbing: context, programs, textures, math, draw h
 src/js/ocean/          the model: programs, render targets, spectrum, simulation (FFT, Jacobian, breaking mask,
                        foam, spray plumes), boat probe, seas (water types, floor, slider defaults); ocean.js —
                        the one interface the scene reads (textures, Hs, thresholds, drift, slope variances)
-src/js/scene/          the frame passes: programs, radial water mesh, floor tile, sun, moon and sky light (celestial.js), ripple tiles (ripples.js), light and particles under water (underwater.js), per-frame
+src/js/scene/          the frame passes: place of the camera in the world (world.js), programs, radial water mesh, floor tile (floortex.js) and floor mesh (floormesh.js), sun, moon and sky light (celestial.js), ripple tiles (ripples.js), light and particles under water (underwater.js), per-frame
                        constants (env.js),
                        render.js (clouds, waterline, floor, water, sky, spray fog, edge smoothing)
 src/js/app/            interface language (i18n.js, the first script), controls and the frame loop
@@ -98,10 +98,10 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   then by rendering the page and judging the overall picture (section 7).
 - GLSL ES 3.00 rejects a second declaration of the same uniform in one shader. Before declaring a
   uniform in a shader file, check the chunks it prepends: `common/scene.glsl` declares `uTime`,
-  `uWindAng`, `uStorm`, `uBottom`, `uMist`, `uSun`, `uFloorDrop`, `uFloorDepth`, `uFloorType`,
+  `uWindAng`, `uStorm`, `uBottom`, `uMist`, `uSun`, `uOrg`, `uFloorDrop`, `uFloorDepth`, `uFloorType`,
   `uFloorA`, `uFloorB`;
   `common/lighting.glsl` declares `uNrm1`, `uNrm2`, `uNrm3`, `uL1`, `uUnder`, `uCamDepth`, `uWaterA`,
-  `uWaterBp`, `uWaterBw`, `uEdSky`, `uKdT`, `uEdUp`, `uSunE`, `uDiscC`, `uDiscQ`, `uGlareC`, `uWarmC`, `uHaloC`, `uSkyHor`, `uSkyZen`, `uTwiC`, `uTwiD`, `uCloudC`, `uMistC`, `uCloudTex`, `uScatK`, `uSurfLoss`, `uPlkA`, `uPlkBp`, `uPlkBb`; `common/plankton.glsl` declares `uNoiseT`, `uDriftPos`, `uPlkQ`; `common/underwater.glsl` declares
+  `uWaterBp`, `uWaterBw`, `uEdSky`, `uKdT`, `uEdUp`, `uSunE`, `uDiscC`, `uDiscQ`, `uGlareC`, `uWarmC`, `uHaloC`, `uSkyHor`, `uSkyZen`, `uTwiC`, `uTwiD`, `uCloudC`, `uMistC`, `uCloudTex`, `uScatK`, `uSurfLoss`, `uPlkA`, `uPlkBp`, `uPlkBb`; `common/plankton.glsl` declares `uNoiseT`, `uDriftPos`, `uPlkRow`, `uPlkQ`; `common/underwater.glsl` declares
   `uShaft`, `uShaftOn`, `uShaftK`, `uSunTr`; `common/spectrum.glsl` declares
   `uDepth`; `common/waterheight.glsl` declares `uDisp1`, `uDisp2`, `uDisp3`, `uJac`, `uBreakM`, `uL1`, `uJT`,
   `uBreak`, `uHs`; `common/breakfield.glsl` declares `uHsW`; `common/waterline.glsl` declares `uWaterline`, `uCamF`, `uCamR`, `uCamU`,
@@ -136,7 +136,15 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **The whole world is simulated, only the visible part is drawn.** Waves, foam, the spray field
   and the boat probe run on the full cascades. The water mesh is radial and tied to the camera
   (`js/scene/radial.js`): `radFootprint` fits its angle ranges to the view frustum every frame. Do
-  not add a world-fixed mesh or draw water outside the footprint.
+  not add a world-fixed water mesh or draw water outside the footprint.
+- **Shaders get local coordinates, the world stays in JavaScript.** `world` (`js/scene/world.js`) holds the place of the camera in double precision and an origin
+  `ox, oz` that follows it by whole `L1`; the eye, the mesh and every world point in a shader are minus this origin. What closes over `L1` (cascades, Jacobian, foam, bubbles, breaking
+  mask, plumes) takes the local point. What does not must take the origin back in, or it jumps when the origin moves: `p + uOrg` (floor, strands of the
+  spray), `p − uDriftPos` (plankton, water masses; the drift is already minus the origin), the shifts `uGust`, `uPlkRow`, or an integer part computed in double (ripples, glints).
+  A new pattern in world coordinates chooses one of these. The foam pattern alone takes `uPatPos`: its details are millimetres, so its zero moves to the camera
+  beyond `PAT_FAR` = 2048 m, and the pattern changes in one frame. A direction that depends on the wind is summed at the camera (`worldShift`), not around zero.
+- **Keys and the stick belong to the camera.** `moveWish` (`js/app/controls.js`) gives the velocity, `worldMove` smooths it. The arrows move the camera also when a slider has the
+  focus: left to the slider, they seemed broken after any touch of the settings. The readbacks (water above the camera, floor under it) are asked `PROBE_LEAD` ahead of the movement.
 - **The mesh slides with the camera, so near-camera vertex fetches must be exact.** In
   `scene/water.vert`, where the mip level is below 1, displacement is read with `texelFetch` and
   weights computed in the shader, and the second and third cascades with a cubic B-spline: the code does not
@@ -261,7 +269,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   (`controls.js`); a frame adds less than a step of the slider, which only shows the rounded value. «Ускорение времени» 1 is real time.
 - **On pause the world stands and the GPU rests.** `paused` (`js/app/controls.js`): the world gets `dt = 0` and its `time` stands still (`t0` moves with
   the clock), the camera goes on by `dtCam`. `stillStep` (`js/app/main.js`) draws a frame only when the settings, the camera or the window changed, and `SETTLE` = 10
-  frames after that for the readbacks; the simulation runs only for 3 frames after a change of a setting (`still`, `ocean.update`). A new input that changes the
+  frames after that for the readbacks (longer after a movement, until the boat has settled on its wave); the simulation runs only for 3 frames after a change of a setting (`still`, `ocean.update`). A new input that changes the
   picture goes into the key of `stillStep`, or it has no effect on pause. New motion takes `dt` or `time`, never the real clock.
 - **The checkbox `wire` off leaves the picture unchanged**: the wire mode only adds its own branches.
 - **Waves travel with the wind.** The time step (`timePack` in `simulation/fft_first.frag`) uses
@@ -286,7 +294,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   their capillary-gravity phase speed, the foam density by semi-Lagrangian advection in the foam
   pass, the foam pattern through `pT`. The foam pattern and the ripple shift use accumulated
   integrals in `simulate.js`: `D = ∫ u dt` (metres) and `W = ∫ wd dt` (seconds), with
-  `pT = rest − D` (`rest` is the pixel's rest point, below; less the ripple orbit `ripOff`)
+  `pT = rest − D` (in the shader `rest − uPatPos`; `rest` is the pixel's rest point, below; less the ripple orbit `ripOff`)
   and ripple shift `D + c·W`; update them
   with the same `dt` and wind as the foam pass, or the pattern slides over the density field when
   the wind changes. If one of them misses
@@ -343,7 +351,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   mode (`uNearSurf`) is on while `|eye.y − camSurfY| < nearY + WL_MARGIN(Hs)`: `camSurfY` is the
   probe's height above the camera (`boat/probe.frag`, pixel 2, the same `waterHeightAt`), read 1–3
   frames late; `WL_MARGIN = 0.3 + 0.25·Hs` is twice the measured drift (≤ 0.07·Hs over 3 frames at
-  30 fps, a jump of 0.14·Hs on a breaking crest at 100 m/s). Outside it the lagging probe flag `uUnder`
+  30 fps, a jump of 0.14·Hs on a breaking crest at 100 m/s). A moving camera adds 0.02 s of its speed. Outside it the lagging probe flag `uUnder`
   decides. In the per-pixel mode the mesh covers the union of the normal and the mirrored footprint,
   the floor is drawn as its own pass, and the spray fog runs.
 - **Slopes are read without bilinear kinks where magnified.** `water.frag` reads the slope maps and
@@ -401,7 +409,12 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   off the tile is freed. A camera move costs the floor nothing: do not bring back a cache that follows the camera
   (refilling it on a fast move froze the frame). Every noise lattice of the tile closes over the period (`vnoiseP`,
   `fbmP`), and ridge wave vectors lie on the period lattice. The tile is read at ×1, ×8 and ×1/8 with rotations
-  (`floorRelief`, `common/scene.glsl`); coral heads stay per pixel.
+  (`floorRelief`, `common/scene.glsl`). Coral heads are computed per pixel and repeat with the same 128 m (`CORAL_N`).
+- **The floor mesh stands still in the world.** `js/scene/floormesh.js` draws ready pieces of 32 m with three levels of detail, only in the frame and within `underRange`. The mesh
+  that slid with the camera made far coral heads jump up and down: do not bring it back for the floor. A vertex is (x, height above the smooth floor, z); `scene/floor.vert` adds the
+  relief of the tile at a fixed footprint of 0.3 m, the same at every level. `flHash` and `flHead` are copies of `hash22Q` and `coralHeads`: change them together. A piece may
+  hold any geometry, but the view from above takes the floor from its heights (`floorHc` in `scene/water.frag`): for overhangs the floor has to be drawn first and read by
+  the water. The colour comes from `floorAt`; models of another look need one of their own.
 - **The waves and the drawn floor share one depth.** `floorDepthAt` (`spectrum.js`) is the depth of the sea, lowered at high waves to
   `1.3·Hs + 9` m so that troughs do not reach the sand; it goes both into the dispersion and into `uFloorDrop`. Waves computed for the
   8 m of the Caribbean at Hs 16 m were too short and steep, and the surface folded.

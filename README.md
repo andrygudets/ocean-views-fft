@@ -14,7 +14,7 @@ Controls: on a wide screen the panel opens with the "Settings" button and by def
 the groups "Sea and wind" (sea, wind speed and direction, fetch, swell) and "Camera and view" (camera on a boat, wireframe); on a phone it is hidden entirely in
 a single "Settings" button in the corner and opens all the settings. The groups stand in one, two or three
 columns by the size of the window and scroll only when they do not fit; a tooltip on a name explains it. The mouse rotates the camera, the wheel zooms; on a touch screen one finger rotates,
-two zoom in or out. Zooming in past the nearest point takes the camera under water, down to 10 m (§4.7). The "Camera on a boat" checkbox puts the camera on the water: it pitches and rolls
+two zoom in or out. W A S D or the arrows move the camera or the boat over the sea, on a touch screen the stick at the bottom left does (§4.10). Zooming in past the nearest point takes the camera under water, down to 10 m (§4.7). The "Camera on a boat" checkbox puts the camera on the water: it pitches and rolls
 with the wave. The "Wireframe" checkbox draws the water and floor mesh as lines instead of a shaded
 surface. The "Spray" slider sets the amount of spray fog independently of the foam; at zero spray is
 switched off completely. The other groups: "Water surface" (crests, ripples, glitter), "Foam and spray" (with the sea spray haze),
@@ -661,9 +661,16 @@ floor off the tile is freed. A camera move costs the floor nothing. All noise la
 vectors of the ridges lie on the lattice of the period: the steps (8, 4) and (−10, 20) give lengths of 14.3 and 5.7 m and a
 direction of 26.6°. The tile is read at three scales, rotated against each other (`floorRelief`, `common/scene.glsl`): ×1 the
 ridges and patches, ×8 (period 1 km) the large basins, ×1/8 (period 16 m) the fine bumps near the camera, which fade by pixel
-size. The other scales and the rotation hide the repeat. Coral heads are computed in the pixel. With high waves the floor is lowered to
+size. The other scales and the rotation hide the repeat. The coral heads repeat every 128 m too; from above they are computed in the pixel. With high waves the floor is lowered to
 `1.3·Hs + 9` m (`floorDepthAt`, `js/ocean/spectrum.js`) so that the troughs do not reach it. The waves are computed for the same depth:
 for the 8 m of the Caribbean and Hs 16 m they would be too short and steep, and the surface would fold.
+
+From below the floor is drawn as a mesh of ready pieces of 32×32 m that stand still in the world and repeat (`js/scene/floormesh.js`): 16 different ones with
+coral, one for the other floors. A mesh that slid with the camera met the top of a coral head now with a vertex, now between two, and far heads would jump up and
+down. A piece is a sparse sheet of sand and a dome per head, with the height counted from the relief of the tile, which the vertex shader adds. There are three levels of
+detail: nearer than 20 m, to 55 m and beyond, about 4600, 2000 and 800 triangles with coral. Only the pieces in the frame and within the range of sight are drawn: at
+Surin ~34 thousand triangles on average (calculated for a range of 110 m). A piece can hold any geometry, also overhangs, but from above the
+water shader draws the floor from its heights, and an overhang would not show there.
 
 Floor types (`uFloorType`): sand with algae meadows, white carbonate sand, corals with sand
 (smooth domes of colonies 0.6–1.8 m in 4 m cells, with colour patches and roughness; on mud the relief is
@@ -742,8 +749,8 @@ ripples and sand work this way.
 
 ### 4.6. Camera on a boat
 
-The shader `boat/probe.frag` renders into a 3×1 pixel texture the displacement and slopes of the water below the boat (rest
-point 0, 0) and the water height above the camera. The CPU reads them through a buffer without stalling the GPU
+The shader `boat/probe.frag` renders into a 3×1 pixel texture the displacement and slopes of the water below the boat (at
+its rest point, which moves with the boat, §4.10) and the water height above the camera. The CPU reads them through a buffer without stalling the GPU
 (PBO and fence). Below the boat the second cascade is read from mip level 3, that is, averaged over 14 m, and the third is not read:
 the hull does not feel waves shorter than itself.
 
@@ -756,7 +763,7 @@ a = w²·(target − x) − 2·w·u,   u += a·dt,   x += u·dt
 `w` = 4 1/s for the height, 2.5 1/s for the horizontal shift and the roll. The spring turns a jump of the target
 into a smooth acceleration, whereas first-order smoothing would pass a kink of the velocity into the camera. The horizon
 tilts with the roll. The eyes are at a height from 2 to 12 m above the water (wheel or two-finger
-pinch), 3 m by default.
+pinch), 3 m by default. The boat goes where the camera looks, up to 8 m/s, and gains and loses speed slowly; it leaves no wake.
 
 A measurement does not arrive every frame and describes the moment of the request, one to three frames before the read. The target velocity
 is computed from the request times, and between measurements the target keeps moving at this velocity, no
@@ -860,10 +867,28 @@ The amount, the bloom and the glow are 0 by default: the water types already con
   at night: it starts with the sun at −6° and is full at −12°. At 1 on the slider shaken water of mean density is about as bright as foam under the full moon. This is an estimate for a
   strong bloom, 10⁶–10⁷ cells per litre of ~10⁸ photons each, against 0.05–0.2 lx of the moon [50].
 
+### 4.10. Moving over the sea
+
+The camera circles a point that travels over the sea (`js/scene/world.js`). Forward is where the camera looks; the speed is 0.6 of the camera's distance per second,
+from 3 to 150 m/s, and on the stick it grows with the square of the tilt. The camera moves on pause as well.
+
+Nothing is loaded ahead or dropped behind. The waves, the foam patches, the bubbles and the spray are computed for a whole tile of 1000 m, which repeats without a
+seam, so the foam ahead and behind already has its history. The floor, the plankton and the gusts do not follow that period: they are taken at the true point of the
+world, and the camera passes them by.
+
+A 32-bit float has steps of ~1 mm at 10 km from zero, and from 1 m above the water a millimetre is about a pixel. So the place of the camera is kept in JavaScript in
+double precision, and the shaders get coordinates from an origin that follows the camera by whole kilometres: the tile does not notice the jump. The pattern of the
+foam has details of millimetres and a zero of its own, moved to the camera when it is more than 2 km away; the pattern then changes in one frame, the patches stay. The
+floor and the plankton are coarser: float steps do not show there up to ~30 km (estimate). When the wind turns, the rows of plankton and the gusts turn around the
+camera: around the start, one degree would carry them by 175 m at 10 km.
+
+The water height above the camera and the floor height under it arrive one to three frames late, so they are asked for the place the camera reaches in 0.05 s.
+
 ## 5. Limitations of the model
 
 - A crest does not curl into a tube: breaking is an imitation on top of a height-field model.
-- The wave pattern repeats every 1000 m, the waves of 7–25 m every 447 m, the shorter ones every 80 m, each along its own direction; the ripples repeat every 12–14 m and every 2 m.
+- The wave pattern repeats every 1000 m, the waves of 7–25 m every 447 m, the shorter ones every 80 m, each along its own direction; the ripples repeat every 12–14 m and every 2 m. The foam patches and the spray repeat with the waves every 1000 m.
+- The clouds are infinitely far: they do not shift when the camera moves.
 - The formulas are applied beyond the data from which they were derived. The Pierson–Moskowitz spectrum
   is built from measurements at winds of 20–40 knots, that is, 10–21 m/s [3]. Monahan's formula relies on
   data mostly up to 12 m/s [12]. The wind slider goes up to 100 m/s: above these values both the spectrum and
