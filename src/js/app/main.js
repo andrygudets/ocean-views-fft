@@ -35,6 +35,29 @@ function waterCarry(d){
    (water height above the camera, floor under it) have arrived. The world is simulated again only after a change of a setting */
 const SETTLE = 10;
 const still = { view: '', world: '', viewN: 0, worldN: 0, moved: false };   /* moved — the camera has travelled since the pause */
+/* Names over the pictures of the debug view */
+const dbgBox = document.getElementById('dbg');
+let dbgWas = '', dbgAt = 0, dbgNames = [], dbgBig = '', dbgDown = null;
+/* A click on a picture enlarges it, a second one returns it; a drag still turns the camera */
+canvas.addEventListener('pointerdown', e => { dbgDown = e.button === 0 ? [e.clientX, e.clientY] : null; });
+canvas.addEventListener('pointerup', e => {
+  if (!dbgDown || Math.hypot(e.clientX - dbgDown[0], e.clientY - dbgDown[1]) > 4) return;
+  const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const q = dbgNames.find(q => q.id && x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+  if (q){ dbgBig = q.id === dbgBig ? '' : q.id; dbgAt = -1e9; }
+});
+function debugNames(names){
+  dbgNames = names || [];
+  const s = names ? JSON.stringify(names) : '', now = performance.now();
+  if (s === dbgWas || (names && dbgWas !== '' && now - dbgAt < 500)) return;   /* twice a second: the times change in every frame */
+  dbgWas = s; dbgAt = now;
+  dbgBox.replaceChildren(...(names || []).map(q => {
+    const e = document.createElement('span');
+    e.textContent = q.time ? q.text + '\n' + q.time : q.text; e.style.left = 100 * q.x + '%'; e.style.top = 100 * q.y + '%';
+    if (q.w) e.style.maxWidth = 100 * q.w + '%';
+    return e;
+  }));
+}
 function stillStep(P, W, H){
   if (trip.vx !== 0 || trip.vz !== 0) still.moved = true;
   const set = JSON.stringify(P);
@@ -61,7 +84,7 @@ function frame(now){
 
   travel(...moveWish(), ui.boat.checked ? 1 : 4, dtCam);   /* the boat gains and loses speed slowly */
 
-  const P = ocean.params(readSettings());
+  const P = ocean.params({ ...readSettings(), debugBig: dbgBig });
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
     if (!stillStep(P, W, H)){ requestAnimationFrame(frame); return; }
@@ -147,7 +170,7 @@ function frame(now){
   probeOff = [eye[0] - px, eye[1], eye[2] - pz];
 
   const camera = lookAt(eye, eye.map((v, i) => v + Fw[i]), Up);
-  ocean.draw(ocean.view(perspective(fov, W / H, near, far), camera, W, H, sway), P, time);
+  debugNames(ocean.draw(ocean.view(perspective(fov, W / H, near, far), camera, W, H, sway), P, time).names);
 
   frames++;
   if (!paused && now - fpsT > 500){

@@ -15,6 +15,7 @@ const API = {
 
   /* One step: time, s, dt, s, at — rest point of the boat [x, z], cam — the camera [x, y, z], both local; still — the world stands, only the probes go on */
   update(time, dt, P, at, cam, still){
+    gpuClock.start(!!P.debug);
     env = sceneEnv(P, time);   /* before the simulation step: the floor drop uses the Hs of the previous frame */
     ocean.update(time, dt, P, at, cam, still);
   },
@@ -31,9 +32,12 @@ const API = {
   view: sceneView,
   prepare: (view, P, time) => scenePrepare(view, env, P, time),
   parts: sceneParts,      /* (F, objects) — with solid objects of the host among them */
-  planObjects: objectsPlan, sightObjects: objectsSight, packObjects: objectsPack,   /* js/scene/objects.js */
+  nearObject: objectNear, planObjects: objectsPlan, tileObjects: objectsTile, packObjects: objectsPack,   /* js/scene/objects.js */
+  bend: BEND,             /* GLSL: vec3 oceanBend(vec3 v, float h), where the objects of the picture for the refracted rays are drawn (common/bend.glsl) */
   edges: progAA.src,   /* shaders of the last pass, which smooths the edges of the finished frame (scene/aa.frag) */
-  draw(view, P, time, target = null){ sceneDraw(scenePrepare(view, env, P, time), target); },
+  draw(view, P, time, target = null){ return sceneDraw(scenePrepare(view, env, P, time), target); },   /* returns F; F.names — names of the pictures of the debug view (P.debug) */
+  debug: debugPart,       /* (F, objects) — the same for a host that draws itself: { part, names } (js/scene/debug.js) */
+  clock: gpuClock,        /* time of the passes: a host that draws itself puts its drawing between begin(name) and end() (js/engine/gpu.js) */
 
   /* Light on the objects of a host for the frame, in the units of the shaders (irradiance, a matte surface gives albedo·E/π): dir — unit direction to the sun or the moon,
      direct — its beam; sky, water — irradiance from above and from below */

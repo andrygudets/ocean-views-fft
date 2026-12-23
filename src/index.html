@@ -10,6 +10,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="dbg"></div>
 <div id="fps"></div>
 <button id="pause" class="pause" type="button" aria-pressed="false" title="Pause" aria-label="Pause" data-i18n-title="pause" data-i18n-aria="pause"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path class="on-run" d="M2.5 1.5h2.5v9h-2.5zM7 1.5h2.5v9h-2.5z"/><path class="on-pause" d="M3 1.2l7 4.8-7 4.8z"/></svg></button>
 <div id="stick" class="stick" aria-hidden="true"><div></div></div>
@@ -64,6 +65,10 @@
       <div class="row">
         <label for="wire" data-i18n="wire">Wireframe</label>
         <input type="checkbox" id="wire">
+      </div>
+      <div class="row">
+        <label for="debug" data-i18n="debug" data-i18n-title="debugT">Debug view</label>
+        <input type="checkbox" id="debug">
       </div>
     </div>
     <div id="advanced" hidden>

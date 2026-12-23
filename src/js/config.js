@@ -22,6 +22,9 @@ const FOAM_LOD = 3;
 /* Scene shader output: 1 — tone mapping and gamma in the shader (tone(), the page's RGBA8 frame); 0 — linear
    HDR brightness with no curve: the host engine (three.js, Babylon.js) takes over tone mapping and colour space. */
 const TONE_OUT = host.engine ? 0 : 1;
+/* Reflected rays of the nodes of the water mesh (js/scene/nodes.js): only objects of a host are looked for along them. host.reflected switches them on or off; without it they are on
+   for a host with an engine. Off — no reflection of objects, one texture of the map less */
+const REFLECTED = (host.reflected === undefined ? host.engine : host.reflected) ? 1 : 0;
 /* Floor tile (scene/floortex.js, scene/floortex.frag): FT_N x FT_N cells per period of FT_T m (cell 25 cm),
    repeats across the world and is read at three scales (common/scene.glsl). FT_N is a power of two. */
 const FT_N = 512, FT_T = 128;

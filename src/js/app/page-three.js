@@ -49,6 +49,7 @@ const ocean = Object.create(sea.core, Object.getOwnPropertyDescriptors({
     sea.render(scene, camera3, frameRT);
     renderer.setRenderTarget(null);
     sea.smoothEdges(frameRT);
+    return { names: P.debug ? sea.debug() : null };
   },
 }));
 const draw = { size: new THREE.Vector2() };

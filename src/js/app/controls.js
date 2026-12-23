@@ -145,7 +145,7 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire','debug'].forEach(id => ui[id] = document.getElementById(id));
 const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
 /* The panel is filled with settings (js/ocean/settings.js), the markup has only the ranges; the view toggles and the speed of time belong to the page */
 const PAGE_SETTINGS = { boat: false, auto: true, speed: 8 };
@@ -203,7 +203,7 @@ function readSettings(){
 /* Choosing a sea loads its profile: a typical summer day there (seas.js: set, clarity), the other settings return to their
    defaults (settings.js). Kept are the time, its speed, the moon and the view toggles (boat camera, moving sun, wire). The camera turns to the light, 25° aside from the
    sun (or the moon at night), so that every sea opens with the same light. */
-const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire'];
+const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire', 'debug'];
 function applySea(){
   fill(ocean.settingsFor(ui.sea.value), SEA_KEEP);
   const c = skyNow();

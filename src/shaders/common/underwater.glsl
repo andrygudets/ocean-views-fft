@@ -7,11 +7,14 @@ uniform float uShaftOn;
 uniform vec2 uShaftK;         /* 1 / size of the frame */
 uniform vec3 uSunTr;          /* the refracted beam of the light, down */
 uniform float uBeam;          /* share of the light that enters the water as a direct beam (scene/env.js) */
+uniform float uShaftP;        /* above 0 — uShaft is the third panel of the pictures of the objects (scene/objpack.frag), and this is the share of a panel in their width */
 float gShaft = 1.0;
 /* values of this pixel; called once where the ray starts under water */
 void underInit(){
   if (uShaftOn < 0.5) return;
-  vec2 q = textureLod(uShaft, gl_FragCoord.xy * uShaftK, 0.0).rg;
+  vec2 uv = gl_FragCoord.xy * uShaftK;
+  if (uShaftP > 0.0) uv.x = (uv.x + 2.0) * uShaftP;
+  vec2 q = textureLod(uShaft, uv, 0.0).rg;
   gShaft = q.r; gPlk = q.g;
 }
 /* ∫ exp(−k·s) ds from 0 to t; k may be below zero */

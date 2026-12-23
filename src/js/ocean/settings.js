@@ -15,7 +15,7 @@ const SETTINGS = {
   hour: 16.5, day: 0,   /* local solar time; whole days since the start, for the moon and the stars */
   cloud: 0,
   moon: 'auto', moonH: 30, moonPh: 1,                                        /* 'auto' — by the calendar, 'manual' — by height and lit share, 'off' */
-  wire: false,
+  wire: false, debug: false,
 };
 /* Settings of a typical summer day at sea id; time and the moon — defaults */
 function settingsFor(id){
@@ -51,6 +51,6 @@ function frameParams(S){
     rays: S.rays > 0 ? 1 + 2 * S.rays : 1 + S.rays,   /* shafts of light under water: −1 — none, 0 — by the light, 1 — three times stronger */
     snow: S.snow,                             /* particles under water */
     plk: chlOf(S.plk), plkVar: S.plkVar, cocco: S.cocco, bio: S.bio,   /* plankton: chlorophyll, patches, chalk bloom, night glow */
-    bottom: S.bottom, wire: S.wire,
+    bottom: S.bottom, wire: S.wire, debug: S.debug, debugBig: S.debugBig || '',   /* the enlarged picture of the debug view (js/scene/debug.js) */
   };
 }

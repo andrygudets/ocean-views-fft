@@ -113,13 +113,17 @@ function scenePrepare(v, env, P, time){
     uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkCh: env.plkCh, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow,
     uPlkG: GPU.v4a(plk.G), uPlkW: GPU.v2a(plk.W), uPlkH: plk.H, uPlkSway: [v.sway[0], v.sway[2]], uPlkSlow: [plk.slow[0] - world.ox, plk.slow[1] - world.oz],
     uOrg: [world.ox, world.oz], uSurfLoss: env.surfLoss, uScatK: env.scatK,
-    uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
+    uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftP: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,   /* per-frame constants (scene/env.js) */
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,   /* light (celestial.js) */
     uTwiC: env.sky.twiC, uTwiD: env.sky.twiD, uCloudC: env.sky.cloudC, uMistC: env.sky.mistC,
     uL1: ocean.L1,   /* side of the coarse tile (LIGHTING): set for all passes */
     uNearSurf: nearSurf ? 1 : 0,
   }, camFrame);
+  /* floor tile: drawn once when the floor is enabled (scene/floortex.js); floor off — stubs */
+  const [ftA, ftB] = env.bottom ? floorTexUpdate(env.sea.floor) : floorTexDrop();
+  if (env.bottom) floorKit(env.sea.floor);   /* its mesh is built now, not at the first dive */
+
   if (env.storm > 0){   /* cloud shift by wind: time × (0.01 + 0.02·cloud cover), for cloudA */
     const ct = time * (0.01 + 0.02 * env.storm);
     gpuPass({ prog: progClouds, target: cloudFB, uni: { uCloudT: [ct, ct], uCloudN: CLOUD_N } });
@@ -127,11 +131,17 @@ function scenePrepare(v, env, P, time){
 
   gpuPass({ prog: progSkyMap, target: skyMapFB, tex: { uCloudTex: cloudTex }, uni: Object.assign({}, sceneUni, { uSkyN: SKYMAP_N }) });
 
-  if (P.rip > 0) rippleFrame(P.wind, world.drift, ocean.windTime);   /* ripples of the frame (js/scene/ripples.js) */
+  /* The map of the water of the frame, then the map of the nodes: before everything that asks what is seen in the water */
+  const fan = radUniforms(radFp);
+  gpuPass({ prog: progWaterMap, target: wmFB, tex: { uNoiseT: noiseTex, uFoamTex: ocean.foam, uCloudTex: cloudTex },
+    uni: Object.assign({}, sceneUni, fan, { uWmN: WM_N, uFoamAmt: P.foam > 0 ? ocean.foamAmt : 0, uFoamN: ocean.foamN, uMassOn: massOn(env), uBub: bubbles(P), uLow: env.bottom ? Math.max(P.depth - 1, 2) : 20 }) });
+  gpuPass({ prog: progNodes, target: nodeFB, viewport: [0, 0, fan.uGrid[0] + 1, fan.uGrid[1] + 1],
+    tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uJac: ocean.jac, uBreakM: ocean.breakMask,
+           uFloorA: ftA, uFloorB: ftB, uSkyMap: skyMapTex, ...wmRead },
+    uni: Object.assign({}, sceneUni, fan, { uTexN: ocean.N, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk, uCam: eye,
+      ...whites(env), uFloorC: FLOOR_ALB[env.sea.floor] || [0, 0, 0], uRipR: rippleRest(P) * P.rip * P.rip, uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar) }) });
 
-  /* floor tile: drawn once when the floor is enabled (scene/floortex.js); floor off — stubs */
-  const [ftA, ftB] = env.bottom ? floorTexUpdate(env.sea.floor) : floorTexDrop();
-  if (env.bottom) floorKit(env.sea.floor);   /* its mesh is built now, not at the first dive */
+  if (P.rip > 0) rippleFrame(P.wind, world.drift, ocean.windTime);   /* ripples of the frame (js/scene/ripples.js) */
 
   /* Warm-up: the first frame also draws the passes absent in the normal view — the whole waterline (64², cheap),
      the floor in a separate one-pixel pass. The driver builds their pipelines at start, not at the moment the camera
@@ -166,7 +176,9 @@ function scenePrepare(v, env, P, time){
         uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: hs,
         uJit: sceneFrameNo % 4096, uWindSpd: P.U }) });
   }
-  return { v, env, P, time, wire, warm, under, nearSurf, wet, spray, camSurfY, range, VP, camR, camU, radFp, uw, uni: sceneUni, floorTex: [ftA, ftB], shaftTex };
+  const F0 = { v, env, P, time, wire, warm, under, nearSurf, wet, spray, camSurfY, range, VP, camR, camU, radFp, uw, uni: sceneUni, floorTex: [ftA, ftB], shaftTex, fan };
+  if (host.engine) F0.views = objectViews(F0);   /* cameras of the pictures of its objects */
+  return F0;
 }
 
 /* Parts of the frame F in the order of drawing: { name, prog, tex, uni, mesh or draws, state, wire, scissor } as gpuPass takes them, without the target.
@@ -193,13 +205,20 @@ function floorPart(F){
 }
 
 /* Water */
-/* Attenuation of the clearest water of the frame: between the clouds of plankton, in the patch with the fewest particles (waterBp, common/lighting.glsl) */
-function clearest(env){
-  const thin = env.plkQ[0] > 0 ? 0.1 : 1;
-  return { c: env.waterA.map((a, i) => a + thin * env.plkA[i] + WATER_BW[i] + (0.6 * env.waterBp[i] + thin * env.plkBp[i]) * (1 - 0.924)), d: env.kdT.map(v => v * (thin < 1 ? 0.3 : 0.8)) };
+/* Slope variance that the ripples carry beyond the waves of the FFT (waterParts, below); what a pixel or a cell does not show of the waves is asked at LOST_K of its long side */
+function rippleRest(P){ return Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar); }
+const LOST_K = gpu.formats[mipRGBAKey].aniso ? 0.5 : 1;
+/* Brightness of a white matte object in the light of the frame: just under the surface, and in the air turned to the sun or the moon */
+function whites(env){
+  const k = env.sky, sy = Math.max(env.sun[1], 0);
+  return { uWhiteW: env.edUp.map(v => v / Math.PI), uWhiteA: env.edSky.map((v, i) => (v + (k.sunE[i] - k.sunB[i]) * sy + k.sunB[i]) / Math.PI) };
 }
+/* Water patches are only in waters with particles. Bubbles under a breaker: backscattering of a fresh cloud, 1/m (grows with Hs: 0.02 at 2 m, 0.05 at 4 m, up to 0.15 in a storm), depth of the lower
+   layer, m, slight stretch along the wind, unevenness ("Foam breakup") */
+const massOn = env => Math.max(...env.waterBp) > 0 ? 1 : 0;
+const bubbles = P => [0.15 * ocean.hsWind * ocean.hsWind / (ocean.hsWind * ocean.hsWind + 30) * Math.min(ocean.foamAmt, 1.5), Math.min(0.9 + 0.15 * ocean.hsWind, 3), 1 + 0.25 * Math.min(P.U / 60, 1), 0.6 + 0.8 * P.foamBreakup];
 function waterParts(F, objects){
-  const through = !!objects && objects.plan.through, see = clearest(F.env);
+  const through = !!objects && objects.plan.water;
   const { v, env, P, time, wire, radFp, camSurfY } = F, { eye, th, H } = v, hs = ocean.hs, hsW = ocean.hsWind;
   /* Foam breakup b (0..1), smooth mappings; at b = 0.5 — the previous numbers exactly:
      age threshold x 2^(2b-1) (0.5 / 1 / 2): with larger b foam "ages" at higher density;
@@ -217,29 +236,29 @@ function waterParts(F, objects){
   const ripG = P.rip;
   const glD = world.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
-  const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
+  const ripR = rippleRest(P);
   const part = (prog, scissor) => ({ name: 'water', prog, scissor, state: { blend: 'alpha', depth: true },
-    tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3,
+    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uNodeT: nodeTex[2], uNodeO: through && mirrorFB ? mirrorFB.tex[0] : nodeTex[2],
+           uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3,
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and the direction of the breaking shift */
            uBreakM: ocean.breakMask,   /* breaking mask: the size of the breaking shift (common/breakfield.glsl) */
            uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: through ? objects.packed : F.shaftTex },
     uni: Object.assign({}, F.uni, {
-      uSeeC: see.c, uSeeD: see.d,   /* what is seen under the water, at the vertices (water.vert) */
-      uObjOn: through ? 1 : 0,
+      uObjOn: through ? 1 : 0, uShaftP: through ? objects.panel[0] / (4 * objects.panel[0] + objects.tiles[0]) : 0,
+      uObjP: through ? [...objects.panel, 2 * F.views.wide[1] / objects.panel[1]] : [1, 1, 1], uBendH: F.views ? F.views.refracted.bend : 0,
+      /* always, also without objects: an engine takes the list of the uniforms from the first frame of a material */
+      ...(F.views ? { uVPa: GPU.m4(F.views.refracted.VP), uVPb: GPU.m4(F.views.reflected.VP), uEyeB: F.views.reflected.eye } : {}),
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,   /* per-frame constants (scene/env.js) */
       uVP: GPU.m4(F.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,   /* 0 — no foam at all (including at the shore) */
       uHs: hs, uHsW: hsW,
       uJT: ocean.jT,   /* breaking threshold — the same as for foam birth */
-      /* bubbles under a breaker: backscattering of a fresh cloud, 1/m (grows with Hs: 0.02 at 2 m, 0.05 at 4 m, up to 0.15 in
-         a storm), depth of the lower layer, m, slight stretch along the wind, unevenness ("Foam breakup") */
-      uBub: [0.15 * hsW * hsW / (hsW * hsW + 30) * Math.min(ocean.foamAmt, 1.5), Math.min(0.9 + 0.15 * hsW, 3),
-             1 + 0.25 * Math.min(P.U / 60, 1), 0.6 + 0.8 * bu],
+      uBub: bubbles(P),
       uFoamAmt: ocean.foamAmt,   /* "Foam" slider: gain of the displayed density */
       uGlow: [3 * P.glow, P.glowFrom],   /* crest glow: strength (3 at the slider's 1 — by eye); height it starts from */
       uBreak: P.brk, uTex: P.ftex,
-      uMassOn: Math.max(env.waterBp[0], env.waterBp[1], env.waterBp[2]) > 0 ? 1 : 0,   /* water mass patches — only for waters with particles */
+      uMassOn: massOn(env),
       uAgeK: Math.pow(2, 2 * bu - 1), uLaceK: Math.pow(2, 1.2 * (bu - 0.5)), uHoleOn: smooth(0, 0.5, bu),
       uBio: env.bio, uBioC: env.bioC, uBioS: env.bioS,
       uRipL: GPU.v4a(ripL),
@@ -249,7 +268,7 @@ function waterParts(F, objects){
       uAniso: GPU_ANISO,
       /* a pixel seen at a grazing angle is long in depth. The anisotropic filter keeps the waves that run across the view: for a spectrum equal per octave and in
          direction that is exactly one octave more than its long side allows */
-      uLostK: gpu.formats[mipRGBAKey].aniso ? 0.5 : 1,
+      uLostK: LOST_K,
       uRipR: ripR * ripG * ripG,
       uPatPos: world.pat,
       uGust: [...world.gust, 4.6 - 2.6 * smooth(4, 14, P.U)],   /* gusts: shift, m; contrast — strongest in light wind (water.frag, gustK) */
@@ -292,5 +311,7 @@ function sceneDraw(F, target = null){
   for (const p of sceneParts(F)) gpuPass({ ...p, target: frameFB, viewport });
   /* edge smoothing of the finished frame, onto the canvas */
   gpuPass({ prog: progAA, target, viewport, tex: { uFrame: frameFB.tex[0], uDepthT: frameFB.depth }, uni: { uAll: F.wire ? 1 : 0 } });
+  if (F.P.debug){ const d = debugPart(F); gpuDraw({ ...d.part, target, viewport }); F.names = d.names; }   /* js/scene/debug.js */
   gpuEndFrame();
+  return F;
 }

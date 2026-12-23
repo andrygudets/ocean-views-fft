@@ -84,7 +84,12 @@ function gpuFree(target){
   if (target.depth) gl.deleteTexture(target.depth);
   for (const t of target.tex) gl.deleteTexture(t);
 }
-function gpuMips(tex){
+function gpuMips(tex){   /* its time goes to the pass that wrote the texture */
+  gpuClock.begin(gpuClock.last);
+  gpuMipsDraw(tex);
+  gpuClock.end();
+}
+function gpuMipsDraw(tex){
   if (!tex.layers){ genMips(tex); return; }
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
@@ -119,6 +124,12 @@ function gpuTargetLayers(tex, n, layers){
   return { fb, tex: [tex], w: n, h: n };
 }
 
+/* Texture of numbers from JavaScript, w × h texels of 4 floats, read with texelFetch; gpuDataSet — new contents */
+function gpuData(w, h){ return gpuTex('rgba32f', { filter: 'nearest', size: [w, h], clamp: true }); }
+function gpuDataSet(t, w, h, data){
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, data);
+}
 /* Tile n × n (n is a power of two) with a full mip chain: format 'rgb10a2', 'rgba8' or 'r8' (all are renderable
    and filterable in the WebGL2 core), trilinear filter, repeat at the edges. Level 0 is drawn as a target (gpuTarget),
    the rest — by gpuMips after drawing. */
@@ -148,6 +159,11 @@ function gpuClear(target, rgba, depth){
    o.scissor — [x, y, w, h]: draw only inside this target rectangle; o.draws — [{ mesh, uni }]: several meshes in one pass instead of
    o.mesh, each with uniforms of its own. */
 function gpuPass(o){
+  gpuClock.begin(o.prog.label);
+  gpuDraw(o);
+  gpuClock.end();
+}
+function gpuDraw(o){
   gl.bindFramebuffer(gl.FRAMEBUFFER, o.target ? o.target.fb : null);
   const v = o.viewport || [0, 0, o.target.w, o.target.h];
   gl.viewport(v[0], v[1], v[2], v[3]);
@@ -158,7 +174,7 @@ function gpuPass(o){
   let unit = 0;
   if (o.tex) for (const n in o.tex) bindTex(o.prog, n, o.tex[n], unit++);
   if (o.uni) for (const n in o.uni) gpuUniform(o.prog, n, o.uni[n]);
-  if (o.draws) for (const d of o.draws){ for (const n in d.uni) gpuUniform(o.prog, n, d.uni[n]); d.mesh.draw(o.wire); }
+  if (o.draws) for (const d of o.draws){ for (const n in d.uni) gpuUniform(o.prog, n, d.uni[n]); let k = unit; for (const n in d.tex) bindTex(o.prog, n, d.tex[n], k++); if (d.mesh) d.mesh.draw(o.wire); else fullscreen(); }
   else if (o.mesh) o.mesh.draw(o.wire); else fullscreen();
 }
 
@@ -247,3 +263,32 @@ function gpuReadback(target, w, h){
     }
   };
 }
+
+/* Time of the passes on the graphics card, for the debug view (js/scene/debug.js). Counted only while it is on, and only where the browser gives EXT_disjoint_timer_query_webgl2:
+   ms is then { name of the pass: ms per frame }, smoothed; otherwise null. The answers come some frames later. A pass inside a pass counts as the outer one */
+const gpuClock = {
+  ms: null, last: '', on: false, ext: undefined, depth: 0, frames: [], free: [],
+  start(on){   /* a new frame begins */
+    if (on && this.ext === undefined) this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    this.on = on && !!this.ext && this.frames.length < 8;
+    if (!on){ this.ms = null; if (!this.frames.length) return; }
+    if (this.ext && gl.getParameter(this.ext.GPU_DISJOINT_EXT)) for (const f of this.frames) f.bad = true;
+    while (this.frames.length && this.frames[0].every(q => gl.getQueryParameter(q.id, gl.QUERY_RESULT_AVAILABLE))){
+      const f = this.frames.shift(), sum = {};
+      for (const q of f){ sum[q.name] = (sum[q.name] || 0) + gl.getQueryParameter(q.id, gl.QUERY_RESULT) / 1e6; this.free.push(q.id); }
+      if (!on || f.bad || !f.length) continue;
+      const was = this.ms;
+      this.ms = {};
+      for (const n of new Set([...Object.keys(was || {}), ...Object.keys(sum)])){ const v = sum[n] || 0; this.ms[n] = was ? 0.9 * (was[n] || 0) + 0.1 * v : v; }
+    }
+    if (this.on) this.frames.push([]);
+  },
+  begin(name){
+    this.last = name;
+    if (!this.on || !this.frames.length || this.depth++) return;
+    const id = this.free.pop() || gl.createQuery();
+    this.frames[this.frames.length - 1].push({ name, id });
+    gl.beginQuery(this.ext.TIME_ELAPSED_EXT, id);
+  },
+  end(){ if (this.on && this.frames.length && !--this.depth) gl.endQuery(this.ext.TIME_ELAPSED_EXT); },
+};

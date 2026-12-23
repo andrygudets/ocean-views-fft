@@ -120,10 +120,16 @@ body.phone .pause { width: 34px; height: 34px; }
   #fps { top: auto; bottom: 8px; right: 8px; }
 }
 body.phone #fps { top: auto; bottom: 8px; right: 8px; }
+
+ 
+#dbg { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#dbg span { position: absolute; padding: 2px 5px; font-size: 12px; line-height: 15px; color: #fff; background: rgba(0, 0, 0, .55); white-space: pre; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+#dbg:not(:empty) ~ #fps { top: auto; bottom: 8px; right: auto; left: 12px; }    
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="dbg"></div>
 <div id="fps"></div>
 <button id="pause" class="pause" type="button" aria-pressed="false" title="Pause" aria-label="Pause" data-i18n-title="pause" data-i18n-aria="pause"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path class="on-run" d="M2.5 1.5h2.5v9h-2.5zM7 1.5h2.5v9h-2.5z"/><path class="on-pause" d="M3 1.2l7 4.8-7 4.8z"/></svg></button>
 <div id="stick" class="stick" aria-hidden="true"><div></div></div>
@@ -178,6 +184,10 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
       <div class="row">
         <label for="wire" data-i18n="wire">Wireframe</label>
         <input type="checkbox" id="wire">
+      </div>
+      <div class="row">
+        <label for="debug" data-i18n="debug" data-i18n-title="debugT">Debug view</label>
+        <input type="checkbox" id="debug">
       </div>
     </div>
     <div id="advanced" hidden>
@@ -431,6 +441,8 @@ const I18N = {
   secView:        ['Camera and view', 'Камера и вид'],
   boat:           ['Camera on a boat', 'Камера на лодке'],
   wire:           ['Wireframe', 'Сетка (wireframe)'],
+  debug:          ['Debug view', 'Отладка'],
+  debugT:         ['Working textures of the engine in the right half of the frame, only those counted in this frame; percent — share of the frame time of the graphics card. A click on a picture enlarges it, a second one returns it', 'Рабочие текстуры движка в правой части кадра, только те, что считались в этом кадре; проценты — доля времени кадра на видеокарте. Клик по плитке увеличивает её, второй возвращает'],
   secWaves:       ['Water surface', 'Поверхность воды'],
   chop:           ['Crest sharpness', 'Острота гребней'],
   brk:            ['Crest breaking', 'Обрушение гребней'],
@@ -539,6 +551,9 @@ const FOAM_LOD = 3;
 const TONE_OUT = host.engine ? 0 : 1;
 
 
+const REFLECTED = (host.reflected === undefined ? host.engine : host.reflected) ? 1 : 0;
+
+
 const FT_N = 512, FT_T = 128;
 
 const HDR = `#version 300 es
@@ -551,6 +566,7 @@ const float TILE1_M = ${L1.toFixed(1)}, TILE2_M = ${TILE_M[1].toFixed(6)}, TILE3
 vec2 tile2(vec2 p){ return vec2(dot(p, vec2(${TILES[1][0].toFixed(1)}, ${TILES[1][1].toFixed(1)})), dot(p, vec2(${(-TILES[1][1]).toFixed(1)}, ${TILES[1][0].toFixed(1)}))) / TILE1_M; }
 vec2 tile3(vec2 p){ return vec2(dot(p, vec2(${TILES[2][0].toFixed(1)}, ${TILES[2][1].toFixed(1)})), dot(p, vec2(${(-TILES[2][1]).toFixed(1)}, ${TILES[2][0].toFixed(1)}))) / TILE1_M; }
 const float TONE_OUT = ${TONE_OUT.toFixed(1)};
+#define REFLECTED ${REFLECTED}
 const float FT_N = ${FT_N.toFixed(1)}, FT_T = ${FT_T.toFixed(1)};
 `;
 const FS_VS = `#version 300 es
@@ -1648,11 +1664,14 @@ uniform float uShaftOn;
 uniform vec2 uShaftK;          
 uniform vec3 uSunTr;           
 uniform float uBeam;           
+uniform float uShaftP;         
 float gShaft = 1.0;
  
 void underInit(){
   if (uShaftOn < 0.5) return;
-  vec2 q = textureLod(uShaft, gl_FragCoord.xy * uShaftK, 0.0).rg;
+  vec2 uv = gl_FragCoord.xy * uShaftK;
+  if (uShaftP > 0.0) uv.x = (uv.x + 2.0) * uShaftP;
+  vec2 q = textureLod(uShaft, uv, 0.0).rg;
   gShaft = q.r; gPlk = q.g;
 }
  
@@ -1838,28 +1857,87 @@ void main(){
   vec3 s0 = uCam + uNear * (uCamF + ndc.x * uCamR + ndc.y * uCamU);
   frag = vec4(s0.y - waterHeightAt(s0.xz, uWd), 0.0, 0.0, 1.0);
 }`;
-const WATER_VS = HDR + NOISE + SCENE + CUBIC + BREAKFIELD + `
-layout(location = 0) in vec2 aPos;           
-uniform mat4 uVP;
-uniform float uL1, uJT, uBreak, uHs;    
-uniform float uTexN;                          
+const SKYAT = `
+uniform sampler2D uSkyMap;                
+ 
+vec4 skyAt(vec3 d){
+  float r = sqrt(max(1.0 - sqrt(abs(d.y)), 0.0));
+  return textureLod(uSkyMap, 0.5 + 0.5 * r * d.xz * inversesqrt(max(dot(d.xz, d.xz), 1e-8)), 0.0);
+}
+`;
+const WATERMAP = `
+ 
 uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
 uniform vec2 uEyeXZ, uGrid;                   
+uniform sampler2D uWmU, uWmD, uWmK, uWmL;
+struct WaterHere { vec3 up, low, light, body; float hidden; };    
+WaterHere waterAtFan(vec2 q){
+  vec2 n = vec2(textureSize(uWmU, 0));
+  q = (clamp(q, 0.0, 1.0) * (n - 1.0) + 0.5) / n;
+  vec4 u = textureLod(uWmU, q, 0.0);
+  return WaterHere(u.rgb, textureLod(uWmD, q, 0.0).rgb, textureLod(uWmK, q, 0.0).rgb, textureLod(uWmL, q, 0.0).rgb, u.a);
+}
+ 
+vec2 fanOf(vec2 xz){
+  vec2 d = xz - uEyeXZ;
+  float a = atan(d.y, d.x) - uYaw0;
+  a -= 6.2831853 * floor(a / 6.2831853 + 0.5);
+  return vec2(0.5 + 0.5 * a / uPhi, (uPsiHi - atan(uHm, length(d))) / max(uPsiHi - uPsiLo, 1e-4));
+}
+`;
+const BEND = `
+
+
+
+vec3 oceanBend(vec3 v, float h){
+  float y = v.y + h;
+  if (h > 0.0 ? y >= 0.0 : y <= 0.0) return v;
+  float L = max(length(v.xz), 1e-4), A = h > 0.0 ? h : y, D = h > 0.0 ? -y : -h;    
+  float a = max(L / (1.0 + 0.75 * D / A), L - 1.134 * D);    
+  for (int i = 0; i < 3; i++){
+    float q = sqrt(a * a + A * A), s = 0.75 * a / q, c = sqrt(1.0 - s * s), b = q * c;
+    a -= (a - L + D * s / c) / (1.0 + 0.75 * D * A * A / (b * b * b));
+  }
+  float x = h > 0.0 ? a : L - a;
+  vec3 e = vec3(v.xz * (x / L), -h).xzy;                     
+  return e * (1.0 + length(vec2(L - x, y)) / length(e));
+}
+`;
+const WATERMASS = `
+uniform float uMassOn;    
+ 
+float waterMass(vec2 xM, float fp){
+  if (uMassOn < 0.5) return 0.5;
+  float n = (0.5 + 0.7 * fnoise(xM / 180.0 + vec2(3.1, 7.7), fp / 180.0)
+           + 0.6 * (0.5 + 0.7 * fnoise(xM / 48.0 + vec2(11.3, 1.9), fp / 48.0))
+           + 0.3 * (0.5 + 0.7 * fnoise(xM / 9.0 + vec2(5.3, 17.1), fp / 9.0)) * (1.0 - smoothstep(0.12, 0.35, fp / 9.0))) / 1.9;
+  float mass = (n - 0.5) * 1.35;
+  return mass / (abs(mass) + 0.55) * 0.5 + 0.5;
+}
+`;
+const NODES_FS = HDR + NOISE + SCENE + CUBIC + BREAKFIELD + SKYAT + WATERMAP + `
+
+
+
+uniform float uL1, uJT, uBreak, uHs;    
+uniform float uTexN;                          
 uniform sampler2D uDisp1, uDisp2, uDisp3;
+uniform sampler2D uNrm1, uNrm2, uNrm3;        
 uniform sampler2D uJac;                       
 uniform sampler2D uBreakM;                    
-out vec3 vWorld;
-out vec2 vRest;
-out vec2 vLip;                                
-out float vBreak;
-out float vFloorY;                            
+uniform vec3 uCam;
+layout(location = 0) out vec4 oPlace;         
+layout(location = 1) out vec4 oRest;          
+layout(location = 2) out vec4 oDown;         
+
+#if REFLECTED
+layout(location = 3) out vec4 oSlope;         
+#endif
 
 
-out float vSee, vObj;
-uniform vec3 uCam, uSeeC, uSeeD;              
-uniform float uPixAng;
-uniform float uObjOn;
-uniform highp sampler2D uShaft;               
+
+uniform vec3 uWhiteW, uWhiteA, uFloorC;       
+uniform float uRipR, uLostK, uLostVar[16];    
 const float SEE_MIN = 0.01;                   
 
 
@@ -1894,8 +1972,17 @@ vec4 bspline(sampler2D tex, vec2 uv){
   return mix(mix(s3, s2, s.x), mix(s1, s0, s.x), s.z);    
 }
 
+ 
+float seenFor(vec3 a, float y, WaterHere w){
+  vec3 m = log(max(a, vec3(1e-6)) / SEE_MIN) / (0.5 * (w.up + w.low) + w.light * abs(y));
+  return max(m.r, max(m.g, m.b));
+}
+float most(vec3 a){ return min(max(a.r, max(a.g, a.b)), 100.0); }
+float schlick(float c){ float f = 1.0 - clamp(c, 0.0, 1.0); return 0.02 + 0.98 * f * f * f * f * f; }
+const float AIR_FAR = 2e4;                    
 
 void main(){
+  vec2 aPos = floor(gl_FragCoord.xy) / uGrid;                        
   float az  = uYaw0 + (aPos.x - 0.5) * 2.0 * uPhi;
   float psi = mix(uPsiHi, uPsiLo, aPos.y);                           
   float sp = sin(psi), cp = cos(psi);
@@ -1924,42 +2011,342 @@ void main(){
   float qB = max(breakH(uDisp1, uDisp2, p0, uL1) / (0.5 * uHs + 0.3), 0.0);    
   float lip = uBreak * (0.25 * uHsW + 0.2) * BRK_GAIN * mB * breakPhi(qB);
 
-  vWorld = vec3(p0.x + d.x + nB.x * lip, d.y - 0.25 * lip * qB, p0.y + d.z + nB.y * lip);
-  vRest = p0;
-  vLip = nB * lip;
-  vBreak = uBreak * mB;
+  vec3 P = vec3(p0.x + d.x + nB.x * lip, d.y - 0.25 * lip * qB, p0.y + d.z + nB.y * lip);
   
 
-  vFloorY = (uBottom > 0.5) ? floorHc(vWorld.xz, 0.0) : 0.0;
-  gl_Position = uVP * vec4(vWorld, 1.0);
+  oPlace = vec4(P, uBottom > 0.5 ? floorHc(P.xz, 0.0) : 0.0);
+  oRest = vec4(p0, nB * lip);
 
-  vSee = 0.0; vObj = 0.0;
-  if (uBottom < 0.5 && uObjOn < 0.5) return;
-  vec3 v = uCam - vWorld;
-  float dist = max(length(v), 0.01), c0 = min(abs(v.y) / dist, 1.0), sT = 0.75 * sqrt(1.0 - c0 * c0), cT = sqrt(1.0 - sT * sT), len = 1e4;
-  if (uBottom > 0.5){
+   
+  vec2 g = textureLod(uNrm1, p0 / uL1, lod1).xy + textureLod(uNrm2, uv2, lod2).xy + textureLod(uNrm3, uv3, lod3).xy;
+  vec3 I = normalize(P - uCam), N = normalize(vec3(-g.x, 1.0, -g.y));
+  bool below = dot(I, N) > 0.0;                                      
+  if (below) N = -N;
+  float c = -dot(I, N), n = below ? 1.33 : 0.75;
+  vec3 T = refract(I, N, n);
+  bool turned = dot(T, T) < 0.5;                                     
+  float lm = clamp(log2(max(s * uLostK, 1e-4) / 0.05), 0.0, 15.0);
+  int li = int(lm);
+  float sig = sqrt(0.5 * (uRipR + mix(uLostVar[li], uLostVar[min(li + 1, 15)], lm - float(li))));    
+  vec3 R = reflect(I, N);
+#if REFLECTED
+  oSlope = vec4(N.xz, sig, s);
+#endif
+  WaterHere w = waterAtFan(aPos);
+  if (!below){
      
-    float h = max(vWorld.y - vFloorY, 0.0), cR = 1.0 - min(c0 + 0.3, 1.0);
-    vec3 e = exp(-h * (uSeeC / min(cT + 0.1, 1.0) + uSeeD));
-    vSee = max(e.r, max(e.g, e.b)) * (1.0 - cR * cR * cR * cR * cR);
-    len = h / cT;
-  }
-  if (uObjOn > 0.5){
-    vec3 k = uSeeC + uSeeD * cT;
-    len = min(len, -log(SEE_MIN) / min(k.r, min(k.g, k.b)));
-    vec4 a = gl_Position, b = uVP * vec4(vWorld + vec3(-v.xz / max(length(v.xz), 1e-3) * sT, -cT).xzy * len, 1.0);
-    if (a.w < 0.2 || b.w < 0.2) vObj = 1.0;
-    else {
-       
-      vec2 n = vec2(textureSize(uShaft, 0)), qa = 0.5 + 0.5 * a.xy / a.w, qb = 0.5 + 0.5 * b.xy / b.w;
-      float rad = 0.5 * length((qb - qa) * n) + (0.3 * len + max(st, sr * c0)) / (dist * 2.0 * uPixAng) + 1.0;
-      vObj = abs(textureLod(uShaft, 0.5 * (qa + qb), log2(2.0 * rad)).a) > 0.0 ? 1.0 : 0.0;
-    }
+    float F0 = schlick(c), F1 = 0.02 + 0.98 * pow(1.0 - min(c, 1.0), 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * sig * sqrt(sig)), Fd = min(F0, F1), Fu = max(F0, F1);
+    vec3 sky = min(skyAt(R).rgb, skyAt(normalize(vec3(R.x, abs(R.y) + sig, R.z))).rgb);
+     
+    float hC = max(uCam.y - P.y, 0.1), e = exp(-distance(P, uCam) * (1.7e-4 + 0.005 * uMist * (1.0 - exp(-hC / 4.0)) * 4.0 / hC));
+    vec3 veil = skyAt(vec3(I.x, 0.0, I.z)).rgb * (1.0 - e), all = Fd * sky + (1.0 - Fd) * w.body, show = (1.0 - Fd) * (1.0 - w.hidden) * e / max(e * all + veil, vec3(1e-7));
+     
+    float deep = max(P.y - oPlace.w, 0.0);
+    vec3 fl = uBottom > 0.5 ? show * abs(uFloorC * uWhiteW / 1.7689 - w.body) * exp(-(0.5 * (w.up + w.low) / max(-T.y, 0.1) + w.light) * deep) : vec3(0.0);
+    oDown = vec4(T.xz, most(fl), seenFor(show * max(uWhiteW / 1.7689, w.body), T.y, w));
+  } else {
+     
+    float cA = turned ? 0.0 : abs(dot(T, N)), Fd = turned ? 1.0 : schlick(cA + 0.2), Fu = turned ? 1.0 : schlick(cA);
+    vec3 body = 1.7689 * w.body, sky = turned ? body : 1.7689 * skyAt(T).rgb, e = exp(-0.5 * (w.up + w.low) * distance(P, uCam)), veil = body * (1.0 - e);
+    vec3 a = (1.0 - Fd) * max(1.7689 * uWhiteA, sky) * e / max(((1.0 - Fd) * sky + Fd * body) * e + veil, vec3(1e-7));
+    oDown = turned ? vec4(0.0, 0.0, 0.0, -1e3) : vec4(T.xz, most(a), AIR_FAR);
   }
 }`;
-const WATER_FS = HDR + NOISE + SCENE + TONE + LIGHTING + PLANKTON + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + `
+const MARKER_VS = HDR + BEND + `
+
+
+layout(location = 0) in vec2 aPos;
+uniform highp sampler2D uBoxes, uSeen;
+uniform mat4 uVPa;
+uniform vec3 uCam;
+uniform int uBoxN;
+uniform float uBendH;
+flat out vec2 vMark;
+out float vAway;
+const float AROUND = 12.0;
+void main(){
+  int i = int(aPos.x + 0.5), k = int(aPos.y + 0.5);
+  vec4 own = texelFetch(uBoxes, ivec2(3, i), 0);
+  vAway = 0.0;
+  vMark = vec2(float(i) + 1.0, texelFetch(uSeen, ivec2(i, 0), 0).x);
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (i >= uBoxN || own.z <= 0.0) return;
+  vec3 lo = texelFetch(uBoxes, ivec2(0, i), 0).xyz, hi = texelFetch(uBoxes, ivec2(1, i), 0).xyz, c = 0.5 * (lo + hi);
+  float m = 1.0 + 0.2 * clamp(60.0 / distance(c, uCam), 0.25, 1.0), ring = floor(float(k) / AROUND), a = 6.2831853 * float(k) / AROUND;
+   
+  vec2 r = ring < 0.5 ? vec2(1.0, 0.0) : ring < 1.5 ? vec2(0.94, 0.62) : ring < 2.5 ? vec2(0.62, 0.95) : vec2(0.0, 1.0);
+  vec2 e = r.x * m * own.zw * vec2(cos(a), sin(a));
+  vec3 q = oceanBend(vec3(c.x + e.x * own.x - e.y * own.y, lo.y + r.y * m * (hi.y - lo.y), c.z + e.x * own.y + e.y * own.x) - uCam, uBendH);    
+  gl_Position = uVPa * vec4(uCam + q, 1.0);
+  vAway = length(q);
+}`;
+const MARKER_FS = HDR + `
+ 
+flat in vec2 vMark;
+in float vAway;
+out vec4 frag;
+void main(){ frag = vec4(vMark, vAway, 1.0); }`;
+const OBJSEE_FS = HDR + SKYAT + WATERMAP + `
+
+
+
+
+
+
+
+
+uniform highp sampler2D uBoxes, uNodeP;
+uniform int uBoxN;
+uniform vec3 uCam, uWhiteW, uWhiteA, uFloorC;
+uniform vec2 uTan;                            
+uniform float uPixAng, uBottom, uFloorY, uMist, uSide;    
+uniform mat4 uVP;
+uniform float uRipR, uLostK, uLostVar[16];
+out vec4 frag;
+const float SEE_MIN = 0.01, SPOT = 3.0;       
+
+
+float maskAt(float way){ return mix(0.4, 2.0, smoothstep(30.0, 250.0, way)); }
+const float STEP = 0.1;                       
+uniform vec3 uSun, uSunB;                     
+uniform float uSpark;                         
+const float BLUR = 0.008;                     
+float lostAt(float side){
+  float lm = clamp(log2(max(side * uLostK, 1e-4) / 0.05), 0.0, 15.0);
+  int li = int(lm);
+  return mix(uLostVar[li], uLostVar[min(li + 1, 15)], lm - float(li));
+}
+float most(vec3 a){ return max(a.r, max(a.g, a.b)); }
+float schlick(float c){ float f = 1.0 - clamp(c, 0.0, 1.0); return 0.02 + 0.98 * f * f * f * f * f; }
+float rough(float c, float sig){ return 0.02 + 0.98 * pow(1.0 - clamp(c, 0.0, 1.0), 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * sig * sqrt(sig)); }    
+ 
+float halfAlong(vec2 u, vec2 H, vec4 form){ return form.z > 0.0 ? length(vec2(dot(u, form.xy) * form.z, (u.y * form.x - u.x * form.y) * form.w)) : dot(abs(u), H); }
+ 
+vec3 spotOf(vec2 w, vec2 b, float thin){
+  if (thin > 0.0){
+    float m = min(b.x, b.y), t = max(sqrt(thin * thin + 6.2832 * m * m), 1.0);
+    return vec3(t, max(w.x, w.y), thin / t);
+  }
+  if (min(w.x, w.y) < 1.0) return vec3(max(w, vec2(0.01)), 0.0);
+  vec2 S = sqrt(w * w + 6.2832 * b * b);
+  return vec3(S, w.x * w.y / (S.x * S.y));
+}
+ 
+float judge(vec3 c, vec3 q, vec3 v){
+  vec3 t = vec3(SEE_MIN * (1.0 + SPOT * SPOT / (q.x * q.y)));
+  return most(c * q.z / sqrt(t * t + v * v));
+}
+ 
+float slopesBelow(float l){ return lostAt(0.5 * l / uLostK) + uRipR * clamp(log2(max(l, 1e-3) / 0.015) / 4.74, 0.0, 1.0); }
+ 
+vec4 glintAt(vec3 V, vec2 m, float a){
+  if (uSun.y <= 0.0) return vec4(0.0);
+  vec3 N = normalize(vec3(-m.x, 1.0, -m.y)), h = normalize(V + uSun), x = cross(N, h);
+  a = min(a + 0.0005, 0.5);
+  float s2 = dot(x, x), g = a / (a * (1.0 - s2) + s2), nl = max(dot(N, uSun), 1e-3), nv = max(dot(N, V), 1e-3);
+  return vec4(uSunB * schlick(dot(h, V)) * g * g / (3.1416 * a) * nl * 0.5 / (nl * sqrt(nv * nv * (1.0 - a) + a) + nv * sqrt(nl * nl * (1.0 - a) + a)), exp(-s2 / (max(1.0 - s2, 1e-4) * a)) / (3.1416 * a));
+}
+ 
+vec3 tilted(vec3 V, vec2 m, float a, vec3 below){
+  vec2 u = normalize(V.xz + 1e-5);
+  float e = asin(clamp(V.y, 0.0, 1.0)) - dot(m, u), f = rough(sin(max(e, 0.02)), sqrt(0.5 * a)), r = sin(clamp(e - dot(m, u), 0.03, 1.5708));
+  return f * skyAt(vec3(-u.x * sqrt(1.0 - r * r), r, -u.y * sqrt(1.0 - r * r))).rgb + (1.0 - f) * below + glintAt(V, m, a).rgb;
+}
+
+
+
+
+
+vec3 variegation(vec3 V, vec3 E, float way, vec2 q, vec3 below, WaterHere here){
+  float px = way * uPixAng / sqrt(max(V.y, 0.02)), D = px * sqrt(q.x * q.y), a = slopesBelow(D), all = a, v = 0.0;
+  const vec4 G = vec4(0.042, 0.218, 0.053, 0.005);
+  for (int k = 0; k < 4; k++){ float b = slopesBelow(D * exp2(float(k + 1))); v += G[k] * (b - a); a = b; }
+  float m = sqrt(0.5 * v);
+  vec2 u = normalize(V.xz + 1e-5) * m, n = vec2(-u.y, u.x);
+  vec3 p = 0.5 * (tilted(V, u, all, below) - tilted(V, -u, all, below)), s = 0.5 * (glintAt(V, n, all).rgb - glintAt(V, -n, all).rgb), r = vec3(0.0);
+  float fine = slopesBelow(2.0 * uLostK * way * uPixAng / max(V.y, 0.02)), oct = max(log2(2.2 * px / 0.017), 1.0);    
+  if (uSpark > 0.0){
+    vec4 g = glintAt(V, vec2(0.0), fine);
+    float lam = 2.4 * g.w * fine / oct;
+    if (lam > 1e-3 && lam < 50.0) r = g.rgb * uSpark * fine / (fine + 0.0005) / oct * sqrt(0.225 / (lam * q.x * q.y));
+  }
+  vec3 ring = vec3(0.0); float hid = 0.0;
+  for (int k = 0; k < 4; k++){
+    WaterHere w = waterAtFan(fanOf(E.xz + 1.5 * D * vec2(k < 2 ? 1.0 : -1.0, (k & 1) == 0 ? 1.0 : -1.0)));
+    ring += 0.25 * w.body; hid += 0.25 * w.hidden;
+  }
+  vec3 w = (1.0 - schlick(V.y)) * abs(ring - here.body) + abs(hid - here.hidden) * 0.6 * uWhiteA;
+  return sqrt(p * p + s * s + r * r + w * w);
+}
+ 
+float turnAt(float h, float d, float L, float n){
+  float a = 0.0, b = L;
+  for (int i = 0; i < 14; i++){
+    float m = 0.5 * (a + b);
+    if (m / sqrt(m * m + h * h) > n * (L - m) / sqrt((L - m) * (L - m) + d * d)) b = m; else a = m;
+  }
+  return 0.5 * (a + b);
+}
+ 
+bool inFrame(vec3 p, float m){
+  vec4 q = uVP * vec4(p, 1.0);
+  return q.w > 0.0 && max(abs(q.x), abs(q.y)) < (1.15 + m) * q.w;
+}
+ 
+vec4 seen(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form, bool under, bool down){
+  vec3 tint = tint4.rgb, C = 0.5 * (lo + hi), H = 0.5 * (hi - lo);
+  vec2 to = clamp(uCam.xz, lo.xz, hi.xz) - uCam.xz;
+  float L = max(length(to), 0.05);
+  vec2 u = length(to) > 0.05 ? to / L : normalize(C.xz - uCam.xz + 1e-3);
+  bool wet = under != down;                     
+  float y0 = 0.0, x = 0.0, h = 1.0, d = 1.0;
+  ivec2 n = ivec2(uGrid);
+  for (int k = 0; k < 2; k++){                  
+    if (wet ? lo.y > y0 - 0.05 : hi.y < y0 + 0.05) return vec4(0.0);
+    h = max(abs(uCam.y - y0), 0.2);
+    d = wet ? max(y0 - min(hi.y, y0), 0.05) : max(0.5 * (max(lo.y, y0) + hi.y) - y0, 0.05);
+    x = down ? turnAt(h, d, L, under ? 0.75 : 1.33) : L * h / (h + d);
+    vec2 at = fanOf(uCam.xz + u * x);
+    if (k == 0 && all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) y0 = clamp(texelFetch(uNodeP, ivec2(at * uGrid + 0.5), 0).y, -0.5 * h, 0.5 * h);
+  }
+  vec3 E = vec3(uCam.x + u.x * x, y0, uCam.z + u.y * x);
+  float s0 = sqrt(h * h + x * x), s = sqrt(d * d + (L - x) * (L - x)), ci = h / s0, ct = d / s;
+  WaterHere w0 = waterAtFan(fanOf(E.xz)), w1 = waterAtFan(fanOf(uCam.xz + to));
+  vec3 c = 0.5 * (w0.up + (wet || under ? w1.low : w0.up)), kd = 0.5 * (w0.light + w1.light), body = w0.body;
+   
+  float tot = s0 + s, lat = 2.0 * halfAlong(vec2(-u.y, u.x), H.xz, form), lon = 2.0 * halfAlong(u, H.xz, form), hgt = hi.y - lo.y, tan1 = sqrt(max(1.0 - ct * ct, 0.0)) / max(ct, 0.05);
+  float cut = max(lat, lon), sig = sqrt(0.5 * (uRipR + lostAt(cut))), all = sqrt(0.5 * (uRipR + lostAt(1e4)));    
+  float nr = under ? 1.33 : 0.75, turn = down ? min(abs(1.0 - nr * ci / max(ct, 0.05)), 4.0) : 2.0, side = down ? abs(ct - nr * ci) : 2.0 * ci, b1 = sig * turn * s, b2 = sig * side * s, b0 = wet ? BLUR * s : 0.0;
+  vec2 w = vec2(lat / tot, down && !under ? (lon + hgt * min(tan1, 1.2)) * ci / s0 : (lon * ct + hgt * sqrt(max(1.0 - ct * ct, 0.0))) / tot) / uPixAng;
+  vec2 b = vec2(sqrt(b2 * b2 + b0 * b0) / tot, sqrt(b1 * b1 + b0 * b0) * (down && !under ? ci / (max(ct, 0.05) * s0) : 1.0 / tot)) / uPixAng;
+  if (s0 > cut && !inFrame(E, (max(w.x, w.y) + 3.0 * max(b.x, b.y)) * uPixAng / uTan.y)) return vec4(0.0);
+  vec3 q = spotOf(w * sqrt(tint4.w), b, thin / (tot * uPixAng)), mask = vec3(0.0);
+   
+  vec3 dir = vec3(u.x * sqrt(1.0 - ci * ci), 0.0, u.y * sqrt(1.0 - ci * ci)), lit0 = tint * uWhiteW + glow, air = tint * uWhiteA + glow, veil, bg, diff;
+  float F;
+  if (!under){
+    float e = exp(-s0 * (1.7e-4 + 0.005 * uMist * (1.0 - exp(-h / 4.0)) * 4.0 / h));
+    vec3 sky = skyAt(normalize(dir + vec3(0.0, ci + all, 0.0))).rgb;
+    F = rough(ci, all);
+    veil = skyAt(vec3(u.x, 0.0, u.y)).rgb * (1.0 - e);
+    vec3 V = vec3(-dir.x, ci, -dir.z), sun = glintAt(V, vec2(0.0), 2.0 * all * all).rgb, below = body;
+    if (down){
+       
+      float rest = uBottom > 0.5 ? max(y0 - d - uFloorY, 0.0) / max(ct, 0.05) : 1e3;
+      vec3 k = c + kd * ct, lit = exp(-kd * d), t = exp(-k * rest), behind = body * (1.0 - t) + (uBottom > 0.5 ? uFloorC * uWhiteW / 1.7689 : vec3(0.0)) * t;
+      vec3 o = (tint * uWhiteW * lit + glow) / 1.7689;
+      diff = max(abs(o - behind * lit), 0.2 * o) * exp(-c * s) * (1.0 - F) * (1.0 - w0.hidden) * e;    
+      below = behind * exp(-k * s) + body * (1.0 - exp(-k * s));
+    } else {
+      diff = max(abs(air - sky), 0.2 * air) * F * (1.0 - w0.hidden) * e;
+    }
+    bg = (F * sky + sun + (1.0 - F) * below) * e + veil;
+    mask = variegation(V, E, s0, q.xy, below, w0) * e * maskAt(s0);
+  } else {
+    vec3 in1 = 1.7689 * body, e = exp(-c * s0);
+    float sa = 1.33 * sqrt(max(1.0 - ci * ci, 0.0));
+    F = down ? schlick(ct) : sa >= 1.0 ? 1.0 : schlick(sqrt(1.0 - sa * sa));
+    vec3 sky = F >= 1.0 ? in1 : 1.7689 * skyAt(normalize(dir + vec3(0.0, down ? ct : sqrt(max(1.0 - sa * sa, 0.0)) + 0.01, 0.0))).rgb;
+    if (down) diff = max(abs(1.7689 * air - sky), 0.2 * air) * (1.0 - F) * (1.0 - w0.hidden) * e;
+    else { vec3 o = lit0 * exp(-kd * d); diff = max(abs(o - in1 * exp(-kd * d)), 0.2 * o) * F * exp(-c * s) * e; }
+    bg = ((1.0 - F) * sky + F * in1) * e + in1 * (1.0 - e);
+  }
+  bg = max(bg, vec3(1e-7));
+  return vec4(judge(diff / bg, q, mask / bg), tot, most(diff / bg), sqrt(q.x * q.y));
+}
+ 
+float direct(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form){
+  vec3 tint = tint4.rgb, p = clamp(uCam, lo, hi), H = hi - lo;
+  float s = max(distance(p, uCam), 0.1);
+  WaterHere w0 = waterAtFan(fanOf(p.xz));
+  vec3 lit = exp(-w0.light * max(-p.y, 0.0)), in1 = 1.7689 * w0.body * lit, o = tint * uWhiteW * lit + glow;
+  vec2 w = vec2(max(H.x, H.z), max(H.y, 0.5 * min(H.x, H.z))) * sqrt(tint4.w) / (s * uPixAng);
+  return judge(max(abs(o - in1), 0.2 * o) * exp(-w0.low * s) / max(in1, vec3(1e-7)), spotOf(w, vec2(BLUR / uPixAng), thin / (s * uPixAng)), vec3(0.0));
+}
+void main(){
+  int i = int(gl_FragCoord.x);
+  frag = vec4(0.0);
+  if (i >= uBoxN) return;
+  vec4 A = texelFetch(uBoxes, ivec2(0, i), 0), B = texelFetch(uBoxes, ivec2(1, i), 0);
+  vec4 tint = texelFetch(uBoxes, ivec2(2, i), 0), form = texelFetch(uBoxes, ivec2(3, i), 0);
+  vec4 a = vec4(0.0), r = vec4(0.0);
+  for (int k = 0; k < 2; k++){
+    if (uSide != 2.0 && uSide != float(k)) continue;
+    vec4 p = seen(A.xyz, B.xyz, A.w, B.w, tint, form, k == 1, true), q = REFLECTED == 1 ? seen(A.xyz, B.xyz, A.w, B.w, tint, form, k == 1, false) : vec4(0.0);
+    if (p.x > a.x) a = p;
+    if (q.x > r.x) r = q;
+  }
+  vec2 was = texelFetch(uBoxes, ivec2(4, i), 0).xy;    
+  if (was.x > 0.0 && a.x > 0.0) a.x = mix(was.x, a.x, STEP);
+  if (was.y > 0.0 && r.x > 0.0) r.x = mix(was.y, r.x, STEP);
+  frag = gl_FragCoord.y < 1.0 ? vec4(a.xy, r.xy) : vec4(uSide > 0.5 ? direct(A.xyz, B.xyz, A.w, B.w, tint, form) : 0.0, a.z, r.z, a.w);
+}`;
+const WATER_VS = HDR + NOISE + SCENE + BREAKFIELD + `
+layout(location = 0) in vec2 aPos;           
+uniform mat4 uVP;
+uniform vec2 uGrid;                           
+uniform highp sampler2D uNodeP, uNodeR, uNodeT;    
+uniform sampler2D uBreakM;                    
+uniform float uL1, uBreak;
+out vec3 vWorld;
+out vec2 vRest;
+out vec2 vLip;                                
+out float vBreak;
+out float vFloorY;                            
+
+
+out float vSee;
+out vec3 vUp;                                 
+uniform float uObjOn;
+uniform highp sampler2D uNodeO;
+uniform vec3 uCam;
+
+void main(){
+  ivec2 at = ivec2(aPos * uGrid + 0.5);
+  vec4 place = texelFetch(uNodeP, at, 0), rest = texelFetch(uNodeR, at, 0), ray = texelFetch(uNodeT, at, 0);
+  vWorld = place.xyz; vFloorY = place.w;
+  vRest = rest.xy; vLip = rest.zw;
+  vBreak = uBreak * breakAmp(uBreakM, vRest / uL1);
+  gl_Position = uVP * vec4(vWorld, 1.0);
+
+  vSee = uBottom > 0.5 && uCam.y > vWorld.y ? ray.z : 0.0;
+   
+  vec2 o = vec2(1e4, 0.0);
+  if (uObjOn > 0.5) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++){
+    vec2 q = texelFetch(uNodeO, clamp(at + ivec2(i, j), ivec2(0), ivec2(uGrid)), 0).xy;
+    o = vec2(min(o.x, q.x), max(o.y, q.y));
+  }
+  vUp = o.x < o.y ? vec3(o, 1.0) : vec3(0.0);
+}`;
+const WATERMAP_FS = HDR + NOISE + SCENE + TONE + LIGHTING + PLANKTON + WATERMASS + `
+
+
+uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
+uniform vec2 uEyeXZ, uWmN;
+uniform sampler2D uFoamTex;
+uniform float uFoamAmt, uFoamN, uLow;         
+uniform vec4 uBub;
+layout(location = 0) out vec4 oUpper;         
+layout(location = 1) out vec4 oLower;         
+layout(location = 2) out vec4 oLight;         
+layout(location = 3) out vec4 oBody;          
+void main(){
+  vec2 q = floor(gl_FragCoord.xy) / (uWmN - 1.0);
+  float az = uYaw0 + (q.x - 0.5) * 2.0 * uPhi, psi = mix(uPsiHi, uPsiLo, q.y), sp = max(sin(psi), 1e-4), r = uHm * cos(psi) / sp;
+  vec2 x = uEyeXZ + r * vec2(cos(az), sin(az));
+  float fp = max(r * 2.0 * uPhi / uWmN.x, min(uHm * (uPsiHi - uPsiLo) / uWmN.y / (sp * sp), 0.3 * r + 1.0)), t = waterMass(x - uDriftPos, fp);
+  vec2 f = textureLod(uFoamTex, x / uL1, log2(max(fp * uFoamN / uL1, 1.0))).rg;
+  float g1 = uPlkQ.z > 0.5 ? plkField(x, 1.0, fp) : 1.0, g2 = uPlkQ.z > 0.5 ? plkField(x, uLow, fp) : 1.0;
+  gPlk = g2;
+  oLower = vec4(waterCt(t), 0.0);
+  gPlk = g1;
+   
+  oUpper = vec4(waterCt(t), 1.0 - (1.0 - 0.9 * clamp(uFoamAmt * f.r, 0.0, 1.0)) * exp(-4.0 * uBub.x * f.g));
+  oLight = vec4(uKdT, 0.0);    
+  oBody = vec4(waterLinf(vec3(0.0, -1.0, 0.0), t), 0.0);
+}`;
+const WATER_FS = HDR + NOISE + SCENE + TONE + LIGHTING + PLANKTON + WATERMASS + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + SKYAT + BEND + `
 uniform sampler2D uAux1, uAux2, uAux3;    
-uniform sampler2D uSkyMap;                
 uniform sampler2D uFoamTex;    
 uniform sampler2D uJac;    
 uniform sampler2D uBreakM;    
@@ -1981,7 +2368,6 @@ const bool WATER_FULL = true;
 uniform float uBio;        
 uniform vec3 uBioC;
 uniform float uBioS;       
-uniform float uMassOn;    
 uniform float uFoamK, uHs, uJT, uBreak, uTex;    
 uniform float uFoamAmt;    
  
@@ -2001,10 +2387,13 @@ uniform vec2 uGlow;
 uniform vec4 uBub;        
 uniform float uPixAng;    
 uniform float uWire;    
-uniform float uObjOn;    
-in float vSee, vObj;               
+ 
+uniform float uObjOn;
+in vec3 vUp;
+uniform mat4 uVPa, uVPb;
+uniform vec3 uEyeB;
+in float vSee;                     
 const float SEE_MIN = 0.01;        
-uniform mat4 uVP;
 uniform float uRipple;    
 uniform vec3 uCam;
 uniform float uRipR;      
@@ -2432,11 +2821,6 @@ float glintCount(vec2 p, float side, float lam){
   return c;
 }
  
-vec4 skyAt(vec3 d){
-  float r = sqrt(max(1.0 - sqrt(abs(d.y)), 0.0));
-  return textureLod(uSkyMap, 0.5 + 0.5 * r * d.xz * inversesqrt(max(dot(d.xz, d.xz), 1e-8)), 0.0);
-}
- 
 vec3 reflSky(vec3 d, vec3 Lsea){
   
 
@@ -2484,39 +2868,57 @@ float bioSparks(vec2 x, float px, float p){
 
 
 
-
-vec2 objAt(vec3 p){ vec4 q = uVP * vec4(p, 1.0); return q.w > 0.0 ? 0.5 + 0.5 * q.xy / q.w : vec2(-1.0); }
-float objGap(vec3 p, vec2 n){    
-  vec2 uv = objAt(p);
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return -1e4;
-  float w = texelFetch(uShaft, ivec2(uv * n), 0).a;
-  return w > 0.0 ? distance(p, uCam) - 1.0 / w : -1e4;
+uniform float uBendH;                         
+uniform vec3 uObjP;                           
+ 
+vec3 objAt(vec3 p, bool up){
+  vec3 v = up ? p - uEyeB : oceanBend(p - uCam, uBendH);
+  vec4 q = up ? uVPb * vec4(p, 1.0) : uVPa * vec4(uCam + v, 1.0);
+  return vec3(q.w > 0.0 ? 0.5 + 0.5 * q.xy / q.w : vec2(-1.0), length(v));
 }
-vec4 objUnder(vec3 p, vec3 T, float len, out float hit){
-  hit = 0.0;
-  vec2 n = vec2(textureSize(uShaft, 0)), a = objAt(p), b = objAt(p + T * len);
-  float L = length((b - a) * n);
-   
-  if (textureLod(uShaft, 0.5 * (a + b), log2(max(L, 1.0))).a == 0.0) return vec4(0.0);
-  int N = int(clamp(0.5 * L, 3.0, 12.0));
-  float was = -1e4, s = 0.0, s0 = 0.0;
+float objGap(vec3 p, bool up){    
+  vec3 q = objAt(p, up);
+  if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThanEqual(q.xy, vec2(1.0)))) return -1e4;
+  float w = texelFetch(uShaft, ivec2(q.xy * uObjP.xy) + ivec2(up ? int(uObjP.x) : 0, 0), 0).a;
+  return w > 0.0 ? q.z - 1.0 / w : -1e4;
+}
+ 
+vec2 objLook(vec3 p, float dist){
+  ivec2 q = ivec2(clamp(objAt(p, false).xy, 0.0, 0.9999) * uObjP.xy) / 16;
+  vec2 t = texelFetch(uShaft, ivec2(4 * int(uObjP.x), 0) + q, 0).rg;
+  return t.y > 0.0 ? vec2(max(0.75 * (t.x - dist) - 0.3 * uHs - 0.2, 0.0), 1.35 * (t.y - dist) + 0.3 * uHs + 0.2) : vec2(1.0, 0.0);
+}
+
+
+vec4 objMeet(vec3 p, vec3 d, vec2 r, bool up, out float hit, out vec3 at){
+  hit = 0.0; at = vec3(0.0);
+  if (r.x >= r.y) return vec4(0.0);
+  int N = int(clamp(0.5 * length((objAt(p + d * r.y, up) - objAt(p + d * r.x, up)).xy * uObjP.xy), 4.0, 16.0));
+  float was = -1e4, s = r.x, s0 = r.x;
   bool met = false;
   for (int i = 0; i <= N; i++){
     s0 = s;
-    s = float(i) / float(N); s *= (0.4 + 0.6 * s) * len;    
-    float g = objGap(p + T * s, n);
-    if (g > 0.0 && (g < 0.15 + 0.6 * (s - s0) || (was < 0.0 && was > -1e3))){ met = true; break; }
+    s = float(i) / float(N); s = r.x + (r.y - r.x) * s * (0.4 + 0.6 * s);    
+    float g = objGap(p + d * s, up);
+    bool a = was > -1e3, b = g > -1e3;    
+    if (i > 0 ? (a && was < 0.0 && (g > 0.0 || !b)) || (!a && g > 0.0) : g > 0.0 && g < 0.15){
+       
+      float lo = s0, hi = s, gh = g;
+      if (i > 0) for (int k = 0; k < 6; k++){
+        float m = 0.5 * (lo + hi), gm = objGap(p + d * m, up);
+        if (gm > 0.0 || (a && gm < -1e3)){ hi = m; gh = gm; } else { lo = m; if (gm > -1e3) a = true; }
+      }
+       
+      if (gh > 0.0 && gh < 0.6 * (hi - lo) + 6.0 * uObjP.z * objAt(p + d * hi, up).z){ s = hi; met = true; break; }
+    }
     was = g;
   }
   if (!met) return vec4(0.0);
-  if (was < 0.0 && was > -1e3){
-    float lo = s0, hi = s;
-    for (int i = 0; i < 4; i++){ s = 0.5 * (lo + hi); if (objGap(p + T * s, n) > 0.0) hi = s; else lo = s; }
-    s = hi;
-  }
-  vec2 uv = objAt(p + T * s);
-  vec4 c = textureLod(uShaft, uv, 0.0);
-  float w = texelFetch(uShaft, ivec2(uv * n), 0).a, k = clamp(c.a / max(w, 1e-6), 0.0, 1.0);
+  at = objAt(p + d * s, up);
+  vec2 uv = clamp(at.xy, 0.5 / uObjP.xy, 1.0 - 0.5 / uObjP.xy);
+  float w = texelFetch(uShaft, ivec2(uv * uObjP.xy) + ivec2(up ? int(uObjP.x) : 0, 0), 0).a;
+  vec4 c = textureLod(uShaft, (uv * uObjP.xy + vec2(up ? uObjP.x : 0.0, 0.0)) / vec2(textureSize(uShaft, 0)), 0.0);
+  float k = clamp(c.a / max(w, 1e-6), 0.0, 1.0);
   if (w <= 0.0 || k < 0.02) return vec4(0.0);
   hit = s;
   return vec4(c.rgb / k, k);
@@ -2780,6 +3182,26 @@ void main(){
     vec3 nM = normalize(vec3(-mix(sF, sN, sh), 1.0).xzy), dR = reflect(I, -nM);
     dR.y = -max(abs(dR.y), 0.02);
     vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), underBody(normalize(dR), 0.0));
+    vec2 lookU = uObjOn > 0.5 ? objLook(vWorld, dist) : vec2(1.0, 0.0), lookR = uObjOn > 0.5 && vUp.z > 0.999 ? vUp.xy : vec2(1.0, 0.0);
+    if (uObjOn > 0.5 && (lookU.x < lookU.y || lookR.x < lookR.y)){
+      vec3 atO;
+       
+      float ci = max(dot(nM, I), 0.0), c2 = 1.0 - 1.7689 * (1.0 - ci * ci), ct = sqrt(max(c2, 0.0)), sO, x5 = 1.0 - ct, open;
+      x5 *= x5 * x5 * x5 * x5;
+      open = c2 > 0.0 ? 0.98 - 0.98 * x5 : 0.0;
+      if (lookU.x < lookU.y && open > 0.0){
+        vec4 ob = objMeet(vWorld, normalize(1.33 * I + (ct - 1.33 * ci) * nM), lookU, false, sO, atO);
+        cU = mix(cU, ob.rgb * 1.7689 * open + cU * (1.0 - open), ob.a * sharp.g);
+      }
+      if (lookR.x < lookR.y){
+        vec3 dD = normalize(dR);
+        vec4 ob = objMeet(vWorld, dD, lookR, true, sO, atO);
+        if (ob.a > 0.0){
+          vec3 cO = underLit(ob.rgb, vWorld + dD * sO, -dD.y * sO, FLOOR_BLUR_K * sO);
+          cU += ob.a * sharp.g * (1.0 - open) * (cO * exp(-waterCt(0.5) * sO) + underIn(dD, 0.0, sO) - underBody(dD, 0.0));
+        }
+      }
+    }
     
 
     float nI = dot(nM, I), nS = dot(nM, S);
@@ -2816,16 +3238,7 @@ void main(){
 
   vec3 T = refract(-V, N, 0.75);
   float depthHere = 1000.0;
-   
-  float massT = 0.5;    
-  if (uMassOn > 0.5){
-    vec2 xM = rest - uDriftPos;
-    float massN = (0.5 + 0.7 * fnoise(xM / 180.0 + vec2(3.1, 7.7), fpx / 180.0)
-                 + 0.6 * (0.5 + 0.7 * fnoise(xM / 48.0 + vec2(11.3, 1.9), fpx / 48.0))
-                 + 0.3 * (0.5 + 0.7 * fnoise(xM / 9.0 + vec2(5.3, 17.1), fpx / 9.0)) * (1.0 - smoothstep(0.12, 0.35, fpx / 9.0))) / 1.9;
-    float mass = (massN - 0.5) * 1.35;
-    massT = mass / (abs(mass) + 0.55) * 0.5 + 0.5;
-  }
+  float massT = waterMass(rest - uDriftPos, fpx);
   vec3 cT = waterCt(massT);
   
 
@@ -2835,8 +3248,7 @@ void main(){
 
   vec3 Linf = waterLinf(T, massT);
   vec3 under = Linf;
-  vec3 kSee = cT + uKdT * -T.y;
-  float lenF = -log(SEE_MIN) / min(kSee.r, min(kSee.g, kSee.b));    
+  float lenF = 1e4;    
   
 
   float hFloor = (uBottom > 0.5) ? vWorld.y - vFloorY : 0.0;
@@ -2845,25 +3257,26 @@ void main(){
     depthHere = hFloor;
     float ty = max(-T.y, 0.1);
     float len = depthHere / ty;
-     
-    float fpF = fpx * (1.0 + len / dist);
+    float wFar = max(smoothstep(150.0, 400.0, dist), 1.0 - smoothstep(0.06, 0.15, vSee));    
     
 
-    int nSteps = dist > 400.0 ? 1 : 2;
+    float fpF = max(max(fpx * (1.0 + len / dist), FLOOR_BLUR_K * len), (1.0 - 0.75 * clamp(dot(N, V), 0.0, 1.0) / ty) * sqrt(0.5 * varU) * len) / sqrt(clamp(3.0 * vSee, 0.1, 1.0));
+    
+
+    int nSteps = wFar >= 1.0 ? 0 : dist > 400.0 ? 1 : 2;
     for (int i = 0; i < 2; i++){
       if (i >= nSteps) break;
       vec3 q = vWorld + T * len;
-      len = (vWorld.y - floorHc(q.xz, fpF)) / ty;
+      len = (vWorld.y - mix(floorHc(q.xz, fpF), vFloorY, wFar)) / ty;
     }
     vec3 p = vWorld + T * len;
-    FloorPt fP = floorAt(p.xz, fpF);
-    p.y = fP.h;
-    len = length(p - vWorld);
-    float wFar = max(smoothstep(150.0, 400.0, dist), 1.0 - smoothstep(0.06, 0.15, vSee));    
     vec3 fc;
     if (wFar >= 1.0) fc = floorColorFar(p, S);
     else {
-      fc = floorColor(fP, p.xz, S, t, fpx * (1.0 + len / dist), FLOOR_BLUR_K * len, true);
+      FloorPt fP = floorAt(p.xz, fpF);
+      fP.h = p.y = mix(fP.h, p.y, wFar);
+      len = length(p - vWorld);
+      fc = floorColor(fP, p.xz, S, t, fpF, FLOOR_BLUR_K * len, true);
       if (wFar > 0.0) fc = mix(fc, floorColorFar(p, S), wFar);
     }
     
@@ -2873,12 +3286,17 @@ void main(){
     under = mix(Linf, under, smoothstep(SEE_MIN, 3.0 * SEE_MIN, vSee));    
     lenF = min(lenF, len);
   }
-  if (uObjOn > 0.5 && vObj > 0.0){
+  vec2 look = uObjOn > 0.5 ? objLook(vWorld, dist) : vec2(1.0, 0.0);
+  if (look.x < look.y){
     float sO;
-    vec4 ob = objUnder(vWorld, T, lenF, sO);
+    vec3 atO;
+    vec4 ob = objMeet(vWorld, T, vec2(look.x, min(look.y, lenF)), false, sO, atO);
     if (ob.a > 0.0){
+       
+      vec2 mk = texelFetch(uShaft, ivec2(clamp(atO.xy, 0.0, 0.9999) * uObjP.xy) + ivec2(3 * int(uObjP.x), 0), 0).gb;
+      float show = mk.x > 0.0 && atO.z > 0.98 * mk.y ? smoothstep(1.0, 2.0, mk.x) : 1.0;
       vec3 cO = underLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO) / 1.7689;
-      under = mix(under, cO * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a);
+      under = mix(under, cO * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a * show);
     }
   }
 
@@ -2978,9 +3396,13 @@ void main(){
 
   float dz = 1.41421 * sigV;
   vec3 refl = vec3(0.0);
+  vec2 lookR = uObjOn > 0.5 && vUp.z > 0.999 ? vUp.xy : vec2(1.0, 0.0);
+  bool objUp = lookR.x < lookR.y;    
   for (int k = 0; k < 4; k++){
     vec2 z = (k < 2) ? vec2(k == 0 ? dz : -dz, 0.0) : vec2(0.0, k == 2 ? dz : -dz);
-    refl += reflSky(reflect(-V, normalize(N - vec3(z.x, 0.0, z.y))), uLsea);
+    vec3 R = reflect(-V, normalize(N - vec3(z.x, 0.0, z.y))), cR = reflSky(R, uLsea);
+    if (objUp){     float sR; vec3 atR; vec4 ob = objMeet(vWorld, R, lookR, true, sR, atR); cR = mix(cR, ob.rgb, ob.a); }
+    refl += cR;
   }
   refl *= 0.25;
 
@@ -3424,22 +3846,148 @@ void main(){
   else col = airFog(col, uCam, vWorld, dir, dist);
   frag = vec4(tone(col), 1.0);
 }`;
-const OBJPACK_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
+const MIRROR_FS = HDR + `
 
 
 
-uniform sampler2D uObjC;          
-uniform highp sampler2D uObjD;    
-uniform vec2 uObjQ;                
-uniform vec3 uF, uR, uU;
-in vec2 vUV;
+uniform highp sampler2D uNodeP, uNodeS, uBoxes, uSeen;
+uniform vec3 uCam;
+uniform int uBoxN;
+uniform float uSide;                          
+out vec4 frag;
+const float SHARE = 0.03;
+float below(float x){ return 1.0 / (1.0 + exp(-1.7 * x)); }    
+uniform vec2 uGrid;
+ 
+void look(vec3 o, vec3 I, vec2 n, float sig, float cell, inout vec2 r){
+  vec3 N = vec3(n.x, uSide * sqrt(max(1.0 - dot(n, n), 0.0)), n.y);
+  float ci = -dot(I, N);
+  if (ci <= 0.0) return;                      
+  vec3 R = reflect(I, N), B = normalize(cross(I, N) + vec3(1e-5, 0.0, 0.0)), A = cross(B, R);    
+  vec2 sg = 2.0 * sig * vec2(1.0, min(ci + sig, 1.0)) + 0.01;
+  float here = min(0.5 * cell, 1.0);          
+  for (int i = 0; i < uBoxN; i++){
+    if (texelFetch(uSeen, ivec2(i, 0), 0).z < 1.0) continue;
+    vec3 lo = texelFetch(uBoxes, ivec2(0, i), 0).xyz, hi = texelFetch(uBoxes, ivec2(1, i), 0).xyz;
+    float level = texelFetch(uBoxes, ivec2(4, i), 0).z;    
+    if (uSide > 0.0) lo.y = max(lo.y, level - 0.3); else hi.y = min(hi.y, level + 0.3);
+    if (lo.y >= hi.y) continue;
+    vec2 a = vec2(9.0, -9.0), b = vec2(9.0, -9.0);         
+    float far = 0.0, back = 0.0;              
+    for (int k = 0; k < 8; k++){
+      vec3 x = mix(lo, hi, vec3(k & 1, (k >> 1) & 1, k >> 2)), v = x - o;
+      float z = dot(v, R), u = atan(dot(v, A), z), w = atan(dot(v, B), length(vec2(z, dot(v, A))));
+      a = vec2(min(a.x, u), max(a.y, u)); b = vec2(min(b.x, w), max(b.y, w));
+      far = max(far, length(v)); back = max(back, distance(x.xz, uCam.xz));
+    }
+    if (distance(o.xz, uCam.xz) >= back) continue;
+    float near = length(max(max(lo - o, o - hi), 0.0));
+    if (near <= here || (below(a.y / sg.x) - below(a.x / sg.x)) * (below(b.y / sg.y) - below(b.x / sg.y)) > SHARE) r = vec2(min(r.x, max(near - cell, 0.0)), max(r.y, far + cell));
+  }
+}
+void main(){
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec3 o = texelFetch(uNodeP, at, 0).xyz, I = normalize(o - uCam);
+  vec4 q = texelFetch(uNodeS, at, 0);
+  vec2 r = vec2(1e4, 0.0), m = vec2(0.0), d = vec2(0.0);
+  look(o, I, q.xy, q.z, q.w, r);              
+   
+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++){
+    vec2 n = texelFetch(uNodeS, clamp(at + ivec2(i, j), ivec2(0), ivec2(uGrid)), 0).xy;
+    m += n / 25.0; d += n * n / 25.0;
+  }
+  look(o, I, m, sqrt(q.z * q.z + 0.5 * max(d.x + d.y - dot(m, m), 0.0)), q.w, r);
+  frag = vec4(r, 0.0, 0.0);
+}`;
+const OBJTILE_FS = HDR + `
+ 
+uniform highp sampler2D uDepA;
+uniform vec2 uObjQ, uWide, uPanel;           
 out vec4 frag;
 void main(){
-  vec3 q = uF + uR * vUV.x + uU * vUV.y;
-  if (rayStartsUnder(normalize(q))){ frag = vec4(textureLod(uShaft, vUV * 0.5 + 0.5, 0.0).rg, 0.0, -1.0); return; }
-  ivec2 p = ivec2(gl_FragCoord.xy);
-  float z = texelFetch(uObjD, p, 0).r;
-  frag = z >= 1.0 ? vec4(0.0) : vec4(texelFetch(uObjC, p, 0).rgb, (2.0 * z - 1.0 + uObjQ.x) / (uObjQ.y * length(q)));
+  ivec2 at = ivec2(gl_FragCoord.xy) * 16, n = ivec2(uPanel);
+  vec2 r = vec2(1e4, 0.0);
+  for (int j = 0; j < 16; j++) for (int i = 0; i < 16; i++){
+    ivec2 p = at + ivec2(i, j);
+    if (p.x >= n.x || p.y >= n.y) continue;
+    float z = texelFetch(uDepA, p, 0).r;
+    if (z >= 1.0) continue;
+    float w = uObjQ.y * length(vec3(((vec2(p) + 0.5) / uPanel * 2.0 - 1.0) * uWide, 1.0)) / (2.0 * z - 1.0 + uObjQ.x);
+    r = vec2(min(r.x, w), max(r.y, w));
+  }
+  frag = vec4(r.y > 0.0 ? r : vec2(0.0), 0.0, 1.0);
+}`;
+const OBJPACK_FS = HDR + WATERMAP + `
+
+
+
+
+
+uniform sampler2D uObjA, uObjB, uShaft;
+uniform highp sampler2D uMark;           
+uniform highp sampler2D uTile;           
+uniform vec3 uF, uR, uU;                 
+uniform vec3 uCam;
+uniform highp sampler2D uNodeP, uNodeR;  
+uniform float uSide;                     
+uniform float uBendH;                    
+uniform vec2 uWaves;                     
+uniform highp sampler2D uDepA, uDepB;    
+uniform vec2 uObjQ;                      
+uniform vec2 uWide;                      
+uniform vec2 uPanel;                     
+out vec4 frag;
+vec4 nodeAt(highp sampler2D t, vec2 q){
+  q = clamp(q, 0.0, 1.0) * uGrid;
+  ivec2 a = ivec2(min(floor(q), uGrid - 1.0));
+  vec2 f = q - vec2(a);
+  return mix(mix(texelFetch(t, a, 0), texelFetch(t, a + ivec2(1, 0), 0), f.x), mix(texelFetch(t, a + ivec2(0, 1), 0), texelFetch(t, a + 1, 0), f.x), f.y);
+}
+ 
+bool sameSide(vec3 p){
+  vec2 x = p.xz;
+  for (int i = 0; i < 3; i++){ vec2 q = fanOf(x); x = p.xz - nodeAt(uNodeP, q).xz + nodeAt(uNodeR, q).xy; }
+  vec2 q = fanOf(x);
+  if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) return true;
+  return uSide * (p.y - nodeAt(uNodeP, q).y) > -0.05;
+}
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy), w = ivec2(uPanel);
+  int k = p.x / w.x;
+  p.x -= k * w.x;
+  vec2 uv = (vec2(p) + 0.5) / uPanel;
+  if (k == 4){
+    ivec2 n = textureSize(uTile, 0);
+    vec2 r = vec2(1e4, 0.0);
+    if (p.y < n.y) for (int j = -4; j <= 4; j++) for (int i = -4; i <= 4; i++){
+      ivec2 q = p + ivec2(i, j);
+      if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, n))) continue;
+      vec2 t = texelFetch(uTile, q, 0).rg;
+      if (t.y <= 0.0) continue;
+      vec2 away = vec2(abs(ivec2(i, j)) - 1) * 16.0;    
+      float px = 0.5 * uPanel.y / uWide.y;
+      vec2 e = ((vec2(q) + 0.5) * 16.0 / uPanel * 2.0 - 1.0) * uWide;
+      if (t.y > 0.0){
+        vec2 shift = vec2(64.0);                 
+        if (uBendH > 0.0){
+          vec3 d = normalize(uF + normalize(uR) * e.x + normalize(uU) * e.y);
+          float ci = max(-d.y, 0.02), si = sqrt(1.0 - ci * ci), ct = sqrt(1.0 - 0.5625 * si * si), s0 = uBendH / ci, s = max(t.y - s0, 0.0);
+          shift = vec2(uWaves.x * s * (ct - 0.75 * ci) / max(t.y, 0.1), uWaves.x * s * (1.0 - 0.75 * ci / ct) * ci / (ct * s0) + uWaves.y * si * (ct - 0.75 * ci) / s0) * px;
+        }
+        if (all(lessThan(away, shift))) r = vec2(min(r.x, t.x), max(r.y, t.y));
+      }
+    }
+    frag = vec4(r.y > 0.0 ? r : vec2(0.0), 0.0, 0.0);
+    return;
+  }
+  if (k == 3){ frag = vec4(texelFetch(uMark, ivec2(uv * vec2(textureSize(uMark, 0))), 0).rgb, 0.0); return; }
+  if (k == 2){ frag = vec4(textureLod(uShaft, uv, 0.0).rg, 0.0, 0.0); return; }
+  float z = k == 0 ? texelFetch(uDepA, p, 0).r : texelFetch(uDepB, p, 0).r;
+  vec3 c = k == 0 ? texelFetch(uObjA, p, 0).rgb : texelFetch(uObjB, p, 0).rgb;
+  vec2 e = (uv * 2.0 - 1.0) * uWide;
+  float w1 = (2.0 * z - 1.0 + uObjQ.x) / (uObjQ.y * length(vec3(e, 1.0)));
+  frag = z >= 1.0 ? vec4(0.0) : vec4(c, w1);
+  if (k == 1 && z < 1.0 && !sameSide(vec3(1.0, -1.0, 1.0) * (uCam + normalize(uF - normalize(uR) * e.x + normalize(uU) * e.y) / w1))) frag = vec4(0.0);
 }`;
 const OBJECTS_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
 
@@ -3468,6 +4016,53 @@ const SKY_VS = HDR + `
 layout(location = 0) in vec2 aUV;
 out vec2 vUV;
 void main(){ vUV = aUV; gl_Position = vec4(aUV, 1.0, 1.0); }`;
+const DEBUG_VS = HDR + `
+ 
+layout(location = 0) in vec2 aUV;
+uniform vec4 uRect;
+out vec2 vUV;
+void main(){ vUV = aUV; gl_Position = vec4(uRect.xy + uRect.zw * aUV, 0.0, 1.0); }`;
+const DEBUG_FS = HDR + `
+ 
+uniform highp sampler2D uT;
+uniform highp sampler2DArray uTA;
+uniform int uMode;             
+uniform float uArr;            
+uniform vec4 uPart;            
+uniform vec4 uOnly;            
+uniform vec2 uPx;              
+uniform vec4 uR, uG, uB;       
+uniform vec3 uAdd;
+in vec2 vUV;
+out vec4 frag;
+void main(){
+  if (any(greaterThan(abs(vUV), vec2(1.0)))) discard;
+  vec2 e = (1.0 - abs(vUV)) * 0.5 * uPx;
+  if (min(e.x, e.y) < 1.0){ frag = vec4(0.45, 0.55, 0.62, 1.0); return; }
+  vec2 uv = uPart.xy + uPart.zw * (0.5 + 0.5 * vUV), n = uArr > 0.5 ? vec2(textureSize(uTA, 0).xy) : vec2(textureSize(uT, 0));
+  if (any(lessThan(uv, uOnly.xy)) || any(greaterThan(uv, uOnly.zw))){ frag = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  float lod = log2(max(max(n.x * uPart.z / uPx.x, n.y * uPart.w / uPx.y), 1.0));
+  vec4 t = uArr > 0.5 ? textureLod(uTA, vec3(uv, 0.0), lod) : textureLod(uT, uv, lod);
+  if (any(isnan(t)) || any(isinf(t))){ frag = vec4(1.0, 0.0, 1.0, 1.0); return; }
+  vec3 c = vec3(dot(t, uR), dot(t, uG), dot(t, uB)) + uAdd;
+  if (uMode == 1){    
+    float v = c.r;
+    c = v <= 0.0 ? vec3(0.08) : v < 1.0 ? vec3(0.35, 0.03, 0.03) : v < 2.0 ? vec3(0.75, 0.4, 0.05) : v < 5.0 ? vec3(0.8, 0.8, 0.1) : vec3(0.1, 0.4 + 0.6 * v / (v + 30.0), 0.2);
+  } else if (uMode == 3){
+    bool buried = false;                  
+    vec2 m = uPart.z < 1.0 ? texelFetch(uT, ivec2(vec2(uv.x + 3.0 * uPart.z, uv.y) * n), 0).rg : vec2(0.0);
+    if (uPart.z < 1.0 && m.x < 0.5) for (int k = 1; k < 80; k++){
+      ivec2 p = ivec2(uv * n) + ivec2(0, k);
+      if (p.y >= int(n.y) || texelFetch(uT, p, 0).a <= 0.0) break;
+      if (texelFetch(uT, p + ivec2(int(3.0 * uPart.z * n.x), 0), 0).r > 0.5){ buried = true; break; }
+    }
+    c = uPart.z >= 1.0 || buried || texelFetch(uT, ivec2(uv * n), 0).a <= 0.0 ? vec3(0.08)
+      : m.x > 0.0 && m.y >= 1.0 ? 0.6 + 0.4 * cos(6.2832 * (floor(m.x + 0.5) * vec3(0.618034, 0.381966, 0.754878) + vec3(0.0, 0.33, 0.67))) : vec3(1.0);
+  } else if (uMode == 2){
+    c = c.r < c.g ? vec3(0.15, 0.9, 1.0) * (0.25 + 0.75 * 8.0 / (8.0 + c.r)) : vec3(0.08);
+  }
+  frag = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
 const SKY_FS = HDR + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + `
 uniform vec3 uF, uR, uU, uCam;
 uniform float uPixAng;                  
@@ -3944,6 +4539,7 @@ void main(){
 
 
 
+
 const L = host.L || (en => en);
 function fail(msg){ if (host.fail) host.fail(msg); throw new Error(msg); }
 
@@ -3971,6 +4567,7 @@ function program(name, vs, fs, varyings){
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail(L('Link error "', 'Ошибка линковки «') + name + L('":\n', '»:\n') + gl.getProgramInfoLog(p));
   p.loc = {};
+  p.label = name;
   p.src = { vs, fs };    
   p.u = n => (n in p.loc) ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
   return p;
@@ -4602,7 +5199,12 @@ function gpuFree(target){
   if (target.depth) gl.deleteTexture(target.depth);
   for (const t of target.tex) gl.deleteTexture(t);
 }
-function gpuMips(tex){
+function gpuMips(tex){    
+  gpuClock.begin(gpuClock.last);
+  gpuMipsDraw(tex);
+  gpuClock.end();
+}
+function gpuMipsDraw(tex){
   if (!tex.layers){ genMips(tex); return; }
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
@@ -4637,6 +5239,12 @@ function gpuTargetLayers(tex, n, layers){
   return { fb, tex: [tex], w: n, h: n };
 }
 
+ 
+function gpuData(w, h){ return gpuTex('rgba32f', { filter: 'nearest', size: [w, h], clamp: true }); }
+function gpuDataSet(t, w, h, data){
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, data);
+}
 
 
 
@@ -4666,6 +5274,11 @@ function gpuClear(target, rgba, depth){
 
 
 function gpuPass(o){
+  gpuClock.begin(o.prog.label);
+  gpuDraw(o);
+  gpuClock.end();
+}
+function gpuDraw(o){
   gl.bindFramebuffer(gl.FRAMEBUFFER, o.target ? o.target.fb : null);
   const v = o.viewport || [0, 0, o.target.w, o.target.h];
   gl.viewport(v[0], v[1], v[2], v[3]);
@@ -4676,7 +5289,7 @@ function gpuPass(o){
   let unit = 0;
   if (o.tex) for (const n in o.tex) bindTex(o.prog, n, o.tex[n], unit++);
   if (o.uni) for (const n in o.uni) gpuUniform(o.prog, n, o.uni[n]);
-  if (o.draws) for (const d of o.draws){ for (const n in d.uni) gpuUniform(o.prog, n, d.uni[n]); d.mesh.draw(o.wire); }
+  if (o.draws) for (const d of o.draws){ for (const n in d.uni) gpuUniform(o.prog, n, d.uni[n]); let k = unit; for (const n in d.tex) bindTex(o.prog, n, d.tex[n], k++); if (d.mesh) d.mesh.draw(o.wire); else fullscreen(); }
   else if (o.mesh) o.mesh.draw(o.wire); else fullscreen();
 }
 
@@ -4765,6 +5378,35 @@ function gpuReadback(target, w, h){
     }
   };
 }
+
+
+
+const gpuClock = {
+  ms: null, last: '', on: false, ext: undefined, depth: 0, frames: [], free: [],
+  start(on){    
+    if (on && this.ext === undefined) this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    this.on = on && !!this.ext && this.frames.length < 8;
+    if (!on){ this.ms = null; if (!this.frames.length) return; }
+    if (this.ext && gl.getParameter(this.ext.GPU_DISJOINT_EXT)) for (const f of this.frames) f.bad = true;
+    while (this.frames.length && this.frames[0].every(q => gl.getQueryParameter(q.id, gl.QUERY_RESULT_AVAILABLE))){
+      const f = this.frames.shift(), sum = {};
+      for (const q of f){ sum[q.name] = (sum[q.name] || 0) + gl.getQueryParameter(q.id, gl.QUERY_RESULT) / 1e6; this.free.push(q.id); }
+      if (!on || f.bad || !f.length) continue;
+      const was = this.ms;
+      this.ms = {};
+      for (const n of new Set([...Object.keys(was || {}), ...Object.keys(sum)])){ const v = sum[n] || 0; this.ms[n] = was ? 0.9 * (was[n] || 0) + 0.1 * v : v; }
+    }
+    if (this.on) this.frames.push([]);
+  },
+  begin(name){
+    this.last = name;
+    if (!this.on || !this.frames.length || this.depth++) return;
+    const id = this.free.pop() || gl.createQuery();
+    this.frames[this.frames.length - 1].push({ name, id });
+    gl.beginQuery(this.ext.TIME_ELAPSED_EXT, id);
+  },
+  end(){ if (this.on && this.frames.length && !--this.depth) gl.endQuery(this.ext.TIME_ELAPSED_EXT); },
+};
 
  
 const progInit  = program('init',    FS_VS, INIT_FS);
@@ -5163,7 +5805,7 @@ const SETTINGS = {
   hour: 16.5, day: 0,    
   cloud: 0,
   moon: 'auto', moonH: 30, moonPh: 1,                                         
-  wire: false,
+  wire: false, debug: false,
 };
  
 function settingsFor(id){
@@ -5199,7 +5841,7 @@ function frameParams(S){
     rays: S.rays > 0 ? 1 + 2 * S.rays : 1 + S.rays,    
     snow: S.snow,                              
     plk: chlOf(S.plk), plkVar: S.plkVar, cocco: S.cocco, bio: S.bio,    
-    bottom: S.bottom, wire: S.wire,
+    bottom: S.bottom, wire: S.wire, debug: S.debug, debugBig: S.debugBig || '',    
   };
 }
 
@@ -5567,6 +6209,8 @@ const WATER_FULL = 'const bool WATER_FULL = true;';
 if (!WATER_FS.includes(WATER_FULL)) fail('water.frag: WATER_FULL');
 const progWater = program('water', WATER_VS, WATER_FS.replace(WATER_FULL, WATER_FULL.replace('true', 'false')));
 const progWaterF = program('water, full', WATER_VS, WATER_FS);
+const progWaterMap = program('watermap', FS_VS, WATERMAP_FS);    
+const progNodes = program('nodes', FS_VS, NODES_FS);    
 const progFloor = program('floor',   FLOOR_VS, FLOOR_FS);
 const progSky   = program('sky',     SKY_VS, SKY_FS);
 const progWaterline = program('waterline', FS_VS, WATERLINE_FS);    
@@ -5574,6 +6218,10 @@ const progFog   = program('sprayfog', SKY_VS, SPRAYFOG_FS);
 const progFogComp = program('fogcomp', SKY_VS, FOGCOMP_FS);            
 const progAA    = program('aa', FS_VS, AA_FS);                         
  
+const progObjSee = host.engine ? program('objsee', FS_VS, OBJSEE_FS) : null;
+const progMarker = host.engine ? program('marker', MARKER_VS, MARKER_FS) : null;
+const progMirror = host.engine ? program('mirror', FS_VS, MIRROR_FS) : null;
+const progObjTile = host.engine ? program('objtile', SKY_VS, OBJTILE_FS) : null;
 const progObjPack = host.engine ? program('objpack', SKY_VS, OBJPACK_FS) : null, progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
  
 const noiseTex = gpuTexTile('rgb10a2', 512);
@@ -6237,70 +6885,169 @@ function underSnow(o, env, P){
 
 
 
+const NODES_W = 2 * RAD_COLS + 1, NODES_H = RAD_ROWS + 1;
+const nodeTex = ['rgba32f', 'rgba32f', mipRGBAKey, ...(REFLECTED ? [mipRGBAKey] : [])].map(k => gpuTex(k, { filter: 'nearest', size: [NODES_W, NODES_H], clamp: true }));
+const nodeFB = gpuTarget(nodeTex, NODES_W, NODES_H);
 
+
+const WM_N = [128, 128];
+const wmTex = [0, 1, 2, 3].map(() => gpuTex(mipRGBAKey, { size: WM_N, clamp: true })), wmFB = gpuTarget(wmTex, ...WM_N);
+const wmRead = { uWmU: wmTex[0], uWmD: wmTex[1], uWmK: wmTex[2], uWmL: wmTex[3] };
+
+
+
+
+
+
+
+
+const OBJ_MAX = 256, SEE_MISS = 4;
+const boxData = new Float32Array(20 * OBJ_MAX), seeOut = new Float32Array(8 * OBJ_MAX);
+let boxTex = null, seeFB = null, seeRead = null, markFB = null, markMesh = null, mirrorFB = null;
+if (host.engine){    
+  boxTex = gpuData(5, OBJ_MAX);
+  seeFB = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: [OBJ_MAX, 2], clamp: true })], OBJ_MAX, 2); seeRead = gpuReadback(seeFB, OBJ_MAX, 2);
+}
+ 
+function markersMesh(){
+  const R = 12, V = 3 * R + 1, v = new Float32Array(2 * V * OBJ_MAX), t = [];
+  for (let i = 0; i < OBJ_MAX; i++){
+    for (let k = 0; k < V; k++){ v[2 * (V * i + k)] = i; v[2 * (V * i + k) + 1] = k; }
+    for (let a = 0; a < R; a++){
+      const b = (a + 1) % R, o = V * i;
+      for (let r = 0; r < 2; r++) t.push(o + r * R + a, o + r * R + b, o + (r + 1) * R + a, o + (r + 1) * R + a, o + r * R + b, o + (r + 1) * R + b);
+      t.push(o + 2 * R + a, o + 2 * R + b, o + 3 * R);
+    }
+  }
+  return gpuMesh(v, 2, new Uint32Array(t), new Uint32Array(2));
+}
+const known = new Map();    
+let seeAsked = null;
+
+
+
+
+function objectViews(F){
+  const { eye, Fw, Rt, Ut, th, asp, projection } = F.v, k = 1 + 1.3 / (1 + 0.25 * Math.abs(eye[1])), p = [...projection];
+  p[0] /= k; p[5] /= k;
+  const look = (e, r, u, f) => [r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -dot(r, e), -dot(u, e), dot(f, e), 1];
+  const m = a => [a[0], -a[1], a[2]], a = look(eye, Rt, Ut, Fw), b = look(m(eye), m(Rt).map(q => -q), m(Ut), m(Fw));
+  const y = eye[1], level = F.under ? Math.max(0, y + 0.5) : Math.min(0, y - 0.5);
+  return { wide: [k * th * asp, k * th], projection: p, refracted: { view: a, VP: mul(p, a), eye, bend: y - level }, reflected: { view: b, VP: mul(p, b), eye: m(eye) } };
+}
 
  
-function objectsSight(F){
-  if (F.under || F.nearSurf) return -Infinity;
-  const { c, d } = clearest(F.env);
-  return -(0.75 * ocean.hs + 0.3) - 3.9 / Math.min(...c.map((v, i) => v + d[i]));    
+function objectNear(F, { lo, hi }){
+  const { eye, Fw, Rt, Ut, th, asp } = F.v, V = F.views, tx = V.wide[0], ty = V.wide[1], kx = Math.hypot(1, tx), ky = Math.hypot(1, ty);
+  const X = 0.5 * (lo[0] + hi[0]) - eye[0], Z = 0.5 * (lo[2] + hi[2]) - eye[2], c = 0.5 * (lo[1] + hi[1]);
+  const R = 0.5 * Math.sqrt((hi[0] - lo[0]) ** 2 + (hi[1] - lo[1]) ** 2 + (hi[2] - lo[2]) ** 2);
+  for (const s of [1, -1]){
+    const Y = s * c - eye[1], f = X * Fw[0] + Y * Fw[1] + Z * Fw[2];
+    if (f > -R && Math.abs(X * Rt[0] + Y * Rt[1] + Z * Rt[2]) < Math.max(f, 0) * tx + R * kx && Math.abs(X * Ut[0] + Y * Ut[1] + Z * Ut[2]) < Math.max(f, 0) * ty + R * ky) return true;
+  }
+  return false;
 }
+
+
 
 
 
 
 function objectsPlan(F, items){
-  const { v, env } = F, { eye, VP, H, th } = v, wave = 0.75 * ocean.hs + 0.3, air = !F.under || F.nearSurf, wet = F.under || F.nearSurf;
-  const { c: seeC, d: seeD } = clearest(env), lost = Math.min(...seeC.map((q, i) => q + seeD[i]));
-  const kx = Math.hypot(1, th * v.asp), ky = Math.hypot(1, th), direct = [], below = [];
-  let rect = null;
-  for (const { lo, hi } of items){
-    const X = 0.5 * (lo[0] + hi[0]) - eye[0], Y = 0.5 * (lo[1] + hi[1]) - eye[1], Z = 0.5 * (lo[2] + hi[2]) - eye[2];
-    const size = Math.sqrt((hi[0] - lo[0]) ** 2 + (hi[1] - lo[1]) ** 2 + (hi[2] - lo[2]) ** 2);
-    const flat = Math.hypot(Math.max(lo[0] - eye[0], eye[0] - hi[0], 0), Math.max(lo[2] - eye[2], eye[2] - hi[2], 0));    
-    const near = Math.max(Math.hypot(flat, Math.max(lo[1] - eye[1], eye[1] - hi[1], 0)), 0.1);
+  const { v, env, P } = F, { eye, VP, th, H } = v, wave = 0.75 * ocean.hs + 0.3, wet = F.under || F.nearSurf, dry = !F.under || F.nearSurf;
+  if (items.length > OBJ_MAX){
+    const far = q => Math.hypot(0.5 * (q.lo[0] + q.hi[0]) - eye[0], 0.5 * (q.lo[1] + q.hi[1]) - eye[1], 0.5 * (q.lo[2] + q.hi[2]) - eye[2]);
+    items.sort((a, b) => far(a) - far(b)); items.length = OBJ_MAX;    
+  }
+   
+  if (seeAsked && seeRead.poll(seeOut)){
+    seeAsked.forEach((id, i) => {
+      const q = known.get(id), a = 4 * i, b = 4 * (OBJ_MAX + i);
+      if (!q) return;
+      q.n++;
+      for (const [w, score, dist, share] of [[q.down, seeOut[a], seeOut[a + 1], seeOut[b + 1]], [q.up, seeOut[a + 2], seeOut[a + 3], seeOut[b + 2]], [q.direct, seeOut[b], 0, 1]]){
+        w.score = score;
+        if (score >= 1){ w.share = share; w.dist = dist; w.miss = 0; } else w.miss++;
+      }
+    });
+    seeAsked = null;
+  }
+   
+  items.forEach((q, i) => {
+    const k = known.get(q.id), was = k && k.n > 0 ? [k.down.score, k.up.score] : [0, 0];
+    boxData.set([...q.lo, q.glow || 0, ...q.hi, q.thin || 0, ...(q.color || [1, 1, 1]), q.form ? q.form.fill : 1, ...(q.form ? [...q.form.axis, ...q.form.half] : [1, 0, 0, 0]), ...was, q.level ?? 0, 0], 20 * i);
+  });
+  gpuDataSet(boxTex, 5, OBJ_MAX, boxData);
+  const uni = { ...F.fan, uCam: eye, uPixAng: 2 * th / H, uRipR: rippleRest(P) * P.rip * P.rip, uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar), uBoxN: GPU.i(items.length) };
+  gpuPass({ prog: progObjSee, target: seeFB, tex: { uBoxes: boxTex, uNodeP: nodeTex[0], uSkyMap: skyMapTex, ...wmRead },
+    uni: { ...uni, ...whites(env), uSun: env.sun, uSunB: env.sky.sunB, uSpark: P.glint * (1 - env.storm), uFloorC: FLOOR_ALB[env.sea.floor] || [0, 0, 0], uTan: [th * v.asp, th], uBottom: env.bottom, uFloorY: 2 - env.floorDepth - env.floorDrop, uMist: env.mist,
+           uSide: F.nearSurf ? 2 : F.under ? 1 : 0, uVP: GPU.m4(VP) } });
+  if (!seeAsked && items.length){ seeRead.request(); seeAsked = items.map(q => q.id); }
+   
+  const mw = Math.max(1, Math.ceil(0.6 * v.W)), mh = Math.max(1, Math.ceil(0.6 * H)), marked = items.filter(q => q.form && !(wet && !dry));
+  if (!markFB || markFB.w !== mw || markFB.h !== mh){ if (markFB) gpuFree(markFB); markFB = gpuTarget([gpuTex(mipRGBAKey, { filter: 'nearest', size: [mw, mh], clamp: true })], mw, mh); }
+  if (!markMesh) markMesh = markersMesh();
+  const marks = { prog: progMarker, target: markFB, mesh: markMesh, tex: { uBoxes: boxTex, uSeen: seeFB.tex[0] }, uni: { uVPa: GPU.m4(F.views.refracted.VP), uCam: eye, uBoxN: GPU.i(items.length), uBendH: F.views.refracted.bend } };
+  gpuClear(markFB, [0, 0, 0, 0], false);
+  if (marked.length) gpuPass(marks);
+
+   
+  if (REFLECTED){
+    if (!mirrorFB) mirrorFB = gpuTarget([gpuTex(mipRGBAKey, { filter: 'nearest', size: [NODES_W, NODES_H], clamp: true })], NODES_W, NODES_H);
+    gpuPass({ prog: progMirror, target: mirrorFB, viewport: [0, 0, F.fan.uGrid[0] + 1, F.fan.uGrid[1] + 1], tex: { uNodeP: nodeTex[0], uNodeS: nodeTex[3], uBoxes: boxTex, uSeen: seeFB.tex[0] },
+      uni: { uCam: eye, uGrid: F.fan.uGrid, uBoxN: GPU.i(items.length), uSide: F.under ? -1 : 1 } });
+  }
+
+  const looks = [], out = [], px = 2 * th / H, slope = Math.sqrt(0.003 + 0.00512 * Math.min(P.U, 14)), cMin = Math.min(...env.waterA.map((a, i) => a + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924)));
+   
+  const fade = w => q => q.n === 0 ? 1 : 0.4 + 0.6 * smooth(1, 1.5, q[w].score);
+  let rect = null, water = false;
+  for (const { id, lo, hi, form } of items){
+    let q = known.get(id);
+    if (!q){ const w = () => ({ score: 1, share: 1, dist: 0, miss: 0 }); q = { n: 0, used: 0, down: w(), up: w(), direct: w() }; known.set(id, q); }
+    q.used = sceneFrameNo;
+    const seen = w => q.n === 0 || w.miss < SEE_MISS;
+    const near = Math.max(Math.hypot(Math.max(lo[0] - eye[0], eye[0] - hi[0], 0), Math.max(lo[1] - eye[1], eye[1] - hi[1], 0), Math.max(lo[2] - eye[2], eye[2] - hi[2], 0)), 0.1);
+    const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), sticks = hi[1] > -wave, look = { direct: 0, refracted: 0, reflected: 0, fade: { direct: sticks ? 1 : fade('direct')(q), refracted: form ? 1 : fade('down')(q), reflected: fade('up')(q) } };
      
-    const R0 = 0.5 * size + Math.max(-lo[1], 0) + wave, front = X * v.Fw[0] + Y * v.Fw[1] + Z * v.Fw[2];
-    const side = Math.abs(X * v.Rt[0] + Y * v.Rt[1] + Z * v.Rt[2]), high = Math.abs(X * v.Ut[0] + Y * v.Ut[1] + Z * v.Ut[2]);
-    if (size / near < 3 * th / H || front < -R0 || side > front * th * v.asp + R0 * kx || high > front * th + R0 * ky || (!air && near > F.range)){
-      direct.push(false); below.push(false);
-      continue;
-    }
-     
-    let on = false;
-    if (hi[1] > -wave || (wet && near < F.range)){
+    if (size / near > 1.5 * px && (sticks || (wet && near < F.range && seen(q.direct)))){
       const r = [9, 9, -9, -9];
       for (let k = 0; k < 8; k++){
         const x = k & 1 ? hi[0] : lo[0], y = k & 2 ? hi[1] : lo[1], z = k & 4 ? hi[2] : lo[2], w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15];
         if (w < 0.05){ r[0] = r[1] = -1; r[2] = r[3] = 1; break; }    
-        const px = (VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w, py = (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w;
-        r[0] = Math.min(r[0], px); r[1] = Math.min(r[1], py); r[2] = Math.max(r[2], px); r[3] = Math.max(r[3], py);
+        const a = (VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w, b = (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w;
+        r[0] = Math.min(r[0], a); r[1] = Math.min(r[1], b); r[2] = Math.max(r[2], a); r[3] = Math.max(r[3], b);
       }
-      const q = [Math.max(r[0], -1), Math.max(r[1], -1), Math.min(r[2], 1), Math.min(r[3], 1)];
-      if (q[0] < q[2] && q[1] < q[3]){
-        on = true;
-        rect = rect ? [Math.min(rect[0], q[0]), Math.min(rect[1], q[1]), Math.max(rect[2], q[2]), Math.max(rect[3], q[3])] : q;
+      const c = [Math.max(r[0], -1), Math.max(r[1], -1), Math.min(r[2], 1), Math.min(r[3], 1)];
+      if (c[0] < c[2] && c[1] < c[3]){
+        look.direct = px * near / Math.sqrt(F.under ? Math.max(Math.exp(-cMin * near), 0.03) : 1);
+        rect = rect ? [Math.min(rect[0], c[0]), Math.min(rect[1], c[1]), Math.max(rect[2], c[2]), Math.max(rect[3], c[3])] : c;
       }
     }
-    direct.push(on);
-     
-    let seen = false;
-    if (air && lo[1] < wave){
-      const up = Math.max(eye[1], 0.05), sinI = flat / Math.hypot(flat, up), sinT = 0.75 * sinI;
-      const cosI = Math.min(Math.sqrt(1 - sinI * sinI) + 0.12, 1), way = Math.max(-hi[1] - wave, 0) / Math.sqrt(1 - sinT * sinT);    
-      seen = Math.exp(-lost * way) * 0.98 * (1 - Math.pow(1 - cosI, 5)) > 0.02;
-    }
-    below.push(seen);
+    
+
+    const under = lo[1] < wave, deep = Math.max(-hi[1], 0), high = Math.max(hi[1], 0);
+    const way = (w, blur) => Math.max(2 * px * (w.dist || near), blur) / Math.sqrt(Math.min(Math.max(3 * w.share, 0.05), 1));
+    if (seen(q.down) && ((dry && under) || (wet && sticks))) look.refracted = way(q.down, 0.25 * slope * deep);
+    if (REFLECTED && seen(q.up) && (F.under ? under : sticks)) look.reflected = way(q.up, slope * (F.under ? deep : high));    
+    water = water || look.refracted > 0 || look.reflected > 0;
+    looks.push(look); out.push(sticks);
   }
-  return { direct, below, rect, through: below.includes(true) };
+  if (sceneFrameNo % 64 === 0) for (const [id, q] of known) if (q.used < sceneFrameNo - 120) known.delete(id);
+  return { looks, out, rect, water, reflected: REFLECTED === 1 };
 }
 
 
 
+
 function objectsUni(F){ const p = F.v.projection; return { ...F.uni, uF: F.v.Fw, uR: F.camR, uU: F.camU, uCam: F.v.eye, uObjQ: [p[10], p[14]] }; }
+function objectsTile(F, o){
+  return { name: 'tile', prog: progObjTile, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel }, tex: { uDepA: o.depthA } };
+}
 function objectsPack(F, o){
-  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: objectsUni(F),
-    tex: { uObjC: o.colorLow, uObjD: o.depthLow, uShaft: F.shaftTex, uWaterline: wlTex } };
+  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel, uBendH: F.views.refracted.bend,
+      uWaves: [3 * Math.sqrt(0.5 * (ocean.slopeVar + rippleRest(F.P) * F.P.rip * F.P.rip)), 0.5 * ocean.hs], ...F.fan, uSide: F.under ? -1 : 1 },
+    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uTile: o.tiled, uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex, uMark: markFB.tex[0] } };
 }
 function objectsPart(F, o){    
   return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rect: o.plan.rect,
@@ -6422,13 +7169,17 @@ function scenePrepare(v, env, P, time){
     uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkCh: env.plkCh, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow,
     uPlkG: GPU.v4a(plk.G), uPlkW: GPU.v2a(plk.W), uPlkH: plk.H, uPlkSway: [v.sway[0], v.sway[2]], uPlkSlow: [plk.slow[0] - world.ox, plk.slow[1] - world.oz],
     uOrg: [world.ox, world.oz], uSurfLoss: env.surfLoss, uScatK: env.scatK,
-    uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftK: [1 / W, 1 / H],
+    uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftP: 0, uShaftK: [1 / W, 1 / H],
     uEdSky: env.edSky, uKdT: env.kdT, uEdUp: env.edUp,    
     uSunE: env.sky.sunE, uDiscC: env.sky.disc, uDiscQ: env.sky.discQ, uGlareC: env.sky.glare, uWarmC: env.sky.warmC, uHaloC: env.sky.halo, uSkyHor: env.sky.hor, uSkyZen: env.sky.zen,    
     uTwiC: env.sky.twiC, uTwiD: env.sky.twiD, uCloudC: env.sky.cloudC, uMistC: env.sky.mistC,
     uL1: ocean.L1,    
     uNearSurf: nearSurf ? 1 : 0,
   }, camFrame);
+   
+  const [ftA, ftB] = env.bottom ? floorTexUpdate(env.sea.floor) : floorTexDrop();
+  if (env.bottom) floorKit(env.sea.floor);    
+
   if (env.storm > 0){    
     const ct = time * (0.01 + 0.02 * env.storm);
     gpuPass({ prog: progClouds, target: cloudFB, uni: { uCloudT: [ct, ct], uCloudN: CLOUD_N } });
@@ -6436,11 +7187,17 @@ function scenePrepare(v, env, P, time){
 
   gpuPass({ prog: progSkyMap, target: skyMapFB, tex: { uCloudTex: cloudTex }, uni: Object.assign({}, sceneUni, { uSkyN: SKYMAP_N }) });
 
-  if (P.rip > 0) rippleFrame(P.wind, world.drift, ocean.windTime);    
-
    
-  const [ftA, ftB] = env.bottom ? floorTexUpdate(env.sea.floor) : floorTexDrop();
-  if (env.bottom) floorKit(env.sea.floor);    
+  const fan = radUniforms(radFp);
+  gpuPass({ prog: progWaterMap, target: wmFB, tex: { uNoiseT: noiseTex, uFoamTex: ocean.foam, uCloudTex: cloudTex },
+    uni: Object.assign({}, sceneUni, fan, { uWmN: WM_N, uFoamAmt: P.foam > 0 ? ocean.foamAmt : 0, uFoamN: ocean.foamN, uMassOn: massOn(env), uBub: bubbles(P), uLow: env.bottom ? Math.max(P.depth - 1, 2) : 20 }) });
+  gpuPass({ prog: progNodes, target: nodeFB, viewport: [0, 0, fan.uGrid[0] + 1, fan.uGrid[1] + 1],
+    tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uJac: ocean.jac, uBreakM: ocean.breakMask,
+           uFloorA: ftA, uFloorB: ftB, uSkyMap: skyMapTex, ...wmRead },
+    uni: Object.assign({}, sceneUni, fan, { uTexN: ocean.N, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk, uCam: eye,
+      ...whites(env), uFloorC: FLOOR_ALB[env.sea.floor] || [0, 0, 0], uRipR: rippleRest(P) * P.rip * P.rip, uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar) }) });
+
+  if (P.rip > 0) rippleFrame(P.wind, world.drift, ocean.windTime);    
 
   
 
@@ -6475,7 +7232,9 @@ function scenePrepare(v, env, P, time){
         uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: hs,
         uJit: sceneFrameNo % 4096, uWindSpd: P.U }) });
   }
-  return { v, env, P, time, wire, warm, under, nearSurf, wet, spray, camSurfY, range, VP, camR, camU, radFp, uw, uni: sceneUni, floorTex: [ftA, ftB], shaftTex };
+  const F0 = { v, env, P, time, wire, warm, under, nearSurf, wet, spray, camSurfY, range, VP, camR, camU, radFp, uw, uni: sceneUni, floorTex: [ftA, ftB], shaftTex, fan };
+  if (host.engine) F0.views = objectViews(F0);    
+  return F0;
 }
 
 
@@ -6503,12 +7262,19 @@ function floorPart(F){
 
  
  
-function clearest(env){
-  const thin = env.plkQ[0] > 0 ? 0.1 : 1;
-  return { c: env.waterA.map((a, i) => a + thin * env.plkA[i] + WATER_BW[i] + (0.6 * env.waterBp[i] + thin * env.plkBp[i]) * (1 - 0.924)), d: env.kdT.map(v => v * (thin < 1 ? 0.3 : 0.8)) };
+function rippleRest(P){ return Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar); }
+const LOST_K = gpu.formats[mipRGBAKey].aniso ? 0.5 : 1;
+ 
+function whites(env){
+  const k = env.sky, sy = Math.max(env.sun[1], 0);
+  return { uWhiteW: env.edUp.map(v => v / Math.PI), uWhiteA: env.edSky.map((v, i) => (v + (k.sunE[i] - k.sunB[i]) * sy + k.sunB[i]) / Math.PI) };
 }
+
+
+const massOn = env => Math.max(...env.waterBp) > 0 ? 1 : 0;
+const bubbles = P => [0.15 * ocean.hsWind * ocean.hsWind / (ocean.hsWind * ocean.hsWind + 30) * Math.min(ocean.foamAmt, 1.5), Math.min(0.9 + 0.15 * ocean.hsWind, 3), 1 + 0.25 * Math.min(P.U / 60, 1), 0.6 + 0.8 * P.foamBreakup];
 function waterParts(F, objects){
-  const through = !!objects && objects.plan.through, see = clearest(F.env);
+  const through = !!objects && objects.plan.water;
   const { v, env, P, time, wire, radFp, camSurfY } = F, { eye, th, H } = v, hs = ocean.hs, hsW = ocean.hsWind;
   
 
@@ -6526,29 +7292,29 @@ function waterParts(F, objects){
   const ripG = P.rip;
   const glD = world.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
-  const ripR = Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar);
+  const ripR = rippleRest(P);
   const part = (prog, scissor) => ({ name: 'water', prog, scissor, state: { blend: 'alpha', depth: true },
-    tex: { uDisp1: ocean.disp1, uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3,
+    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uNodeT: nodeTex[2], uNodeO: through && mirrorFB ? mirrorFB.tex[0] : nodeTex[2],
+           uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3,
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
            uJac: ocean.jac,    
            uBreakM: ocean.breakMask,    
            uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: through ? objects.packed : F.shaftTex },
     uni: Object.assign({}, F.uni, {
-      uSeeC: see.c, uSeeD: see.d,    
-      uObjOn: through ? 1 : 0,
+      uObjOn: through ? 1 : 0, uShaftP: through ? objects.panel[0] / (4 * objects.panel[0] + objects.tiles[0]) : 0,
+      uObjP: through ? [...objects.panel, 2 * F.views.wide[1] / objects.panel[1]] : [1, 1, 1], uBendH: F.views ? F.views.refracted.bend : 0,
+       
+      ...(F.views ? { uVPa: GPU.m4(F.views.refracted.VP), uVPb: GPU.m4(F.views.reflected.VP), uEyeB: F.views.reflected.eye } : {}),
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,    
       uVP: GPU.m4(F.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,    
       uHs: hs, uHsW: hsW,
       uJT: ocean.jT,    
-      
-
-      uBub: [0.15 * hsW * hsW / (hsW * hsW + 30) * Math.min(ocean.foamAmt, 1.5), Math.min(0.9 + 0.15 * hsW, 3),
-             1 + 0.25 * Math.min(P.U / 60, 1), 0.6 + 0.8 * bu],
+      uBub: bubbles(P),
       uFoamAmt: ocean.foamAmt,    
       uGlow: [3 * P.glow, P.glowFrom],    
       uBreak: P.brk, uTex: P.ftex,
-      uMassOn: Math.max(env.waterBp[0], env.waterBp[1], env.waterBp[2]) > 0 ? 1 : 0,    
+      uMassOn: massOn(env),
       uAgeK: Math.pow(2, 2 * bu - 1), uLaceK: Math.pow(2, 1.2 * (bu - 0.5)), uHoleOn: smooth(0, 0.5, bu),
       uBio: env.bio, uBioC: env.bioC, uBioS: env.bioS,
       uRipL: GPU.v4a(ripL),
@@ -6558,7 +7324,7 @@ function waterParts(F, objects){
       uAniso: GPU_ANISO,
       
 
-      uLostK: gpu.formats[mipRGBAKey].aniso ? 0.5 : 1,
+      uLostK: LOST_K,
       uRipR: ripR * ripG * ripG,
       uPatPos: world.pat,
       uGust: [...world.gust, 4.6 - 2.6 * smooth(4, 14, P.U)],    
@@ -6601,7 +7367,97 @@ function sceneDraw(F, target = null){
   for (const p of sceneParts(F)) gpuPass({ ...p, target: frameFB, viewport });
    
   gpuPass({ prog: progAA, target, viewport, tex: { uFrame: frameFB.tex[0], uDepthT: frameFB.depth }, uni: { uAll: F.wire ? 1 : 0 } });
+  if (F.P.debug){ const d = debugPart(F); gpuDraw({ ...d.part, target, viewport }); F.names = d.names; }    
   gpuEndFrame();
+  return F;
+}
+
+
+
+let progDebug = null;
+const DBG_GREY = i => [0, 1, 2].map(() => [0, 1, 2, 3].map(k => k === i ? 1 : 0)), DBG_RGB = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
+ 
+const dbgUp = (i, top) => ({ rows: DBG_GREY(i).map(r => r.map(v => v / top)) }), dbgBoth = (i, top) => ({ rows: DBG_GREY(i).map(r => r.map(v => 0.5 * v / top)), add: 0.5 });
+const dbgRgb = k => ({ rows: DBG_RGB.map(r => r.map(v => v * k)) });
+
+ 
+function debugList(F, objects){
+  const { P, env } = F, hs = ocean.hs + 0.2, eng = !!host.engine, plan = objects && objects.plan, sees = !!(plan && plan.water), g = F.fan.uGrid;
+  const net = [0, 0, (g[0] + 1) / NODES_W, (g[1] + 1) / NODES_H], pw = sees ? 4 * objects.panel[0] + objects.tiles[0] : 1, panel = k => sees ? [k * objects.panel[0] / pw, 0, objects.panel[0] / pw, 1] : [0, 0, 1, 1], slopes = { rows: [[1.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, 0]], add: 0.5 };
+  const marks = sees ? [4 * objects.panel[0] / pw, 0, objects.tiles[0] / pw, objects.tiles[1] / objects.panel[1]] : [0, 0, 1, 1];
+  const list = [
+    { by: ['fft-first', 'fft', 'fft-last'], name: ['waves 1000 m', 'волны 1000 м'], tex: ocean.disp1, ...dbgBoth(1, 0.8 * hs) },
+    { by: 0, name: ['waves 447 m', 'волны 447 м'], tex: ocean.disp2, ...dbgBoth(1, 0.5 * hs) },
+    { by: 0, name: ['waves 80 m', 'волны 80 м'], tex: ocean.disp3, ...dbgBoth(1, 0.15 * hs) },
+    { by: 0, name: ['slopes 447 m', 'наклоны 447 м'], tex: ocean.nrm2, ...slopes },
+    { by: ['jac'], name: ['compression', 'сжатие воды'], tex: ocean.jac, ...dbgBoth(0, 0.6) },
+    { by: ['breakmask'], name: ['breaking', 'обрушение'], tex: ocean.breakMask, on: P.brk > 0, ...dbgUp(0, 1) },
+    { by: ['foam'], name: ['foam', 'пена'], tex: ocean.foam, ...dbgUp(0, 1) },
+    { by: 0, name: ['bubbles', 'пузыри'], tex: ocean.foam, ...dbgUp(1, 1) },
+    { by: ['plume'], name: ['spray clouds', 'шлейфы брызг'], tex: ocean.plume, on: F.spray, ...dbgUp(0, 1) },
+    { by: ['sprayfog', 'fogcomp'], name: ['spray, picture', 'брызги, картинка'], tex: fogFB ? fogFB.tex[0] : cloudTex, on: !!(F.spray && fogFB), ...dbgRgb(1) },
+    { by: ['ripmap'], name: ['ripples', 'рябь'], arr: ripTex, tex: cloudTex, on: P.rip > 0, ...dbgRgb(1) },
+    { by: ['clouds', 'skymap'], name: ['sky map', 'карта неба'], tex: skyMapTex, ...dbgRgb(0.7) },
+    { by: ['floortex', 'floor'], name: ['floor: height', 'дно: высота'], tex: F.floorTex[0], on: env.bottom, ...dbgUp(0, 1) },
+    { by: 0, name: ['floor: patches', 'дно: пятна'], tex: F.floorTex[1], on: env.bottom, ...dbgRgb(1) },
+    { by: ['watermap'], name: ['water: turbidity, top', 'вода: муть, верх'], tex: wmTex[0], ...dbgRgb(2) },
+    { by: 0, name: ['water: turbidity, low', 'вода: муть, низ'], tex: wmTex[1], ...dbgRgb(2) },
+    { by: 0, name: ['water: brightness', 'вода: яркость'], tex: wmTex[3], ...dbgRgb(0.5 / Math.max(...env.lsea, 1e-6)) },
+    { by: 0, name: ['water: under foam', 'вода: под пеной'], tex: wmTex[0], ...dbgUp(3, 1) },
+    { by: ['nodes'], name: ['nodes: height', 'узлы: высота'], tex: nodeTex[0], part: net, ...dbgBoth(1, hs) },
+    { by: 0, name: ['nodes: seen, m', 'узлы: видно, м'], tex: nodeTex[2], part: net, ...dbgUp(3, 120) },
+    { by: 0, name: ['nodes: floor', 'узлы: дно'], tex: nodeTex[2], part: net, mode: 1, on: env.bottom && !F.under, ...dbgUp(2, 0.01) },
+    { by: ['waterline'], name: ['waterline', 'линия воды'], tex: wlTex, on: F.nearSurf, ...dbgBoth(0, 0.5) },
+    { by: ['sunmap', 'undershaft'], name: ['sun shafts', 'лучи в воде'], tex: F.shaftTex, on: F.shaftTex !== cloudTex && F.wet, ...dbgUp(0, 2) },
+  ];
+  if (eng) list.push(
+    { by: ['objsee', 'marker'], name: ['SEEN through the water', 'ВИДНО сквозь воду'], tex: sees ? objects.packed : cloudTex, part: panel(0), mode: 3, on: !!plan, rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]],
+      note: plan ? plan.looks.filter(l => l.refracted > 0).length + L(' of ', ' из ') + plan.looks.length : '' },
+    { by: ['objtile', 'objpack'], name: ['refracted: marks', 'прелом.: метки'], tex: sees ? objects.packed : cloudTex, part: marks, mode: 2, on: sees && plan.looks.some(l => l.refracted > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },
+    { by: ['mirror'], name: ['reflected: marks', 'отраж.: метки'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.reflected > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },
+    { by: ['picture: direct', 'objects'], name: ['objects: direct', 'предметы: прямо'], tex: plan && plan.rect ? objects.color : cloudTex, only: plan && plan.rect && plan.rect.map(v => 0.5 * v + 0.5), on: !!(plan && plan.rect), ...dbgRgb(4) },
+    { by: ['picture: refracted'], name: ['objects: refracted', 'предметы: прелом.'], tex: sees ? objects.packed : cloudTex, part: panel(0), on: sees && plan.looks.some(l => l.refracted > 0), ...dbgRgb(4) },
+    { by: ['picture: reflected'], name: ['objects: reflected', 'предметы: отраж.'], tex: sees ? objects.packed : cloudTex, part: panel(1), on: sees && plan.looks.some(l => l.reflected > 0), ...dbgRgb(4) });
+   
+  const ms = gpuClock.ms, all = ms ? Object.values(ms).reduce((a, b) => a + b, 0) : 0, taken = new Set();
+  let total = '';
+  if (all > 0){
+    const share = names => names.reduce((a, n) => { taken.add(n); return a + (ms[n] || 0); }, 0) / all, text = v => (v > 0 && v < 0.001 ? '< 0.1' : (100 * v).toFixed(1)) + ' %';
+    for (const q of list) if (q.by) q.time = (q.note ? q.note + ', ' : '') + text(share(q.by)); else if (q.by === 0) q.time = L('same stage', 'тот же этап');
+    const parts = [[L('water', 'вода'), ['water', 'water, full']], [L('sky', 'небо'), ['sky']], [L('edges', 'края'), ['aa']]].map(([n, p]) => n + ' ' + text(share(p)));
+    total = L('graphics card ', 'видеокарта ') + all.toFixed(1) + L(' ms', ' мс') + ': ' + [...parts, L('other', 'прочее') + ' ' + text(Math.max(1 - [...taken].reduce((a, n) => a + (ms[n] || 0), 0) / all, 0))].join(', ');
+  } else total = ms ? '' : L('no timer of the graphics card', 'нет таймера видеокарты');
+  return { list: list.filter(q => q.on === undefined || q.on), total };    
+}
+
+
+
+function debugPlaces(n, W, H, big){
+  const cols = W > 1.2 * H ? 4 : 2, h = Math.floor(H / Math.ceil(n / cols)), w = Math.floor(Math.min(1.5 * h, 0.5 * W / cols)), all = cols * w, left = W - all;
+  const net = (count, cols, w, h, top) => Array.from({ length: count }, (_, i) => ({ x: left + (i % cols) * w, y: top + Math.floor(i / cols) * h, w, h }));
+  if (big < 0) return net(n, cols, w, h, 0);
+  const top = Math.floor(all / 1.5);
+  let c = cols;
+  while (c < n && Math.ceil((n - 1) / c) * Math.floor(all / c / 1.5) > H - top) c++;
+  const out = net(n - 1, c, Math.floor(all / c), Math.floor(all / c / 1.5), top);
+  out.splice(big, 0, { x: left, y: 0, w: all, h: top });
+  return out;
+}
+
+
+
+function debugPart(F, objects){
+  if (!progDebug) progDebug = program('debug', DEBUG_VS, DEBUG_FS);
+  const { W, H } = F.v, { list, total } = debugList(F, objects), places = debugPlaces(list.length, W, H, list.findIndex(q => q.name[0] === F.P.debugBig)), names = [];
+  const draws = list.map((q, i) => {
+    const { x, y, w, h } = places[i];
+    names.push({ text: L(...q.name), time: q.time || '', x: x / W, y: y / H, w: w / W, h: h / H, id: q.name[0] });
+    return { tex: { uT: q.tex, uTA: ripTex },
+      uni: { uRect: [2 * (x + 0.5 * w) / W - 1, 1 - 2 * (y + 0.5 * h) / H, w / W, h / H], uPx: [w, h], uMode: GPU.i(q.mode || 0), uArr: q.arr ? 1 : 0, uPart: q.part || [0, 0, 1, 1], uOnly: q.only || [0, 0, 1, 1],
+             uR: q.rows[0], uG: q.rows[1], uB: q.rows[2], uAdd: [q.add || 0, q.add || 0, q.add || 0] } };
+  });
+  names.push({ text: total, time: '', x: 0.006, y: 0.955 });    
+  return { part: { name: 'debug', prog: progDebug, state: { depthMask: false }, draws }, names };
 }
 
  
@@ -6621,6 +7477,7 @@ const API = {
 
    
   update(time, dt, P, at, cam, still){
+    gpuClock.start(!!P.debug);
     env = sceneEnv(P, time);    
     ocean.update(time, dt, P, at, cam, still);
   },
@@ -6637,9 +7494,12 @@ const API = {
   view: sceneView,
   prepare: (view, P, time) => scenePrepare(view, env, P, time),
   parts: sceneParts,       
-  planObjects: objectsPlan, sightObjects: objectsSight, packObjects: objectsPack,    
+  nearObject: objectNear, planObjects: objectsPlan, tileObjects: objectsTile, packObjects: objectsPack,    
+  bend: BEND,              
   edges: progAA.src,    
-  draw(view, P, time, target = null){ sceneDraw(scenePrepare(view, env, P, time), target); },
+  draw(view, P, time, target = null){ return sceneDraw(scenePrepare(view, env, P, time), target); },    
+  debug: debugPart,        
+  clock: gpuClock,         
 
   
 
@@ -6818,7 +7678,7 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire'].forEach(id => ui[id] = document.getElementById(id));
+['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire','debug'].forEach(id => ui[id] = document.getElementById(id));
 const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
  
 const PAGE_SETTINGS = { boat: false, auto: true, speed: 8 };
@@ -6876,7 +7736,7 @@ function readSettings(){
 
 
 
-const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire'];
+const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire', 'debug'];
 function applySea(){
   fill(ocean.settingsFor(ui.sea.value), SEA_KEEP);
   const c = skyNow();
@@ -7032,6 +7892,29 @@ function waterCarry(d){
 
 const SETTLE = 10;
 const still = { view: '', world: '', viewN: 0, worldN: 0, moved: false };    
+ 
+const dbgBox = document.getElementById('dbg');
+let dbgWas = '', dbgAt = 0, dbgNames = [], dbgBig = '', dbgDown = null;
+ 
+canvas.addEventListener('pointerdown', e => { dbgDown = e.button === 0 ? [e.clientX, e.clientY] : null; });
+canvas.addEventListener('pointerup', e => {
+  if (!dbgDown || Math.hypot(e.clientX - dbgDown[0], e.clientY - dbgDown[1]) > 4) return;
+  const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const q = dbgNames.find(q => q.id && x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+  if (q){ dbgBig = q.id === dbgBig ? '' : q.id; dbgAt = -1e9; }
+});
+function debugNames(names){
+  dbgNames = names || [];
+  const s = names ? JSON.stringify(names) : '', now = performance.now();
+  if (s === dbgWas || (names && dbgWas !== '' && now - dbgAt < 500)) return;    
+  dbgWas = s; dbgAt = now;
+  dbgBox.replaceChildren(...(names || []).map(q => {
+    const e = document.createElement('span');
+    e.textContent = q.time ? q.text + '\n' + q.time : q.text; e.style.left = 100 * q.x + '%'; e.style.top = 100 * q.y + '%';
+    if (q.w) e.style.maxWidth = 100 * q.w + '%';
+    return e;
+  }));
+}
 function stillStep(P, W, H){
   if (trip.vx !== 0 || trip.vz !== 0) still.moved = true;
   const set = JSON.stringify(P);
@@ -7058,7 +7941,7 @@ function frame(now){
 
   travel(...moveWish(), ui.boat.checked ? 1 : 4, dtCam);    
 
-  const P = ocean.params(readSettings());
+  const P = ocean.params({ ...readSettings(), debugBig: dbgBig });
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
     if (!stillStep(P, W, H)){ requestAnimationFrame(frame); return; }
@@ -7144,7 +8027,7 @@ function frame(now){
   probeOff = [eye[0] - px, eye[1], eye[2] - pz];
 
   const camera = lookAt(eye, eye.map((v, i) => v + Fw[i]), Up);
-  ocean.draw(ocean.view(perspective(fov, W / H, near, far), camera, W, H, sway), P, time);
+  debugNames(ocean.draw(ocean.view(perspective(fov, W / H, near, far), camera, W, H, sway), P, time).names);
 
   frames++;
   if (!paused && now - fpsT > 500){

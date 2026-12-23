@@ -32,6 +32,8 @@ const I18N = {
   secView:        ['Camera and view', 'Камера и вид'],
   boat:           ['Camera on a boat', 'Камера на лодке'],
   wire:           ['Wireframe', 'Сетка (wireframe)'],
+  debug:          ['Debug view', 'Отладка'],
+  debugT:         ['Working textures of the engine in the right half of the frame, only those counted in this frame; percent — share of the frame time of the graphics card. A click on a picture enlarges it, a second one returns it', 'Рабочие текстуры движка в правой части кадра, только те, что считались в этом кадре; проценты — доля времени кадра на видеокарте. Клик по плитке увеличивает её, второй возвращает'],
   secWaves:       ['Water surface', 'Поверхность воды'],
   chop:           ['Crest sharpness', 'Острота гребней'],
   brk:            ['Crest breaking', 'Обрушение гребней'],

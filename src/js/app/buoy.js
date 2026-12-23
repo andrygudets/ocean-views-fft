@@ -1,15 +1,11 @@
-/* A buoy on an anchor: its shape and its physics, all in one object. It knows nothing of the page; from the ocean it takes only the height of the water and
-   of the floor (sea.heightQuery, sea.floorQuery).
-     objects — what to add to the scene: the hull, the rope, the anchor
-     update(on, P, time, dt, eye) — one step; on — it is in the water; P — frame parameters; time, dt, s; eye — the camera, world, m
+/* A buoy on an anchor, an object made of parts (js/three/seaobject.js): the hull — a can and a mast on it, the rope — a chain of pieces, the anchor. Its shapes are in buoyObject at the end, its physics in the class Buoy.
+   It knows nothing of the page; from the ocean it takes only the height of the water and of the floor (sea.heightQuery, sea.floorQuery).
    Forces on the hull: weight and buoyancy by its draught, along the normal of the wave; drag against the moving water; wind on what stands above the water;
    the pull of the rope. So a crest lifts it and carries it on until the rope is taut, in a trough it is carried by the forces, not at the speed of the water: its mass and
    the drag decide. The rope is a chain of points with weight and drag in the water; taut, it stretches like a spring, by 5 % at most; it lies on the floor. */
 class Buoy {
-  constructor(THREE, sea){
-    this.THREE = THREE;
-    this.hull = this.#hull(); this.rope = this.#rope(); this.anchor = this.#anchor();
-    this.objects = [this.hull, this.rope, this.anchor];
+  constructor(THREE, sea, { hull, rope, anchor }){   /* the objects it moves: hull, anchor — of three.js, rope — BuoyRope */
+    Object.assign(this, { hull, rope, anchor });
     this.water = sea.heightQuery(); this.floor = sea.floorQuery();
     this.up = new THREE.Vector3(0, 1, 0); this.n = new THREE.Vector3(); this.eye = new THREE.Vector3();
     this.pos = [0, 0, 0]; this.vel = [0, 0, 0];      /* waterline of the hull, world, m, and its velocity */
@@ -28,8 +24,8 @@ class Buoy {
   static EA = 1e6; static GIVE = 1.048;                               /* the rope stretches: force, N, over its strain; never more than by 5 %, the error of the steps included */
   static RING = [1.25, 0.5];                                          /* ring of the anchor: along the rope and above the floor, from its middle */
 
-  update(on, P, time, dt, eye){
-    if (!on){ this.depth = 0; for (const o of this.objects) o.visible = false; return; }
+  stop(){ this.depth = 0; }
+  update(node, { P, time, dt, eye }){
     /* another depth of the sea — the anchor is dropped anew; the depth changes only with the sliders of the wind and the swell */
     if (this.depth === 0 || Math.abs(P.depth / this.depth - 1) > 0.08) this.#lay(P);
     this.water.ask([[this.pos[0], this.pos[2]]], P, time);
@@ -41,7 +37,6 @@ class Buoy {
     }
     this.#show(P);
     this.hull.visible = Math.hypot(...sub(eye, this.pos)) > 2.2;   /* not from inside: the boat of the page starts here too */
-    this.rope.visible = this.anchor.visible = true;
   }
 
   /* The anchor goes against the wind, so that the buoy, carried by it, stands about the start of the world */
@@ -159,7 +154,7 @@ class Buoy {
   }
 
   #show(P){
-    const { THREE, hull, x } = this, { N, EYE } = Buoy;
+    const { hull, x } = this, { N, EYE } = Buoy;
     hull.position.set(...this.pos);
     hull.quaternion.setFromUnitVectors(this.up, this.n.set(-0.8 * this.tilt[0], 1, -0.8 * this.tilt[1]).normalize());
     this.eye.set(0, EYE, 0).applyQuaternion(hull.quaternion);
@@ -167,8 +162,30 @@ class Buoy {
     for (let c = 0; c < 3; c++) x[0][c] = this.pos[c] + this.off[c];
     this.anchor.position.set(this.at[0], this.relief[N] - P.depth, this.at[2]);
     this.anchor.rotation.y = Math.atan2(-this.dir[1], this.dir[0]);
-    /* the tube of the rope: a smooth line through its points (Catmull — Rom); the ring of vertices is carried along it without a twist */
-    const { K, S } = this.tube, g = this.rope.geometry, rp = g.attributes.position.array, rn = g.attributes.normal.array, M = N * K;
+    this.rope.draw(x);
+  }
+}
+
+/* The rope as a tube through the points of the chain, a smooth line (Catmull — Rom); the ring of vertices is carried along it without a twist. PIECES meshes one after another, each a part with a box of its own */
+class BuoyRope {
+  static PIECES = 6; static K = 4; static S = 6;   /* rings per link of the chain, vertices of a ring */
+  constructor(THREE, material){
+    const { PIECES, K, S } = BuoyRope, L = this.rings = Buoy.N * K / PIECES;
+    this.pieces = Array.from({ length: PIECES }, () => {
+      const g = new THREE.BufferGeometry(), idx = [];
+      for (let i = 0; i < L; i++) for (let j = 0; j < S; j++){
+        const a = i * S + j, b = i * S + (j + 1) % S;
+        idx.push(a, b, a + S, b, b + S, a + S);
+      }
+      for (const n of ['position', 'normal']) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * (L + 1) * S), 3).setUsage(THREE.DynamicDrawUsage));
+      g.setIndex(idx);
+      const o = new THREE.Mesh(g, material);
+      o.frustumCulled = false; o.userData.moves = true;
+      return o;
+    });
+  }
+  draw(x){   /* x — points of the chain, world */
+    const { K, S } = BuoyRope, N = x.length - 1, M = N * K, L = this.rings;
     const at = j => {
       const i = Math.min(Math.floor(j / K), N - 1), t = j / K - i, a = x[Math.max(i - 1, 0)], b = x[i], c = x[i + 1], d = x[Math.min(i + 2, N)];
       return [0, 1, 2].map(k => b[k] + 0.5 * t * (c[k] - a[k] + t * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + t * (3 * (b[k] - c[k]) + d[k] - a[k]))));
@@ -179,57 +196,56 @@ class Buoy {
       const e = sub(line[Math.min(j + 1, M)], line[Math.max(j - 1, 0)]), l = Math.hypot(...e) || 1, f = e.map(q => q / l), s = dot(u, f);
       u = norm([u[0] - s * f[0] + 1e-6, u[1] - s * f[1], u[2] - s * f[2]]);
       const w = [f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]];
-      for (let q = 0; q < S; q++){
-        const t = 2 * Math.PI * q / S, k = 3 * (j * S + q);
-        for (let c = 0; c < 3; c++){ rn[k + c] = u[c] * Math.cos(t) + w[c] * Math.sin(t); rp[k + c] = line[j][c] + Buoy.ROPE.r * rn[k + c]; }
-      }
+      /* the ring between two pieces belongs to both */
+      this.pieces.forEach((o, i) => {
+        const row = j - i * L;
+        if (row < 0 || row > L) return;
+        const rp = o.geometry.attributes.position.array, rn = o.geometry.attributes.normal.array;
+        for (let q = 0; q < S; q++){
+          const t = 2 * Math.PI * q / S, k = 3 * (row * S + q);
+          for (let c = 0; c < 3; c++){ rn[k + c] = u[c] * Math.cos(t) + w[c] * Math.sin(t); rp[k + c] = line[j][c] + Buoy.ROPE.r * rn[k + c]; }
+        }
+      });
     }
-    g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
+    for (const o of this.pieces) o.geometry.attributes.position.needsUpdate = o.geometry.attributes.normal.needsUpdate = true;
   }
+}
 
-  /* Shapes */
-  #paint(color, roughness){ return new this.THREE.MeshStandardMaterial({ color, roughness }); }
-  #hull(){   /* a can with a mast and a top mark; its zero is the waterline */
-    const { THREE } = this, o = new THREE.Group(), red = this.#paint(0xc8281c, 0.45), white = this.#paint(0xe8e6e0, 0.5), steel = this.#paint(0x50565c, 0.6), R = Buoy.R;
-    const drum = (r0, r1, h, y, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 32), m); c.position.y = y; o.add(c); };
-    drum(R, R, 1.3, -0.15, red); drum(0.62, R, 0.15, 0.575, red); drum(R, 0.5, 0.35, -0.975, red);   /* hull */
-    drum(R + 0.015, R + 0.015, 0.16, 0.3, white);
-    drum(0.14, 0.14, 0.8, -1.5, steel);                                                               /* weight that keeps it upright */
-    drum(0.16, 0.42, 1.5, 1.4, red); drum(0.27, 0.32, 0.3, 1.45, white);                               /* mast */
-    drum(0.0, 0.3, 0.45, 2.37, red);
-    o.name = 'buoy';
-    return o;
+/* The buoy as an object in the water: its shapes and its tree of parts */
+function buoyObject(THREE, sea){
+  const paint = (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness }), group = name => Object.assign(new THREE.Group(), { name });
+  const red = paint(0xc8281c, 0.45), white = paint(0xe8e6e0, 0.5), steel = paint(0x50565c, 0.6), R = Buoy.R;
+  /* a can with a mast and a top mark; zero of the hull is the waterline */
+  const can = group('can'), mast = group('mast'), hull = group('hull');
+  const drum = (o, r0, r1, h, y, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 32), m); c.position.y = y; o.add(c); };
+  drum(can, R, R, 1.3, -0.15, red); drum(can, 0.62, R, 0.15, 0.575, red); drum(can, R, 0.5, 0.35, -0.975, red);
+  drum(can, R + 0.015, R + 0.015, 0.16, 0.3, white);
+  drum(can, 0.14, 0.14, 0.8, -1.5, steel);                 /* weight that keeps it upright */
+  drum(mast, 0.16, 0.42, 1.5, 1.4, red); drum(mast, 0.27, 0.32, 0.3, 1.45, white);
+  drum(mast, 0.0, 0.3, 0.45, 2.37, red);
+  const rope = new BuoyRope(THREE, paint(0xb09a68, 0.9)), anchor = buoyAnchor(THREE, paint);
+  return new SeaObject({ object: group('buoy'), physics: new Buoy(THREE, sea, { hull, rope, anchor }), parts: [
+    new SeaObject({ object: hull, parts: [can, mast].map(object => new SeaObject({ object })) }),
+    new SeaObject({ object: group('rope'), parts: rope.pieces.map(object => new SeaObject({ object, thin: 2 * Buoy.ROPE.r })) }),
+    new SeaObject({ object: anchor }),
+  ] });
+}
+/* An old anchor lying in the sand: one arm and half of the shank are buried; x — toward the buoy, zero — on the floor */
+function buoyAnchor(THREE, paint){
+  const iron = paint(0x3a3634, 0.85), o = new THREE.Group(), body = new THREE.Group();
+  const rod = (r0, r1, h, m) => new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 12), m);
+  const add = (mesh, x, y, z, rx = 0, ry = 0, rz = 0) => { mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz); body.add(mesh); };
+  add(rod(0.07, 0.11, 2.2, iron), 0, 0, 0, 0, 0, -Math.PI / 2);                                       /* shank along x */
+  add(rod(0.05, 0.05, 1.7, iron), 0.85, 0, 0, Math.PI / 2);                                           /* stock across */
+  for (const s of [-1, 1]) add(new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), iron), 0.85, 0, 0.85 * s);
+  add(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 8, 20), iron), 1.25, 0, 0, Math.PI / 2);     /* ring */
+  add(new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.09, 8, 24, 2.2), iron), -0.25, 0, 0, 0, 0, Math.PI - 1.1);   /* arms, bent toward the ring */
+  for (const s of [-1, 1]){                                                                           /* flukes */
+    const b = 1.1 * s, f = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.55, 4), iron);
+    f.scale.z = 0.35;
+    add(f, -0.25 - 0.85 * Math.cos(b), 0.85 * Math.sin(b), 0, 0, 0, s > 0 ? -0.45 : Math.PI + 0.45);
   }
-  #rope(){
-    const { THREE } = this, K = 4, S = 6, M = Buoy.N * K, g = new THREE.BufferGeometry(), idx = [];
-    this.tube = { K, S };
-    for (let i = 0; i < M; i++) for (let j = 0; j < S; j++){
-      const a = i * S + j, b = i * S + (j + 1) % S;
-      idx.push(a, b, a + S, b, b + S, a + S);
-    }
-    for (const n of ['position', 'normal']) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * (M + 1) * S), 3).setUsage(THREE.DynamicDrawUsage));
-    g.setIndex(idx);
-    const o = new THREE.Mesh(g, this.#paint(0xb09a68, 0.9));
-    o.frustumCulled = false;
-    o.userData.moves = true;   /* js/three/adapter.js counts its box anew */
-    return o;
-  }
-  #anchor(){   /* an old anchor lying in the sand: one arm and half of the shank are buried; x — toward the buoy, zero — on the floor */
-    const { THREE } = this, iron = this.#paint(0x3a3634, 0.85), o = new THREE.Group(), body = new THREE.Group();
-    const rod = (r0, r1, h, m) => new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 12), m);
-    const add = (mesh, x, y, z, rx = 0, ry = 0, rz = 0) => { mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz); body.add(mesh); };
-    add(rod(0.07, 0.11, 2.2, iron), 0, 0, 0, 0, 0, -Math.PI / 2);                                       /* shank along x */
-    add(rod(0.05, 0.05, 1.7, iron), 0.85, 0, 0, Math.PI / 2);                                           /* stock across */
-    for (const s of [-1, 1]) add(new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), iron), 0.85, 0, 0.85 * s);
-    add(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 8, 20), iron), 1.25, 0, 0, Math.PI / 2);     /* ring */
-    add(new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.09, 8, 24, 2.2), iron), -0.25, 0, 0, 0, 0, Math.PI - 1.1);   /* arms, bent toward the ring */
-    for (const s of [-1, 1]){                                                                           /* flukes */
-      const b = 1.1 * s, f = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.55, 4), iron);
-      f.scale.z = 0.35;
-      add(f, -0.25 - 0.85 * Math.cos(b), 0.85 * Math.sin(b), 0, 0, 0, s > 0 ? -0.45 : Math.PI + 0.45);
-    }
-    body.rotation.z = Math.asin(Buoy.RING[1] / 1.35);   /* the ring is raised toward the rope */
-    o.add(body);
-    return o;
-  }
+  body.rotation.z = Math.asin(Buoy.RING[1] / 1.35);   /* the ring is raised toward the rope */
+  o.add(body);
+  return o;
 }

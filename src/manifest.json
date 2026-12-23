@@ -28,8 +28,10 @@
     "js/scene/ripples.js",
     "js/scene/plankton.js",
     "js/scene/underwater.js",
+    "js/scene/nodes.js",
     "js/scene/objects.js",
     "js/scene/render.js",
+    "js/scene/debug.js",
     "js/api.js"
   ],
   "pages": [
@@ -56,6 +58,8 @@
         "js/engine/math.js",
         "js/app/i18n.js",
         "@core",
+        "js/three/solids.js",
+        "js/three/seaobject.js",
         "js/three/adapter.js",
         "js/app/buoy.js",
         "js/app/props.js",
@@ -265,15 +269,90 @@
       "trailingNewline": false
     },
     {
-      "name": "WATER_VS",
-      "file": "shaders/scene/water.vert",
-      "about": "Water: vertex displacement from the FFT textures and the breaking lip; floor height under the vertex.",
+      "name": "SKYAT",
+      "file": "shaders/common/skyat.glsl"
+    },
+    {
+      "name": "WATERMAP",
+      "file": "shaders/common/watermap.glsl"
+    },
+    {
+      "name": "BEND",
+      "file": "shaders/common/bend.glsl"
+    },
+    {
+      "name": "WATERMASS",
+      "file": "shaders/common/watermass.glsl"
+    },
+    {
+      "name": "NODES_FS",
+      "file": "shaders/scene/nodes.frag",
+      "about": "Map of the nodes of the water mesh: vertex displacement from the FFT textures and the breaking lip, floor height, refracted and reflected ray.",
       "prepend": [
         "HDR",
         "NOISE",
         "SCENE",
         "CUBIC",
+        "BREAKFIELD",
+        "SKYAT",
+        "WATERMAP"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "MARKER_VS",
+      "file": "shaders/scene/marker.vert",
+      "about": "Markers of the objects of the host: number and visibility.",
+      "prepend": [
+        "HDR",
+        "BEND"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "MARKER_FS",
+      "file": "shaders/scene/marker.frag",
+      "about": "Markers of the objects of the host: number and visibility.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJSEE_FS",
+      "file": "shaders/scene/objsee.frag",
+      "about": "Per object of the host: is it seen through the surface, in it, in the water.",
+      "prepend": [
+        "HDR",
+        "SKYAT",
+        "WATERMAP"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATER_VS",
+      "file": "shaders/scene/water.vert",
+      "about": "Water: vertices from the map of the nodes; what is seen under them.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
         "BREAKFIELD"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERMAP_FS",
+      "file": "shaders/scene/watermap.frag",
+      "about": "Map of the water in the frame: attenuation, light, brightness, foam.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "WATERMASS"
       ],
       "trailingNewline": false
     },
@@ -288,10 +367,13 @@
         "TONE",
         "LIGHTING",
         "PLANKTON",
+        "WATERMASS",
         "UNDERWATER",
         "WATERLINE",
         "CUBIC",
-        "BREAKFIELD"
+        "BREAKFIELD",
+        "SKYAT",
+        "BEND"
       ],
       "trailingNewline": false
     },
@@ -386,17 +468,30 @@
       "trailingNewline": false
     },
     {
+      "name": "MIRROR_FS",
+      "file": "shaders/scene/mirror.frag",
+      "about": "Per node of the water: where its reflected ray may show an object of the host.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJTILE_FS",
+      "file": "shaders/scene/objtile.frag",
+      "about": "Marks of the picture of the objects for the refracted rays, by squares.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "OBJPACK_FS",
       "file": "shaders/scene/objpack.frag",
       "about": "Objects of the host for the water shader, together with the shafts of light.",
       "prepend": [
         "HDR",
-        "NOISE",
-        "SCENE",
-        "TONE",
-        "LIGHTING",
-        "UNDERWATER",
-        "WATERLINE"
+        "WATERMAP"
       ],
       "trailingNewline": false
     },
@@ -419,6 +514,24 @@
       "name": "SKY_VS",
       "file": "shaders/scene/sky.vert",
       "about": "Sky: fullscreen background.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "DEBUG_VS",
+      "file": "shaders/scene/debug.vert",
+      "about": "Debug view: a rectangle of the frame.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "DEBUG_FS",
+      "file": "shaders/scene/debug.frag",
+      "about": "Debug view: a working texture as a picture.",
       "prepend": [
         "HDR"
       ],
