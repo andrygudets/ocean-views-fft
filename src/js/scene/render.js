@@ -249,10 +249,10 @@ function waterParts(F, objects){
       uObjP: through ? [...objects.panel, 2 * F.views.wide[1] / objects.panel[1]] : [1, 1, 1], uBendH: F.views ? F.views.refracted.bend : 0,
       /* always, also without objects: an engine takes the list of the uniforms from the first frame of a material */
       ...(F.views ? { uVPa: GPU.m4(F.views.refracted.VP), uVPb: GPU.m4(F.views.reflected.VP), uEyeB: F.views.reflected.eye } : {}),
-      uSunB: env.sky.sunB, uSunW: env.sky.lightW, uFarR: RAD_RMAX, uSkyAnti: env.sky.hor, uLsea: env.lsea,   /* per-frame constants (scene/env.js) */
+      uSunB: env.sky.sunB, uSunW: env.sky.lightW, uSkyAnti: env.sky.hor, uLsea: env.lsea,   /* per-frame constants (scene/env.js) */
       uVP: GPU.m4(F.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
       uFoamK: P.foam > 0 ? 1 : 0,   /* 0 — no foam at all (including at the shore) */
-      uHs: hs, uHsW: hsW,
+      uHs: hs, uHsW: hsW, uWindD: [Math.cos(P.wind), Math.sin(P.wind)], uOver: [1 / (0.5 * hs + 0.3), 1 / (0.25 * hsW + 0.2), 1 / (0.96 * RAD_RMAX), 1 / (2 - P.glowFrom)],
       uJT: ocean.jT,   /* breaking threshold — the same as for foam birth */
       uBub: bubbles(P),
       uFoamAmt: ocean.foamAmt,   /* "Foam" slider: gain of the displayed density */

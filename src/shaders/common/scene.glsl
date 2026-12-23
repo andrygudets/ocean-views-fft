@@ -52,7 +52,7 @@ const mat2 FT_R18 = mat2(0.6018, -0.7986, 0.7986, 0.6018);   /* −53° rotation
 vec2 ftU8(vec2 p){ return (FT_R8 * p) / (8.0 * FT_T) + vec2(0.37, 0.61); }
 vec2 ftU18(vec2 p){ return (FT_R18 * p) * (8.0 / FT_T) + vec2(0.13, 0.79); }
 /* tile mip level for cell d m and floor pixel size fp m (fp = 0 — full detail) */
-float ftLod(float fp, float d){ return log2(max(fp, 1e-4) / d); }
+float ftLod(float fp, float d){ return log2(max(fp, 1e-4)) - log2(d); }   /* d is a constant: the levels of all scales share one logarithm */
 /* tile relief and its slope at tile point u: vec3(height, d/dx, d/dz) */
 vec3 ftRel(vec2 u, float lod){
   vec4 a = textureLod(uFloorA, u, lod);
