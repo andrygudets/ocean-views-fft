@@ -6,7 +6,7 @@ uniform sampler2D uObjA, uObjB, uShaft;
 uniform highp sampler2D uMark;          /* map of the markers */
 uniform vec3 uF, uR, uU;                /* axes of the camera */
 uniform vec3 uCam;
-uniform highp sampler2D uNodeP, uNodeR; /* the map of the nodes (scene/nodes.frag): places and rest points of the surface */
+uniform highp sampler2D uNodeP;         /* the map of the nodes (scene/nodes.frag): places of the surface */
 uniform float uSide;                    /* 1 — the camera is in the air: only what is above the water is reflected, −1 — in the water: only what is under it */
 uniform highp sampler2D uDepA, uDepB;   /* highp: a sampler is lowp by default, some drivers then read 16 bits */
 uniform vec2 uObjQ;                     /* elements 10 and 14 of the projection: depth to distance */
@@ -22,7 +22,7 @@ vec4 nodeAt(highp sampler2D t, vec2 q){
 /* Is a point on the side of the camera? The drawn surface over it: the node whose water has come there. A little is left over: the finest waves are not in the nodes. Out of the frame the water is not known */
 bool sameSide(vec3 p){
   vec2 x = p.xz;
-  for (int i = 0; i < 3; i++){ vec2 q = fanOf(x); x = p.xz - nodeAt(uNodeP, q).xz + nodeAt(uNodeR, q).xy; }
+  for (int i = 0; i < 3; i++){ x += p.xz - nodeAt(uNodeP, fanOf(x)).xz; }
   vec2 q = fanOf(x);
   if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) return true;
   return uSide * (p.y - nodeAt(uNodeP, q).y) > -0.05;

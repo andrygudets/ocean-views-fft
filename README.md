@@ -2,13 +2,14 @@
 
 # Ocean in WebGL2
 
-`bin/ocean-webgl.html` is a single page with no external files or libraries. It renders a wind sea:
+`bin/ocean-webgl.html` is a single page with no external files or libraries. Its scripts are compressed. It renders a wind sea:
 waves, foam on the crests, spray as a volumetric fog, sea spray haze, the sky and, optionally, the sea floor.
 The water properties and the floor are set by the chosen sea (§4.2). Waves, foam and spray are computed on the GPU every frame.
 
 To run: open `bin/ocean-webgl.html` in a browser. WebGL2 and the extension
 `EXT_color_buffer_float` (rendering to floating-point textures) are required. Without them the page shows
-an error message.
+an error message. `bin/ocean-three.html` is the same sea drawn with three.js, which is built into the page, with solid objects in the water:
+a buoy, and rocks in the Caribbean.
 
 Controls: on a wide screen the panel opens with the "Settings" button and by default is collapsed to
 the groups "Sea and wind" (sea, wind speed and direction, fetch, swell) and "Camera and view" (camera on a boat, wireframe); on a phone it is hidden entirely in
@@ -47,9 +48,9 @@ Grids (cascades):
 | 3 | 79.8 m, turned by −28.6° | from 0.8 to 7 m | 0.31 m |
 
 A single grid cannot give both long swells and fine ripples at once. The grids split the waves by length without
-overlap (`KCUT`), and the result is summed. The tiles repeat across the sea, and the repeats must not show. In light wind nearly all the waves are shorter than 25 m; when
-they lived in one 100 m tile along the axes, its 35 repeats up to the horizon lined up in rows. Now they are split between two tiles turned against
-the first one and against each other. A tile is given by two integers (`TILES`, `js/config.js`), so each of them closes over 1000 m, the period of the foam.
+overlap (`KCUT`), and the result is summed. The tiles repeat across the sea, and the repeats must not show. In light wind nearly all the waves are shorter than 25 m, so
+they are split between two tiles turned against the first one and against each other: the repeats of one small tile along the axes would line up in
+rows up to the horizon. A tile is given by two integers (`TILES`, `js/config.js`), so each of them closes over 1000 m, the period of the foam.
 
 ### 1.2. Which waves the wind raises
 
@@ -121,7 +122,7 @@ the Jacobian is read with a cubic B-spline, otherwise the edge steps across the 
 The front face is determined from the large wave, the first cascade and the second at level `LODJ`, without short waves:
 with the full normal, ripples would cut flickering patches out of the band. The front edge of the band is torn: swirl-warped noise
 in the coordinates of the foam pattern (its copies, section 2.5), stretched 1.5 times in the direction of wave travel,
-tears it into tongues running down the face. At the true surface scale a fourfold stretch without the warp lined the tongues
+tears it into tongues running down the face. At the true surface scale a fourfold stretch without the warp would line the tongues
 up into an even comb.
 The tongues only cut away white water, they do not widen the band; far away, where they are smaller than a pixel, the edge is smooth.
 
@@ -131,8 +132,8 @@ The shift of the water point with rest point `p` is `λ·n` (`common/breakfield.
 λ = breaking · (0.25·Hs_wind + 0.2) · 2 · m(p) · φ(q),     φ(q) = q² / (1 + q²/2.25),     q = η_large / (0.5·Hs + 0.3)
 ```
 
-- `m` is the breaking mask: a pass once per frame (`simulation/breakmask.frag`) writes the soft foam birth threshold on
-  the smoothed Jacobian into an 8-bit texture with mip levels, and `m` is its level 2.6 (boxes of ~23 m, like a Gaussian of
+- `m` is the breaking mask: once per frame the pass of the smoothed Jacobian (`simulation/jac.frag`) writes the soft foam birth
+  threshold on it into its fourth channel (16 bits, with mip levels), and `m` is its level 2.6 (boxes of ~23 m, like a Gaussian of
   ~12 m) divided by 0.35, the peak of a crest line averaged this way;
 - `n` is the direction across the crest: the wind direction projected on the eigenvector of the Jacobian components with the
   largest eigenvalue, the direction in which the surface is compressed (`breakDir`). Its length is at most 1. At the ends of crests,
@@ -157,31 +158,43 @@ copies of the pattern (section 2.5); the vertices, the rest-point solve, the wat
 
 ### 1.6. The water mesh
 
-The waves are computed over the whole field, and the mesh draws only the visible water. The mesh is radial and tied to
-the camera: 96 cells in azimuth and 240 in angle below the horizon, 46 thousand triangles, one draw
-call. When the camera looks down and the mesh is wider than ±1.5 rad, a second mesh with 192 cells in azimuth is drawn. The shape
-error depends on the rows, not on the columns: 0.92 pixel against 0.85 with 192 columns (95th percentile in a storm, numpy). A vertex is given by two angles from the camera. The ray with these angles meets the mean water
-level, and that is where the rest vertex stands. Cells grow with distance the same way pixels do: near the camera
-centimetres, near the horizon tens of metres. The mesh ends at 3500 m (`RAD_RMAX`). In wireframe mode
-rings and rays are visible.
+The waves are computed over the whole field, and the mesh draws only the visible water. The mesh is laid by the screen:
+160 columns along the longer side of the window (`RAD_SIDE`) and always 180 rows (`RAD_ROWS`), from the lower edge of the frame to the upper one or to the horizon. A row is a turn around the axis across
+the view, not around the vertical, so the rows are horizontal lines of the screen at any tilt of the camera, and the point under the camera is a place like any other (`common/fan.glsl`). The columns
+spread from the camera as a fan. In a landscape window this is 58–91 thousand triangles, one draw call. The mesh ends at 3500 m (`RAD_RMAX`). In wireframe mode the rows and the columns are visible.
 
-Every frame the function `radFootprint` (`js/scene/radial.js`) fits the angle ranges to the view
-frustum with a 15 % margin:
+The places of the rows follow one of two laws, and between them the mesh changes over smoothly with the tilt, the far rows last (`fanTh`, `common/fan.glsl`):
 
-- if the point below the camera is in the frame, the mesh is a full circle;
-- a crest meets the ray closer than the mean level does, and the horizontal displacement shifts vertices
-  sideways, so the near edge and the azimuth are widened by the height and displacement of the waves (`amp = 1.2·Hs + 1.5` m);
-- the apex of the fan stands behind the camera at `0.35·amp + 0.5` m: the waves shift all near vertices to
-  one side, and a fan with its apex right below the camera would leave an uncovered strip in front of it;
+- looking down, the cells are squares on the screen;
+- along the water, the step between the rows grows as the distance to the camera, and beyond about 9 heights of the camera as its square. A row then takes about two pixels of the screen, and at the horizon,
+  where the waves are smoothed, more. With rows even on the screen few of them would be left at 15–120 m, and the triangles would cut the running crests: the crests tremble. Up to a tilt of 14° the rows
+  do not move at all.
+
+The number of the rows does not change with the camera: otherwise all of them would jump along the crests at every change.
+
+Each cell is cut into two triangles along the diagonal that lies higher, that is, along the crest (`common/meshcell.glsl`). With one diagonal for all, every cell would cut the crests that run across it into a tooth.
+
+Every frame the function `radFootprint` (`js/scene/radial.js`) fits the mesh to the view:
+
+- the waves move the water aside and lift it, so the mesh is wider than the frame: more columns of the same step at the sides, up to 254 in all (`RAD_MAX`), and a longer way for the rows. When the columns are not
+  enough, right at the water in a storm, the near rows become wider;
+- the nodes stand evenly and do not depend on the wave under each of them: an uneven mesh makes teeth on the crests;
+- the waves and the lean of a breaking crest move the water at the camera aside; this shift is taken back, one for all the nodes, and fades with
+  the distance (`fanRest`, `common/fanrest.glsl`);
 - when the lens can touch the water (section 4.7), the mesh covers both the view down and the view up:
   the union of the normal fit and the fit for the camera mirrored in the water plane.
 
-The vertex shader (`scene/water.vert`) reads the displacement from the FFT textures at a mip level matched to the
-cell size. A millimetre of displacement from a distance of 1 m is about one pixel, so near the camera (level below 1)
+The nodes are computed once per frame into textures, a texel per node (`scene/nodes.frag`): the place, the rest point, the
+refracted ray. The mesh (`scene/water.vert`) and the search for objects in the water read them.
+
+The pass of the nodes reads the displacement from the FFT textures at a mip level matched to the
+cell size, and far away coarser than that, by the angle of the view to the water (`FAR_SOFT`): every small crest in its full height would stand before the next one and give a sharp edge of its own, 1–2 pixels high.
+A millimetre of displacement from a distance of 1 m is about one pixel, so near the camera (level below 1)
 the read is more exact:
 
-- the second and the third cascades are read with a cubic B-spline [9]. The shortest waves span two to four
-  texels, and with bilinear filtering they pulse in place instead of travelling. The spline suppresses them.
+- all three cascades are read with a cubic B-spline [9]. The shortest waves span two to four
+  texels, and with bilinear filtering they pulse in place instead of travelling. The spline itself smooths the waves; the spectrum of the displacement is divided by what
+  it keeps of each wave (`simulation/fft_first.frag`), so the spline goes exactly through the texels. The height at a node then differs from the full sum of the waves by about 1 mm (numpy, wind 67 m/s).
   Fine detail remains in the normals of the fragment shader;
 - all cascades are read per texel (`texelFetch`), and the blend weights are computed in the shader. The mesh travels
   with the camera, and the code does not depend on the precision of the hardware filter weights;
@@ -189,8 +202,7 @@ the read is more exact:
   available. In 16-bit ones the rounding step at a displacement of several metres is 2–4 mm. The third cascade (displacements
   of centimetres) is stored in 16 bits: the step is at most 0.5 mm.
 
-For breaking the vertex reads the direction from the ready texture `jacTex` and the strength from the breaking mask
-(section 1.5), one fetch each.
+For breaking a node reads the direction and the strength, the breaking mask (section 1.5), from the ready texture `jacTex`.
 
 The water fragment shader (`scene/water.frag`) also reads the slopes and the Jacobian of all cascades with a cubic
 B-spline where a texel is larger than a pixel (`bspline4`). With bilinear filtering the slope breaks at texel
@@ -206,14 +218,14 @@ slide as one film. The slope variance along the wind is ~1.35 times that across 
 sharper than the troughs: the height of a field is `n + 0.6·n²`. Each level travels with the surface current `0.03·U`, like the foam, and runs over it at
 the speed of its own wave according to the law of capillary-gravity waves: `c = √(g/k + (σ/ρ)·k)`,
 `σ/ρ ≈ 7.4·10⁻⁵ m³/s²`. The shift and the phase are accumulated as integrals: `D = ∫ 0.03·U·wind dt` (m) and
-`W = ∫ wind dt` (s), and the shift of a field is `D + c·W`, with `W` turned to its direction; at constant wind this is the former
+`W = ∫ wind dt` (s), and the shift of a field is `D + c·W`, with `W` turned to its direction; at constant wind this is
 `(0.03·U + c)·t`. So a change of wind speed or direction does not shift the ripples and the foam pattern
 abruptly. For centimetre ripples, surface tension keeps the speed from falling below
 ~0.23 m/s.
 
 The ripples are not computed in the pixel. At load four levels of noise are drawn into tiles (`scene/ripfield.frag`); once per frame they are summed, each with its own shift,
-into four layers of a 1024² array texture (`scene/ripmap.frag`, `js/scene/ripples.js`): two bands of length (40–10 cm and 6–1.5 cm) × two directions of travel. The water reads four layers instead of
-16 noise fields. The sides of the tiles are 12 and 13.6 m for the long band and 1.8 and 2.1 m for the short one. The shifts are computed in double precision modulo the tile, so the
+into four layers of a 256² array texture (`scene/ripmap.frag`, `js/scene/ripples.js`): two bands of length (40–10 cm and 6–1.5 cm) × two directions of travel. The water reads four layers instead of
+16 noise fields. The sides of the tiles are 3.2 and 3.63 m for the long band and 0.49 and 0.55 m for the short one. The shifts are computed in double precision modulo the tile, so the
 pattern does not lose precision over a long session. Ripples change only
 the normal; the shape of the surface stays the same. The ripple slope is computed analytically, together with
 the noise value (`gnoiseD`): one evaluation per level instead of three for finite differences.
@@ -354,7 +366,7 @@ What is drawn depends on the pixel size on the water `fpS` (§4.4; the transitio
 
 Foam and water are mixed in the pixel by the opacity of the foam and by its whiteness (`fw1`, `scene/water.frag`): white threads weigh up to
 4 times more than the water under them and cover it, dark places up to 4 times less and let it through. In the last thin remnants the range
-grows to 8 times. Mixed by opacity alone, melting foam turned into an even grey film and seemed to sink into the water. The whiteness is that of the pattern, without
+grows to 8 times. Mixed by opacity alone, melting foam would turn into an even grey film that seems to sink into the water. The whiteness is that of the pattern, without
 the light. The choice fades where the fibres are finer than the pixel (0.4–1 m) and as the "Foam texture" slider goes from 0.6 to 0; there the opacity alone decides.
 
 The texture pattern is static relative to the water: its coordinates travel with the same current as the foam
@@ -446,7 +458,7 @@ consists of two parts:
 - a layer near the surface with density `ρ₀·exp(−y/4 m)`, `ρ₀ = 0.005·slider` per metre (at the default 0.2 a
   visibility of ~4 km, at 1 about 800 m). The height `y` is counted from the water, not from the mean level: along the view
   ray it goes linearly from the camera's height above the water under it (from the probe) to zero at the water point.
-  Counted from the mean level, troughs sat in the densest haze and high crests above it. The integral along the view ray is
+  Counted from the mean level, troughs would sit in the densest haze and high crests above it. The integral along the view ray is
   computed exactly, so the haze is denser near the horizon.
 
 ## 4. Main principles of the shaders
@@ -457,7 +469,7 @@ consists of two parts:
 2. Wave simulation: 7 passes for all three cascades and one more per cascade. They lie side by side in one 768×256 texture,
    and each pass computes them together. The inverse FFT is a radix-4 Stockham scheme, that is, two
    radix-2 stages per pass: at N = 256 this is 4 passes along X and 4 along Z.
-   - The first pass along X (`simulation/fft_first.frag`) itself advances the phases in time (`timePack`).
+   - The first pass along X (`simulation/fft_first.frag`) itself advances the phases in time (`timePack`) and makes up in the displacement for the smoothing of the B-spline (section 1.6).
    - The middle passes are `simulation/fft.frag`, the shared butterfly code is `common/fft.glsl`.
    - The last pass along Z (`simulation/fft_last.frag`) directly assembles the displacement, slopes and Jacobian
      into 3 textures, a run per cascade; the third repeats the height and the mixed derivative in 16 bits, which the water and the spray fog filter cheaply.
@@ -466,11 +478,11 @@ consists of two parts:
    Eight fields (height, two displacements, two slopes, three derivatives for the Jacobian) are packed into
    four complex numbers and go through one FFT into two textures: displacements in 32 bits (in 16 the surface near the
    camera would jitter by 3–13 mm), slopes and the Jacobian in 16 bits (error at most 4·10⁻⁴ and 6·10⁻⁴, numpy). The passes are merged so that there are fewer render
-   target switches between small passes (there used to be 20). N must be a power of four;
+   target switches between small passes. N must be a power of four;
    the page checks this at load.
 3. Mip levels of displacement and slopes.
-4. Components of the smoothed Jacobian (`simulation/jac.frag`) and their mip levels (section 2.2); the breaking mask
-   (`simulation/breakmask.frag`) and its mip levels (section 1.5).
+4. Components of the smoothed Jacobian (`simulation/jac.frag`) and their mip levels (section 2.2); the fourth
+   channel is the breaking mask (section 1.5).
 5. Foam and the spray field (`simulation/foam.frag`, two outputs in one pass), the plume field
    (`simulation/plume.frag`).
 6. Probe below the boat and above the camera (`boat/probe.frag`).
@@ -479,15 +491,19 @@ consists of two parts:
 8. Before the scene: the cloud field (`scene/clouds.frag`, 256² 8-bit, only under cloud cover, §4.5) and, once when the
    floor is switched on or its type changes, the floor tile (`scene/floortex.frag`, §4.3). With the camera at or under the water:
    the focusing of the light by the waves (`scene/sunmap.frag`) and the shafts and plankton along the rays (`scene/undershaft.frag`), §4.7.
+   Then the map of the water in the frame, its turbidity and foam (`scene/watermap.frag`), and the nodes of the mesh (`scene/nodes.frag`, section 1.6).
 9. Scene: floor, water, sky, spray fog, particles in the water (§4.7). The floor is drawn as a separate pass only under water, right at the
    water surface and in wireframe mode; from above it is drawn by the water shader along the refracted ray. The sky is drawn after
-   the water, at the far depth: the early depth test discards it where there is already water. The water shader
-   has no `discard`, so that the early depth test works for it too. It is compiled twice (`js/scene/programs.js`): the usual view from above
-   has no code of the plankton and of the view from below, which cost 1.0–1.5 ms per frame at 2880×1620 even when switched off.
+   the water, at the far depth: the early depth test discards it where there is already water.
+   From above the water is drawn in two steps. The mesh is drawn first by a light shader (`scene/waterplace.frag`), which
+   writes the cell and the triangle of each pixel, 4 bytes; then the water shader goes over the screen once per pixel and finds the
+   place on the triangle by the ray of the pixel. So it does not count the extra points at the edges of the triangles: a card
+   counts points by 2×2. The view from below, the camera at the surface and wireframe mode are drawn by triangles. The shader is compiled
+   in three variants (`js/scene/programs.js`): over the screen without the plankton, over the screen with it, and by triangles with everything.
 10. Edge smoothing (`scene/aa.frag`). The scene is drawn into its own `RGBA8` texture with a 24-bit depth, and this pass writes
-    it to the canvas. It smooths by the FXAA scheme [37] only where the depth has an edge: a crest against the water behind it
-    or the sky. Sun glitter, ripples and foam texture stay sharp. In wireframe mode all lines are smoothed. It replaces
-    4× multisampling: 0.3 ms per frame instead of 1–2.
+    it to the canvas. It works only where the depth has an edge: a crest against the water behind it
+    or the sky. A crest is nearly horizontal and rises by a pixel in 10–20, so the pass follows the step along the edge up to 16 pixels to each side and mixes the colours by the line between its ends:
+    morphological antialiasing [51], but by the depth. Sun glitter, ripples and foam texture stay sharp. In wireframe mode all lines are smoothed, by FXAA [37].
 
 Quantities common to the whole frame (light of the sun or the moon, colours of the sky, irradiance that entered the water, the body of average water)
 are computed once per frame in JavaScript (`js/scene/celestial.js`, `js/scene/env.js`) and passed to the shaders.
@@ -626,7 +642,7 @@ computed in JavaScript from the accumulated drift, so the pattern does not lose 
 
 **Light from the water body at the crest.** The floor and the water body are mixed along the path to the floor as
 `floor·exp(−c·path) + water_body·(1 − exp(−(c + Kd·cos θ)·path))`, θ is the angle of the ray to the vertical (the light itself fades with depth), so the opacity grows gradually with the path. The view ray is not traced
-through the crest to the sky behind it: on the rendered views that search did not change the picture and cost about 5 ms per
+through the crest to the sky behind it: that search does not change the picture and costs about 5 ms per
 frame. On top of the water body comes
 the glow of the crests against the sun, after the scheme of "Atlas" [30]. It is stronger:
 
@@ -666,7 +682,7 @@ size. The other scales and the rotation hide the repeat. The coral heads repeat 
 for the 8 m of the Caribbean and Hs 16 m they would be too short and steep, and the surface would fold.
 
 From below the floor is drawn as a mesh of ready pieces of 32×32 m that stand still in the world and repeat (`js/scene/floormesh.js`): 16 different ones with
-coral, one for the other floors. A mesh that slid with the camera met the top of a coral head now with a vertex, now between two, and far heads would jump up and
+coral, one for the other floors. A mesh that slides with the camera would meet the top of a coral head now with a vertex, now between two, and far heads would jump up and
 down. A piece is a sparse sheet of sand and a dome per head, with the height counted from the relief of the tile, which the vertex shader adds. There are three levels of
 detail: nearer than 20 m, to 55 m and beyond, about 4600, 2000 and 800 triangles with coral. Only the pieces in the frame and within the range of sight are drawn: at
 Surin ~34 thousand triangles on average (calculated for a range of 110 m). A piece can hold any geometry, also overhangs, but from above the
@@ -698,7 +714,7 @@ fine ripple marks, grain and leaf stripes. Under water the same light computatio
 only the mean floor colour is taken (`floorColorFar`). The relief slope is stored in the tile (a central difference over half
 a cell: averaged over the cell, the mip levels do not flicker) and summed over the three scales; coral heads add their
 analytic slope. The floor
-height below a water point is computed in the vertices (`scene/water.vert`): in the fragment it is only the start of the search for
+height below a water point is computed at the nodes of the mesh (`scene/nodes.frag`): in the fragment it is only the start of the search for
 the floor point along the ray.
 
 The light pattern on the floor is computed from the real waves (`waveCaustic`). A wave acts as a lens: the slope of
@@ -1042,3 +1058,4 @@ The water height above the camera and the floor height under it arrive one to th
 50. Light of a cell: Bioluminescent response of the dinoflagellate Lingulodinium polyedrum to developing flow. Limnol. Oceanogr. 50(2), 2005,
     https://aslopubs.onlinelibrary.wiley.com/doi/epdf/10.4319/lo.2005.50.2.0607; light of the full moon: Kyba C., Mohar A., Posch T. How bright is moonlight?
     Astronomy & Geophysics 58(1), 2017, https://academic.oup.com/astrogeo/article/58/1/1.31/2938119
+51. Reshetov A. Morphological Antialiasing. High Performance Graphics, 2009.

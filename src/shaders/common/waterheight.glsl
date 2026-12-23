@@ -1,6 +1,5 @@
 uniform sampler2D uDisp1, uDisp2, uDisp3;   /* surface displacement of the cascades */
 uniform sampler2D uJac;             /* components of the smoothed Jacobian (A, B, C): direction of the breaking shift */
-uniform sampler2D uBreakM;          /* breaking mask with mip levels (simulation/breakmask.frag) */
 uniform float uL1;                  /* side of the coarse tile, m */
 uniform float uJT, uBreak, uHs;     /* foam birth Jacobian threshold, «Crest breaking» slider, Hs, m */
 
@@ -19,7 +18,7 @@ vec4 bilinF(sampler2D tex, vec2 uv){
   return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
 }
 
-/* Cubic B-spline of level 0 — as the vertices read the middle and the fine cascades (water.vert, bspline) */
+/* Cubic B-spline of level 0 — as the vertices read the waves (nodes.frag, bspline) */
 vec4 bsplF(sampler2D tex, vec2 uv){
   vec2 size = vec2(textureSize(tex, 0));
   uv = uv * size - 0.5;
@@ -31,12 +30,12 @@ vec4 bsplF(sampler2D tex, vec2 uv){
   vec4 o = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
   return mix(mix(bilinF(tex, o.yw), bilinF(tex, o.xw), s.x), mix(bilinF(tex, o.yz), bilinF(tex, o.xz), s.x), s.z);
 }
-vec3 dispAt(vec2 q){ return bilinF(uDisp1, q / uL1).xyz + bsplF(uDisp2, tile2(q)).xyz + bsplF(uDisp3, tile3(q)).xyz; }
+vec3 dispAt(vec2 q){ return bsplF(uDisp1, q / uL1).xyz + bsplF(uDisp2, tile2(q)).xyz + bsplF(uDisp3, tile3(q)).xyz; }
 
 /* Breaking shift at rest point q — the same as in water.vert (common/breakfield.glsl): a vector
    along the breaking direction. */
 vec2 lipAtQ(vec2 q, vec2 wd){
-  return breakDir(uJac, q / uL1, wd) * breakLam(uBreakM, q / uL1, breakH(uDisp1, uDisp2, q, uL1), uBreak, uHs);
+  return breakDir(uJac, q / uL1, wd) * breakLam(uJac, q / uL1, breakH(uDisp1, uDisp2, q, uL1), uBreak, uHs);
 }
 
 /* Height of the drawn water above world point P (xz), wd — wind direction: rest point q from which
@@ -51,5 +50,5 @@ float waterHeightAt(vec2 P, vec2 wd){
   }
   vec3 d = dispAt(q);
   float hB = breakH(uDisp1, uDisp2, q, uL1);
-  return d.y - 0.25 * breakLam(uBreakM, q / uL1, hB, uBreak, uHs) * max(hB / (0.5 * uHs + 0.3), 0.0);
+  return d.y - 0.25 * breakLam(uJac, q / uL1, hB, uBreak, uHs) * max(hB / (0.5 * uHs + 0.3), 0.0);
 }

@@ -1,7 +1,8 @@
-/* Map of the water in the frame, counted before the nodes: a texel stands where a node of the mesh would (azimuth × angle below the horizon, js/scene/radial.js), so it covers what the camera
+/* Map of the water in the frame, counted before the nodes: a texel stands where a node of the mesh would (common/fan.glsl), so it covers what the camera
    sees and is finer near it. The real water of the place: patches of particles with the silt that the waves raise, plankton, foam and bubbles; by the same functions as the water itself */
-uniform float uYaw0, uPhi, uPsiLo, uPsiHi, uHm;
-uniform vec2 uEyeXZ, uWmN;
+uniform vec2 uWmN;
+uniform float uBreak, uHs;
+uniform sampler2D uDisp1, uDisp2, uJac;      /* displacement of the waves: a texel holds the water of the same rest point as a node */
 uniform sampler2D uFoamTex;
 uniform float uFoamAmt, uFoamN, uLow;        /* uLow — depth of the lower layer, m */
 uniform vec4 uBub;
@@ -11,9 +12,10 @@ layout(location = 2) out vec4 oLight;        /* attenuation of the light with de
 layout(location = 3) out vec4 oBody;         /* brightness of the water seen from above */
 void main(){
   vec2 q = floor(gl_FragCoord.xy) / (uWmN - 1.0);
-  float az = uYaw0 + (q.x - 0.5) * 2.0 * uPhi, psi = mix(uPsiHi, uPsiLo, q.y), sp = max(sin(psi), 1e-4), r = uHm * cos(psi) / sp;
-  vec2 x = uEyeXZ + r * vec2(cos(az), sin(az));
-  float fp = max(r * 2.0 * uPhi / uWmN.x, min(uHm * (uPsiHi - uPsiLo) / uWmN.y / (sp * sp), 0.3 * r + 1.0)), t = waterMass(x - uDriftPos, fp);
+  FanPlace g = fanAt(q);
+  FanRest r = fanRest(uDisp1, uDisp2, uJac, g, vec2(g.across, g.along) / uWmN, uL1, uBreak, uHs);
+  vec2 x = r.p;
+  float fp = min(r.step, 0.3 * distance(x, uEyeXZ) + 1.0), t = waterMass(x - uDriftPos, fp);
   vec2 f = textureLod(uFoamTex, x / uL1, log2(max(fp * uFoamN / uL1, 1.0))).rg;
   float g1 = uPlkQ.z > 0.5 ? plkField(x, 1.0, fp) : 1.0, g2 = uPlkQ.z > 0.5 ? plkField(x, uLow, fp) : 1.0;
   gPlk = g2;

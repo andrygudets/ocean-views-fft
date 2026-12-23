@@ -6,7 +6,6 @@ uniform float uTexN;                         /* side of the FFT textures (N) */
 uniform sampler2D uDisp1, uDisp2, uDisp3;
 uniform sampler2D uNrm1, uNrm2, uNrm3;       /* slopes of the waves */
 uniform sampler2D uJac;                      /* components of the smoothed Jacobian (A, B, C) on a coarse cascade tile */
-uniform sampler2D uBreakM;                   /* breaking mask with mip levels (simulation/breakmask.frag) */
 uniform vec3 uCam;
 layout(location = 0) out vec4 oPlace;        /* xyz — place, local coordinates; w — height of the floor under it, m (if the floor is on) */
 layout(location = 1) out vec4 oRest;         /* xy — rest point; zw — horizontal shift of the lip, m */
@@ -37,9 +36,8 @@ vec4 bilinFetch(sampler2D tex, vec2 uv){
 }
 
 /* Cubic B-spline on mip level 0 in 4 bilinear samples (like bicubicR in water.frag, but all 4 channels).
-   Waves of the fine cascade at the Nyquist limit (~2 cells per wavelength) pulse in place under bilinear
-   filtering instead of running; the B-spline suppresses them and gives a smooth surface. Fine detail
-   stays in the normal map of the fragment shader. */
+   Waves of a few cells pulse in place under bilinear filtering instead of running. The spectrum of the displacement makes up for the
+   smoothing of the spline (simulation/fft_first.frag): it goes exactly through the texels. */
 vec4 bspline(sampler2D tex, vec2 uv){
   vec2 size = vec2(uTexN);
   uv = uv * size - 0.5;
@@ -63,25 +61,26 @@ float most(vec3 a){ return min(max(a.r, max(a.g, a.b)), 100.0); }
 float schlick(float c){ float f = 1.0 - clamp(c, 0.0, 1.0); return 0.02 + 0.98 * f * f * f * f * f; }
 const float AIR_FAR = 2e4;                   /* in the air nothing here is too far */
 
+const float FAR_SOFT = 0.0077;               /* rad */
 void main(){
-  vec2 aPos = floor(gl_FragCoord.xy) / uGrid;                       /* (u, v) in [0,1]: azimuth and angle below the horizon in camera coordinates */
-  float az  = uYaw0 + (aPos.x - 0.5) * 2.0 * uPhi;
-  float psi = mix(uPsiHi, uPsiLo, aPos.y);                          /* v = 0 — near edge, v = 1 — far edge */
-  float sp = sin(psi), cp = cos(psi);
-  float r = uHm * cp / max(sp, 1e-4);                               /* distance from the point under the camera */
-  vec2 p0 = uEyeXZ + r * vec2(cos(az), sin(az));
-  float st = r * 2.0 * uPhi / uGrid.x;                              /* cell side along the arc */
-  float sr = uHm * (uPsiHi - uPsiLo) / uGrid.y / max(sp * sp, 1e-6); /* cell side along the ray */
-  float s = max(st, sr);                                            /* sample step — by the larger side */
+  vec2 aPos = floor(gl_FragCoord.xy) / uGrid;                       /* place in the mesh: across the frame, from the near edge to the far one */
+  FanPlace fan = fanAt(aPos);
+  FanRest node = fanRest(uDisp1, uDisp2, uJac, fan, vec2(fan.across, fan.along) / uGrid, uL1, uBreak, uHs);
+  vec2 p0 = node.p;                                                 /* rest point */
+  float s = node.step;                                              /* sample step — by the larger side of the cell */
   float lod1 = log2(max(s / (uL1 / 256.0), 1.0));
   float lod2 = log2(max(s / (TILE2_M / 256.0), 1.0)), lod3 = log2(max(s / (TILE3_M / 256.0), 1.0));
+  /* The displacement is smoothed far away more than the cells need: every small crest in its full height would stand before the next one and give a sharp edge of its own, 1–2 pixels high. A pixel covers R² / h of its angle
+     along the water, R — the way to the camera, h — its height */
+  vec2 away = p0 - uEyeXZ;
+  float sf = max(s, FAR_SOFT * (dot(away, away) + uFan.x * uFan.x) / uFan.x);
+  float sm1 = log2(max(sf / (uL1 / 256.0), 1.0)), sm2 = log2(max(sf / (TILE2_M / 256.0), 1.0)), sm3 = log2(max(sf / (TILE3_M / 256.0), 1.0));
   vec2 uv2 = tile2(p0), uv3 = tile3(p0);
-  vec4 d1 = textureLod(uDisp1, p0 / uL1, lod1), d2 = textureLod(uDisp2, uv2, lod2), d3 = textureLod(uDisp3, uv3, lod3);
-  /* near the camera (lod1 < 1) the coarse cascade — bilinear with weights in float (see bilinFetch), by lod1 = 1 — an ordinary sample */
-  if (lod1 < 1.0) d1 = mix(bilinFetch(uDisp1, p0 / uL1), d1, smoothstep(0.5, 1.0, lod1));
-  /* near the camera (level < 1) the middle and the fine cascades — through the B-spline, by level 1 we pass smoothly to an ordinary sample */
-  if (lod2 < 1.0) d2 = mix(bspline(uDisp2, uv2), d2, smoothstep(0.5, 1.0, lod2));
-  if (lod3 < 1.0) d3 = mix(bspline(uDisp3, uv3), d3, smoothstep(0.5, 1.0, lod3));
+  vec4 d1 = textureLod(uDisp1, p0 / uL1, sm1), d2 = textureLod(uDisp2, uv2, sm2), d3 = textureLod(uDisp3, uv3, sm3);
+  /* near the camera (level < 1) — through the B-spline, by level 1 we pass smoothly to an ordinary sample */
+  if (sm1 < 1.0) d1 = mix(bspline(uDisp1, p0 / uL1), d1, smoothstep(0.5, 1.0, sm1));
+  if (sm2 < 1.0) d2 = mix(bspline(uDisp2, uv2), d2, smoothstep(0.5, 1.0, sm2));
+  if (sm3 < 1.0) d3 = mix(bspline(uDisp3, uv3), d3, smoothstep(0.5, 1.0, sm3));
   vec3 d = d1.xyz + d2.xyz + d3.xyz;
 
   /* Breaking: the front of a breaking wave leans forward along its own direction n, the top more than the slope
@@ -89,7 +88,7 @@ void main(){
      vertices along a crest get close shifts and the shape does not depend on the mesh or the camera. */
   vec2 wd = vec2(cos(uWindAng), sin(uWindAng));
   vec2 nB = breakDir(uJac, p0 / uL1, wd);
-  float mB = breakAmp(uBreakM, p0 / uL1);
+  float mB = breakAmp(uJac, p0 / uL1);
   float qB = max(breakH(uDisp1, uDisp2, p0, uL1) / (0.5 * uHs + 0.3), 0.0);   /* height of the large wave */
   float lip = uBreak * (0.25 * uHsW + 0.2) * BRK_GAIN * mB * breakPhi(qB);
 

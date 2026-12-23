@@ -5,7 +5,7 @@
 uniform highp sampler2D uNodeP, uNodeS, uBoxes, uSeen;
 uniform vec3 uCam;
 uniform vec2 uGrid;
-uniform float uPhi;
+uniform vec4 uFanG;                         /* common/fan.glsl: w — half of the width of the mesh at 1 m */
 uniform int uBoxN;
 uniform float uSide;                         /* 1 — the camera is in the air, −1 — in the water */
 layout(location = 0) out vec4 oLook;         /* xy — of the reflected ray, zw — of the refracted one */
@@ -37,7 +37,7 @@ void look(vec3 o, vec3 I, vec2 n, float sig, float cell, inout vec4 r){
        dn = beamOf(normalize(e * I + (e * ci - ct) * N), I, N, sig * vec2(abs(1.0 - e * ci / cs), abs(cs - e * ci)) + 0.01);
   float here = min(0.5 * cell, 1.0), way = distance(o.xz, uCam.xz);   /* right at an object a cell is not a point; farther off the neighbours of the node are enough (scene/water.vert) */
   /* the refracted ray meets things close to the surface, where the way to them is shorter than a cell seen at a low angle: half a cell more on every side */
-  vec2 f = abs(I.xz) / max(length(I.xz), 1e-4), pad = 0.5 * (f * cell + f.yx * way * 2.0 * uPhi / uGrid.x);
+  vec2 f = abs(I.xz) / max(length(I.xz), 1e-4), pad = 0.5 * (f * cell + f.yx * way * 2.0 * uFanG.w / uGrid.x);
   for (int i = 0; i < uBoxN; i++){
     vec4 seen = texelFetch(uSeen, ivec2(i, 0), 0);
     bool byUp = REFLECTED == 1 && seen.z >= 1.0, byDn = seen.x >= 1.0;

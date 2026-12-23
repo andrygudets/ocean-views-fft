@@ -36,7 +36,7 @@ let heightsProg = null, floorsProg = null;
 function heightQuery(){
   if (!heightsProg) heightsProg = program('heights', FS_VS, HEIGHTS_FS);
   return pointQuery(P => ({ prog: heightsProg,
-    tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac, uBreakM: ocean.breakMask },
+    tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac },
     uni: { uWd: [Math.cos(P.wind), Math.sin(P.wind)], uL1: L1, uHs: hs, uHsW: hsWind, uJT: jFoam, uBreak: P.brk } }));
 }
 /* The drawn floor; only while P.bottom is on */

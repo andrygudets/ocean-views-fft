@@ -186,15 +186,6 @@
       "trailingNewline": false
     },
     {
-      "name": "BREAKMASK_FS",
-      "file": "shaders/simulation/breakmask.frag",
-      "about": "Breaking mask on the coarse cascade tile: the soft foam birth threshold on the smoothed Jacobian; its mip levels are the smooth breaking field.",
-      "prepend": [
-        "HDR"
-      ],
-      "trailingNewline": false
-    },
-    {
       "name": "PLUME_FS",
       "file": "shaders/simulation/plume.frag",
       "about": "Sea spray plumes on the coarse cascade tile: drift downwind, strong scattering and decay, injection from the spray field.",
@@ -273,6 +264,26 @@
       "file": "shaders/common/skyat.glsl"
     },
     {
+      "name": "NODELOOK",
+      "file": "shaders/common/nodelook.glsl",
+      "about": "What a node of the mesh of the water gives its triangles."
+    },
+    {
+      "name": "MESHCELL",
+      "file": "shaders/common/meshcell.glsl",
+      "about": "A vertex of the mesh of the water: its node, the diagonal of its cell."
+    },
+    {
+      "name": "FAN",
+      "file": "shaders/common/fan.glsl",
+      "about": "Place in the mesh of the water to a point of the sea and back."
+    },
+    {
+      "name": "FANREST",
+      "file": "shaders/common/fanrest.glsl",
+      "about": "Rest point of the water at a place of the mesh; needs FAN and BREAKFIELD."
+    },
+    {
       "name": "WATERMAP",
       "file": "shaders/common/watermap.glsl"
     },
@@ -295,6 +306,8 @@
         "CUBIC",
         "BREAKFIELD",
         "SKYAT",
+        "FAN",
+        "FANREST",
         "WATERMAP"
       ],
       "trailingNewline": false
@@ -325,6 +338,7 @@
       "prepend": [
         "HDR",
         "SKYAT",
+        "FAN",
         "WATERMAP"
       ],
       "trailingNewline": false
@@ -338,6 +352,8 @@
         "NOISE",
         "SCENE",
         "SKYAT",
+        "NODELOOK",
+        "MESHCELL",
         "BREAKFIELD"
       ],
       "trailingNewline": false
@@ -353,7 +369,10 @@
         "TONE",
         "LIGHTING",
         "PLANKTON",
-        "WATERMASS"
+        "WATERMASS",
+        "BREAKFIELD",
+        "FAN",
+        "FANREST"
       ],
       "trailingNewline": false
     },
@@ -469,6 +488,27 @@
       "trailingNewline": false
     },
     {
+      "name": "WATERPLACE_VS",
+      "file": "shaders/scene/waterplace.vert",
+      "about": "The mesh of the water, light: cell and triangle of a pixel.",
+      "prepend": ["HDR", "MESHCELL"],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERPLACE_FS",
+      "file": "shaders/scene/waterplace.frag",
+      "about": "The mesh of the water, light: cell and triangle of a pixel.",
+      "prepend": ["HDR"],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERNODES_FS",
+      "file": "shaders/scene/waternodes.frag",
+      "about": "The nodes of the mesh in one texture for the water over the screen.",
+      "prepend": ["HDR", "NOISE", "SCENE", "SKYAT", "NODELOOK"],
+      "trailingNewline": false
+    },
+    {
       "name": "MIRROR_FS",
       "file": "shaders/scene/mirror.frag",
       "about": "Per node of the water: where its reflected and refracted rays may show an object of the host.",
@@ -483,6 +523,7 @@
       "about": "Objects of the host for the water shader, together with the shafts of light.",
       "prepend": [
         "HDR",
+        "FAN",
         "WATERMAP"
       ],
       "trailingNewline": false
@@ -619,7 +660,7 @@
     {
       "name": "AA_FS",
       "file": "shaders/scene/aa.frag",
-      "about": "Edge smoothing of the finished frame: FXAA where the depth has an edge.",
+      "about": "Edge smoothing of the finished frame: along the edges of the depth; FXAA in wire mode.",
       "prepend": [
         "HDR",
         "TONE"

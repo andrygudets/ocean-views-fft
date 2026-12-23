@@ -11,7 +11,7 @@ layout(location = 1) out vec4 o1;
 
 /* Spectrum shift in time and packing of 8 real fields into 4 complex ones — for its own input ij
    (index in the third of the atlas) and tile T. */
-void timePack(vec4 h0, ivec2 ij, vec2 T, uvec2 dq, out vec4 A, out vec4 B){
+void timePack(vec4 h0, ivec2 ij, vec2 T, uvec2 dq, bool mid, out vec4 A, out vec4 B){
   vec2 K = kvecT(ij, T);
   float k = length(K);
   uint nw = uint(floor(omega(k) * (4096.0 / 6.283185307179586) + 0.5));   /* frequency in fractions of 2π/4096 s */
@@ -25,6 +25,11 @@ void timePack(vec4 h0, ivec2 ij, vec2 T, uvec2 dq, out vec4 A, out vec4 B){
   ivec2 mk = ivec2(ij.x < N / 2 ? ij.x : ij.x - N, ij.y < N / 2 ? ij.y : ij.y - N);   /* phase of the cell — in tile coordinates */
   float pd = float((uint(mk.x) * dq.x + uint(mk.y) * dq.y) & 0xFFFFFFu) * (6.283185307179586 / 16777216.0);   /* K·D */
   h = cmul(h, vec2(cos(pd), -sin(pd)));
+  /* The displacement is read with a cubic B-spline, which smooths: the spectrum is divided by what the spline keeps of each wave at the texels, and the spline goes exactly through them.
+     The middle cascade already makes up for the bilinear fetch (init.frag): that is taken back. The slopes and the Jacobian stay as they are */
+  vec2 fm = vec2(mk) * (3.14159265 / float(N)), cs = (2.0 + cos(2.0 * fm)) / 3.0;
+  float g = 1.0 / (cs.x * cs.y);
+  if (mid){ vec2 sc = vec2(mk.x == 0 ? 1.0 : sin(fm.x) / fm.x, mk.y == 0 ? 1.0 : sin(fm.y) / fm.y); g *= sc.x * sc.x * sc.y * sc.y; }
   float ik = (k > 1e-6) ? 1.0 / k : 0.0;
   vec2 ih = imul(h);
   vec2 dx  = ih * (-K.x * ik);
@@ -35,7 +40,7 @@ void timePack(vec4 h0, ivec2 ij, vec2 T, uvec2 dq, out vec4 A, out vec4 B){
   vec2 jzz = h * (K.y * K.y * ik);
   vec2 jxz = h * (K.x * K.y * ik);
   /* A — displacements and λJxz (precision: displacements in mm near the camera), B — slopes and Jacobian (16 bits is enough) */
-  A = vec4(h  + imul(dx),  dz  + imul(jxz));
+  A = vec4((h + imul(dx)) * g, dz * g + imul(jxz));
   B = vec4(sx + imul(sz),  jxx + imul(jzz));
 }
 
@@ -53,7 +58,7 @@ void main(){
   vec4 A[4], B[4];
   for (int m = 0; m < 4; m++){
     ivec2 li = ivec2(base + m * (N / 4), ij.y);   /* its own input index in the third */
-    timePack(texelFetch(uH0, ivec2(c0 + li.x, li.y), 0), li, T, dq, A[m], B[m]);
+    timePack(texelFetch(uH0, ivec2(c0 + li.x, li.y), 0), li, T, dq, c0 == N, A[m], B[m]);
   }
   o0 = fftB(A[0], A[1], A[2], A[3], w1, w2, w3);
   o1 = fftB(B[0], B[1], B[2], B[3], w1, w2, w3);

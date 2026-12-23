@@ -30,7 +30,6 @@ const ocean = {
   get aux2(){ return cascades[1].aux; },
   get aux3(){ return cascades[2].aux; },
   get jac(){ return jacTex; },
-  get breakMask(){ return breakTex; },   /* breaking mask with mip levels: the smooth breaking field (common/breakfield.glsl) */
   get foam(){ return foamTex[foamCur]; },
   get plume(){ return plumeTex[plumeCur]; },
 

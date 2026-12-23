@@ -4,10 +4,6 @@
 Usage:
     python3 build.py            build
     python3 build.py --check    build in memory and compare with what is in bin/ (no file changes)
-    python3 build.py --gzip-own    compress our scripts (code and shaders)
-    python3 build.py --gzip-lib    compress third-party libraries: the blocks <script data-lib> of the page
-                                   The two go together or apart, also with --check; the page is bin/<name>.gz.html.
-                                   A page without libraries is skipped by --gzip-lib alone
 
 What the build does for each page (order and contents come from src/manifest.json):
   1. Takes the page template (template) with the marks {{STYLE}}, {{LIBS}} and {{SCRIPT}}.
@@ -26,10 +22,10 @@ What the build does for each page (order and contents come from src/manifest.jso
      alone. Line numbers are kept: a block comment is replaced by the same number of newlines.
      The build writes no comment markers of its own into the page.
 
-A compressed <script> is stored as gzip in base64; a short loader (LOADER) at the end unpacks it with
-DecompressionStream. Order of dependencies: the loader runs the scripts one by one in the order of the
-page, in the same global scope, and a script that was left uncompressed after a compressed one waits for
-its turn too. The page opens from disk as well; its scripts start a moment later.
+The scripts of a page, ours and the third-party ones, are compressed: gzip in base64. A short loader (LOADER)
+at the end unpacks them with DecompressionStream and runs them one by one in the order of the page, in the
+same global scope. The page opens from disk as well; its scripts start a moment later. unpack() gives the page
+with plain scripts back: for reading, and for a test copy with code put into it.
 
 The page opens from disk (file://), so ES modules are not used: all scripts are concatenated
 into one <script> tag; the files of the core share the scope of createOcean, the rest the global one. The order of the files matters where code runs
@@ -315,10 +311,8 @@ LOADER = """<script>
   try {
     for (const e of document.querySelectorAll('script[type="text/plain"]')){
       const run = document.createElement('script');
-      if ('gzip' in e.dataset){
-        const bytes = Uint8Array.from(atob(e.textContent), c => c.charCodeAt(0));
-        run.textContent = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-      } else run.textContent = e.textContent;
+      const bytes = Uint8Array.from(atob(e.textContent), c => c.charCodeAt(0));
+      run.textContent = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
       e.replaceWith(run);
     }
   } catch (x){
@@ -331,19 +325,11 @@ LOADER = """<script>
 """
 
 
-def pack(page, own, lib):
-    """The page with its scripts compressed (own — ours, lib — third-party ones) and the loader after the last script."""
-    packed = 0
-
+def pack(page):
+    """The page with its scripts compressed and the loader after the last one."""
     def one(m):
-        nonlocal packed
-        kind = m.group(1) or ""
-        if lib if kind else own:
-            packed += 1
-            data = base64.b64encode(gzip.compress(m.group(2).encode("utf-8"), 9, mtime=0)).decode("ascii")
-            return f"{WAIT}{kind} data-gzip>{data}</script>\n"
-        return f"{WAIT}{kind}>\n{m.group(2)}</script>\n" if packed else m.group(0)
-
+        data = base64.b64encode(gzip.compress(m.group(2).encode("utf-8"), 9, mtime=0)).decode("ascii")
+        return f'{WAIT}{m.group(1) or ""} data-gzip>{data}</script>\n'
     page = SCRIPT.sub(one, page)
     end = page.rindex("</script>\n") + len("</script>\n")
     return page[:end] + LOADER + page[end:]
@@ -355,28 +341,17 @@ def unpack(page):
         text = gzip.decompress(base64.b64decode(m.group(2))).decode("utf-8")
         return f'<script{m.group(1) or ""}>\n{text}</script>\n'
     page = page.replace(LOADER, "")
-    page = re.sub(re.escape(WAIT) + r"( data-lib)? data-gzip>([A-Za-z0-9+/=]*)</script>\n", one, page)
-    return page.replace(WAIT, "<script")
+    return re.sub(re.escape(WAIT) + r"( data-lib)? data-gzip>([A-Za-z0-9+/=]*)</script>\n", one, page)
 
 
 def main():
-    own, lib = "--gzip-own" in sys.argv[1:], "--gzip-lib" in sys.argv[1:]
     check = "--check" in sys.argv[1:]
     failed = False
-    for out, page, summary in build():
-        same = lambda text: text == page
-        has_lib = any(m.group(1) for m in SCRIPT.finditer(page))
-        if own or lib:
-            if not own and not has_lib:
-                print(f"Пропущено: {out.name}, сторонних библиотек нет")
-                continue
-            plain, page = page, pack(page, own, lib)
-            out = out.with_suffix(".gz.html")
-            shape = lambda text: re.findall(r"<script[^>]*>", text)   # which scripts are compressed
-            same = lambda text: unpack(text) == plain and shape(text) == shape(page)
+    for out, plain, summary in build():
+        page = pack(plain)
         summary += f', {len(page.encode("utf-8"))} байт'
         if check:
-            ok = out.is_file() and same(out.read_text(encoding="utf-8"))
+            ok = out.is_file() and unpack(out.read_text(encoding="utf-8")) == plain and SCRIPT.findall(out.read_text(encoding="utf-8")) == SCRIPT.findall(page)
             failed |= not ok
             print(f'{"Совпадает" if ok else "Не совпадает со сборкой"}: {out} ({summary})')
             continue

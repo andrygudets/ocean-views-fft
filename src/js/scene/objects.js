@@ -99,7 +99,7 @@ function objectsPlan(F, items){
   {
     if (!mirrorFB) mirrorFB = gpuTarget([gpuTex(mipRGBAKey, { filter: 'nearest', size: [NODES_W, NODES_H], clamp: true })], NODES_W, NODES_H);
     gpuPass({ prog: progMirror, target: mirrorFB, viewport: [0, 0, F.fan.uGrid[0] + 1, F.fan.uGrid[1] + 1], tex: { uNodeP: nodeTex[0], uNodeS: nodeTex[3], uBoxes: boxTex, uSeen: seeFB.tex[0] },
-      uni: { uCam: eye, uGrid: F.fan.uGrid, uPhi: F.fan.uPhi, uBoxN: GPU.i(items.length), uSide: F.under ? -1 : 1 } });
+      uni: { uCam: eye, uGrid: F.fan.uGrid, uFanG: F.fan.uFanG, uBoxN: GPU.i(items.length), uSide: F.under ? -1 : 1 } });
   }
 
   const looks = [], out = [], px = 2 * th / H, slope = Math.sqrt(0.003 + 0.00512 * Math.min(P.U, 14)), cMin = Math.min(...env.waterA.map((a, i) => a + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924)));
@@ -146,7 +146,7 @@ function objectsPlan(F, items){
 function objectsUni(F){ const p = F.v.projection; return { ...F.uni, uF: F.v.Fw, uR: F.camR, uU: F.camU, uCam: F.v.eye, uObjQ: [p[10], p[14]] }; }
 function objectsPack(F, o){
   return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel, ...F.fan, uSide: F.under ? -1 : 1 },
-    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex, uMark: markFB.tex[0] } };
+    tex: { uNodeP: nodeTex[0], uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex, uMark: markFB.tex[0] } };
 }
 function objectsPart(F, o){   /* rect: the part of the frame it covers */
   return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rect: o.plan.rect,

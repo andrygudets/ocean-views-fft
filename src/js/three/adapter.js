@@ -369,7 +369,7 @@ function createThreeOcean(THREE, renderer, host = {}){
       const view = viewOf(camera, W, H, sway), F = ours(() => core.prepare(view, P, time));
       objects = solidPlan(F, W, H, P, time);
       shine(camera);
-      const parts = core.parts(F, F.wire ? null : objects), warm = parts.filter(p => p.scissor);
+      const parts = ours(() => core.parts(F, F.wire ? null : objects)), warm = parts.filter(p => p.scissor);
       if (warm.length) warmUp(warm);
       show(parts.filter(p => !p.scissor), group);
       if (objects && objects.plan.water)show([core.packObjects(F, objects)], packScene);

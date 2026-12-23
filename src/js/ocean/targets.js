@@ -72,8 +72,6 @@ const jacTex = gpuTex(mipRGBAKey, { mips: true });
 const jacFB = gpuTarget([jacTex], N, N);
 /* Breaking mask (R8, N x N with mip levels, 64 KiB + mips): its level BRK_LOD is the smooth breaking field of
    common/breakfield.glsl; 8 bits are enough for a 0..1 mask averaged over boxes of ~23 m. */
-const breakTex = gpuTexTile('r8', N);
-const breakFB = gpuTarget([breakTex], N, N);
 
 /* Accumulated foam and bubbles (RG16F: R — foam density, G — bubbles in the water) and the spray field (R8): two 1024x1024 textures each in turn (read the previous one, write the new one).
    One pass and one mip chain serve foam and bubbles. 16 bits: slow decay (~0.4 % per frame) gets stuck in 8.

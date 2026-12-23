@@ -1,9 +1,17 @@
 /* Scene programs: water, floor, sky, waterline at the lens, spray fog and its compositing. */
-/* Water in two programs: progWater — the usual view from above, without plankton; progWaterF — everything: a camera at or under the water, plankton */
+/* Water in three programs of one text. progWater, progWaterP — the usual view from above, without and with the plankton: over the screen, each pixel once. The mesh is drawn before them by a light pass
+   (progWaterPlace), which writes the cell and the triangle of the pixel: drawn by triangles, the long shader counted 1.3–1.4 times more points than are seen (numpy), for a card counts them by 2 × 2 and throws away
+   what is outside a triangle. progWaterF — by triangles, everything: a camera at or under the water, wire mode */
 const WATER_FULL = 'const bool WATER_FULL = true;';
 if (!WATER_FS.includes(WATER_FULL)) fail('water.frag: WATER_FULL');
-const progWater = program('water', WATER_VS, WATER_FS.replace(WATER_FULL, WATER_FULL.replace('true', 'false')));
+const WATER_SCREEN = '#define WATER_SCREEN 0';
+if (!WATER_FS.includes(WATER_SCREEN)) fail('water.frag: WATER_SCREEN');
+const WATER_SCREEN_FS = WATER_FS.replace(WATER_SCREEN, WATER_SCREEN.replace('0', '1'));
+const progWater = program('water', SKY_VS, WATER_SCREEN_FS.replace(WATER_FULL, WATER_FULL.replace('true', 'false')));
+const progWaterP = program('water, plankton', SKY_VS, WATER_SCREEN_FS);
+const progWaterPlace = program('water: place', WATERPLACE_VS, WATERPLACE_FS), progWaterNodes = program('water: nodes', FS_VS, WATERNODES_FS);
 const progWaterF = program('water, full', WATER_VS, WATER_FS);
+
 const progWaterMap = program('watermap', FS_VS, WATERMAP_FS);   /* map of the water in the frame */
 const progNodes = program('nodes', FS_VS, NODES_FS);   /* map of the nodes of the water mesh */
 const progFloor = program('floor',   FLOOR_VS, FLOOR_FS);

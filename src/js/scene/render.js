@@ -80,10 +80,9 @@ function scenePrepare(v, env, P, time){
   const camDepth = Math.max(0, camSurfY - eye[1]);
   planktonStep(time, ocean.drift, P.U, hs, camDepth);
 
-  /* radial water and floor mesh: angle ranges for the view frustum; amp — margin for wave displacement.
+  /* water mesh: laid by the frame (js/scene/radial.js).
      Underwater — for the camera reflected in the plane y = 0: a camera below the plane looking up
      covers the same area of the plane as its reflection looking down. */
-  const amp = 1.2 * hs + 1.5;
   const mir = a => [a[0], -a[1], a[2]];
   /* The near plane may touch the water: each pixel decides the water side (common/waterline.glsl),
      and the mesh covers both the downward and the upward view — the union of the normal and mirrored fits.
@@ -91,11 +90,8 @@ function scenePrepare(v, env, P, time){
      previous camera: WL_MARGIN is the margin for that lag; nearY — how far the near plane departs from the eye in height. */
   const nearY = near * (Math.abs(Fw[1]) + th * asp * Math.abs(Rt[1]) + th * Math.abs(Ut[1]));
   const nearSurf = Math.abs(eye[1] - camSurfY) < nearY + WL_MARGIN(hs) + 0.02 * Math.hypot(world.vx, world.vz);   /* a moving camera is over other water by then */
-  const fpUp = radFootprint(mir(eye), mir(Fw), mir(Rt), mir(Ut), th, asp, amp);
-  const fpDown = radFootprint(eye, Fw, Rt, Ut, th, asp, amp);
-  const radFp = nearSurf ? { ...fpDown, phi: Math.max(fpUp.phi, fpDown.phi),
-                             psiLo: Math.min(fpUp.psiLo, fpDown.psiLo), psiHi: Math.max(fpUp.psiHi, fpDown.psiHi) }
-                         : (under ? fpUp : fpDown);
+  const down = [Fw, Rt, Ut], up = down.map(mir);
+  const radFp = radFootprint(eye, nearSurf ? Math.abs(eye[1]) : under ? -eye[1] : eye[1], nearSurf ? (Fw[1] <= 0 ? [down, up] : [up, down]) : [under ? up : down], th, asp, hs, Math.abs(eye[1] - camSurfY));
 
   /* Under water nothing is seen beyond the range of sight: the far plane stands there, and the water and the floor behind it are not drawn (the sky pass
      paints the body of the water in their place). Not while a wave may cross the lens: half of the frame looks through air. */
@@ -133,10 +129,10 @@ function scenePrepare(v, env, P, time){
 
   /* The map of the water of the frame, then the map of the nodes: before everything that asks what is seen in the water */
   const fan = radUniforms(radFp);
-  gpuPass({ prog: progWaterMap, target: wmFB, tex: { uNoiseT: noiseTex, uFoamTex: ocean.foam, uCloudTex: cloudTex },
-    uni: Object.assign({}, sceneUni, fan, { uWmN: WM_N, uFoamAmt: P.foam > 0 ? ocean.foamAmt : 0, uFoamN: ocean.foamN, uMassOn: massOn(env), uBub: bubbles(P), uLow: env.bottom ? Math.max(P.depth - 1, 2) : 20 }) });
+  gpuPass({ prog: progWaterMap, target: wmFB, tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uJac: ocean.jac, uNoiseT: noiseTex, uFoamTex: ocean.foam, uCloudTex: cloudTex },
+    uni: Object.assign({}, sceneUni, fan, { uWmN: WM_N, uBreak: P.brk, uHs: hs, uHsW: ocean.hsWind, uFoamAmt: P.foam > 0 ? ocean.foamAmt : 0, uFoamN: ocean.foamN, uMassOn: massOn(env), uBub: bubbles(P), uLow: env.bottom ? Math.max(P.depth - 1, 2) : 20 }) });
   gpuPass({ prog: progNodes, target: nodeFB, viewport: [0, 0, fan.uGrid[0] + 1, fan.uGrid[1] + 1],
-    tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uJac: ocean.jac, uBreakM: ocean.breakMask,
+    tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uJac: ocean.jac,
            uFloorA: ftA, uFloorB: ftB, uSkyMap: skyMapTex, ...wmRead },
     uni: Object.assign({}, sceneUni, fan, { uTexN: ocean.N, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk, uCam: eye,
       ...whites(env), uFloorC: FLOOR_ALB[env.sea.floor] || [0, 0, 0], uRipR: rippleRest(P) * P.rip * P.rip, uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar) }) });
@@ -151,7 +147,7 @@ function scenePrepare(v, env, P, time){
   /* 0. waterline on the near plane: once per frame if the near plane may touch the water */
   if (nearSurf || warm){
     gpuPass({ prog: progWaterline, target: wlFB,
-      tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac, uBreakM: ocean.breakMask },
+      tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac },
       uni: Object.assign({ uCam: eye, uNear: near, uWd: [Math.cos(P.wind), Math.sin(P.wind)], uGridN: WL_N,
                            uL1: ocean.L1, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk }, camFrame) });
   }
@@ -241,8 +237,7 @@ function waterParts(F, objects){
     tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uNodeT: nodeTex[2], uNodeO: through && mirrorFB ? mirrorFB.tex[0] : nodeTex[2],
            uNrm1: ocean.nrm1, uFoamTex: ocean.foam, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3,
            uAux1: ocean.aux1, uAux2: ocean.aux2, uAux3: ocean.aux3, uSkyMap: skyMapTex,
-           uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and the direction of the breaking shift */
-           uBreakM: ocean.breakMask,   /* breaking mask: the size of the breaking shift (common/breakfield.glsl) */
+           uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and the direction of the breaking shift; 4th channel — the breaking mask */
            uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: through ? objects.packed : F.shaftTex },
     uni: Object.assign({}, F.uni, {
       uObjOn: through ? 1 : 0, uShaftP: through ? 0.25 : 0,
@@ -278,10 +273,30 @@ function waterParts(F, objects){
       uCam: eye, uWire: wire ? 1 : 0,
       uCamAbove: Math.max(eye[1] - camSurfY, 0),   /* camera height above the water under it (probe): near end of the haze layer */
     }, radUniforms(radFp)),
-    mesh: radMeshOf(radFp), wire });
+    mesh: radMeshOf(radFp.grid), wire });
 
-  const p = part(F.under || F.nearSurf || env.plkQ[2] > 0 ? progWaterF : progWater, null);
-  return F.warm ? [part(progWaterF, WARM), p] : [p];   /* the pipeline is built at load, not at the first dive */
+  /* By triangles only where the camera may see the water from below, and in the wire mode */
+  const full = part(progWaterF, F.warm ? WARM : null);
+  if (F.under || F.nearSurf || wire) return [part(progWaterF, null)];
+  return [...(F.warm ? [full] : []), waterOnScreen(F, part(env.plkQ[2] > 0 ? progWaterP : progWater, null))];   /* the pipeline of the view from below is built at load, not at the first dive */
+}
+/* The water as one pass over the screen. Before it: the mesh into waterPlace, by the light shaders of water.vert — column, row and triangle of the pixel, 4 bytes; the nodes in one texture of four panels, for the
+   water shader has two free samplers: place, rest point, look for objects, haze and floor */
+let waterPlace = null, waterNodes = null;
+function waterOnScreen(F, p){
+  const { W, H } = F.v, { uGrid } = p.uni, t = p.tex;
+  if (!waterPlace || waterPlace.w !== W || waterPlace.h !== H){
+    if (waterPlace) gpuFree(waterPlace);
+    waterPlace = gpuTargetDepth(gpuTex('rgba8', { filter: 'nearest', size: [W, H], clamp: true }), W, H);
+  }
+  if (!waterNodes) waterNodes = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: [4 * NODES_W, NODES_H], clamp: true })], 4 * NODES_W, NODES_H);
+  gpuPass({ prog: progWaterNodes, target: waterNodes, tex: { uNodeP: t.uNodeP, uNodeR: t.uNodeR, uNodeT: t.uNodeT, uNodeO: t.uNodeO, uSkyMap: t.uSkyMap },
+    uni: { uNodesW: NODES_W, uGrid, uCam: p.uni.uCam, uObjOn: p.uni.uObjOn, uBottom: p.uni.uBottom, uSun: p.uni.uSun } });
+  gpuClear(waterPlace, [0, 0, 0, 0], true);
+  gpuPass({ prog: progWaterPlace, target: waterPlace, mesh: p.mesh, state: { depth: true }, tex: { uNodeP: t.uNodeP }, uni: { uVP: p.uni.uVP } });
+  const tex = { ...t, uPlace: waterPlace.tex[0], uNodes: waterNodes.tex[0] };
+  for (const n of ['uNodeP', 'uNodeR', 'uNodeT', 'uNodeO', 'uWaterline']) delete tex[n];
+  return { ...p, mesh: undefined, tex, uni: { ...p.uni, uNodesW: NODES_W, uPxS: [2 / W, 2 / H] } };
 }
 
 /* Sky — after water and floor: drawn only where nothing is drawn (depth after clear is 1).

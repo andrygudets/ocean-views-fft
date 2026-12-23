@@ -2,7 +2,7 @@
    The shift of the water point with rest point p is lam·n, lam = brk·(0.25·Hs_wind + 0.2)·BRK_GAIN·m(p)·φ(q),
    q = η/(0.5·Hs + 0.3), η — the height of the large wave at the point (breakH). m and n are smooth fields in world coordinates (they depend only
    on p and time, not on the mesh or the camera):
-   - m — the breaking mask (simulation/breakmask.frag: the soft foam birth threshold uJT on the smoothed Jacobian),
+   - m — the breaking mask (4th channel of simulation/jac.frag: the soft foam birth threshold uJT on the smoothed Jacobian),
      averaged by mip level BRK_LOD (~23 m boxes, as a Gaussian of ~12 m) and normalised by BRK_NORM: a crest line
      averaged this way peaks at ~0.35;
    - n — the direction across the crest: the wind direction projected on the eigenvector of the Jacobian components
@@ -17,7 +17,7 @@
    textureLod only: can be called in branches and in vertices. */
 uniform float uHsW;   /* Hs of the wind waves, m: the swell lifts the breakers but does not make them larger */
 const float BRK_LOD = 2.6, BRK_NORM = 0.35, BRK_GAIN = 2.0;
-float breakAmp(sampler2D msk, vec2 uv){ return clamp(textureLod(msk, uv, BRK_LOD).r / BRK_NORM, 0.0, 1.0); }
+float breakAmp(sampler2D msk, vec2 uv){ return clamp(textureLod(msk, uv, BRK_LOD).a / BRK_NORM, 0.0, 1.0); }
 vec2 breakDir(sampler2D jac, vec2 uv, vec2 wd){
   vec3 c = textureLod(jac, uv, BRK_LOD).xyz;
   float h = 0.5 * (c.x - c.y), r2 = 2.0 * sqrt(h * h + c.z * c.z) + 0.08;   /* r2 — difference of the eigenvalues + 0.08 */

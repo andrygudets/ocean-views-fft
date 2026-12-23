@@ -16,7 +16,7 @@ function debugList(F, objects){
     { by: 0, name: ['waves 80 m', 'волны 80 м'], tex: ocean.disp3, ...dbgBoth(1, 0.15 * hs) },
     { by: 0, name: ['slopes 447 m', 'наклоны 447 м'], tex: ocean.nrm2, ...slopes },
     { by: ['jac'], name: ['compression', 'сжатие воды'], tex: ocean.jac, ...dbgBoth(0, 0.6) },
-    { by: ['breakmask'], name: ['breaking', 'обрушение'], tex: ocean.breakMask, on: P.brk > 0, ...dbgUp(0, 1) },
+    { by: 0, name: ['breaking', 'обрушение'], tex: ocean.jac, on: P.brk > 0, ...dbgUp(3, 1) },
     { by: ['foam'], name: ['foam', 'пена'], tex: ocean.foam, ...dbgUp(0, 1) },
     { by: 0, name: ['bubbles', 'пузыри'], tex: ocean.foam, ...dbgUp(1, 1) },
     { by: ['plume'], name: ['spray clouds', 'шлейфы брызг'], tex: ocean.plume, on: F.spray, ...dbgUp(0, 1) },
@@ -49,7 +49,7 @@ function debugList(F, objects){
   if (all > 0){
     const share = names => names.reduce((a, n) => { taken.add(n); return a + (ms[n] || 0); }, 0) / all, text = v => (v > 0 && v < 0.001 ? '< 0.1' : (100 * v).toFixed(1)) + ' %';
     for (const q of list) if (q.by) q.time = (q.note ? q.note + ', ' : '') + text(share(q.by)); else if (q.by === 0) q.time = L('same stage', 'тот же этап');
-    const parts = [[L('water', 'вода'), ['water', 'water, full']], [L('sky', 'небо'), ['sky']], [L('edges', 'края'), ['aa']]].map(([n, p]) => n + ' ' + text(share(p)));
+    const parts = [[L('water', 'вода'), ['water', 'water, plankton', 'water, full', 'water: place', 'water: nodes']], [L('sky', 'небо'), ['sky']], [L('edges', 'края'), ['aa']]].map(([n, p]) => n + ' ' + text(share(p)));
     total = L('graphics card ', 'видеокарта ') + all.toFixed(1) + L(' ms', ' мс') + ': ' + [...parts, L('other', 'прочее') + ' ' + text(Math.max(1 - [...taken].reduce((a, n) => a + (ms[n] || 0), 0) / all, 0))].join(', ');
   } else total = ms ? '' : L('no timer of the graphics card', 'нет таймера видеокарты');
   return { list: list.filter(q => q.on === undefined || q.on), total };   /* what was not counted in this frame is not shown */
