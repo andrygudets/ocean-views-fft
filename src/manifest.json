@@ -337,6 +337,7 @@
         "HDR",
         "NOISE",
         "SCENE",
+        "SKYAT",
         "BREAKFIELD"
       ],
       "trailingNewline": false

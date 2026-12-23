@@ -39182,7 +39182,7 @@ void main(){
   if (was.y > 0.0 && r.x > 0.0) r.x = mix(was.y, r.x, STEP);
   frag = gl_FragCoord.y < 1.0 ? vec4(a.xy, r.xy) : vec4(uSide > 0.5 ? direct(A.xyz, B.xyz, A.w, B.w, tint, form) : 0.0, a.z, r.z, a.w);
 }`;
-const WATER_VS = HDR + NOISE + SCENE + BREAKFIELD + `
+const WATER_VS = HDR + NOISE + SCENE + SKYAT + BREAKFIELD + `
 layout(location = 0) in vec2 aPos;           
 uniform mat4 uVP;
 uniform vec2 uGrid;                           
@@ -39198,6 +39198,7 @@ out float vFloorY;
 
 out float vSee;
 out vec4 vLook;                               
+out vec3 vHaze;                               
 uniform float uObjOn;
 uniform highp sampler2D uNodeO;
 uniform vec3 uCam;
@@ -39209,6 +39210,10 @@ void main(){
   vRest = rest.xy; vLip = rest.zw;
   vBreak = uBreak * breakAmp(uBreakM, vRest / uL1);
   gl_Position = uVP * vec4(vWorld, 1.0);
+  vec2 hz = (vWorld.xz - uCam.xz) / distance(vWorld, uCam), sAz = normalize(uSun.xz + 1e-4);
+  float lh = length(hz);
+  vHaze = skyAt(vec3(-sAz.y, 0.0, sAz.x)).rgb;
+  if (lh > 1e-5) vHaze = mix(vHaze, skyAt(vec3(hz.x / lh, 0.0, hz.y / lh)).rgb, smoothstep(0.05, 0.25, lh));
 
   vSee = uBottom > 0.5 && uCam.y > vWorld.y ? ray.z : 0.0;
    
@@ -39289,6 +39294,7 @@ uniform float uPixAng;
 uniform float uWire;    
  
 uniform float uObjOn;
+in vec3 vHaze;                    
 in vec4 vLook;                    
 uniform mat4 uVPa, uVPb;
 uniform vec3 uEyeB;
@@ -39324,7 +39330,7 @@ float ripKeep(float m, float M){
   return 1.0 / ((1.0 + pow(2.488 * m, 2.744)) * pow(1.0 + pow(1.684 * M, 2.528), 0.457));
 }
 const float RIP_GRAIN = 0.4;    
-const float RIP_SIDE = 1024.0;    
+const float RIP_SIDE = 256.0;    
  
 vec3 ripLayer(int l, vec2 u, vec2 gx, vec2 gy, float wB){
   vec3 a = vec3(0.0);
@@ -39460,8 +39466,7 @@ float lipAtRest(vec2 p){
 
 
 
-float foamDens(sampler2D tex, vec2 uv, float texel, float fp){
-  vec2 gx = dFdx(uv), gy = dFdy(uv);    
+float foamDens(sampler2D tex, vec2 uv, vec2 gx, vec2 gy, float texel, float fp){
   float wN = 1.0 - smoothstep(0.5 * texel, texel, fp);
   float mipped = (wN < 1.0) ? textureGrad(tex, uv, gx, gy).r : 0.0;    
   return (wN > 0.0) ? mix(mipped, bicubicRG(tex, uv, uFoamN, 0.0).r, wN) : mipped;
@@ -40017,10 +40022,19 @@ void main(){
   
 
   float fPers = 0.0;
+  vec2 gJx = dFdx(rest / uL1), gJy = dFdy(rest / uL1);    
+   
+  bool foamy = false, bubbly = false;
   if (uFoamK > 0.0){
+    float lC = log2(max(fpx / tx1, 1.0)) + 1.0;
+    vec2 near8 = textureLod(uFoamTex, rest / uL1, 3.0).rg;
+    foamy = (lC > 3.0 ? max(near8.r, textureLod(uFoamTex, rest / uL1, lC).r) : near8.r) > 1e-4;
+    bubbly = uBub.x > 0.0 && near8.g > 0.004;
+  }
+  if (foamy){
     if (rampU > 0.0)
       wp1 = 0.35 * tx1 * rampU * vec2(fnoise(pT / (1.3 * tx1), fpx / (1.3 * tx1)), fnoise(pT / (1.3 * tx1) + 7.7, fpx / (1.3 * tx1)));
-    fPers = uFoamAmt * foamDens(uFoamTex, (rest - ripOff + wp1) / uL1, tx1, fpx) / ripJ;
+    fPers = uFoamAmt * foamDens(uFoamTex, (rest - ripOff + wp1) / uL1, gJx, gJy, tx1, fpx) / ripJ;
   }
 
   
@@ -40036,7 +40050,6 @@ void main(){
     vec2 sW = n1.xy + textureLod(uNrm2, uv2, LODJ).xy;
     front = smoothstep(0.0, 0.25, dot(-sW, wd) * inversesqrt(1.0 + dot(sW, sW)));
   }
-  vec2 gJx = dFdx(rest / uL1), gJy = dFdy(rest / uL1);
   float ww = 0.0;
   
 
@@ -40220,7 +40233,7 @@ void main(){
 
 
   float fpS = 1.0;
-  if (uFoamK > 0.0){
+  if (foamy || bubbly || ww > 0.0){
     float pxD = dist * uPixAng, g0 = max(abs(V.y), 0.02);
     vec2 sL = (n1.xy + textureLod(uNrm2, uv2, LODJ).xy) * (1.0 - smoothstep(0.15, 1.0, pxD / g0));
     fpS = pxD / max(abs(dot(normalize(vec3(-sL.x, 1.0, -sL.y)), V)), 0.5 * g0);
@@ -40234,7 +40247,7 @@ void main(){
 
 
 
-  if (uFoamK > 0.0 && uBub.x > 0.0 && textureLod(uFoamTex, rest / uL1, 3.0).g > 0.004){
+  if (bubbly){
     vec2 sN = n1.xy + textureLod(uNrm2, uv2, LODJ).xy;
     vec3 nL = normalize(vec3(-sN.x, 1.0, -sN.y)), bubE = uEdUp / 1.7689;
     float cosL = max(-dot(T, nL), 0.4);
@@ -40432,7 +40445,7 @@ void main(){
     fl = vec3(smoothstep(0.18, 0.80, dens), 1.0, 0.5);     
     
 
-    if (wT > 0.0 && (dens > 0.0401 || uBottom > 0.5)){
+    if (wT > 0.0 && (dens > 0.0401 || (uBottom > 0.5 && depthHere < 1.0))){
       vec3 flL = vec3(0.0);
       for (int k = 0; k < 4; k++){
         if (fwt[k] <= 0.0) continue;
@@ -40575,11 +40588,9 @@ void main(){
 
   vec2 hzV = -V.xz;
   float lhV = length(hzV);
-  vec2 sAz = normalize(S.xz + 1e-4);
    
-  vec3 hazeC = skyAt(vec3(-sAz.y, 0.0, sAz.x)).rgb;
+  vec3 hazeC = vHaze;
   vec3 dH = vec3(hzV.x, 0.0, hzV.y) / max(lhV, 1e-5);
-  if (lhV > 1e-5) hazeC = mix(hazeC, skyAt(dH).rgb, smoothstep(0.05, 0.25, lhV));
   col = applyHaze(col, hazeC, dist);
 
   
@@ -43649,8 +43660,8 @@ function sceneEnv(P, time){
 
 
 
-const RIP_SIDE = 1024, RIP_CELLS = 30, RIP_DIR = 35 * Math.PI / 180;
-const RIP_TILE = [12, 13.6, 12 / 6.5536, 13.6 / 6.5536];    
+const RIP_SIDE = 256, RIP_CELLS = 8, RIP_DIR = 35 * Math.PI / 180;
+const RIP_TILE = [3.2, 3.63, 3.2 / 6.5536, 3.63 / 6.5536];    
  
 const ripN = [0, 1, 2, 3].flatMap(j => {
   const s = RIP_CELLS * Math.pow(1.6, j), r = 0.6435 + 0.9 * j, c = Math.cos(r), n = Math.sin(r);

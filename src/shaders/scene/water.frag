@@ -41,6 +41,7 @@ uniform float uPixAng;   /* angle of one pixel at the frame centre, rad: 2·tan(
 uniform float uWire;   /* 1 — wire mode */
 /* Objects of the host seen through the surface and in it. uShaft then holds their pictures (scene/objpack.frag): panel 0 — for the refracted ray, 1 — for the reflected one; their cameras */
 uniform float uObjOn;
+in vec3 vHaze;                   /* colour of the haze: the sky at the horizon in the direction of the view (water.vert) */
 in vec4 vLook;                   /* metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met, by the waves at the vertices (scene/mirror.frag); from > to — nowhere */
 uniform mat4 uVPa, uVPb;
 uniform vec3 uEyeB;
@@ -76,7 +77,7 @@ float ripKeep(float m, float M){
   return 1.0 / ((1.0 + pow(2.488 * m, 2.744)) * pow(1.0 + pow(1.684 * M, 2.528), 0.457));
 }
 const float RIP_GRAIN = 0.4;   /* fading ripples are amplified: the share W of the variance is shown as W^(1 − RIP_GRAIN), or the far water turns matte (by eye) */
-const float RIP_SIDE = 1024.0;   /* side of a layer, texels (js/scene/ripples.js) */
+const float RIP_SIDE = 256.0;   /* side of a layer, texels (js/scene/ripples.js) */
 /* Layer l at tile point u: near the camera, where a texel is larger than a pixel (wB), — a cubic B-spline: bilinear kinks would show in the normals */
 vec3 ripLayer(int l, vec2 u, vec2 gx, vec2 gy, float wB){
   vec3 a = vec3(0.0);
@@ -212,8 +213,7 @@ float lipAtRest(vec2 p){
 
 /* Accumulated foam density: bicubic up close (texture cells do not show), normal mip sampling far away.
    texel — cell size in metres, fp — metres per pixel. Call only outside branches. */
-float foamDens(sampler2D tex, vec2 uv, float texel, float fp){
-  vec2 gx = dFdx(uv), gy = dFdy(uv);   /* called from a uniform branch (uFoamK): derivatives are defined */
+float foamDens(sampler2D tex, vec2 uv, vec2 gx, vec2 gy, float texel, float fp){
   float wN = 1.0 - smoothstep(0.5 * texel, texel, fp);
   float mipped = (wN < 1.0) ? textureGrad(tex, uv, gx, gy).r : 0.0;   /* at wN = 1 the bicubic fully replaces it */
   return (wN > 0.0) ? mix(mipped, bicubicRG(tex, uv, uFoamN, 0.0).r, wN) : mipped;
@@ -769,10 +769,19 @@ void main(){
   /* the «Foam» slider boosts the displayed density; foam itself is computed without it (foam.frag). At zero there is no foam
      at all: neither density, nor white water, nor look — branches by the uniform uFoamK (derivatives are defined in them). */
   float fPers = 0.0;
+  vec2 gJx = dFdx(rest / uL1), gJy = dFdy(rest / uL1);   /* derivatives of the coordinates of the foam and of the Jacobian — here, outside branches */
+  /* Is there any foam or bubbles about: a coarse level of the same field, 8 m cells or more where the pixel is larger. On most of the sea there is none, and the rest is not read at all */
+  bool foamy = false, bubbly = false;
   if (uFoamK > 0.0){
+    float lC = log2(max(fpx / tx1, 1.0)) + 1.0;
+    vec2 near8 = textureLod(uFoamTex, rest / uL1, 3.0).rg;
+    foamy = (lC > 3.0 ? max(near8.r, textureLod(uFoamTex, rest / uL1, lC).r) : near8.r) > 1e-4;
+    bubbly = uBub.x > 0.0 && near8.g > 0.004;
+  }
+  if (foamy){
     if (rampU > 0.0)
       wp1 = 0.35 * tx1 * rampU * vec2(fnoise(pT / (1.3 * tx1), fpx / (1.3 * tx1)), fnoise(pT / (1.3 * tx1) + 7.7, fpx / (1.3 * tx1)));
-    fPers = uFoamAmt * foamDens(uFoamTex, (rest - ripOff + wp1) / uL1, tx1, fpx) / ripJ;
+    fPers = uFoamAmt * foamDens(uFoamTex, (rest - ripOff + wp1) / uL1, gJx, gJy, tx1, fpx) / ripJ;
   }
 
   /* White water — only a narrow breaking zone on the front slope at the very crest (moves with the crest):
@@ -788,7 +797,6 @@ void main(){
     vec2 sW = n1.xy + textureLod(uNrm2, uv2, LODJ).xy;
     front = smoothstep(0.0, 0.25, dot(-sW, wd) * inversesqrt(1.0 + dot(sW, sW)));
   }
-  vec2 gJx = dFdx(rest / uL1), gJy = dFdy(rest / uL1);
   float ww = 0.0;
   /* White water is at most uBreak·front; below 0.0401 it is invisible: the foam look (foamLook) at such density is 0
      exactly, and the age does not change with it (2·0.0401 < 0.7·uAgeK). Fetches — only above the threshold; distant points —
@@ -972,7 +980,7 @@ void main(){
      change with the place in the frame — detail switched by triangles and by a mere turn of the camera. Where the pixel
      grows to 1 m the wave slope gives way to the mean plane: far away the waves between pixels are not resolved. */
   float fpS = 1.0;
-  if (uFoamK > 0.0){
+  if (foamy || bubbly || ww > 0.0){
     float pxD = dist * uPixAng, g0 = max(abs(V.y), 0.02);
     vec2 sL = (n1.xy + textureLod(uNrm2, uv2, LODJ).xy) * (1.0 - smoothstep(0.15, 1.0, pxD / g0));
     fpS = pxD / max(abs(dot(normalize(vec3(-sL.x, 1.0, -sL.y)), V)), 0.5 * g0);
@@ -986,7 +994,7 @@ void main(){
      way down (Kd) and back (c): the deeper, the bluer. The deeper layer is softer: the field from a coarser level and only
      large swirls (from 3.5 m; the upper one from 0.9 m); there is no threshold, so no hard edges and no solid fill.
      uBub (render.js) — from the wave height, the wind and the foam sliders; at «Foam» 0 there are no bubbles. */
-  if (uFoamK > 0.0 && uBub.x > 0.0 && textureLod(uFoamTex, rest / uL1, 3.0).g > 0.004){
+  if (bubbly){
     vec2 sN = n1.xy + textureLod(uNrm2, uv2, LODJ).xy;
     vec3 nL = normalize(vec3(-sN.x, 1.0, -sN.y)), bubE = uEdUp / 1.7689;
     float cosL = max(-dot(T, nL), 0.4);
@@ -1184,7 +1192,7 @@ void main(){
     fl = vec3(smoothstep(0.18, 0.80, dens), 1.0, 0.5);    /* far tier: coverage share by density from mip */
     /* at density up to 0.0401 the foam look foamLook is 0 exactly (checked in numpy): no noise needed; fl.y and fl.z
        go further only into surf foam (with the floor) */
-    if (wT > 0.0 && (dens > 0.0401 || uBottom > 0.5)){
+    if (wT > 0.0 && (dens > 0.0401 || (uBottom > 0.5 && depthHere < 1.0))){
       vec3 flL = vec3(0.0);
       for (int k = 0; k < 4; k++){
         if (fwt[k] <= 0.0) continue;
@@ -1327,11 +1335,9 @@ void main(){
      the colour passes smoothly to the horizon without azimuth (across the sun, without sun glint). */
   vec2 hzV = -V.xz;
   float lhV = length(hzV);
-  vec2 sAz = normalize(S.xz + 1e-4);
   /* The sun disc is not part of the haze colour: a low sun drew a bright vertical stripe over the water down to the camera */
-  vec3 hazeC = skyAt(vec3(-sAz.y, 0.0, sAz.x)).rgb;
+  vec3 hazeC = vHaze;
   vec3 dH = vec3(hzV.x, 0.0, hzV.y) / max(lhV, 1e-5);
-  if (lhV > 1e-5) hazeC = mix(hazeC, skyAt(dH).rgb, smoothstep(0.05, 0.25, lhV));
   col = applyHaze(col, hazeC, dist);
 
   /* Soft horizon: in the last ~0.3–1° under the edge of the mesh the water passes into exactly the colour the sky pass gives there (sky at

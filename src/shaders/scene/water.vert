@@ -13,6 +13,7 @@ out float vFloorY;                           /* height of the floor under the ve
    slowly over it. vSee — how noticeable the floor is, from above (scene/nodes.frag) */
 out float vSee;
 out vec4 vLook;                              /* objects near the reflected (xy) and the refracted (zw) ray (scene/mirror.frag): from and to, m; from > to — none */
+out vec3 vHaze;                              /* colour of the clear-air haze: the sky at the horizon in the direction of the view, at the nadir — aside of the sun; it changes only with the azimuth */
 uniform float uObjOn;
 uniform highp sampler2D uNodeO;
 uniform vec3 uCam;
@@ -24,6 +25,10 @@ void main(){
   vRest = rest.xy; vLip = rest.zw;
   vBreak = uBreak * breakAmp(uBreakM, vRest / uL1);
   gl_Position = uVP * vec4(vWorld, 1.0);
+  vec2 hz = (vWorld.xz - uCam.xz) / distance(vWorld, uCam), sAz = normalize(uSun.xz + 1e-4);
+  float lh = length(hz);
+  vHaze = skyAt(vec3(-sAz.y, 0.0, sAz.x)).rgb;
+  if (lh > 1e-5) vHaze = mix(vHaze, skyAt(vec3(hz.x / lh, 0.0, hz.y / lh)).rgb, smoothstep(0.05, 0.25, lh));
 
   vSee = uBottom > 0.5 && uCam.y > vWorld.y ? ray.z : 0.0;
   /* The ranges are taken over the neighbours too: then every triangle with an object by one of its nodes has it by all three, and inside it the range is whole */

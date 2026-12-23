@@ -1,9 +1,9 @@
 /* Ripples: the static fields (scene/ripfield.frag, once at load) and their sum per frame (scene/ripmap.frag), read by the water (rippleG).
    Eight levels of length from 40 cm to 1.5 cm, step 1.6, in two bands of four; a level is two fields running at ±RIP_DIR to the wind: they cross,
    and the pattern changes all the time and does not slide as one film. A layer (band, direction) is a square tile along its direction of travel. The sides
-   differ by 1.13 between the directions, so the two repeats never coincide. Memory: 2 × RGB10_A2 1024² × 4, 38 MB. */
-const RIP_SIDE = 1024, RIP_CELLS = 30, RIP_DIR = 35 * Math.PI / 180;
-const RIP_TILE = [12, 13.6, 12 / 6.5536, 13.6 / 6.5536];   /* sides of the tiles, m. In 12 m level 0 has 30 cells of 40 cm */
+   differ by 1.13 between the directions, so the two repeats never coincide. Memory: 2 × RGB10_A2 256² × 4, 2.4 MB. */
+const RIP_SIDE = 256, RIP_CELLS = 8, RIP_DIR = 35 * Math.PI / 180;
+const RIP_TILE = [3.2, 3.63, 3.2 / 6.5536, 3.63 / 6.5536];   /* sides of the tiles, m. In 3.2 m level 0 has 8 cells of 40 cm: the finest level keeps 8 texels per cell, with 4 the ripples were blurred */
 /* lattices of the levels: stretch 1.6 along the travel (crests across it), a rotation of its own per level, rounded to integers to close over the tile */
 const ripN = [0, 1, 2, 3].flatMap(j => {
   const s = RIP_CELLS * Math.pow(1.6, j), r = 0.6435 + 0.9 * j, c = Math.cos(r), n = Math.sin(r);
