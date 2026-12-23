@@ -41,7 +41,7 @@ uniform float uPixAng;   /* angle of one pixel at the frame centre, rad: 2·tan(
 uniform float uWire;   /* 1 — wire mode */
 /* Objects of the host seen through the surface and in it. uShaft then holds their pictures (scene/objpack.frag): panel 0 — for the refracted ray, 1 — for the reflected one; their cameras */
 uniform float uObjOn;
-in vec3 vUp;
+in vec4 vLook;                   /* metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met, by the waves at the vertices (scene/mirror.frag); from > to — nowhere */
 uniform mat4 uVPa, uVPb;
 uniform vec3 uEyeB;
 in float vSee;                    /* counted at the vertices (water.vert) */
@@ -522,54 +522,69 @@ float bioSparks(vec2 x, float px, float p){
    there a point of a ray stands near its own pixel, and the waves only shift it a little */
 uniform float uBendH;                        /* height of the eye above the plane of common/bend.glsl */
 uniform vec3 uObjP;                          /* size of a panel, pixels; the angle of its pixel */
-/* Place of point p in the picture and the way to it, m */
-vec3 objAt(vec3 p, bool up){
-  vec3 v = up ? p - uEyeB : oceanBend(p - uCam, uBendH);
-  vec4 q = up ? uVPb * vec4(p, 1.0) : uVPa * vec4(uCam + v, 1.0);
-  return vec3(q.w > 0.0 ? 0.5 + 0.5 * q.xy / q.w : vec2(-1.0), length(v));
+/* The ray of objMeet in the picture: x, y, w of the clip space there and the square of the way, m² — each a polynomial of the metres along the ray. The mirrored camera sees the ray straight, a line is exact.
+   Of the refracted ray only what is behind the plane of oceanBend is bent: up to there (pathK.x) the line, further a parabola by three points, within 0.03 pixels of the picture from afar and 2 near the camera
+   (numpy) */
+vec4 path0, path1, path2, path3, path4;
+vec2 pathK;                                  /* where the parabola starts, m; 1 / its length */
+vec4 pathAt(vec3 v, bool up, vec3 p){ vec4 q = up ? uVPb * vec4(p, 1.0) : uVPa * vec4(uCam + v, 1.0); return vec4(q.xyw, dot(v, v)); }
+void pathOf(vec3 p, vec3 d, vec2 r, bool up){
+  vec3 v = up ? p - uEyeB : p - uCam;
+  path0 = pathAt(v, up, p);
+  vec4 q = (up ? uVPb : uVPa) * vec4(d, 0.0);
+  path1 = vec4(q.xyw, 2.0 * dot(v, d));
+  pathK = vec2(1e9, 0.0);
+  if (up) return;
+  float y = v.y + uBendH, k = y * uBendH < 0.0 ? 0.0 : -y / d.y;
+  k = k < 0.0 ? 1e9 : max(k, r.x);
+  if (k >= r.y - 1e-3) return;
+  float h = r.y - k;
+  vec4 a = pathAt(oceanBend(v + d * k, uBendH), false, p), b = pathAt(oceanBend(v + d * (k + 0.5 * h), uBendH), false, p), c = pathAt(oceanBend(v + d * r.y, uBendH), false, p);
+  path2 = a; path3 = 4.0 * b - 3.0 * a - c; path4 = 2.0 * (a + c) - 4.0 * b;
+  pathK = vec2(k, 1.0 / h);
 }
-float objGap(vec3 p, bool up){   /* how far p is behind the object at its pixel, m; −1e4 — there is none */
-  vec3 q = objAt(p, up);
+/* Place in the picture at s metres of the ray and the way to it, m */
+vec3 pathGo(float s){
+  float u = (s - pathK.x) * pathK.y;
+  vec4 q = s < pathK.x ? path0 + s * (path1 + vec4(0.0, 0.0, 0.0, s)) : path2 + u * (path3 + u * path4);
+  return vec3(q.z > 0.0 ? 0.5 + 0.5 * q.xy / q.z : vec2(-1.0), sqrt(max(q.w, 0.0)));
+}
+float objGap(vec3 q, int panel){   /* how far a place of the ray is behind the object at its pixel, m; −1e4 — there is none */
   if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThanEqual(q.xy, vec2(1.0)))) return -1e4;
-  float w = texelFetch(uShaft, ivec2(q.xy * uObjP.xy) + ivec2(up ? int(uObjP.x) : 0, 0), 0).a;
+  float w = texelFetch(uShaft, ivec2(q.xy * uObjP.xy) + ivec2(panel, 0), 0).a;
   return w > 0.0 ? q.z - 1.0 / w : -1e4;
-}
-/* Between which metres of its refracted ray the pixel p, dist from the eye, may meet an object, by the marks of the picture; x > y — nowhere */
-vec2 objLook(vec3 p, float dist){
-  ivec2 q = ivec2(clamp(objAt(p, false).xy, 0.0, 0.9999) * uObjP.xy) / 16;
-  vec2 t = texelFetch(uShaft, ivec2(4 * int(uObjP.x), 0) + q, 0).rg;
-  return t.y > 0.0 ? vec2(max(0.75 * (t.x - dist) - 0.3 * uHs - 0.2, 0.0), 1.35 * (t.y - dist) + 0.3 * uHs + 0.2) : vec2(1.0, 0.0);
 }
 /* The ray from point p along d is followed over the picture between the metres r: where it goes behind the surface seen there, it has met it. xyz — colour of the object, w — how much of
    the pixel it covers; hit — path to it, m, at — its place in the picture and the way to it */
 vec4 objMeet(vec3 p, vec3 d, vec2 r, bool up, out float hit, out vec3 at){
   hit = 0.0; at = vec3(0.0);
   if (r.x >= r.y) return vec4(0.0);
-  int N = int(clamp(0.5 * length((objAt(p + d * r.y, up) - objAt(p + d * r.x, up)).xy * uObjP.xy), 4.0, 16.0));
+  pathOf(p, d, r, up);
+  int panel = up ? int(uObjP.x) : 0, N = int(clamp(0.5 * length((pathGo(r.y) - pathGo(r.x)).xy * uObjP.xy), 4.0, 16.0));
   float was = -1e4, s = r.x, s0 = r.x;
   bool met = false;
   for (int i = 0; i <= N; i++){
     s0 = s;
     s = float(i) / float(N); s = r.x + (r.y - r.x) * s * (0.4 + 0.6 * s);   /* finer near the surface: a hull goes only decimetres down */
-    float g = objGap(p + d * s, up);
+    float g = objGap(pathGo(s), panel);
     bool a = was > -1e3, b = g > -1e3;   /* the picture has an object at the previous point, at this one */
     if (i > 0 ? (a && was < 0.0 && (g > 0.0 || !b)) || (!a && g > 0.0) : g > 0.0 && g < 0.15){
       /* The ray went behind the surface, or crossed the edge of an object: the step is halved to the place. Over the edge it has met the object if just there it is hardly behind it */
       float lo = s0, hi = s, gh = g;
       if (i > 0) for (int k = 0; k < 6; k++){
-        float m = 0.5 * (lo + hi), gm = objGap(p + d * m, up);
+        float m = 0.5 * (lo + hi), gm = objGap(pathGo(m), panel);
         if (gm > 0.0 || (a && gm < -1e3)){ hi = m; gh = gm; } else { lo = m; if (gm > -1e3) a = true; }
       }
       /* both pictures have each thing at its place: what is far before the ray only covers it from the eye. The surface may fall away by several pixels of the picture within one */
-      if (gh > 0.0 && gh < 0.6 * (hi - lo) + 6.0 * uObjP.z * objAt(p + d * hi, up).z){ s = hi; met = true; break; }
+      if (gh > 0.0 && gh < 0.6 * (hi - lo) + 6.0 * uObjP.z * pathGo(hi).z){ s = hi; met = true; break; }
     }
     was = g;
   }
   if (!met) return vec4(0.0);
-  at = objAt(p + d * s, up);
+  at = pathGo(s);
   vec2 uv = clamp(at.xy, 0.5 / uObjP.xy, 1.0 - 0.5 / uObjP.xy);
-  float w = texelFetch(uShaft, ivec2(uv * uObjP.xy) + ivec2(up ? int(uObjP.x) : 0, 0), 0).a;
-  vec4 c = textureLod(uShaft, (uv * uObjP.xy + vec2(up ? uObjP.x : 0.0, 0.0)) / vec2(textureSize(uShaft, 0)), 0.0);
+  float w = texelFetch(uShaft, ivec2(uv * uObjP.xy) + ivec2(panel, 0), 0).a;
+  vec4 c = textureLod(uShaft, (uv * uObjP.xy + vec2(float(panel), 0.0)) / vec2(textureSize(uShaft, 0)), 0.0);
   float k = clamp(c.a / max(w, 1e-6), 0.0, 1.0);
   if (w <= 0.0 || k < 0.02) return vec4(0.0);
   hit = s;
@@ -834,7 +849,7 @@ void main(){
     vec3 nM = normalize(vec3(-mix(sF, sN, sh), 1.0).xzy), dR = reflect(I, -nM);
     dR.y = -max(abs(dR.y), 0.02);
     vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), underBody(normalize(dR), 0.0));
-    vec2 lookU = uObjOn > 0.5 ? objLook(vWorld, dist) : vec2(1.0, 0.0), lookR = uObjOn > 0.5 && vUp.z > 0.999 ? vUp.xy : vec2(1.0, 0.0);
+    vec2 lookU = uObjOn > 0.5 ? vLook.zw : vec2(1.0, 0.0), lookR = uObjOn > 0.5 ? vLook.xy : vec2(1.0, 0.0);
     if (uObjOn > 0.5 && (lookU.x < lookU.y || lookR.x < lookR.y)){
       vec3 atO;
       /* Objects by the two rays of this side: refracted — in the air above, reflected — in the water. As sharp as the water between lets them be */
@@ -938,7 +953,7 @@ void main(){
     under = mix(Linf, under, smoothstep(SEE_MIN, 3.0 * SEE_MIN, vSee));   /* it melts away before it is dropped */
     lenF = min(lenF, len);
   }
-  vec2 look = uObjOn > 0.5 ? objLook(vWorld, dist) : vec2(1.0, 0.0);
+  vec2 look = uObjOn > 0.5 ? vLook.zw : vec2(1.0, 0.0);
   if (look.x < look.y){
     float sO;
     vec3 atO;
@@ -1048,7 +1063,7 @@ void main(){
      a contour (up to 13 levels) where ripples fade with pixel size — visible at «Ripples» 0 near the camera. */
   float dz = 1.41421 * sigV;
   vec3 refl = vec3(0.0);
-  vec2 lookR = uObjOn > 0.5 && vUp.z > 0.999 ? vUp.xy : vec2(1.0, 0.0);
+  vec2 lookR = uObjOn > 0.5 ? vLook.xy : vec2(1.0, 0.0);
   bool objUp = lookR.x < lookR.y;   /* objects above the water may be met by the reflected rays: they stand in place of the sky */
   for (int k = 0; k < 4; k++){
     vec2 z = (k < 2) ? vec2(k == 0 ? dz : -dz, 0.0) : vec2(0.0, k == 2 ? dz : -dz);

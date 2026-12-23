@@ -157,7 +157,7 @@ function createThreeOcean(THREE, renderer, host = {}){
   let rts = null, objects = null, solidNo = 0;
   let frame = null;
   const debugScene = new THREE.Scene();
-  const tileScene = new THREE.Scene(), packScene = new THREE.Scene(), packCamera = new THREE.Camera(), whole = new THREE.Box3(), B = new THREE.Box3(), P3 = new THREE.Vector3();
+  const packScene = new THREE.Scene(), packCamera = new THREE.Camera(), whole = new THREE.Box3(), B = new THREE.Box3(), P3 = new THREE.Vector3();
   const side = new THREE.Camera(), level = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ALL = 1e5;
   side.matrixAutoUpdate = side.matrixWorldAutoUpdate = false;
   /* The picture for the refracted rays is drawn as it is seen through the water: every vertex is moved by oceanBend (common/bend.glsl), the light and the clipping stay as they are. For that a
@@ -208,9 +208,8 @@ function createThreeOcean(THREE, renderer, host = {}){
     planned = plan;
     if (!plan.rect && !plan.water) return null;
     const w = Math.max(1, Math.ceil(0.6 * W)), h = Math.max(1, Math.ceil(0.6 * H));
-    if (!rts) rts = { full: targetOf(true), a: targetOf(true), b: targetOf(true), tiled: targetOf(false), packed: targetOf(false) }, rts.tiled.texture.minFilter = rts.tiled.texture.magFilter = THREE.NearestFilter;
-    const tiles = [Math.ceil(w / 16), Math.ceil(h / 16)];
-    if (rts.full.width !== W || rts.full.height !== H){ rts.full.setSize(W, H); rts.a.setSize(w, h); if (plan.reflected) rts.b.setSize(w, h); rts.tiled.setSize(...tiles); rts.packed.setSize(4 * w + tiles[0], h); }
+    if (!rts) rts = { full: targetOf(true), a: targetOf(true), b: targetOf(true), packed: targetOf(false) };
+    if (rts.full.width !== W || rts.full.height !== H){ rts.full.setSize(W, H); rts.a.setSize(w, h); if (plan.reflected) rts.b.setSize(w, h); rts.packed.setSize(4 * w, h); }
     if (plan.rect){   /* only this part of the target is cleared and drawn */
       const [x0, y0, x1, y1] = plan.rect, x = Math.floor((x0 * 0.5 + 0.5) * W), y = Math.floor((y0 * 0.5 + 0.5) * H);
       rts.full.scissorTest = true;
@@ -222,7 +221,7 @@ function createThreeOcean(THREE, renderer, host = {}){
     const a = water.read();
     if (a && a !== solidPlan.last){ solidPlan.last = a; (solidPlan.asked || []).forEach((o, i) => { if (i < a.y.length) o.level = a.y[i]; }); }
     return { F, plan, items: mine.map((q, i) => ({ item: q.item, look: plan.looks[i], out: plan.out[i] })), color: rts.full.texture, depth: rts.full.depthTexture,
-             colorA: rts.a.texture, depthA: rts.a.depthTexture, colorB: rts.b.texture, depthB: rts.b.depthTexture, packed: rts.packed.texture, tiled: rts.tiled.texture, panel: [w, h], tiles };
+             colorA: rts.a.texture, depthA: rts.a.depthTexture, colorB: rts.b.texture, depthB: rts.b.depthTexture, packed: rts.packed.texture, panel: [w, h] };
   }
   /* One picture: the objects seen this way (kind), by this camera. keep: +1 — only what is above the water, −1 — only what is below it, 0 — all: an object that sticks out is cut at the
      level of the water, or its one half would hide the other from the rays */
@@ -271,8 +270,6 @@ function createThreeOcean(THREE, renderer, host = {}){
       drawPicture(scene, sideCamera({ projection: V.projection, view: V.refracted.view }), rts.a, 'refracted', under ? 1 : -1);
       bendH.value = 0;
       if (plan.reflected) drawPicture(scene, sideCamera({ projection: V.projection, view: V.reflected.view }), rts.b, 'reflected', 0);   /* what is on the other side of the water objpack.frag leaves out, by the real surface */
-      renderer.setRenderTarget(rts.tiled);
-      renderer.render(tileScene, packCamera);
       renderer.setRenderTarget(rts.packed);
       renderer.render(packScene, packCamera);
     }
@@ -375,7 +372,7 @@ function createThreeOcean(THREE, renderer, host = {}){
       const parts = core.parts(F, F.wire ? null : objects), warm = parts.filter(p => p.scissor);
       if (warm.length) warmUp(warm);
       show(parts.filter(p => !p.scissor), group);
-      if (objects && objects.plan.water){ show([core.tileObjects(F, objects)], tileScene); show([core.packObjects(F, objects)], packScene); }
+      if (objects && objects.plan.water)show([core.packObjects(F, objects)], packScene);
       wire = F.wire; frame = F;
       return F;
     },

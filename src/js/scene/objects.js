@@ -3,7 +3,7 @@
      refracted — through the surface: from the air — under the water, from the water — above it;
      reflected — in the surface: from the air — above the water, from the water — under it. The last two are found by the water shader (scene/water.frag).
    Whether an object is seen at all decides one pass on the graphics card, a pixel per object (scene/objsee.frag): its colour and size, the real water along the ray, the reflection, the chaos of the
-   rays in the waves. The seen ones are drawn into two pictures, each as the water shows it, with marks by squares where there is anything at all (scene/objtile.frag, objpack.frag). What to draw is known here 1–3 frames later, so a new object
+   rays in the waves. The seen ones are drawn into two pictures, each as the water shows it, and marks at the nodes of the water tell where to look for them at all (scene/objpack.frag, mirror.frag). What to draw is known here 1–3 frames later, so a new object
    is drawn at once and dropped only after several answers without it: nothing flickers. */
 const OBJ_MAX = 256, SEE_MISS = 4;
 const boxData = new Float32Array(20 * OBJ_MAX), seeOut = new Float32Array(8 * OBJ_MAX);
@@ -95,11 +95,11 @@ function objectsPlan(F, items){
   gpuClear(markFB, [0, 0, 0, 0], false);
   if (marked.length) gpuPass(marks);
 
-  /* where the waves of this frame may show the objects by reflection */
-  if (REFLECTED){
+  /* where the waves of this frame may show the objects: marks for both rays at the nodes of the water */
+  {
     if (!mirrorFB) mirrorFB = gpuTarget([gpuTex(mipRGBAKey, { filter: 'nearest', size: [NODES_W, NODES_H], clamp: true })], NODES_W, NODES_H);
     gpuPass({ prog: progMirror, target: mirrorFB, viewport: [0, 0, F.fan.uGrid[0] + 1, F.fan.uGrid[1] + 1], tex: { uNodeP: nodeTex[0], uNodeS: nodeTex[3], uBoxes: boxTex, uSeen: seeFB.tex[0] },
-      uni: { uCam: eye, uGrid: F.fan.uGrid, uBoxN: GPU.i(items.length), uSide: F.under ? -1 : 1 } });
+      uni: { uCam: eye, uGrid: F.fan.uGrid, uPhi: F.fan.uPhi, uBoxN: GPU.i(items.length), uSide: F.under ? -1 : 1 } });
   }
 
   const looks = [], out = [], px = 2 * th / H, slope = Math.sqrt(0.003 + 0.00512 * Math.min(P.U, 14)), cMin = Math.min(...env.waterA.map((a, i) => a + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924)));
@@ -142,16 +142,11 @@ function objectsPlan(F, items){
 }
 
 /* Passes and parts. o: { color, depth } — picture of the objects for objects.frag; { colorA, depthA, colorB, depthB } — for the refracted and the reflected rays, by the cameras of
-   objectViews; packed — target of four panels side by side and a narrow fifth, tiles[0] wide, four 16-bit floats, for objectsPack, drawn before the frame; tiled — target of the size tiles, a pixel per
-   16 × 16 of a panel, for objectsTile, drawn before packed; panel — size of a panel; plan — of objectsPlan */
+   objectViews; packed — target of four panels side by side, four 16-bit floats, for objectsPack, drawn before the frame; panel — size of a panel; plan — of objectsPlan */
 function objectsUni(F){ const p = F.v.projection; return { ...F.uni, uF: F.v.Fw, uR: F.camR, uU: F.camU, uCam: F.v.eye, uObjQ: [p[10], p[14]] }; }
-function objectsTile(F, o){
-  return { name: 'tile', prog: progObjTile, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel }, tex: { uDepA: o.depthA } };
-}
 function objectsPack(F, o){
-  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel, uBendH: F.views.refracted.bend,
-      uWaves: [3 * Math.sqrt(0.5 * (ocean.slopeVar + rippleRest(F.P) * F.P.rip * F.P.rip)), 0.5 * ocean.hs], ...F.fan, uSide: F.under ? -1 : 1 },
-    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uTile: o.tiled, uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex, uMark: markFB.tex[0] } };
+  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel, ...F.fan, uSide: F.under ? -1 : 1 },
+    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex, uMark: markFB.tex[0] } };
 }
 function objectsPart(F, o){   /* rect: the part of the frame it covers */
   return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rect: o.plan.rect,

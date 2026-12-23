@@ -16,7 +16,6 @@ const progAA    = program('aa', FS_VS, AA_FS);                        /* edge sm
 const progObjSee = host.engine ? program('objsee', FS_VS, OBJSEE_FS) : null;
 const progMarker = host.engine ? program('marker', MARKER_VS, MARKER_FS) : null;
 const progMirror = host.engine ? program('mirror', FS_VS, MIRROR_FS) : null;
-const progObjTile = host.engine ? program('objtile', SKY_VS, OBJTILE_FS) : null;
 const progObjPack = host.engine ? program('objpack', SKY_VS, OBJPACK_FS) : null, progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
 /* Noise tile of the foam pattern (scene/noisetile.frag): RGB10_A2 512² with mip levels, 1.4 MB, drawn once here */
 const noiseTex = gpuTexTile('rgb10a2', 512);

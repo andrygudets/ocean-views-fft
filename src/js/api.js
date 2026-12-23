@@ -32,7 +32,7 @@ const API = {
   view: sceneView,
   prepare: (view, P, time) => scenePrepare(view, env, P, time),
   parts: sceneParts,      /* (F, objects) — with solid objects of the host among them */
-  nearObject: objectNear, planObjects: objectsPlan, tileObjects: objectsTile, packObjects: objectsPack,   /* js/scene/objects.js */
+  nearObject: objectNear, planObjects: objectsPlan, packObjects: objectsPack,   /* js/scene/objects.js */
   bend: BEND,             /* GLSL: vec3 oceanBend(vec3 v, float h), where the objects of the picture for the refracted rays are drawn (common/bend.glsl) */
   edges: progAA.src,   /* shaders of the last pass, which smooths the edges of the finished frame (scene/aa.frag) */
   draw(view, P, time, target = null){ return sceneDraw(scenePrepare(view, env, P, time), target); },   /* returns F; F.names — names of the pictures of the debug view (P.debug) */

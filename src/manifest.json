@@ -470,16 +470,7 @@
     {
       "name": "MIRROR_FS",
       "file": "shaders/scene/mirror.frag",
-      "about": "Per node of the water: where its reflected ray may show an object of the host.",
-      "prepend": [
-        "HDR"
-      ],
-      "trailingNewline": false
-    },
-    {
-      "name": "OBJTILE_FS",
-      "file": "shaders/scene/objtile.frag",
-      "about": "Marks of the picture of the objects for the refracted rays, by squares.",
+      "about": "Per node of the water: where its reflected and refracted rays may show an object of the host.",
       "prepend": [
         "HDR"
       ],

@@ -245,7 +245,7 @@ function waterParts(F, objects){
            uBreakM: ocean.breakMask,   /* breaking mask: the size of the breaking shift (common/breakfield.glsl) */
            uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: through ? objects.packed : F.shaftTex },
     uni: Object.assign({}, F.uni, {
-      uObjOn: through ? 1 : 0, uShaftP: through ? objects.panel[0] / (4 * objects.panel[0] + objects.tiles[0]) : 0,
+      uObjOn: through ? 1 : 0, uShaftP: through ? 0.25 : 0,
       uObjP: through ? [...objects.panel, 2 * F.views.wide[1] / objects.panel[1]] : [1, 1, 1], uBendH: F.views ? F.views.refracted.bend : 0,
       /* always, also without objects: an engine takes the list of the uniforms from the first frame of a material */
       ...(F.views ? { uVPa: GPU.m4(F.views.refracted.VP), uVPb: GPU.m4(F.views.reflected.VP), uEyeB: F.views.reflected.eye } : {}),

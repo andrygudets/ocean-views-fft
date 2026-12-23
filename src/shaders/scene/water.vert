@@ -12,7 +12,7 @@ out float vFloorY;                           /* height of the floor under the ve
 /* What is worth looking for under the water is known here, at the vertices, and not anew in every pixel: a cell is ~23 × 4 pixels, and depth, angle and light change
    slowly over it. vSee — how noticeable the floor is, from above (scene/nodes.frag) */
 out float vSee;
-out vec3 vUp;                                /* objects near the reflected ray (scene/mirror.frag): from and to, m, 1 — there may be some */
+out vec4 vLook;                              /* objects near the reflected (xy) and the refracted (zw) ray (scene/mirror.frag): from and to, m; from > to — none */
 uniform float uObjOn;
 uniform highp sampler2D uNodeO;
 uniform vec3 uCam;
@@ -27,10 +27,9 @@ void main(){
 
   vSee = uBottom > 0.5 && uCam.y > vWorld.y ? ray.z : 0.0;
   /* The ranges are taken over the neighbours too: then every triangle with an object by one of its nodes has it by all three, and inside it the range is whole */
-  vec2 o = vec2(1e4, 0.0);
+  vLook = vec4(1e4, 0.0, 1e4, 0.0);
   if (uObjOn > 0.5) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++){
-    vec2 q = texelFetch(uNodeO, clamp(at + ivec2(i, j), ivec2(0), ivec2(uGrid)), 0).xy;
-    o = vec2(min(o.x, q.x), max(o.y, q.y));
+    vec4 q = texelFetch(uNodeO, clamp(at + ivec2(i, j), ivec2(0), ivec2(uGrid)), 0);
+    vLook = vec4(min(vLook.x, q.x), max(vLook.y, q.y), min(vLook.z, q.z), max(vLook.w, q.w));
   }
-  vUp = o.x < o.y ? vec3(o, 1.0) : vec3(0.0);
 }

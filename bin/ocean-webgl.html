@@ -552,6 +552,7 @@ const TONE_OUT = host.engine ? 0 : 1;
 
 
 const REFLECTED = (host.reflected === undefined ? host.engine : host.reflected) ? 1 : 0;
+const NODE_SLOPES = host.engine ? 1 : 0;    
 
 
 const FT_N = 512, FT_T = 128;
@@ -567,6 +568,7 @@ vec2 tile2(vec2 p){ return vec2(dot(p, vec2(${TILES[1][0].toFixed(1)}, ${TILES[1
 vec2 tile3(vec2 p){ return vec2(dot(p, vec2(${TILES[2][0].toFixed(1)}, ${TILES[2][1].toFixed(1)})), dot(p, vec2(${(-TILES[2][1]).toFixed(1)}, ${TILES[2][0].toFixed(1)}))) / TILE1_M; }
 const float TONE_OUT = ${TONE_OUT.toFixed(1)};
 #define REFLECTED ${REFLECTED}
+#define NODE_SLOPES ${NODE_SLOPES}
 const float FT_N = ${FT_N.toFixed(1)}, FT_T = ${FT_T.toFixed(1)};
 `;
 const FS_VS = `#version 300 es
@@ -1930,7 +1932,7 @@ layout(location = 0) out vec4 oPlace;
 layout(location = 1) out vec4 oRest;          
 layout(location = 2) out vec4 oDown;         
 
-#if REFLECTED
+#if NODE_SLOPES
 layout(location = 3) out vec4 oSlope;         
 #endif
 
@@ -2029,7 +2031,7 @@ void main(){
   int li = int(lm);
   float sig = sqrt(0.5 * (uRipR + mix(uLostVar[li], uLostVar[min(li + 1, 15)], lm - float(li))));    
   vec3 R = reflect(I, N);
-#if REFLECTED
+#if NODE_SLOPES
   oSlope = vec4(N.xz, sig, s);
 #endif
   WaterHere w = waterAtFan(aPos);
@@ -2296,7 +2298,7 @@ out float vFloorY;
 
 
 out float vSee;
-out vec3 vUp;                                 
+out vec4 vLook;                               
 uniform float uObjOn;
 uniform highp sampler2D uNodeO;
 uniform vec3 uCam;
@@ -2311,12 +2313,11 @@ void main(){
 
   vSee = uBottom > 0.5 && uCam.y > vWorld.y ? ray.z : 0.0;
    
-  vec2 o = vec2(1e4, 0.0);
+  vLook = vec4(1e4, 0.0, 1e4, 0.0);
   if (uObjOn > 0.5) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++){
-    vec2 q = texelFetch(uNodeO, clamp(at + ivec2(i, j), ivec2(0), ivec2(uGrid)), 0).xy;
-    o = vec2(min(o.x, q.x), max(o.y, q.y));
+    vec4 q = texelFetch(uNodeO, clamp(at + ivec2(i, j), ivec2(0), ivec2(uGrid)), 0);
+    vLook = vec4(min(vLook.x, q.x), max(vLook.y, q.y), min(vLook.z, q.z), max(vLook.w, q.w));
   }
-  vUp = o.x < o.y ? vec3(o, 1.0) : vec3(0.0);
 }`;
 const WATERMAP_FS = HDR + NOISE + SCENE + TONE + LIGHTING + PLANKTON + WATERMASS + `
 
@@ -2389,7 +2390,7 @@ uniform float uPixAng;
 uniform float uWire;    
  
 uniform float uObjOn;
-in vec3 vUp;
+in vec4 vLook;                    
 uniform mat4 uVPa, uVPb;
 uniform vec3 uEyeB;
 in float vSee;                     
@@ -2870,54 +2871,69 @@ float bioSparks(vec2 x, float px, float p){
 
 uniform float uBendH;                         
 uniform vec3 uObjP;                           
- 
-vec3 objAt(vec3 p, bool up){
-  vec3 v = up ? p - uEyeB : oceanBend(p - uCam, uBendH);
-  vec4 q = up ? uVPb * vec4(p, 1.0) : uVPa * vec4(uCam + v, 1.0);
-  return vec3(q.w > 0.0 ? 0.5 + 0.5 * q.xy / q.w : vec2(-1.0), length(v));
+
+
+
+vec4 path0, path1, path2, path3, path4;
+vec2 pathK;                                   
+vec4 pathAt(vec3 v, bool up, vec3 p){ vec4 q = up ? uVPb * vec4(p, 1.0) : uVPa * vec4(uCam + v, 1.0); return vec4(q.xyw, dot(v, v)); }
+void pathOf(vec3 p, vec3 d, vec2 r, bool up){
+  vec3 v = up ? p - uEyeB : p - uCam;
+  path0 = pathAt(v, up, p);
+  vec4 q = (up ? uVPb : uVPa) * vec4(d, 0.0);
+  path1 = vec4(q.xyw, 2.0 * dot(v, d));
+  pathK = vec2(1e9, 0.0);
+  if (up) return;
+  float y = v.y + uBendH, k = y * uBendH < 0.0 ? 0.0 : -y / d.y;
+  k = k < 0.0 ? 1e9 : max(k, r.x);
+  if (k >= r.y - 1e-3) return;
+  float h = r.y - k;
+  vec4 a = pathAt(oceanBend(v + d * k, uBendH), false, p), b = pathAt(oceanBend(v + d * (k + 0.5 * h), uBendH), false, p), c = pathAt(oceanBend(v + d * r.y, uBendH), false, p);
+  path2 = a; path3 = 4.0 * b - 3.0 * a - c; path4 = 2.0 * (a + c) - 4.0 * b;
+  pathK = vec2(k, 1.0 / h);
 }
-float objGap(vec3 p, bool up){    
-  vec3 q = objAt(p, up);
+ 
+vec3 pathGo(float s){
+  float u = (s - pathK.x) * pathK.y;
+  vec4 q = s < pathK.x ? path0 + s * (path1 + vec4(0.0, 0.0, 0.0, s)) : path2 + u * (path3 + u * path4);
+  return vec3(q.z > 0.0 ? 0.5 + 0.5 * q.xy / q.z : vec2(-1.0), sqrt(max(q.w, 0.0)));
+}
+float objGap(vec3 q, int panel){    
   if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThanEqual(q.xy, vec2(1.0)))) return -1e4;
-  float w = texelFetch(uShaft, ivec2(q.xy * uObjP.xy) + ivec2(up ? int(uObjP.x) : 0, 0), 0).a;
+  float w = texelFetch(uShaft, ivec2(q.xy * uObjP.xy) + ivec2(panel, 0), 0).a;
   return w > 0.0 ? q.z - 1.0 / w : -1e4;
-}
- 
-vec2 objLook(vec3 p, float dist){
-  ivec2 q = ivec2(clamp(objAt(p, false).xy, 0.0, 0.9999) * uObjP.xy) / 16;
-  vec2 t = texelFetch(uShaft, ivec2(4 * int(uObjP.x), 0) + q, 0).rg;
-  return t.y > 0.0 ? vec2(max(0.75 * (t.x - dist) - 0.3 * uHs - 0.2, 0.0), 1.35 * (t.y - dist) + 0.3 * uHs + 0.2) : vec2(1.0, 0.0);
 }
 
 
 vec4 objMeet(vec3 p, vec3 d, vec2 r, bool up, out float hit, out vec3 at){
   hit = 0.0; at = vec3(0.0);
   if (r.x >= r.y) return vec4(0.0);
-  int N = int(clamp(0.5 * length((objAt(p + d * r.y, up) - objAt(p + d * r.x, up)).xy * uObjP.xy), 4.0, 16.0));
+  pathOf(p, d, r, up);
+  int panel = up ? int(uObjP.x) : 0, N = int(clamp(0.5 * length((pathGo(r.y) - pathGo(r.x)).xy * uObjP.xy), 4.0, 16.0));
   float was = -1e4, s = r.x, s0 = r.x;
   bool met = false;
   for (int i = 0; i <= N; i++){
     s0 = s;
     s = float(i) / float(N); s = r.x + (r.y - r.x) * s * (0.4 + 0.6 * s);    
-    float g = objGap(p + d * s, up);
+    float g = objGap(pathGo(s), panel);
     bool a = was > -1e3, b = g > -1e3;    
     if (i > 0 ? (a && was < 0.0 && (g > 0.0 || !b)) || (!a && g > 0.0) : g > 0.0 && g < 0.15){
        
       float lo = s0, hi = s, gh = g;
       if (i > 0) for (int k = 0; k < 6; k++){
-        float m = 0.5 * (lo + hi), gm = objGap(p + d * m, up);
+        float m = 0.5 * (lo + hi), gm = objGap(pathGo(m), panel);
         if (gm > 0.0 || (a && gm < -1e3)){ hi = m; gh = gm; } else { lo = m; if (gm > -1e3) a = true; }
       }
        
-      if (gh > 0.0 && gh < 0.6 * (hi - lo) + 6.0 * uObjP.z * objAt(p + d * hi, up).z){ s = hi; met = true; break; }
+      if (gh > 0.0 && gh < 0.6 * (hi - lo) + 6.0 * uObjP.z * pathGo(hi).z){ s = hi; met = true; break; }
     }
     was = g;
   }
   if (!met) return vec4(0.0);
-  at = objAt(p + d * s, up);
+  at = pathGo(s);
   vec2 uv = clamp(at.xy, 0.5 / uObjP.xy, 1.0 - 0.5 / uObjP.xy);
-  float w = texelFetch(uShaft, ivec2(uv * uObjP.xy) + ivec2(up ? int(uObjP.x) : 0, 0), 0).a;
-  vec4 c = textureLod(uShaft, (uv * uObjP.xy + vec2(up ? uObjP.x : 0.0, 0.0)) / vec2(textureSize(uShaft, 0)), 0.0);
+  float w = texelFetch(uShaft, ivec2(uv * uObjP.xy) + ivec2(panel, 0), 0).a;
+  vec4 c = textureLod(uShaft, (uv * uObjP.xy + vec2(float(panel), 0.0)) / vec2(textureSize(uShaft, 0)), 0.0);
   float k = clamp(c.a / max(w, 1e-6), 0.0, 1.0);
   if (w <= 0.0 || k < 0.02) return vec4(0.0);
   hit = s;
@@ -3182,7 +3198,7 @@ void main(){
     vec3 nM = normalize(vec3(-mix(sF, sN, sh), 1.0).xzy), dR = reflect(I, -nM);
     dR.y = -max(abs(dR.y), 0.02);
     vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), underBody(normalize(dR), 0.0));
-    vec2 lookU = uObjOn > 0.5 ? objLook(vWorld, dist) : vec2(1.0, 0.0), lookR = uObjOn > 0.5 && vUp.z > 0.999 ? vUp.xy : vec2(1.0, 0.0);
+    vec2 lookU = uObjOn > 0.5 ? vLook.zw : vec2(1.0, 0.0), lookR = uObjOn > 0.5 ? vLook.xy : vec2(1.0, 0.0);
     if (uObjOn > 0.5 && (lookU.x < lookU.y || lookR.x < lookR.y)){
       vec3 atO;
        
@@ -3286,7 +3302,7 @@ void main(){
     under = mix(Linf, under, smoothstep(SEE_MIN, 3.0 * SEE_MIN, vSee));    
     lenF = min(lenF, len);
   }
-  vec2 look = uObjOn > 0.5 ? objLook(vWorld, dist) : vec2(1.0, 0.0);
+  vec2 look = uObjOn > 0.5 ? vLook.zw : vec2(1.0, 0.0);
   if (look.x < look.y){
     float sO;
     vec3 atO;
@@ -3396,7 +3412,7 @@ void main(){
 
   float dz = 1.41421 * sigV;
   vec3 refl = vec3(0.0);
-  vec2 lookR = uObjOn > 0.5 && vUp.z > 0.999 ? vUp.xy : vec2(1.0, 0.0);
+  vec2 lookR = uObjOn > 0.5 ? vLook.xy : vec2(1.0, 0.0);
   bool objUp = lookR.x < lookR.y;    
   for (int k = 0; k < 4; k++){
     vec2 z = (k < 2) ? vec2(k == 0 ? dz : -dz, 0.0) : vec2(0.0, k == 2 ? dz : -dz);
@@ -3850,88 +3866,90 @@ const MIRROR_FS = HDR + `
 
 
 
+
 uniform highp sampler2D uNodeP, uNodeS, uBoxes, uSeen;
 uniform vec3 uCam;
+uniform vec2 uGrid;
+uniform float uPhi;
 uniform int uBoxN;
 uniform float uSide;                          
-out vec4 frag;
+layout(location = 0) out vec4 oLook;          
 const float SHARE = 0.03;
 float below(float x){ return 1.0 / (1.0 + exp(-1.7 * x)); }    
-uniform vec2 uGrid;
  
-void look(vec3 o, vec3 I, vec2 n, float sig, float cell, inout vec2 r){
+struct Beam { vec3 d, a, b; vec2 sg; };
+Beam beamOf(vec3 d, vec3 I, vec3 N, vec2 sg){ vec3 b = normalize(cross(I, N) + vec3(1e-5, 0.0, 0.0)); return Beam(d, cross(b, d), b, sg); }
+ 
+vec2 meets(vec3 o, vec3 lo, vec3 hi, Beam m){
+  vec2 a = vec2(9.0, -9.0), b = vec2(9.0, -9.0);           
+  float far = 0.0;
+  for (int k = 0; k < 8; k++){
+    vec3 v = mix(lo, hi, vec3(k & 1, (k >> 1) & 1, k >> 2)) - o;
+    float z = dot(v, m.d), x = dot(v, m.a), u = atan(x, z), w = atan(dot(v, m.b), length(vec2(z, x)));
+    a = vec2(min(a.x, u), max(a.y, u)); b = vec2(min(b.x, w), max(b.y, w));
+    far = max(far, length(v));
+  }
+  return vec2((below(a.y / m.sg.x) - below(a.x / m.sg.x)) * (below(b.y / m.sg.y) - below(b.x / m.sg.y)), far);
+}
+ 
+void look(vec3 o, vec3 I, vec2 n, float sig, float cell, inout vec4 r){
   vec3 N = vec3(n.x, uSide * sqrt(max(1.0 - dot(n, n), 0.0)), n.y);
   float ci = -dot(I, N);
   if (ci <= 0.0) return;                      
-  vec3 R = reflect(I, N), B = normalize(cross(I, N) + vec3(1e-5, 0.0, 0.0)), A = cross(B, R);    
-  vec2 sg = 2.0 * sig * vec2(1.0, min(ci + sig, 1.0)) + 0.01;
-  float here = min(0.5 * cell, 1.0);          
+   
+  float e = uSide > 0.0 ? 0.75 : 1.33, c2 = 1.0 - e * e * (1.0 - ci * ci), ct = sqrt(max(c2, 0.0)), cs = max(ct, 0.2);
+  Beam up = beamOf(reflect(I, N), I, N, 2.0 * sig * vec2(1.0, min(ci + sig, 1.0)) + 0.01),
+       dn = beamOf(normalize(e * I + (e * ci - ct) * N), I, N, sig * vec2(abs(1.0 - e * ci / cs), abs(cs - e * ci)) + 0.01);
+  float here = min(0.5 * cell, 1.0), way = distance(o.xz, uCam.xz);    
+   
+  vec2 f = abs(I.xz) / max(length(I.xz), 1e-4), pad = 0.5 * (f * cell + f.yx * way * 2.0 * uPhi / uGrid.x);
   for (int i = 0; i < uBoxN; i++){
-    if (texelFetch(uSeen, ivec2(i, 0), 0).z < 1.0) continue;
+    vec4 seen = texelFetch(uSeen, ivec2(i, 0), 0);
+    bool byUp = REFLECTED == 1 && seen.z >= 1.0, byDn = seen.x >= 1.0;
+    if (!byUp && !byDn) continue;
     vec3 lo = texelFetch(uBoxes, ivec2(0, i), 0).xyz, hi = texelFetch(uBoxes, ivec2(1, i), 0).xyz;
     float level = texelFetch(uBoxes, ivec2(4, i), 0).z;    
-    if (uSide > 0.0) lo.y = max(lo.y, level - 0.3); else hi.y = min(hi.y, level + 0.3);
-    if (lo.y >= hi.y) continue;
-    vec2 a = vec2(9.0, -9.0), b = vec2(9.0, -9.0);         
-    float far = 0.0, back = 0.0;              
-    for (int k = 0; k < 8; k++){
-      vec3 x = mix(lo, hi, vec3(k & 1, (k >> 1) & 1, k >> 2)), v = x - o;
-      float z = dot(v, R), u = atan(dot(v, A), z), w = atan(dot(v, B), length(vec2(z, dot(v, A))));
-      a = vec2(min(a.x, u), max(a.y, u)); b = vec2(min(b.x, w), max(b.y, w));
-      far = max(far, length(v)); back = max(back, distance(x.xz, uCam.xz));
+    vec3 l = lo, h = hi;
+    if (uSide > 0.0) l.y = max(l.y, level - 0.3); else h.y = min(h.y, level + 0.3);
+    if (byUp && l.y < h.y && way < length(max(abs(l.xz - uCam.xz), abs(h.xz - uCam.xz)))){
+      vec2 m = meets(o, l, h, up);
+      float near = length(max(max(l - o, o - h), 0.0));
+      if (near <= here || m.x > SHARE) r.xy = vec2(min(r.x, max(near - cell, 0.0)), max(r.y, m.y + cell));
     }
-    if (distance(o.xz, uCam.xz) >= back) continue;
-    float near = length(max(max(lo - o, o - hi), 0.0));
-    if (near <= here || (below(a.y / sg.x) - below(a.x / sg.x)) * (below(b.y / sg.y) - below(b.x / sg.y)) > SHARE) r = vec2(min(r.x, max(near - cell, 0.0)), max(r.y, far + cell));
+    l = lo - vec3(pad.x, 0.0, pad.y); h = hi + vec3(pad.x, 0.0, pad.y);
+    if (uSide > 0.0) h.y = min(h.y, level + 0.3); else l.y = max(l.y, level - 0.3);
+    if (byDn && l.y < h.y){
+      vec2 m = meets(o, l, h, dn);
+      float near = length(max(max(l - o, o - h), 0.0));
+      if (near <= here || m.x > SHARE) r.zw = vec2(min(r.z, max(near - 0.2, 0.0)), max(r.w, m.y));
+    }
   }
 }
 void main(){
   ivec2 at = ivec2(gl_FragCoord.xy);
   vec3 o = texelFetch(uNodeP, at, 0).xyz, I = normalize(o - uCam);
   vec4 q = texelFetch(uNodeS, at, 0);
-  vec2 r = vec2(1e4, 0.0), m = vec2(0.0), d = vec2(0.0);
-  look(o, I, q.xy, q.z, q.w, r);              
+  vec2 m = vec2(0.0), d = vec2(0.0);
+  oLook = vec4(1e4, 0.0, 1e4, 0.0);
+  look(o, I, q.xy, q.z, q.w, oLook);          
    
   for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++){
     vec2 n = texelFetch(uNodeS, clamp(at + ivec2(i, j), ivec2(0), ivec2(uGrid)), 0).xy;
     m += n / 25.0; d += n * n / 25.0;
   }
-  look(o, I, m, sqrt(q.z * q.z + 0.5 * max(d.x + d.y - dot(m, m), 0.0)), q.w, r);
-  frag = vec4(r, 0.0, 0.0);
-}`;
-const OBJTILE_FS = HDR + `
- 
-uniform highp sampler2D uDepA;
-uniform vec2 uObjQ, uWide, uPanel;           
-out vec4 frag;
-void main(){
-  ivec2 at = ivec2(gl_FragCoord.xy) * 16, n = ivec2(uPanel);
-  vec2 r = vec2(1e4, 0.0);
-  for (int j = 0; j < 16; j++) for (int i = 0; i < 16; i++){
-    ivec2 p = at + ivec2(i, j);
-    if (p.x >= n.x || p.y >= n.y) continue;
-    float z = texelFetch(uDepA, p, 0).r;
-    if (z >= 1.0) continue;
-    float w = uObjQ.y * length(vec3(((vec2(p) + 0.5) / uPanel * 2.0 - 1.0) * uWide, 1.0)) / (2.0 * z - 1.0 + uObjQ.x);
-    r = vec2(min(r.x, w), max(r.y, w));
-  }
-  frag = vec4(r.y > 0.0 ? r : vec2(0.0), 0.0, 1.0);
+  look(o, I, m, sqrt(q.z * q.z + 0.5 * max(d.x + d.y - dot(m, m), 0.0)), q.w, oLook);
 }`;
 const OBJPACK_FS = HDR + WATERMAP + `
 
 
 
 
-
 uniform sampler2D uObjA, uObjB, uShaft;
 uniform highp sampler2D uMark;           
-uniform highp sampler2D uTile;           
 uniform vec3 uF, uR, uU;                 
 uniform vec3 uCam;
 uniform highp sampler2D uNodeP, uNodeR;  
 uniform float uSide;                     
-uniform float uBendH;                    
-uniform vec2 uWaves;                     
 uniform highp sampler2D uDepA, uDepB;    
 uniform vec2 uObjQ;                      
 uniform vec2 uWide;                      
@@ -3956,30 +3974,6 @@ void main(){
   int k = p.x / w.x;
   p.x -= k * w.x;
   vec2 uv = (vec2(p) + 0.5) / uPanel;
-  if (k == 4){
-    ivec2 n = textureSize(uTile, 0);
-    vec2 r = vec2(1e4, 0.0);
-    if (p.y < n.y) for (int j = -4; j <= 4; j++) for (int i = -4; i <= 4; i++){
-      ivec2 q = p + ivec2(i, j);
-      if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, n))) continue;
-      vec2 t = texelFetch(uTile, q, 0).rg;
-      if (t.y <= 0.0) continue;
-      vec2 away = vec2(abs(ivec2(i, j)) - 1) * 16.0;    
-      float px = 0.5 * uPanel.y / uWide.y;
-      vec2 e = ((vec2(q) + 0.5) * 16.0 / uPanel * 2.0 - 1.0) * uWide;
-      if (t.y > 0.0){
-        vec2 shift = vec2(64.0);                 
-        if (uBendH > 0.0){
-          vec3 d = normalize(uF + normalize(uR) * e.x + normalize(uU) * e.y);
-          float ci = max(-d.y, 0.02), si = sqrt(1.0 - ci * ci), ct = sqrt(1.0 - 0.5625 * si * si), s0 = uBendH / ci, s = max(t.y - s0, 0.0);
-          shift = vec2(uWaves.x * s * (ct - 0.75 * ci) / max(t.y, 0.1), uWaves.x * s * (1.0 - 0.75 * ci / ct) * ci / (ct * s0) + uWaves.y * si * (ct - 0.75 * ci) / s0) * px;
-        }
-        if (all(lessThan(away, shift))) r = vec2(min(r.x, t.x), max(r.y, t.y));
-      }
-    }
-    frag = vec4(r.y > 0.0 ? r : vec2(0.0), 0.0, 0.0);
-    return;
-  }
   if (k == 3){ frag = vec4(texelFetch(uMark, ivec2(uv * vec2(textureSize(uMark, 0))), 0).rgb, 0.0); return; }
   if (k == 2){ frag = vec4(textureLod(uShaft, uv, 0.0).rg, 0.0, 0.0); return; }
   float z = k == 0 ? texelFetch(uDepA, p, 0).r : texelFetch(uDepB, p, 0).r;
@@ -6221,7 +6215,6 @@ const progAA    = program('aa', FS_VS, AA_FS);
 const progObjSee = host.engine ? program('objsee', FS_VS, OBJSEE_FS) : null;
 const progMarker = host.engine ? program('marker', MARKER_VS, MARKER_FS) : null;
 const progMirror = host.engine ? program('mirror', FS_VS, MIRROR_FS) : null;
-const progObjTile = host.engine ? program('objtile', SKY_VS, OBJTILE_FS) : null;
 const progObjPack = host.engine ? program('objpack', SKY_VS, OBJPACK_FS) : null, progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
  
 const noiseTex = gpuTexTile('rgb10a2', 512);
@@ -6886,7 +6879,7 @@ function underSnow(o, env, P){
 
 
 const NODES_W = 2 * RAD_COLS + 1, NODES_H = RAD_ROWS + 1;
-const nodeTex = ['rgba32f', 'rgba32f', mipRGBAKey, ...(REFLECTED ? [mipRGBAKey] : [])].map(k => gpuTex(k, { filter: 'nearest', size: [NODES_W, NODES_H], clamp: true }));
+const nodeTex = ['rgba32f', 'rgba32f', mipRGBAKey, ...(NODE_SLOPES ? [mipRGBAKey] : [])].map(k => gpuTex(k, { filter: 'nearest', size: [NODES_W, NODES_H], clamp: true }));
 const nodeFB = gpuTarget(nodeTex, NODES_W, NODES_H);
 
 
@@ -6992,10 +6985,10 @@ function objectsPlan(F, items){
   if (marked.length) gpuPass(marks);
 
    
-  if (REFLECTED){
+  {
     if (!mirrorFB) mirrorFB = gpuTarget([gpuTex(mipRGBAKey, { filter: 'nearest', size: [NODES_W, NODES_H], clamp: true })], NODES_W, NODES_H);
     gpuPass({ prog: progMirror, target: mirrorFB, viewport: [0, 0, F.fan.uGrid[0] + 1, F.fan.uGrid[1] + 1], tex: { uNodeP: nodeTex[0], uNodeS: nodeTex[3], uBoxes: boxTex, uSeen: seeFB.tex[0] },
-      uni: { uCam: eye, uGrid: F.fan.uGrid, uBoxN: GPU.i(items.length), uSide: F.under ? -1 : 1 } });
+      uni: { uCam: eye, uGrid: F.fan.uGrid, uPhi: F.fan.uPhi, uBoxN: GPU.i(items.length), uSide: F.under ? -1 : 1 } });
   }
 
   const looks = [], out = [], px = 2 * th / H, slope = Math.sqrt(0.003 + 0.00512 * Math.min(P.U, 14)), cMin = Math.min(...env.waterA.map((a, i) => a + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924)));
@@ -7039,15 +7032,10 @@ function objectsPlan(F, items){
 
 
 
-
 function objectsUni(F){ const p = F.v.projection; return { ...F.uni, uF: F.v.Fw, uR: F.camR, uU: F.camU, uCam: F.v.eye, uObjQ: [p[10], p[14]] }; }
-function objectsTile(F, o){
-  return { name: 'tile', prog: progObjTile, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel }, tex: { uDepA: o.depthA } };
-}
 function objectsPack(F, o){
-  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel, uBendH: F.views.refracted.bend,
-      uWaves: [3 * Math.sqrt(0.5 * (ocean.slopeVar + rippleRest(F.P) * F.P.rip * F.P.rip)), 0.5 * ocean.hs], ...F.fan, uSide: F.under ? -1 : 1 },
-    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uTile: o.tiled, uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex, uMark: markFB.tex[0] } };
+  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel, ...F.fan, uSide: F.under ? -1 : 1 },
+    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex, uMark: markFB.tex[0] } };
 }
 function objectsPart(F, o){    
   return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rect: o.plan.rect,
@@ -7301,7 +7289,7 @@ function waterParts(F, objects){
            uBreakM: ocean.breakMask,    
            uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: through ? objects.packed : F.shaftTex },
     uni: Object.assign({}, F.uni, {
-      uObjOn: through ? 1 : 0, uShaftP: through ? objects.panel[0] / (4 * objects.panel[0] + objects.tiles[0]) : 0,
+      uObjOn: through ? 1 : 0, uShaftP: through ? 0.25 : 0,
       uObjP: through ? [...objects.panel, 2 * F.views.wide[1] / objects.panel[1]] : [1, 1, 1], uBendH: F.views ? F.views.refracted.bend : 0,
        
       ...(F.views ? { uVPa: GPU.m4(F.views.refracted.VP), uVPb: GPU.m4(F.views.reflected.VP), uEyeB: F.views.reflected.eye } : {}),
@@ -7383,8 +7371,7 @@ const dbgRgb = k => ({ rows: DBG_RGB.map(r => r.map(v => v * k)) });
  
 function debugList(F, objects){
   const { P, env } = F, hs = ocean.hs + 0.2, eng = !!host.engine, plan = objects && objects.plan, sees = !!(plan && plan.water), g = F.fan.uGrid;
-  const net = [0, 0, (g[0] + 1) / NODES_W, (g[1] + 1) / NODES_H], pw = sees ? 4 * objects.panel[0] + objects.tiles[0] : 1, panel = k => sees ? [k * objects.panel[0] / pw, 0, objects.panel[0] / pw, 1] : [0, 0, 1, 1], slopes = { rows: [[1.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, 0]], add: 0.5 };
-  const marks = sees ? [4 * objects.panel[0] / pw, 0, objects.tiles[0] / pw, objects.tiles[1] / objects.panel[1]] : [0, 0, 1, 1];
+  const net = [0, 0, (g[0] + 1) / NODES_W, (g[1] + 1) / NODES_H], panel = k => sees ? [0.25 * k, 0, 0.25, 1] : [0, 0, 1, 1], slopes = { rows: [[1.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, 0]], add: 0.5 };
   const list = [
     { by: ['fft-first', 'fft', 'fft-last'], name: ['waves 1000 m', 'волны 1000 м'], tex: ocean.disp1, ...dbgBoth(1, 0.8 * hs) },
     { by: 0, name: ['waves 447 m', 'волны 447 м'], tex: ocean.disp2, ...dbgBoth(1, 0.5 * hs) },
@@ -7413,10 +7400,10 @@ function debugList(F, objects){
   if (eng) list.push(
     { by: ['objsee', 'marker'], name: ['SEEN through the water', 'ВИДНО сквозь воду'], tex: sees ? objects.packed : cloudTex, part: panel(0), mode: 3, on: !!plan, rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]],
       note: plan ? plan.looks.filter(l => l.refracted > 0).length + L(' of ', ' из ') + plan.looks.length : '' },
-    { by: ['objtile', 'objpack'], name: ['refracted: marks', 'прелом.: метки'], tex: sees ? objects.packed : cloudTex, part: marks, mode: 2, on: sees && plan.looks.some(l => l.refracted > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },
-    { by: ['mirror'], name: ['reflected: marks', 'отраж.: метки'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.reflected > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },
+    { by: ['mirror'], name: ['refracted: marks', 'прелом.: метки'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.refracted > 0), rows: [[0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0]] },
+    { by: 0, name: ['reflected: marks', 'отраж.: метки'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.reflected > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },
     { by: ['picture: direct', 'objects'], name: ['objects: direct', 'предметы: прямо'], tex: plan && plan.rect ? objects.color : cloudTex, only: plan && plan.rect && plan.rect.map(v => 0.5 * v + 0.5), on: !!(plan && plan.rect), ...dbgRgb(4) },
-    { by: ['picture: refracted'], name: ['objects: refracted', 'предметы: прелом.'], tex: sees ? objects.packed : cloudTex, part: panel(0), on: sees && plan.looks.some(l => l.refracted > 0), ...dbgRgb(4) },
+    { by: ['picture: refracted', 'objpack'], name: ['objects: refracted', 'предметы: прелом.'], tex: sees ? objects.packed : cloudTex, part: panel(0), on: sees && plan.looks.some(l => l.refracted > 0), ...dbgRgb(4) },
     { by: ['picture: reflected'], name: ['objects: reflected', 'предметы: отраж.'], tex: sees ? objects.packed : cloudTex, part: panel(1), on: sees && plan.looks.some(l => l.reflected > 0), ...dbgRgb(4) });
    
   const ms = gpuClock.ms, all = ms ? Object.values(ms).reduce((a, b) => a + b, 0) : 0, taken = new Set();
@@ -7494,7 +7481,7 @@ const API = {
   view: sceneView,
   prepare: (view, P, time) => scenePrepare(view, env, P, time),
   parts: sceneParts,       
-  nearObject: objectNear, planObjects: objectsPlan, tileObjects: objectsTile, packObjects: objectsPack,    
+  nearObject: objectNear, planObjects: objectsPlan, packObjects: objectsPack,    
   bend: BEND,              
   edges: progAA.src,    
   draw(view, P, time, target = null){ return sceneDraw(scenePrepare(view, env, P, time), target); },    

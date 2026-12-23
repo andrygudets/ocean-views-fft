@@ -12,7 +12,7 @@ layout(location = 0) out vec4 oPlace;        /* xyz — place, local coordinates
 layout(location = 1) out vec4 oRest;         /* xy — rest point; zw — horizontal shift of the lip, m */
 layout(location = 2) out vec4 oDown;         /* refracted ray: xz of its direction; how noticeable the floor is, by its colour against the water (from above); metres along it until a white object is less noticeable than SEE_MIN, negative — not seen at all;
                                                  AIR_FAR — the ray goes in the air */
-#if REFLECTED
+#if NODE_SLOPES
 layout(location = 3) out vec4 oSlope;        /* xz of the normal toward the camera's side; spread of the slopes the node does not show, on an axis; how long the cell is, m */
 #endif
 /* The refracted ray goes on through the surface, the reflected one stays on the side of the camera: this gives the signs of y.
@@ -111,7 +111,7 @@ void main(){
   int li = int(lm);
   float sig = sqrt(0.5 * (uRipR + mix(uLostVar[li], uLostVar[min(li + 1, 15)], lm - float(li))));   /* slope spread on each axis that the node does not show */
   vec3 R = reflect(I, N);
-#if REFLECTED
+#if NODE_SLOPES
   oSlope = vec4(N.xz, sig, s);
 #endif
   WaterHere w = waterAtFan(aPos);
