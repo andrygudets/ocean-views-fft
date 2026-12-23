@@ -296,6 +296,13 @@
       "file": "shaders/common/watermass.glsl"
     },
     {
+      "name": "FANROWS_VS",
+      "file": "shaders/scene/fanrows.vert",
+      "about": "Vertices of the maps laid as the mesh of the water: angle of the row, shift of the water at the camera.",
+      "prepend": ["HDR", "BREAKFIELD", "FAN"],
+      "trailingNewline": false
+    },
+    {
       "name": "NODES_FS",
       "file": "shaders/scene/nodes.frag",
       "about": "Map of the nodes of the water mesh: vertex displacement from the FFT textures and the breaking lip, floor height, refracted and reflected ray.",

@@ -116,5 +116,5 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
 
 /* names of the pictures of the debug view */
 #dbg { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
-#dbg span { position: absolute; padding: 2px 5px; font-size: 12px; line-height: 15px; color: #fff; background: rgba(0, 0, 0, .55); white-space: pre; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+#dbg span { position: absolute; padding: 2px 5px; font-size: 12px; line-height: 15px; color: #fff; background: rgba(0, 0, 0, .55); white-space: pre-wrap; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
 #dbg:not(:empty) ~ #fps { top: auto; bottom: 8px; right: auto; left: 12px; }   /* the frame rate makes room for them */

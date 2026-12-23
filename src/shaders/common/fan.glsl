@@ -36,8 +36,7 @@ vec2 fanRow(float y){
   return vec2(fanTh(y), (fanTh(min(y + E, 1.0)) - fanTh(max(y - E, 0.0))) / (min(y + E, 1.0) - max(y - E, 0.0)));
 }
 /* The margin around the frame is more columns and rows, laid by the same law (radFootprint). Not beyond the far radius uFanR */
-FanPlace fanAt(vec2 q){
-  vec2 r = fanRow(q.y);
+FanPlace fanAt(vec2 q, vec2 r){   /* r — fanRow(q.y) */
   float s = sin(r.x), x = uFan.x * cos(r.x) / s, w = fanWide(x);
   return FanPlace(uEyeXZ + x * uFanF + (2.0 * q.x - 1.0) * w * vec2(-uFanF.y, uFanF.x), 2.0 * w, uFan.x / (s * s) * abs(r.y));
 }

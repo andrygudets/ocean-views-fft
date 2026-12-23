@@ -129,9 +129,9 @@ function scenePrepare(v, env, P, time){
 
   /* The map of the water of the frame, then the map of the nodes: before everything that asks what is seen in the water */
   const fan = radUniforms(radFp);
-  gpuPass({ prog: progWaterMap, target: wmFB, tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uJac: ocean.jac, uNoiseT: noiseTex, uFoamTex: ocean.foam, uCloudTex: cloudTex },
+  gpuPass({ prog: progWaterMap, target: wmFB, mesh: wmRows, tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uJac: ocean.jac, uNoiseT: noiseTex, uFoamTex: ocean.foam, uCloudTex: cloudTex },
     uni: Object.assign({}, sceneUni, fan, { uWmN: WM_N, uBreak: P.brk, uHs: hs, uHsW: ocean.hsWind, uFoamAmt: P.foam > 0 ? ocean.foamAmt : 0, uFoamN: ocean.foamN, uMassOn: massOn(env), uBub: bubbles(P), uLow: env.bottom ? Math.max(P.depth - 1, 2) : 20 }) });
-  gpuPass({ prog: progNodes, target: nodeFB, viewport: [0, 0, fan.uGrid[0] + 1, fan.uGrid[1] + 1],
+  gpuPass({ prog: progNodes, target: nodeFB, mesh: nodeRows, viewport: [0, 0, fan.uGrid[0] + 1, fan.uGrid[1] + 1],
     tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uJac: ocean.jac,
            uFloorA: ftA, uFloorB: ftB, uSkyMap: skyMapTex, ...wmRead },
     uni: Object.assign({}, sceneUni, fan, { uTexN: ocean.N, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk, uCam: eye,
@@ -284,19 +284,19 @@ function waterParts(F, objects){
    water shader has two free samplers: place, rest point, look for objects, haze and floor */
 let waterPlace = null, waterNodes = null;
 function waterOnScreen(F, p){
-  const { W, H } = F.v, { uGrid } = p.uni, t = p.tex;
+  const { W, H } = F.v, { uGrid } = p.uni, t = p.tex, nW = uGrid[0] + 1, nH = uGrid[1] + 1;   /* only as large as the mesh is now */
   if (!waterPlace || waterPlace.w !== W || waterPlace.h !== H){
     if (waterPlace) gpuFree(waterPlace);
     waterPlace = gpuTargetDepth(gpuTex('rgba8', { filter: 'nearest', size: [W, H], clamp: true }), W, H);
   }
   if (!waterNodes) waterNodes = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: [4 * NODES_W, NODES_H], clamp: true })], 4 * NODES_W, NODES_H);
-  gpuPass({ prog: progWaterNodes, target: waterNodes, tex: { uNodeP: t.uNodeP, uNodeR: t.uNodeR, uNodeT: t.uNodeT, uNodeO: t.uNodeO, uSkyMap: t.uSkyMap },
-    uni: { uNodesW: NODES_W, uGrid, uCam: p.uni.uCam, uObjOn: p.uni.uObjOn, uBottom: p.uni.uBottom, uSun: p.uni.uSun } });
+  gpuPass({ prog: progWaterNodes, target: waterNodes, viewport: [0, 0, 4 * nW, nH], tex: { uNodeP: t.uNodeP, uNodeR: t.uNodeR, uNodeT: t.uNodeT, uNodeO: t.uNodeO, uSkyMap: t.uSkyMap },
+    uni: { uNodesW: nW, uGrid, uCam: p.uni.uCam, uObjOn: p.uni.uObjOn, uBottom: p.uni.uBottom, uSun: p.uni.uSun } });
   gpuClear(waterPlace, [0, 0, 0, 0], true);
   gpuPass({ prog: progWaterPlace, target: waterPlace, mesh: p.mesh, state: { depth: true }, tex: { uNodeP: t.uNodeP }, uni: { uVP: p.uni.uVP } });
   const tex = { ...t, uPlace: waterPlace.tex[0], uNodes: waterNodes.tex[0] };
   for (const n of ['uNodeP', 'uNodeR', 'uNodeT', 'uNodeO', 'uWaterline']) delete tex[n];
-  return { ...p, mesh: undefined, tex, uni: { ...p.uni, uNodesW: NODES_W, uPxS: [2 / W, 2 / H] } };
+  return { ...p, mesh: undefined, tex, uni: { ...p.uni, uNodesW: nW, uPxS: [2 / W, 2 / H] } };
 }
 
 /* Sky — after water and floor: drawn only where nothing is drawn (depth after clear is 1).

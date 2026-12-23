@@ -180,7 +180,7 @@ Every frame the function `radFootprint` (`js/scene/radial.js`) fits the mesh to 
   enough, right at the water in a storm, the near rows become wider;
 - the nodes stand evenly and do not depend on the wave under each of them: an uneven mesh makes teeth on the crests;
 - the waves and the lean of a breaking crest move the water at the camera aside; this shift is taken back, one for all the nodes, and fades with
-  the distance (`fanRest`, `common/fanrest.glsl`);
+  the distance (`fanRest`, `common/fanrest.glsl`). The shift and the angle of a row are counted at the vertices of the pass (`scene/fanrows.vert`), a rectangle per row, and not at every node;
 - when the lens can touch the water (section 4.7), the mesh covers both the view down and the view up:
   the union of the normal fit and the fit for the camera mirrored in the water plane.
 

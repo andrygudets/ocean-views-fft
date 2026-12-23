@@ -8,3 +8,14 @@ const nodeFB = gpuTarget(nodeTex, NODES_W, NODES_H);
 const WM_N = [128, 128];
 const wmTex = [0, 1, 2, 3].map(() => gpuTex(mipRGBAKey, { size: WM_N, clamp: true })), wmFB = gpuTarget(wmTex, ...WM_N);
 const wmRead = { uWmU: wmTex[0], uWmD: wmTex[1], uWmK: wmTex[2], uWmL: wmTex[3] };
+/* Rectangles over the rows of a target, a mesh for scene/fanrows.vert: place in the target, −1…1; the row, 0…1 */
+function rowsMesh(n){
+  const v = new Float32Array(n * 12), tri = new Uint32Array(n * 6);
+  for (let j = 0; j < n; j++){
+    const y0 = 2 * j / n - 1, y1 = 2 * (j + 1) / n - 1, r = j / (n - 1), o = 4 * j;
+    v.set([-1, y0, r, 1, y0, r, -1, y1, r, 1, y1, r], 12 * j);
+    tri.set([o, o + 1, o + 2, o + 2, o + 1, o + 3], 6 * j);
+  }
+  return gpuMesh(v, 3, tri, new Uint32Array(0));
+}
+const nodeRows = rowsMesh(RAD_ROWS + 1), wmRows = rowsMesh(WM_N[1]);

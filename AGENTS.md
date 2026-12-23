@@ -449,7 +449,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   15–120 m, make the crests tremble; rows thinner than two pixels are wasted. The number of rows does not follow the view, or all of them jump; the near edge does not follow the tilt below `STEADY`, nor the wave
   under the camera. `FAN_K` stands twice, here and in `radial.js`. A new law is checked in numpy first: the wave stands, the camera moves, how far the drawn crest shifts in pixels.
 - **The nodes of the mesh stand evenly.** Their places never depend on the wave under each node: uneven nodes make teeth on the crests in a storm. `fanRest` (`common/fanrest.glsl`),
-  the same for the nodes (`nodes.frag`) and the map of the water (`watermap.frag`), takes back the shift of the water at the camera, the lean of the crest included, or holes open over a breaking crest. The mip level of the waves follows the real step
+  the same for the nodes (`nodes.frag`) and the map of the water (`watermap.frag`), takes back the shift of the water at the camera, the lean of the crest included, or holes open over a breaking crest. The shift is one for the frame and the angle one for a row: `scene/fanrows.vert` counts them at the vertices
+  (`rowsMesh`, `js/scene/nodes.js`), do not move them into the texels. The mip level of the waves follows the real step
   between the nodes. A change is checked for empty pixels of the place pass, the edge of the mesh in the frame, nodes in reversed order and teeth along the rows: wind 10–100 m/s, camera 1.5–300 m, all tilts,
   at the surface and under it.
 - **Each cell is cut along the higher diagonal.** `cellNode` (`common/meshcell.glsl`): four vertices of its own per cell, the shader picks the diagonal by the heights of the corners. It lies along the crest; with one diagonal for all, crests across it get a tooth

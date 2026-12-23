@@ -64,8 +64,8 @@ const float AIR_FAR = 2e4;                   /* in the air nothing here is too f
 const float FAR_SOFT = 0.0077;               /* rad */
 void main(){
   vec2 aPos = floor(gl_FragCoord.xy) / uGrid;                       /* place in the mesh: across the frame, from the near edge to the far one */
-  FanPlace fan = fanAt(aPos);
-  FanRest node = fanRest(uDisp1, uDisp2, uJac, fan, vec2(fan.across, fan.along) / uGrid, uL1, uBreak, uHs);
+  FanPlace fan = fanAt(aPos, vRow);
+  FanRest node = fanRest(fan, vec2(fan.across, fan.along) / uGrid);
   vec2 p0 = node.p;                                                 /* rest point */
   float s = node.step;                                              /* sample step — by the larger side of the cell */
   float lod1 = log2(max(s / (uL1 / 256.0), 1.0));

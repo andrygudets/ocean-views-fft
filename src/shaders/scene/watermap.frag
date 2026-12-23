@@ -1,8 +1,6 @@
 /* Map of the water in the frame, counted before the nodes: a texel stands where a node of the mesh would (common/fan.glsl), so it covers what the camera
    sees and is finer near it. The real water of the place: patches of particles with the silt that the waves raise, plankton, foam and bubbles; by the same functions as the water itself */
 uniform vec2 uWmN;
-uniform float uBreak, uHs;
-uniform sampler2D uDisp1, uDisp2, uJac;      /* displacement of the waves: a texel holds the water of the same rest point as a node */
 uniform sampler2D uFoamTex;
 uniform float uFoamAmt, uFoamN, uLow;        /* uLow — depth of the lower layer, m */
 uniform vec4 uBub;
@@ -12,8 +10,8 @@ layout(location = 2) out vec4 oLight;        /* attenuation of the light with de
 layout(location = 3) out vec4 oBody;         /* brightness of the water seen from above */
 void main(){
   vec2 q = floor(gl_FragCoord.xy) / (uWmN - 1.0);
-  FanPlace g = fanAt(q);
-  FanRest r = fanRest(uDisp1, uDisp2, uJac, g, vec2(g.across, g.along) / uWmN, uL1, uBreak, uHs);
+  FanPlace g = fanAt(q, vRow);
+  FanRest r = fanRest(g, vec2(g.across, g.along) / uWmN);
   vec2 x = r.p;
   float fp = min(r.step, 0.3 * distance(x, uEyeXZ) + 1.0), t = waterMass(x - uDriftPos, fp);
   vec2 f = textureLod(uFoamTex, x / uL1, log2(max(fp * uFoamN / uL1, 1.0))).rg;

@@ -11,45 +11,45 @@ function debugList(F, objects){
   const { P, env } = F, hs = ocean.hs + 0.2, eng = !!host.engine, plan = objects && objects.plan, sees = !!(plan && plan.water), g = F.fan.uGrid;
   const net = [0, 0, (g[0] + 1) / NODES_W, (g[1] + 1) / NODES_H], panel = k => sees ? [0.25 * k, 0, 0.25, 1] : [0, 0, 1, 1], slopes = { rows: [[1.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, 0]], add: 0.5 };
   const list = [
-    { by: ['fft-first', 'fft', 'fft-last'], name: ['waves 1000 m', 'волны 1000 м'], tex: ocean.disp1, ...dbgBoth(1, 0.8 * hs) },
-    { by: 0, name: ['waves 447 m', 'волны 447 м'], tex: ocean.disp2, ...dbgBoth(1, 0.5 * hs) },
-    { by: 0, name: ['waves 80 m', 'волны 80 м'], tex: ocean.disp3, ...dbgBoth(1, 0.15 * hs) },
-    { by: 0, name: ['slopes 447 m', 'наклоны 447 м'], tex: ocean.nrm2, ...slopes },
-    { by: ['jac'], name: ['compression', 'сжатие воды'], tex: ocean.jac, ...dbgBoth(0, 0.6) },
-    { by: 0, name: ['breaking', 'обрушение'], tex: ocean.jac, on: P.brk > 0, ...dbgUp(3, 1) },
-    { by: ['foam'], name: ['foam', 'пена'], tex: ocean.foam, ...dbgUp(0, 1) },
-    { by: 0, name: ['bubbles', 'пузыри'], tex: ocean.foam, ...dbgUp(1, 1) },
-    { by: ['plume'], name: ['spray clouds', 'шлейфы брызг'], tex: ocean.plume, on: F.spray, ...dbgUp(0, 1) },
-    { by: ['sprayfog', 'fogcomp'], name: ['spray, picture', 'брызги, картинка'], tex: fogFB ? fogFB.tex[0] : cloudTex, on: !!(F.spray && fogFB), ...dbgRgb(1) },
-    { by: ['ripmap'], name: ['ripples', 'рябь'], arr: ripTex, tex: cloudTex, on: P.rip > 0, ...dbgRgb(1) },
-    { by: ['clouds', 'skymap'], name: ['sky map', 'карта неба'], tex: skyMapTex, ...dbgRgb(0.7) },
-    { by: ['floortex', 'floor'], name: ['floor: height', 'дно: высота'], tex: F.floorTex[0], on: env.bottom, ...dbgUp(0, 1) },
-    { by: 0, name: ['floor: patches', 'дно: пятна'], tex: F.floorTex[1], on: env.bottom, ...dbgRgb(1) },
-    { by: ['watermap'], name: ['water: turbidity, top', 'вода: муть, верх'], tex: wmTex[0], ...dbgRgb(2) },
-    { by: 0, name: ['water: turbidity, low', 'вода: муть, низ'], tex: wmTex[1], ...dbgRgb(2) },
-    { by: 0, name: ['water: brightness', 'вода: яркость'], tex: wmTex[3], ...dbgRgb(0.5 / Math.max(...env.lsea, 1e-6)) },
-    { by: 0, name: ['water: under foam', 'вода: под пеной'], tex: wmTex[0], ...dbgUp(3, 1) },
-    { by: ['nodes'], name: ['nodes: height', 'узлы: высота'], tex: nodeTex[0], part: net, ...dbgBoth(1, hs) },
-    { by: 0, name: ['nodes: seen, m', 'узлы: видно, м'], tex: nodeTex[2], part: net, ...dbgUp(3, 120) },
-    { by: 0, name: ['nodes: floor', 'узлы: дно'], tex: nodeTex[2], part: net, mode: 1, on: env.bottom && !F.under, ...dbgUp(2, 0.01) },
-    { by: ['waterline'], name: ['waterline', 'линия воды'], tex: wlTex, on: F.nearSurf, ...dbgBoth(0, 0.5) },
-    { by: ['sunmap', 'undershaft'], name: ['sun shafts', 'лучи в воде'], tex: F.shaftTex, on: F.shaftTex !== cloudTex && F.wet, ...dbgUp(0, 2) },
+    { by: ['fft-first', 'fft', 'fft-last'], name: ['waves longer than 25 m: height', 'волны длиннее 25 м: высота'], tex: ocean.disp1, ...dbgBoth(1, 0.8 * hs) },
+    { by: 0, name: ['waves 7–25 m: height', 'волны 7–25 м: высота'], tex: ocean.disp2, ...dbgBoth(1, 0.5 * hs) },
+    { by: 0, name: ['waves shorter than 7 m: height', 'волны короче 7 м: высота'], tex: ocean.disp3, ...dbgBoth(1, 0.15 * hs) },
+    { by: 0, name: ['waves 7–25 m: slope', 'волны 7–25 м: наклон'], tex: ocean.nrm2, ...slopes },
+    { by: ['jac'], name: ['water squeezed by the waves', 'сжатие воды волнами'], tex: ocean.jac, ...dbgBoth(0, 0.6) },
+    { by: 0, name: ['where the crests break', 'где рушатся гребни'], tex: ocean.jac, on: P.brk > 0, ...dbgUp(3, 1) },
+    { by: ['foam'], name: ['foam on the water', 'пена на воде'], tex: ocean.foam, ...dbgUp(0, 1) },
+    { by: 0, name: ['bubbles under the water', 'пузыри под водой'], tex: ocean.foam, ...dbgUp(1, 1) },
+    { by: ['plume'], name: ['spray over the sea, from above', 'брызги над морем, сверху'], tex: ocean.plume, on: F.spray, ...dbgUp(0, 1) },
+    { by: ['sprayfog', 'fogcomp'], name: ['spray in the frame', 'брызги в кадре'], tex: fogFB ? fogFB.tex[0] : cloudTex, on: !!(F.spray && fogFB), ...dbgRgb(1) },
+    { by: ['ripmap'], name: ['ripples: slope', 'мелкая рябь: наклон'], arr: ripTex, tex: cloudTex, on: P.rip > 0, ...dbgRgb(1) },
+    { by: ['clouds', 'skymap'], name: ['sky for the reflections', 'небо для отражений'], tex: skyMapTex, ...dbgRgb(0.7) },
+    { by: ['floortex', 'floor'], name: ['floor: relief', 'дно: рельеф'], tex: F.floorTex[0], on: env.bottom, ...dbgUp(0, 1) },
+    { by: 0, name: ['floor: pattern', 'дно: рисунок'], tex: F.floorTex[1], on: env.bottom, ...dbgRgb(1) },
+    { by: ['watermap'], name: ['turbidity near the surface', 'муть у поверхности'], tex: wmTex[0], ...dbgRgb(2) },
+    { by: 0, name: ['turbidity in the depth', 'муть в глубине'], tex: wmTex[1], ...dbgRgb(2) },
+    { by: 0, name: ['colour of the water itself', 'собственный цвет воды'], tex: wmTex[3], ...dbgRgb(0.5 / Math.max(...env.lsea, 1e-6)) },
+    { by: 0, name: ['water hidden by foam and bubbles', 'вода, закрытая пеной и пузырями'], tex: wmTex[0], ...dbgUp(3, 1) },
+    { by: ['nodes'], name: ['mesh of the water: height', 'сетка воды: высота'], tex: nodeTex[0], part: net, ...dbgBoth(1, hs) },
+    { by: 0, name: ['how far one can see through the water', 'как далеко видно сквозь воду'], tex: nodeTex[2], part: net, ...dbgUp(3, 120) },
+    { by: 0, name: ['is the floor seen (red: no)', 'видно ли дно (красное: нет)'], tex: nodeTex[2], part: net, mode: 1, on: env.bottom && !F.under, ...dbgUp(2, 0.01) },
+    { by: ['waterline'], name: ['lens over or under the water', 'объектив над водой или под ней'], tex: wlTex, on: F.nearSurf, ...dbgBoth(0, 0.5) },
+    { by: ['sunmap', 'undershaft'], name: ['shafts of light in the water', 'лучи света в воде'], tex: F.shaftTex, on: F.shaftTex !== cloudTex && F.wet, ...dbgUp(0, 2) },
   ];
   if (eng) list.push(
-    { by: ['objsee', 'marker'], name: ['SEEN through the water', 'ВИДНО сквозь воду'], tex: sees ? objects.packed : cloudTex, part: panel(0), mode: 3, on: !!plan, rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]],
+    { by: ['objsee', 'marker'], name: ['objects noticeable through the water', 'предметы, заметные сквозь воду'], tex: sees ? objects.packed : cloudTex, part: panel(0), mode: 3, on: !!plan, rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]],
       note: plan ? plan.looks.filter(l => l.refracted > 0).length + L(' of ', ' из ') + plan.looks.length : '' },
-    { by: ['mirror'], name: ['refracted: marks', 'прелом.: метки'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.refracted > 0), rows: [[0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0]] },
-    { by: 0, name: ['reflected: marks', 'отраж.: метки'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.reflected > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },
-    { by: ['picture: direct', 'objects'], name: ['objects: direct', 'предметы: прямо'], tex: plan && plan.rect ? objects.color : cloudTex, only: plan && plan.rect && plan.rect.map(v => 0.5 * v + 0.5), on: !!(plan && plan.rect), ...dbgRgb(4) },
-    { by: ['picture: refracted', 'objpack'], name: ['objects: refracted', 'предметы: прелом.'], tex: sees ? objects.packed : cloudTex, part: panel(0), on: sees && plan.looks.some(l => l.refracted > 0), ...dbgRgb(4) },
-    { by: ['picture: reflected'], name: ['objects: reflected', 'предметы: отраж.'], tex: sees ? objects.packed : cloudTex, part: panel(1), on: sees && plan.looks.some(l => l.reflected > 0), ...dbgRgb(4) });
+    { by: ['mirror'], name: ['where to look for objects in the water', 'где искать предметы в воде'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.refracted > 0), rows: [[0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0]] },
+    { by: 0, name: ['where to look for reflections', 'где искать отражения предметов'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.reflected > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },
+    { by: ['picture: direct', 'objects'], name: ['objects seen directly', 'предметы, видимые напрямую'], tex: plan && plan.rect ? objects.color : cloudTex, only: plan && plan.rect && plan.rect.map(v => 0.5 * v + 0.5), on: !!(plan && plan.rect), ...dbgRgb(4) },
+    { by: ['picture: refracted', 'objpack'], name: ['objects through the water', 'предметы сквозь воду'], tex: sees ? objects.packed : cloudTex, part: panel(0), on: sees && plan.looks.some(l => l.refracted > 0), ...dbgRgb(4) },
+    { by: ['picture: reflected'], name: ['reflections of objects', 'отражения предметов'], tex: sees ? objects.packed : cloudTex, part: panel(1), on: sees && plan.looks.some(l => l.reflected > 0), ...dbgRgb(4) });
   /* Shares of the time of the card. Pictures of one stage: the first carries the time of all, by 0 — the others. What has no picture of its own stands in one line */
   const ms = gpuClock.ms, all = ms ? Object.values(ms).reduce((a, b) => a + b, 0) : 0, taken = new Set();
   let total = '';
   if (all > 0){
     const share = names => names.reduce((a, n) => { taken.add(n); return a + (ms[n] || 0); }, 0) / all, text = v => (v > 0 && v < 0.001 ? '< 0.1' : (100 * v).toFixed(1)) + ' %';
-    for (const q of list) if (q.by) q.time = (q.note ? q.note + ', ' : '') + text(share(q.by)); else if (q.by === 0) q.time = L('same stage', 'тот же этап');
-    const parts = [[L('water', 'вода'), ['water', 'water, plankton', 'water, full', 'water: place', 'water: nodes']], [L('sky', 'небо'), ['sky']], [L('edges', 'края'), ['aa']]].map(([n, p]) => n + ' ' + text(share(p)));
+    for (const q of list) if (q.by) q.time = (q.note ? q.note + ', ' : '') + text(share(q.by)); else if (q.by === 0) q.time = L('counted with the previous one', 'считается вместе с предыдущей');
+    const parts = [[L('water', 'вода'), ['water', 'water, plankton', 'water, full', 'water: place', 'water: nodes']], [L('sky', 'небо'), ['sky']], [L('edge smoothing', 'сглаживание краёв'), ['aa']]].map(([n, p]) => n + ' ' + text(share(p)));
     total = L('graphics card ', 'видеокарта ') + all.toFixed(1) + L(' ms', ' мс') + ': ' + [...parts, L('other', 'прочее') + ' ' + text(Math.max(1 - [...taken].reduce((a, n) => a + (ms[n] || 0), 0) / all, 0))].join(', ');
   } else total = ms ? '' : L('no timer of the graphics card', 'нет таймера видеокарты');
   return { list: list.filter(q => q.on === undefined || q.on), total };   /* what was not counted in this frame is not shown */

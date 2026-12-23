@@ -12,8 +12,8 @@ const progWaterP = program('water, plankton', SKY_VS, WATER_SCREEN_FS);
 const progWaterPlace = program('water: place', WATERPLACE_VS, WATERPLACE_FS), progWaterNodes = program('water: nodes', FS_VS, WATERNODES_FS);
 const progWaterF = program('water, full', WATER_VS, WATER_FS);
 
-const progWaterMap = program('watermap', FS_VS, WATERMAP_FS);   /* map of the water in the frame */
-const progNodes = program('nodes', FS_VS, NODES_FS);   /* map of the nodes of the water mesh */
+const progWaterMap = program('watermap', FANROWS_VS, WATERMAP_FS);   /* map of the water in the frame */
+const progNodes = program('nodes', FANROWS_VS, NODES_FS);   /* map of the nodes of the water mesh */
 const progFloor = program('floor',   FLOOR_VS, FLOOR_FS);
 const progSky   = program('sky',     SKY_VS, SKY_FS);
 const progWaterline = program('waterline', FS_VS, WATERLINE_FS);   /* waterline at the near plane */
