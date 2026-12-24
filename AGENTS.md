@@ -180,8 +180,13 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   writes column, row and triangle of the pixel, then `water.frag` goes over the screen (`fromMesh`). By triangles a card also counts the points of its quads of 2 × 2 outside each triangle. Over the screen the derivatives over the edge of a crest
   belong to another wave: the step of the rest point to the next pixel is computed in the triangle of the pixel (`gStep`), and `dFdx`, `dFdy` of the normal are replaced where the step does not agree (`gEx`, `gEy`). Do not take
   screen derivatives of anything else that changes from wave to wave.
-- **The glow of the plankton follows shear, not foam.** `bioL` (`water.frag`): the spilling crest (breaking mask), the bubble field as a trace of the turbulence, blurred by depth, and
-  sparks in the skin of the water by the wind stress (`bioSparks`, `uBioS`). Do not tie it to the foam coverage; foam only hides half of it.
+- **The glow of the plankton follows shear, not foam.** `bioL` (`water.frag`): the spilling crest (breaking mask), a flash that fades in ~0.5 s and a dim trail of ~1.5 s, blurred by depth, and
+  sparks in the skin of the water by the wind stress (`bioSparks`, `uBioS`). Flash and trail are powers of the foam and bubble fields (`uBioT`, `render.js`) that cancel the foam decay: the cells spend their light at
+  once, so the glow must not last as long as the foam. Do not tie it to the foam coverage; foam only hides half of it. The sparks have three layers, the rarer the brighter and the farther seen, and a faint shimmer beyond:
+  one layer alone ends in a ring around the camera. Under water (`snow.vert`, `bioPoints`) the number of flashes follows the wind, their light falls with the distance; calm water is almost dark.
+- **The night glow belongs to the sea.** `bio` of `SEAS`: cells/ml of 6·10⁸ photons each and the share of the light in large sparks; right by the order of magnitude only, Pacific and Surin are estimates. The slider is
+  logarithmic (`glowCells`, `glowPos`, `settings.js`). The number of large organisms sets how many sparks there are, not how bright one is. The brightness goes with the power 0.45, as the night of the page is compressed
+  (`env.js`); the colour goes through the water of the sea (`bioC`, `bioD`).
 - **Plankton adds to the properties of the water, not to its colour.** `planktonIOP` (`seas.js`) gives a, b_p, b_b at the mean density, `gPlk` is the density here to the mean
   (`plkField`, mean 1: `PLK_VAR` is the variance of the noise tile). The per-frame constants (`uKdT`, `uLsea`) are for the mean.
 - **Water optics come from measured inherent optical properties, one model for every view.** The sea
@@ -261,7 +266,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   the view toward the sun (`(−V·S)³`) and with the tilt of the normal away from the sun, a thin edge glows more, the colour is
   `exp(−μ·path)` with `waterMuD`. The gains are fitted: it is a heuristic, not a scattering integral. It depends on the view: with
   the sun behind the camera there is none. Do not ask for `N·S < 0`: with the sun at 30° that holds for ≤ 0.15 % of the
-  pixels. Sliders: «Свечение гребней» (strength) and «Свечение от высоты» (−1 trough, 0 mean level, 1 half of Hs, default −0.25).
+  pixels. Sliders: «Свечение гребней» (strength) and «Высота свечения» (how far down the wave: 0 off, 0.6 mean level, 1 the whole
+  wave, default 0.7; `frameParams` turns it into the height the glow starts from, 1.5…−4 halves of Hs).
 - **Bubbles lie under the water.** The foam pass writes them into channel G of the foam texture: born where foam is born, carried
   by the same current, they outlive the foam 1.5–4 times, longer in higher waves (`uBubK`). `water.frag` adds them to the water body as
   scattering (`waterBubbles`, fitted to the same Monte Carlo) in two layers, 0.5 m and 1.2–3 m deep, each looked up where the refracted ray
@@ -269,12 +275,11 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `render.js`). Keep them blurred and sparse: no even blue spots and no sharp streaks on the surface.
 - **A slider at zero switches its effect off completely.** This holds for swell, foam, spray (also its
   checkbox), foam texture, foam breakup, ripples (their slopes leave the roughness too), sun glints,
-  breaking, light in water, silt from waves, particles, plankton, its patches, bloom and night glow, crest glow, cloud cover and water mist. The slider «Лучи света» goes from −1 (none) through 0 (by the light) to 1. The slider «Свечение от высоты» is a position, not a
-  strength: its 0 is the mean level of the wave. The transparency slider (Secchi depth) starts
+  breaking, light in water, silt from waves, particles, plankton, its patches, bloom and night glow, crest glow, cloud cover and water mist. The slider «Лучи света» goes from −1 (none) through 0 (by the light) to 1. The transparency slider (Secchi depth) starts
   at 1 m, not 0: zero visibility has no meaning. The foam decay slider stops at 0.2, not 0: at 0 foam would
   never decay. The clear-air haze has no slider and is always on (`1.7e-4` per metre in
   `applyHaze`, `common/lighting.glsl`: visibility ~23 km by Koschmieder, MODTRAN Rural-VIS-23km).
-- **The sea selector loads the profile of the sea.** `SEAS` (`js/ocean/seas.js`) holds for each sea the water type, the floor, the clarity, the latitude and
+- **The sea selector loads the profile of the sea.** `SEAS` (`js/ocean/seas.js`) holds for each sea the water type, the floor, the clarity, the night glow, the latitude and
   the day of the local summer, and `set`, the sliders of a typical summer day (wind, fetch, swell, waves, foam, clouds; the floor is on for the Caribbean and
   Surin). `applySea` (`js/app/controls.js`) sets them, returns every other setting to its default from `index.html` and turns the camera 25° aside
   from the sun, or from the moon at night. Kept are the time of day, its speed and the view toggles (boat camera, running time, wire), the moon. Wind speed and direction
