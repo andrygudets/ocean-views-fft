@@ -12,8 +12,8 @@ void main(){
   underInit();
   float z = max(uCamDepth - vRel.y, 0.0), f = 0.5 + 0.5 * max(-dot(d, uSunTr), 0.0);
   vec3 L = uEdUp * exp(-uKdT * z) * 0.31831 * 0.7 * vK.z * (0.6 + 2.2 * f * f * f * f * gShaft * uBeam);
-  a *= exp(-waterCt(0.5).g * dist);
-  float al = a * vK.x, fl = a * vK.y;
+  vec3 thr = exp(-waterCt(0.5) * dist);   /* the water of the sea dims a flash and takes its colour towards its own */
+  float al = a * thr.g * vK.x, fl = a * vK.y;
   /* premultiplied: the flash only adds light */
-  frag = toneLay(vec4(toneCurve(underFog(L, d, dist)) * al + toneCurve(uBioC * 4.0) * fl, al));
+  frag = toneLay(vec4(toneCurve(underFog(L, d, dist)) * al + toneCurve(uBioC * 2.5 * fl * thr), al));
 }

@@ -186,7 +186,7 @@ function clockStep(dt){
 /* Text of a value: no more than two decimals. Foam is shown to its usual amount (0.015 of the slider): 1 — usual, 2 — twice as much */
 function valueText(k){
   if (k === 'hour') return hourText(clock.hour);
-  const v = k === 'plk' ? ocean.chlorophyll(parseFloat(ui.plk.value)) : parseFloat(ui[k].value) / (k === 'foam' ? 0.015 : 1);
+  const v = k === 'plk' ? ocean.chlorophyll(parseFloat(ui.plk.value)) : k === 'bio' ? ocean.glowCells(parseFloat(ui.bio.value)) : parseFloat(ui[k].value) / (k === 'foam' ? 0.015 : 1);
   return String(+v.toFixed(2)) + (k === 'speed' ? '×' : '');
 }
 function refreshLabels(){

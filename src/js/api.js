@@ -1,7 +1,7 @@
 /* What createOcean returns: the whole of the ocean for a host. Nothing else of the core is seen from outside. */
 const API = {
   /* Settings (js/ocean/settings.js): the seas, the settings of a sea, and frame parameters P made of settings. P goes to every call below */
-  seas: SEAS, settingsFor, params: frameParams, chlorophyll: chlOf,
+  seas: SEAS, settingsFor, params: frameParams, chlorophyll: chlOf, glowCells,
   /* Sun and moon for settings S: unit directions, lit — lit share of the moon */
   sky(S){
     const s = SEAS[S.sea], c = placeMoon(celestial(s.lat, s.doy, S.day, S.hour), { mode: S.moon, h: S.moonH, lit: S.moonPh });

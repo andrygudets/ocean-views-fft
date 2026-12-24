@@ -146,8 +146,8 @@
           <span class="val" id="vGlow"></span>
         </div>
         <div class="row">
-          <label for="glowFrom" title="Where on the wave the crest glow starts: −1 — trough, 0 — mid-wave" data-i18n-title="glowFromTip" data-i18n="glowFrom">Glow from height</label>
-          <input type="range" id="glowFrom" min="-1" max="1.5" step="0.05">
+          <label for="glowFrom" title="How far down the wave the crests glow: 0 — off, 1 — the whole wave" data-i18n-title="glowFromTip" data-i18n="glowFrom">Glow height</label>
+          <input type="range" id="glowFrom" min="0" max="1" step="0.05">
           <span class="val" id="vGlowFrom"></span>
         </div>
         <div class="row">
@@ -179,8 +179,8 @@
           <span class="val" id="vCocco"></span>
         </div>
         <div class="row">
-          <label for="bio" title="Plankton flashes where the water is shaken" data-i18n-title="bioTip" data-i18n="bio">Glow at night</label>
-          <input type="range" id="bio" min="0" max="2" step="0.05">
+          <label for="bio" title="Plankton that flashes where the water is shaken, cells/ml; set by the sea. A glowing bay — about 160" data-i18n-title="bioTip" data-i18n="bio">Glow at night</label>
+          <input type="range" id="bio" min="0" max="1" step="0.001">
           <span class="val" id="vBio"></span>
         </div>
       </div>

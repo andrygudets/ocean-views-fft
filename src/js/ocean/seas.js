@@ -36,17 +36,22 @@ const WATER_AW = [0.2224, 0.0565, 0.0092];
    swell — peak period, s, and direction of travel, degrees (as the wind) of the swell; its height is set.swell, m. Period and direction — means of the wave
    model of Open-Meteo for the same month of 2022–2025 (peak = 1.2 of the mean period); the height brings the whole sea to the mean height
    there (Pacific 2 m, Mediterranean and Black Sea 0.7, Surin 0.65), in the Caribbean it is the mean of the swell itself.
+   bio — glow of the plankton at night: light that can be shaken out of the water, as cells/ml of 6·10⁸ photons each, and the share of it in large single
+   sparks (Noctiluca, Pyrocystis, crustaceans). Right by the order of magnitude only:
+   - Black Sea: ten times the central Mediterranean (Tokarev et al. 1999), many Noctiluca (Piontkovski et al. 2021);
+   - Caribbean: as the open Sargasso Sea in summer, 600–1200 flashes per m³ (Van Keuren et al. 1990); a bay with Pyrodinium is about 160, by the slider;
+   - Pacific and Surin: no measurements found, an estimate.
    floor: 0 — sand with seagrass meadows, 1 — white carbonate sand, 2 — coral with sand, 3 — dark mud */
 const SEAS = {
-  pacific: { type: 'I',   floor: 0, floorDepth: 35, lat: -26, doy: 20, swell: [12, -72],
+  pacific: { type: 'I',   floor: 0, floorDepth: 35, lat: -26, doy: 20, swell: [12, -72], bio: [0.05, 0.8],
              set: { amp: 5.5, wind: 176, fetch: 800, swell: 1.9, chop: 1.2, brk: 0.4, sprayAmt: 0.15, foam: 0.015, foamDecay: 0.7, cloud: 0.35 } },
-  med:     { type: 'I',   floor: 0, floorDepth: 20, secchi: 25, lat: 35, doy: 200, swell: [5.8, 64],
+  med:     { type: 'I',   floor: 0, floorDepth: 20, secchi: 25, lat: 35, doy: 200, swell: [5.8, 64], bio: [0.1, 0.6],
              set: { amp: 4.5, wind: 63, fetch: 200, swell: 0.6, chop: 1.2, brk: 0.35, sprayAmt: 0.1, foam: 0.014, foamDecay: 0.8, cloud: 0.03 } },
-  black:   { type: 'III', floor: 3, floorDepth: 15, secchi: 14, lat: 43.5, doy: 200, swell: [5, 64],
+  black:   { type: 'III', floor: 3, floorDepth: 15, secchi: 14, lat: 43.5, doy: 200, swell: [5, 64], bio: [1, 0.4],
              set: { amp: 5.5, wind: 94, fetch: 150, swell: 0.2, chop: 1.25, brk: 0.35, sprayAmt: 0.1, foam: 0.012, foamDecay: 1.1, foamBreakup: 0.65, cloud: 0.15 } },
-  carib:   { type: 'IA',  floor: 1, floorDepth: 8, lat: 15, doy: 200, swell: [8, -177],
+  carib:   { type: 'IA',  floor: 1, floorDepth: 8, lat: 15, doy: 200, swell: [8, -177], bio: [0.2, 0.8],
              set: { amp: 10, wind: 174, fetch: 50, swell: 0.9, chop: 1.2, brk: 0.45, sprayAmt: 0.2, foam: 0.015, foamDecay: 0.7, cloud: 0.35, bottom: true } },
-  surin:   { type: 'II',  floor: 2, floorDepth: 10, secchi: 12, lat: 9.4, doy: 105, swell: [13, -42],
+  surin:   { type: 'II',  floor: 2, floorDepth: 10, secchi: 12, lat: 9.4, doy: 105, swell: [13, -42], bio: [1, 0.6],
              set: { amp: 3, wind: 75, fetch: 60, swell: 0.6, chop: 1.1, brk: 0.25, sprayAmt: 0.05, foam: 0.012, foamDecay: 0.8, cloud: 0.3, bottom: true } },
 };
 

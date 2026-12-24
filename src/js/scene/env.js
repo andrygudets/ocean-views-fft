@@ -70,6 +70,7 @@ function lseaJS(a, bbp, bw, edUp){
 
 /* Mean albedo of the floor by its type: a copy of floorAlbMean (common/lighting.glsl) */
 const FLOOR_ALB = [[0.427, 0.400, 0.254], [0.518, 0.456, 0.339], [0.370, 0.317, 0.229], [0.08, 0.07, 0.05]];
+const BIO_C = [0.005, 0.075, 0.2125];   /* colour of a flash of the plankton, ~475 nm */
 const PLK_VAR = 0.0316;   /* measured on the tile */
 /* Frame environment. Called before the simulation step: the floor drop takes Hs of the previous frame. */
 function sceneEnv(P, time){
@@ -94,18 +95,23 @@ function sceneEnv(P, time){
      clouds leave of the direct light sunB / sunE; a tenth stays under full cover, so that the shafts never vanish while there is light */
   const ci = Math.max(sun[1], 1e-3), ct = -sunTr[1], rs = (ci - 1.33 * ct) / (ci + 1.33 * ct), rp = (1.33 * ci - ct) / (1.33 * ci + ct);
   const beam = (1 - 0.5 * (rs * rs + rp * rp)) * Math.max(k.sunB[1] / Math.max(k.sunE[1], 1e-6), 0.1);
-  const bio = P.bio * k.bioK, sig = 5.5 * P.plkVar, row = 0.4 * smooth(3, 8, P.U);   /* wind rows: weaker than the clouds, or they stretch them into stripes (by eye) */
+  const kdT = kdJS(aAll, bbp, WATER_BW, kdS), bio = P.bio * k.bioK, sig = 5.5 * P.plkVar, row = 0.4 * smooth(3, 8, P.U);   /* wind rows: weaker than the clouds, or they stretch them into stripes (by eye) */
   return {
     sunTr, beam: Math.min(beam, 1), plkA: plk.a, plkBp: plk.bp, plkBb: plk.bb, plkCh: plk.ch,
     /* patches (common/plankton.glsl): a log-normal density with the mean kept at 1; PLK_VAR — variance of one noise of the tile */
     plkQ: [sig, row, P.plk > 0 || P.cocco > 0 || bio > 0 ? 1 : 0, 0.5 * sig * sig * PLK_VAR * (1.755 + row * row)],
-    /* wind stress on the skin of the water, Pa: ρ·Cd·U² with Cd = (0.8 + 0.065·U)·10⁻³ (Wu 1982), against the thresholds of the cells, 0.02–0.3 Pa; the largest share is by eye */
-    bioS: 0.5 * smooth(0.02, 0.4, 1.2e-3 * (0.8 + 0.065 * P.U) * P.U * P.U),
-    bio, bioC: [0.005, 0.075, 0.2125],   /* flashes of ~475 nm. Fully shaken water of mean density is about as bright as foam under the full moon: an estimate for a strong bloom,
-                                        10⁶–10⁷ cells/l of 10⁸ photons each, against 0.05–0.2 lx of the moon */
+    /* Night glow. bio — brightness of fully shaken water: 100 cells/ml of 6·10⁸ photons, spent in a layer of 0.5 m, are about as bright as foam under the full
+       moon (0.04 against 0.06 cd/m²). The night of the page is compressed: starlight to moonlight is 1 : 13 instead of 1 : 285, the power 0.45 — the glow by the same law.
+       bioBig — share of the light in large sparks; bioN — how many of them, 1/m³, of 10¹¹ photons each: their number follows the plankton, not their brightness */
+    bio: bio > 0 ? k.bioK * Math.pow(P.bio / 100, 0.45) : 0, bioK: k.bioK, bioBig: sea.bio[1], bioN: 6000 * P.bio * sea.bio[1],
+    /* share of the skin of the water that sparks: wind stress, Pa, ρ·Cd·U² with Cd = (0.8 + 0.065·U)·10⁻³ (Wu 1982), against the thresholds of the cells, 0.02–0.3 Pa,
+       and the number of sparks; the largest share is by eye */
+    bioS: 0.5 * smooth(0.02, 0.4, 1.2e-3 * (0.8 + 0.065 * P.U) * P.U * P.U) * Math.min(6000 * P.bio * sea.bio[1] / 2400, 1),
+    /* flashes of ~475 nm: at the source, and what the water of this sea lets through from 0.3 and 1.5 m: blue stays blue in clear water and turns green in the Black Sea */
+    bioP: BIO_C, bioC: BIO_C.map((v, i) => v * Math.exp(-0.3 * kdT[i])), bioD: BIO_C.map((v, i) => v * Math.exp(-1.5 * kdT[i])),
     sea, sun, sky: k, edSky, edUp,
     lsea: lseaJS(aAll, bbp, WATER_BW, edUp),
-    kdT: kdJS(aAll, bbp, WATER_BW, kdS),
+    kdT,
     storm: P.cloud,   /* cloud cover — separate from wind */
     mist: P.mist * smooth(12, 30, P.U),   /* sea spray haze — only at strong wind */
     bottom: P.bottom ? 1 : 0,

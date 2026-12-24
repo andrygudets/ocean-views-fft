@@ -19,8 +19,9 @@ uniform float uCamAbove;   /* camera height above the water under it, m (probe, 
    plankton still cost 1.0–1.5 ms per frame at 2880×1620 */
 const bool WATER_FULL = true;
 uniform float uBio;       /* glow of the plankton at night, 0 — none */
-uniform vec3 uBioC;
-uniform float uBioS;      /* share of the skin of the water where the wind shear reaches the threshold */
+uniform vec3 uBioC, uBioD;   /* its colour from under the surface and from the depth of the cloud */
+uniform vec3 uBioS;       /* sparks: share of the skin of the water where the wind shear reaches the threshold; brightness of one; share of the light in large sparks */
+uniform vec3 uBioT;       /* powers that turn the foam into the flash and the bubbles into the trail; 1 / foam of a fresh breaker */
 uniform float uFoamK, uHs, uJT, uBreak, uTex;   /* uTex: the «Foam texture» slider; uJT — foam birth Jacobian threshold (downwind) */
 uniform float uFoamAmt;   /* the «Foam» slider: gain on the displayed density, 1 — default, 0 — no foam */
 /* Ripples of the frame (js/scene/ripples.js): layers — two bands of length × two directions of travel; uRipL — direction (x, z) and 1/side of the tile, 1/m */
@@ -527,20 +528,20 @@ vec3 skyThrough(vec3 I, vec3 N, float sig, vec3 body){
   return body + c;
 }
 
-/* Single flashes in the skin of the water: a cell of 0.3 m of the water has one place that flashes with probability p once per 5–12 s; the flash rises in 44 ms and
-   lasts ~0.6 s. x — point carried by the current, px — metres per pixel: the spot is not smaller than a pixel, and far away it fades */
-float bioSparks(vec2 x, float px, float p){
-  float far = 1.0 - smoothstep(0.05, 0.16, px);
+/* Single flashes: a cell of size L, m, of the water has one place that flashes with probability p once per T0…2.4·T0 s, each time elsewhere in the cell; the flash rises in 44 ms and
+   lasts ~0.6 s. x — point carried by the current, px — metres per pixel along the long side, J — from metres of the water to pixels, area — metres per pixel on the mean of both sides: the spot is
+   round on the screen and not smaller than a pixel. B — how bright, far away it fades later; the layer ends where a pixel is half a cell */
+float bioSparks(vec2 x, float px, mat2 J, float area, float p, float L, float T0, float B){
+  float far = 1.0 - smoothstep(0.17 * L, 0.53 * L, px);
   if (p <= 0.0 || far <= 0.0) return 0.0;
-  x /= 0.3;
+  x /= L;
   vec2 i = floor(x);
   uvec2 q = uvec2(ivec2(i)) * uvec2(HK1, HK2);
-  vec2 r = hash22Q(q);
-  float w = hashQ(q.x + 91u * HK1, q.y + 17u * HK2), T = 5.0 + 7.0 * w, c = uTime / T + 13.0 * w, s = fract(c) * T;
-  if (s > 0.6 || hashQ(q.x + uint(int(c)) * HK3, q.y) > p) return 0.0;
-  vec2 d = (x - i - 0.25 - 0.5 * r) * 0.3;
-  float R = max(0.012, 0.9 * px);
-  return 4.0 * far * smoothstep(0.0, 0.044, s) * exp(-s / 0.25) * exp(-dot(d, d) / (R * R)) * min(0.03 / R, 1.0);
+  float w = hashQ(q.x + 91u * HK1, q.y + 17u * HK2), T = T0 * (1.0 + 1.4 * w), c = uTime / T + 13.0 * w, s = fract(c) * T;
+  uint n = uint(int(c)) * HK3;
+  if (s > 0.6 || hashQ(q.x + n, q.y) > p) return 0.0;
+  vec2 r = hash22Q(q + n), d = (x - i - 0.25 - 0.5 * r) * L, e = J * d;
+  return far * smoothstep(0.0, 0.044, s) * exp(-s / 0.25) * exp(-min(dot(d, d) / 0.000144, dot(e, e) / 0.81)) * min(0.03 * B / max(0.012, 0.9 * area), 1.0);
 }
 
 /* The pictures of the objects (scene/objpack.frag). up — of the reflected rays, by the mirrored camera; else of the refracted rays, where everything is drawn as it is seen through flat water (common/bend.glsl):
@@ -899,27 +900,41 @@ void main(){
      does not decide: a wave fold or the back of the lip is seen by a camera in air from air too.
      From below: in the cone overhead the sky is seen through the surface, outside the cone — total internal reflection of the
      water body. Foam from below — dark spots. Instead of fog — the water body. The branch depends on a varying: textureLod only. */
-  /* Glow of the plankton: a cell flashes where the shear of the water is above its threshold, 0.02–0.3 Pa by species. That is not the foam but the shaken
-     water: the crest that spills, the cloud under and around the breaker down to a couple of metres, and its trail while the turbulence lasts (the
-     bubble field, blurred more the deeper the layer: the water scatters the light into a soft halo). The wind drags the skin of the water at ~0.1 Pa, about the
-     threshold: in fresh wind single sparks flash all over the sea, calm water stays dark. */
+  /* Glow of the plankton: a cell flashes where the shear of the water is above its threshold, 0.02–0.3 Pa by species. In the open water the shear is ten times below it, in a breaker
+     (~0.8 W/kg, ~0.9 Pa) far above: all the cells flash at once, and spend their light. So it is brightest at the moment of the collapse, fades in about half a
+     second, faster than the foam, and leaves a short dim trail that falls apart into sparks. The deeper layers are blurred: the water scatters the light into a soft halo.
+     The wind drags the skin of the water at ~0.1 Pa, about the threshold: in fresh wind single sparks flash over the sea, calm water stays dark. */
   vec3 bioL = vec3(0.0);
   if (WATER_FULL && uPlkQ.z > 0.5) gPlk = plkField(rest, 1.0, fpx);   /* seen through the surface: the upper metres */
   if (WATER_FULL && uBio > 0.0){
-    float turb = 0.0;
+    float turb = 0.0, deep = 0.0;
     if (uFoamK > 0.0){
       vec3 tB = refract(-V, N, 0.75);
       vec2 sh = STARTS_UNDER(-V) ? vec2(0.0) : tB.xz / max(-tB.y, 0.4), uB = rest - ripOff;
-      float lB = log2(max(fpx / tx1, 1.0));
-      vec3 g = vec3(textureLod(uFoamTex, uB / TILE1_M, max(lB, 1.0)).g, textureLod(uFoamTex, (uB + 0.6 * sh) / TILE1_M, max(lB, 2.2)).g,
-                    textureLod(uFoamTex, (uB + uBub.y * sh) / TILE1_M, max(lB, 3.4)).g);
-      g = g * g / (g * g + vec3(0.16, 0.10, 0.06));   /* the shear falls below the threshold sooner than the bubbles rise */
-      float gr = 0.5 + 0.9 * fnoise(pT / 0.45, fpx / 0.45) + 0.7 * fnoise(pT / 0.13 + 5.1, fpx / 0.13);
-      turb = 0.55 * g.x * clamp(2.0 * gr, 0.1, 2.5) + 0.40 * g.y + 0.25 * g.z;
+      float lB = log2(max(fpx / tx1, 1.0)), wide = smoothstep(1.0, 4.0, lB);
+      vec2 f0 = textureLod(uFoamTex, uB / TILE1_M, max(lB, 1.0)).rg, f1 = textureLod(uFoamTex, (uB + 0.6 * sh) / TILE1_M, max(lB, 2.2)).rg;
+      float g2 = textureLod(uFoamTex, (uB + uBub.y * sh) / TILE1_M, max(lB, 3.4)).g;
+      /* Far away a texel holds the mean of a whole trail, and a power of the mean is less than the mean of the powers: there the field itself, as much less as the flash is shorter */
+      vec2 pw = mix(uBioT.xy, vec2(1.0), wide), k = mix(vec2(1.0), 1.0 / uBioT.xy, wide);
+      vec2 fl = pow(clamp(vec2(f0.r, f1.r) * uBioT.z, 0.0, 1.0), pw.xx) * k.x;
+      vec3 tr = pow(clamp(vec3(f0.g, f1.g, g2), 0.0, 1.0), pw.yyy) * k.y;
+      float gr = clamp(1.0 + 1.8 * fnoise(pT / 0.45, fpx / 0.45) + 1.4 * fnoise(pT / 0.13 + 5.1, fpx / 0.13), 0.2, 2.5);
+      turb = 0.9 * fl.x * mix(gr, 1.0, 0.5 * fl.x) + 0.12 * tr.x * gr;
+      deep = 0.45 * fl.y + 0.12 * tr.y + 0.10 * tr.z;
     }
-    if (uBreak > 0.0) turb += 0.5 * front * min(breakAmp(uJac, rest / TILE1_M), 1.0);   /* the spilling crest, before there is foam on it */
-    /* shaken water glows by the density of the plankton in it: bright in its clouds, almost dark between them; for the sparks the density is their number */
-    bioL = uBioC * uBio * (min(gPlk, 4.0) * turb + bioSparks(pT, fpR, uBioS * gust * gPlk));
+    if (uBreak > 0.0) turb += 0.9 * front * min(breakAmp(uJac, rest / TILE1_M), 1.0);   /* the spilling crest, before there is foam on it */
+    /* Part of the light is in large single sparks: near the camera they are seen one by one, far away they merge into the even glow */
+    float one = uBioS.z * (1.0 - smoothstep(0.02, 0.064, fpR)), dn = min(gPlk, 4.0), sp = 0.0;
+    float dt = dQx.x * dQy.y - dQx.y * dQy.x, ar = sqrt(abs(dt));
+    mat2 J = mat2(dQy.y, -dQx.y, -dQy.x, dQx.x) / (abs(dt) > 1e-9 ? dt : 1e-9);
+    if (one > 0.0 && turb > 0.02) sp = 6.0 * one * bioSparks(pT + 7.3, fpR, J, ar, min(1.5 * turb, 1.0), 0.12, 0.7, 1.0);
+    /* shaken water glows by the density of the plankton in it: bright in its clouds, almost dark between them; for the sparks of the wind the density is their number */
+    bioL = uBio * dn * (uBioC * (turb * (1.0 - 0.6 * one) + sp) + uBioD * deep);
+    /* Sparks of the wind in three layers: the rarer, the brighter and the farther seen, 2 and 4 times. Beyond the last one their light goes on as a faint even shimmer (its strength by eye),
+       or the sparks end in a ring around the camera */
+    float pS = uBioS.x * gust * gPlk;
+    bioL += uBioC * uBioS.y * (bioSparks(pT, fpR, J, ar, pS, 0.3, 5.0, 1.0) + bioSparks(pT + 3.1, fpR, J, ar, pS, 1.2, 3.0, 4.0) + bioSparks(pT + 11.7, fpR, J, ar, pS, 5.0, 3.0, 16.0)
+                               + 0.006 * min(pS, 1.0) * smoothstep(0.85, 2.65, fpR));
   }
 
   if (WATER_FULL && STARTS_UNDER(-V)){

@@ -255,7 +255,9 @@ function waterParts(F, objects){
       uBreak: P.brk, uTex: P.ftex,
       uMassOn: massOn(env),
       uAgeK: Math.pow(2, 2 * bu - 1), uLaceK: Math.pow(2, 1.2 * (bu - 0.5)), uHoleOn: smooth(0, 0.5, bu),
-      uBio: env.bio, uBioC: env.bioC, uBioS: env.bioS,
+      uBio: env.bio, uBioC: env.bioC, uBioD: env.bioD, uBioS: [env.bioS, 2.5 * env.bioK, env.bioBig],
+      /* The flash fades in ~0.5 s and the trail in ~1.5 s, whatever the life of the foam: powers of the fields of the foam and of the bubbles (uDecay, uBubK, ocean/simulate.js); 1 / foam of a fresh breaker */
+      uBioT: [Math.min(Math.max(2 / P.foamDecay, 1), 8), Math.min(Math.max((1.5 + 2.5 * (1 - Math.exp(-hsW / 18))) / (1.5 * P.foamDecay), 1), 6), 1 / Math.max(1, P.brk * Math.pow(2, 2 - 2 * P.foamBreakup))],
       uRipL: GPU.v4a(ripL),
       uGlintDi: GPU.iv2(glDi), uGlintDf: glDf, uGlintTi: GPU.i(glTi), uGlintTf: glTf,
       /* foam rocking on ripples — at the previous scale (0.6 — the previous slider default); in calm there are no ripples */

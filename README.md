@@ -653,8 +653,8 @@ the glow of the crests against the sun, after the scheme of "Atlas" [30]. It is 
 
 The colour is `exp(−μ·path)` with diffuse attenuation `μ = √(3a(a + b′))` and a path from 1.5 m at a thin edge to 6 m in the body of the
 wave. This part is a heuristic with fitted gains, not a scattering computation. The "Crest glow" slider (0–4, default 1) sets its
-strength, 0 switches it off. "Glow from height" (−1 to 1.5, default −0.25) sets where on the wave it starts: −1 is the trough, 0 the mean
-level, 1 the height of half of Hs.
+strength, 0 switches it off. "Glow height" (0 to 1, default 0.7) sets how far down the wave it goes: 0 is off, 0.6 the mean level, 1 the whole wave with its troughs
+(it starts at −4 halves of Hs; at the default at −0.25).
 
 **Bubbles under the foam.** A breaking crest drives bubbles into the water. They are born together with the foam and are carried
 by the same current, but live 1.5–4 times longer, the longer the higher the waves (channel G of the foam texture, §2.1). They are
@@ -868,7 +868,7 @@ description of the controls (`#gpuinfo`).
 
 ### 4.9. Plankton
 
-The amount, the bloom and the glow are 0 by default: the water types already contain the usual plankton of their seas, this is what comes on top.
+The amount and the bloom are 0 by default (the glow at night belongs to the sea): the water types already contain the usual plankton of their seas, this is what comes on top.
 
 - "Chlorophyll" is the amount of plankton, up to 10 mg/m³ by the cube of the slider position: the colour changes most at the lowest values. Absorption `A·chl^E` (Bricaud et al. [45]) with 20 % of dissolved matter, scattering `0.416·chl^0.766` and its backward
   share after Morel et al. [46] (`planktonIOP`, `js/ocean/seas.js`). It adds to the properties of the sea, so the water turns green and murky from above, from
@@ -877,11 +877,26 @@ The amount, the bloom and the glow are 0 by default: the water types already con
   travel with the current, and rows along the wind from 3–8 m/s (Langmuir circulation); under water also thin layers. The shape is an estimate.
 - "Turquoise bloom": coccolithophores, million cells per litre; in the Black Sea up to 9–20 [47]. Their chalk plates scatter light and hardly absorb it. The
   backscattering of 0.003 1/m per million cells is an estimate.
-- "Glow at night": flashes of ~475 nm lasting ~0.6 s [48] where the shear of the water is above the threshold of the cells, 0.02–0.3 Pa by species [49]. So it is the shaken water that
-  glows and not the foam: the spilling crest, the cloud under and around the breaker down to 1.2–3 m with a soft halo, and its trail. The wind drags the skin of the water at ~0.1 Pa, about the
-  threshold: in fresh wind single sparks flash all over the sea, calm water is dark. The brightness follows the density of the plankton: its clouds glow, between them it is almost dark. Under water the sparks thin out with depth. Only
-  at night: it starts with the sun at −6° and is full at −12°. At 1 on the slider shaken water of mean density is about as bright as foam under the full moon. This is an estimate for a
-  strong bloom, 10⁶–10⁷ cells per litre of ~10⁸ photons each, against 0.05–0.2 lx of the moon [50].
+- "Glow at night": flashes of ~475 nm where the shear of the water is above the threshold of the cells, 0.02–0.3 Pa by species [49]. In the open water the shear is at most ~0.003 Pa (estimate), in a breaker, at ~0.8 W/kg
+  [53], ~0.9 Pa. So it is the shaken water that glows and not the foam: all the cells of the breaker flash at once and spend their light. It is brightest at the moment of the collapse, fades in ~0.5 s, faster than
+  the foam, and leaves a dim trail of ~1.5 s that falls apart into sparks (both times by eye); the cloud under and around the breaker down to 1.2–3 m gives a soft halo. The wind drags the skin of the water at ~0.1 Pa, about the
+  threshold: in fresh wind single sparks flash all over the sea, calm water is dark. The rarer sparks are brighter and seen farther, beyond them a faint shimmer is left. The brightness follows the density of the plankton: its clouds glow, between them it is almost dark.
+  - Under water single large organisms are seen, to 8–12 m. Their light falls with the square of the distance, compressed as the night of the page (below); a flash lasts 0.1–0.6 s [48], [52]; how often they flash follows the wind (by eye), with depth they thin out.
+  - The slider is in cells per ml of 6·10⁸ photons each [52], 0 — off, then 0.01 to 300 by equal ratios. 100 cells/ml are about as bright as foam under the full moon (estimate, [50]); the brightness goes with the power 0.45 of
+    the number, as the night of the page is compressed.
+  - Choosing a sea sets its value and the share of the light in large sparks (`bio` of `SEAS`, `js/ocean/seas.js`). They are right by the order of magnitude only [54]:
+
+    | Sea | Cells/ml | In large sparks | Basis |
+    |---|---|---|---|
+    | Pacific Ocean | 0.05 | 80 % | no measurements found, an estimate |
+    | Mediterranean Sea | 0.1 | 60 % | a tenth of the Black Sea |
+    | Black Sea | 1 | 40 % | bright, many Noctiluca |
+    | Caribbean Sea | 0.2 | 80 % | as the open Sargasso Sea |
+    | Surin | 1 | 60 % | no measurements found, an estimate |
+
+    A glowing bay of Puerto Rico is the Caribbean with the slider at about 160.
+  - The light goes through the water of the sea: it stays blue in clear water and turns greener in the Black Sea.
+  - Only at night: it starts with the sun at −6° and is full at −12°.
 
 ### 4.10. Moving over the sea
 
@@ -1059,3 +1074,10 @@ The water height above the camera and the floor height under it arrive one to th
     https://aslopubs.onlinelibrary.wiley.com/doi/epdf/10.4319/lo.2005.50.2.0607; light of the full moon: Kyba C., Mohar A., Posch T. How bright is moonlight?
     Astronomy & Geophysics 58(1), 2017, https://academic.oup.com/astrogeo/article/58/1/1.31/2938119
 51. Reshetov A. Morphological Antialiasing. High Performance Graphics, 2009.
+52. Letendre F. et al. A review of mechanically stimulated bioluminescence of marine plankton and its applications. Front. Mar. Sci. 10, 2024.
+    https://www.frontiersin.org/articles/10.3389/fmars.2023.1299602/full; light and length of a flash: https://biolum.eemb.ucsb.edu/physiol.html
+53. Deane G., Stokes D., Callaghan A. Turbulence in breaking waves. Physics Today 69(10), 2016. https://physicstoday.aip.org/quick-study/turbulence-in-breaking-waves
+54. Seas: Black Sea and Mediterranean — Tokarev Y. et al. The bioluminescence field as an indicator of the spatial structure and physiological state of the planktonic community at the Mediterranean Sea basin.
+    NATO ASI Series 51, 1999, pp. 407–416, https://rd.springer.com/chapter/10.1007/978-94-017-0912-5_16; Noctiluca in the Black Sea — Piontkovski S. et al.,
+    https://meetingorganizer.copernicus.org/EGU21/EGU21-1479.html; Sargasso Sea — Van Keuren J. et al. Marine Biology 104, 1990, https://doi.org/10.1007/bf01313168; bays of Puerto Rico —
+    https://scielo.sa.cr/j/rbt/a/WSrFyQKcBSzTztRtZvzg9Dp/?lang=en
