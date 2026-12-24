@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Module",
+  "description": "A module of objects: the manifest src/objects/<name>/module.json and next to it its scripts, shaders and assets. The name of the folder is the name of the module, by it a scene names it (use in the objects of src/scenes/scene.schema.json). The build checks every module by this file and puts those that a scene names into the pages of their hosts, without $schema, format, kind, hosts, about and the descriptions of the params. What the scripts get and what they give back says src/js/three/stage.js.",
+  "type": "object",
+  "required": ["format", "kind", "hosts", "title", "tip", "scripts"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "description": "This file, for the editor: ../module.schema.json." },
+    "format": { "type": "integer", "const": 1, "description": "Version of the format." },
+    "kind": { "type": "string", "enum": ["object"], "description": "The point where the module joins the page: object — it makes objects that stand in a scene." },
+    "hosts": {
+      "type": "array",
+      "description": "The pages it is made for, by their host in src/manifest.json: three — the page of three.js.",
+      "items": { "type": "string", "enum": ["three"] }
+    },
+    "title": {
+      "type": "object",
+      "description": "Name of the object in the panel, next to its checkbox.",
+      "required": ["en", "ru"],
+      "additionalProperties": false,
+      "properties": {
+        "en": { "type": "string", "minLength": 1, "description": "In English." },
+        "ru": { "type": "string", "minLength": 1, "description": "In Russian." }
+      }
+    },
+    "tip": {
+      "type": "object",
+      "description": "Tooltip of that line.",
+      "required": ["en", "ru"],
+      "additionalProperties": false,
+      "properties": {
+        "en": { "type": "string", "minLength": 1, "description": "In English." },
+        "ru": { "type": "string", "minLength": 1, "description": "In Russian." }
+      }
+    },
+    "about": { "type": "string", "description": "What the module is, for people." },
+    "needs": {
+      "type": "array",
+      "description": "What has to be in the scene for the object to stand there: floor — the sea floor, switched on. Nothing when not given.",
+      "items": { "type": "string", "enum": ["floor"] }
+    },
+    "scripts": {
+      "type": "array",
+      "description": "Files of the scripts, next to the manifest. They are joined in this order into one function, so their names are seen by nobody else; the last of them ends with the function create(params, id).",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "shaders": {
+      "type": "object",
+      "description": "Texts of its shaders, for the scripts kit.shaders, by name: capital letters, digits and _, as SIGN_FS. Comments are taken out.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["file"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string", "minLength": 1, "description": "File of the text, next to the manifest." },
+          "prepend": {
+            "type": "array",
+            "description": "What goes before the text, in this order: names of shaders of this module that stand above, or of shaders of src/manifest.json, each with all that it prepends itself. Not those with template there, nor what prepends them: they read constants of the core.",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "description": "Files that go into the page with the module, for the scripts kit.assets, by name.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["file", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string", "minLength": 1, "description": "The file, next to the manifest." },
+          "type": { "type": "string", "enum": ["texture", "data"], "description": "What the scripts get: texture — a texture of three.js, from an image .png, .jpg, .jpeg or .webp; data — the bytes of any file as they are." },
+          "space": { "type": "string", "enum": ["srgb", "linear"], "description": "Only of a texture. What its numbers are: srgb — colours, linear — anything else, as normals and masks. srgb when not given." },
+          "repeat": { "type": "boolean", "description": "Only of a texture. Whether it repeats beyond its edges. false when not given." }
+        }
+      }
+    },
+    "params": {
+      "type": "object",
+      "description": "What a scene may set, by name. A param is described as a field of src/scenes/scene.schema.json, with the same keywords for its limits, and has a default: its value when the scene does not set it. The default keeps to these limits too.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type", "description", "default"],
+        "properties": {
+          "type": { "type": "string", "enum": ["object", "array", "string", "boolean", "number", "integer"], "description": "Type of the value." },
+          "description": { "type": "string", "minLength": 1, "description": "What it is, with its unit." },
+          "minimum": { "type": "number", "description": "The least a number may be." },
+          "maximum": { "type": "number", "description": "The greatest a number may be." },
+          "minLength": { "type": "integer", "description": "The least length of a string." },
+          "minItems": { "type": "integer", "description": "The least number of items in an array." },
+          "maxItems": { "type": "integer", "description": "The greatest number of items in an array." },
+          "enum": { "type": "array", "description": "The only values it may have." },
+          "items": { "type": "object", "description": "Description of every item of an array, without a default." },
+          "properties": { "type": "object", "description": "Descriptions of the fields of an object, by name, without defaults." },
+          "required": { "type": "array", "items": { "type": "string" }, "description": "Names of the fields an object must have." }
+        }
+      }
+    }
+  }
+}

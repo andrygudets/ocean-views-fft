@@ -1,0 +1,37 @@
+{
+  "$schema": "scene.schema.json",
+  "format": 1,
+  "from": "sea",
+  "title": { "en": "Black Sea", "ru": "Чёрное море" },
+  "order": 30,
+  "about": "The west of the Black Sea on a typical summer day.",
+
+  "place": { "lat": 43.5, "doy": 200 },
+  "air": { "wind": 5.5, "dir": 94, "cloud": 0.15 },
+  "water": { "type": "III", "secchi": 14, "salt": 18.2, "temp": 25, "current": 0.4, "currentDir": 90 },
+  "waves": { "fetch": 150, "swell": 0.2, "swellT": 5, "swellDir": 64, "chop": 1.25, "brk": 0.35 },
+  "foam": { "amount": 0.012, "breakup": 0.65, "decay": 1.1, "spray": 0.1 },
+  "life": { "glow": 1, "sparks": 0.4 },
+  "floor": { "kind": "mud", "depth": 15 },
+
+  "sources": {
+    "place.doy": "The middle of the local summer: July in the northern seas.",
+    "air.wind": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "air.dir": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "water.type": "Type 5 (= Jerlov III) in the western part, much dissolved organic matter (METU thesis, table 10).",
+    "water.secchi": "An estimate between 7.4 m in the worst years (early 1990s) and 20–22 m, the record of 2016.",
+    "water.salt": "18.2 g/kg on average (Black Sea Environmental Programme).",
+    "water.temp": "An estimate.",
+    "water.current": "The Rim Current, 0.3–0.5 m/s.",
+    "water.currentDir": "The Rim Current goes to the south along the western shore.",
+    "waves.fetch": "An estimate.",
+    "waves.swell": "The height that brings the whole sea to its mean height there, 0.7 m.",
+    "waves.swellT": "Mean of the wave model of Open-Meteo for the same month of 2022–2025; the peak period is 1.2 of the mean one.",
+    "waves.swellDir": "Mean of the wave model of Open-Meteo for the same month of 2022–2025.",
+    "waves.chop": "An estimate.",
+    "waves.brk": "An estimate.",
+    "foam": "An estimate.",
+    "foam.decay": "An estimate: foam of less salty water decays faster.",
+    "life.glow": "Ten times the central Mediterranean (Tokarev et al. 1999), many Noctiluca (Piontkovski et al. 2021)."
+  }
+}

@@ -6,7 +6,7 @@ uniform float uSRate;                     /* spray field decay, 1/s */
 uniform vec2 uWd;
 uniform float uCrest;                     /* speed of the breaking crest, m/s (~0.8 of the peak phase speed) */
 uniform float uFoamN;                     /* side of the foam texture (FOAM_N) */
-uniform float uDrift;                     /* foam drift by the surface current along the wind, m/s (~3 % of the wind speed) */
+uniform vec2 uDrift;                      /* surface current, m/s: the drift by the wind (~3 % of its speed) and the own current of the sea */
 uniform float uSprayOn;                  /* 1 — spray on (the spray field accumulates), 0 — off */
 uniform float uReserve;                   /* breaking foam reserve, «layers» (the «Foam breakup» slider: 4 / 2 / 1) */
 layout(location = 0) out vec4 oFoam;
@@ -69,9 +69,9 @@ void main(){
     Jm = min(Jm, min(jac(uv + sd * px * 2.0), jac(uv - sd * px * 2.0)));
     inj = max(inj, (1.0 - spent) * crest * uBreak * uReserve * sqrt(clamp((uJB - Jm) / uJW, 0.0, 1.0)));
   }
-  /* Foam is a passive admixture: the surface drift along the wind carries it (1–3 % of the wind speed).
+  /* Foam is a passive admixture: the surface current carries it.
      Semi-Lagrangian step: the previous foam is taken from the point it was brought from during the step. */
-  vec2 uvP = uv - uWd * (uDrift * uDt / uL1);
+  vec2 uvP = uv - uDrift * (uDt / uL1);
   vec2 prev = prevAt(uvP);
   /* Bubbles the breaker drives into the water (G, 0..1): the harder the crest breaks here (depth of the collapse below the
      threshold) and the higher the slider «Crest breaking», the more of them. The same current carries them; the lifetime

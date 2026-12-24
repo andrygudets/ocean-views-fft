@@ -67,7 +67,7 @@ function gpuTarget(texs, w, h){ return { fb: makeFB(texs), tex: texs, w, h }; }
 /* Target with one colour texture tex and a depth texture (24 bits, read with texelFetch): .depth */
 function gpuTargetDepth(tex, w, h){
   const t = gpuTarget([tex], w, h);
-  t.depth = gl.createTexture();
+  t.depth = gpuNew('Texture');
   gl.bindTexture(gl.TEXTURE_2D, t.depth);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -80,9 +80,9 @@ function gpuTargetDepth(tex, w, h){
   return t;
 }
 function gpuFree(target){
-  gl.deleteFramebuffer(target.fb);
-  if (target.depth) gl.deleteTexture(target.depth);
-  for (const t of target.tex) gl.deleteTexture(t);
+  gpuDrop('Framebuffer', target.fb);
+  if (target.depth) gpuDrop('Texture', target.depth);
+  for (const t of target.tex) gpuDrop('Texture', t);
 }
 function gpuMips(tex){   /* its time goes to the pass that wrote the texture */
   gpuClock.begin(gpuClock.last);
@@ -98,7 +98,7 @@ function gpuMipsDraw(tex){
    In a shader — sampler2DArray. */
 const GPU_ANISO = aniso ? Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
 function gpuTexArray(n, layers, mips){
-  const t = gl.createTexture(), A = gl.TEXTURE_2D_ARRAY;
+  const t = gpuNew('Texture'), A = gl.TEXTURE_2D_ARRAY;
   t.layers = layers;   /* tells bindTex and gpuMips the kind of the texture */
   gl.bindTexture(A, t);
   gl.texStorage3D(A, mips ? Math.round(Math.log2(n)) + 1 : 1, gl.RGB10_A2, n, n, layers);
@@ -111,7 +111,7 @@ function gpuTexArray(n, layers, mips){
 }
 /* Target of all layers of an array at once: layer i — fragment shader output i (WebGL2 promises 4) */
 function gpuTargetLayers(tex, n, layers){
-  const fb = gl.createFramebuffer(), at = [];
+  const fb = gpuNew('Framebuffer'), at = [];
   gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
   for (let i = 0; i < layers; i++){
     at.push(gl.COLOR_ATTACHMENT0 + i);
@@ -134,7 +134,7 @@ function gpuDataSet(t, w, h, data){
    and filterable in the WebGL2 core), trilinear filter, repeat at the edges. Level 0 is drawn as a target (gpuTarget),
    the rest — by gpuMips after drawing. */
 function gpuTexTile(key, n){
-  const t = gl.createTexture();
+  const t = gpuNew('Texture');
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texStorage2D(gl.TEXTURE_2D, Math.round(Math.log2(n)) + 1, { rgb10a2: gl.RGB10_A2, rgba8: gl.RGBA8, r8: gl.R8 }[key], n, n);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -183,17 +183,17 @@ function gpuDraw(o){
    near crests), then the lines. */
 function gpuMesh(verts, comps, tri, line){
   const prevVAO = gl.getParameter(gl.VERTEX_ARRAY_BINDING), prevBuf = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
-  const buf = gl.createBuffer();
+  const buf = gpuNew('Buffer');
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
   /* Bind the VAO BEFORE the index buffer: the element binding is VAO state */
   const vao = idx => {
-    const a = gl.createVertexArray();
+    const a = gpuNew('VertexArray');
     gl.bindVertexArray(a);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, comps, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gpuNew('Buffer'));
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     return a;
   };
@@ -218,7 +218,7 @@ function gpuMesh(verts, comps, tri, line){
 }
 /* Points without vertex data: the shader places them by gl_VertexID. of(n) — a mesh of n points for gpuPass */
 function gpuPoints(){
-  const a = gl.createVertexArray();
+  const a = gpuNew('VertexArray');
   return { of: n => ({ src: { points: n }, draw(){ gl.bindVertexArray(a); gl.drawArrays(gl.POINTS, 0, n); } }) };
 }
 /* End of frame: unbind the mesh so the next frame starts from a clean state. */
@@ -232,9 +232,10 @@ function gpuReadNow(target, w, h, out){
 }
 /* Asynchronous readback of a float target w × h through a PBO and a fence, without stopping the GPU.
    request() — queue the read after the commands already submitted; poll(out) — true if read
-   (data in out), false — the GPU has not got there yet or there was no read. */
+   (data in out), false — the GPU has not got there yet or there was no read;
+   free() — the readback is not needed any more, nor is a read on its way. */
 function gpuReadback(target, w, h){
-  const pbo = gl.createBuffer();
+  const pbo = gpuNew('Buffer');
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
   gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 16, gl.STREAM_READ);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -245,7 +246,7 @@ function gpuReadback(target, w, h){
       if (!fence) return false;
       const st = gl.clientWaitSync(fence, 0, 0);
       if (st === gl.TIMEOUT_EXPIRED) return false;
-      gl.deleteSync(fence);
+      gpuDrop('Sync', fence);
       fence = null;
       if (st === gl.WAIT_FAILED) return false;
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
@@ -258,8 +259,13 @@ function gpuReadback(target, w, h){
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, 0);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      fence = gpuNew('Sync');
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    },
+    free(){
+      gpuDrop('Buffer', pbo);
+      if (fence) gpuDrop('Sync', fence);
+      fence = null;
     }
   };
 }
@@ -286,7 +292,7 @@ const gpuClock = {
   begin(name){
     this.last = name;
     if (!this.on || !this.frames.length || this.depth++) return;
-    const id = this.free.pop() || gl.createQuery();
+    const id = this.free.pop() || gpuNew('Query');
     this.frames[this.frames.length - 1].push({ name, id });
     gl.beginQuery(this.ext.TIME_ELAPSED_EXT, id);
   },

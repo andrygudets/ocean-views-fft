@@ -1,7 +1,7 @@
 /* Fullscreen rectangle for texture passes and binding a texture to a uniform. */
-const quadVAO = gl.createVertexArray();
+const quadVAO = gpuNew('VertexArray');
 gl.bindVertexArray(quadVAO);
-const quadBuf = gl.createBuffer();
+const quadBuf = gpuNew('Buffer');
 gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0);

@@ -13,8 +13,8 @@ const world = {
 };
 const PAT_FAR = 2048;      /* the foam pattern is laid out no farther than this from its zero, m: a float step there is 0.12–0.24 mm */
 const PLK_ROW_PER = [64 * 70, 64 * 25];   /* periods of the rows of plankton (common/plankton.glsl) */
-/* accumulated: base of the foam pattern; the camera in the coordinates of the rows and of the gusts; the previous place of the camera */
-const worldAcc = { base: [0, 0], row: [0, 0], gust: [0, 0], at: [0, 0] };
+/* accumulated: base of the foam pattern; the camera in the coordinates of the rows and of the gusts; the previous place of the camera and the previous path of the own current */
+const worldAcc = { base: [0, 0], row: [0, 0], gust: [0, 0], at: [0, 0], own: [0, 0] };
 
 /* The place for this frame: world coordinates, m, and velocity, m/s. The host moves it as it likes, also at once to another place */
 function worldPlace(x, z, vx, vz){
@@ -25,8 +25,9 @@ function worldPlace(x, z, vx, vz){
   if (Math.abs(z - w.oz) > 0.75 * L1) w.oz = Math.round(z / L1) * L1;
 }
 
-/* Shifts of the patterns for this frame, after the movement and the simulation step. D — drift of the current, m; gustPos — path of the gusts, m */
-function worldShift(wind, D, gustPos){
+/* Shifts of the patterns for this frame, after the movement and the simulation step. D — drift of the current, m; C — the part of the own
+   current of the sea in it, m; gustPos — path of the gusts, m */
+function worldShift(wind, D, C, gustPos){
   const w = world, a = worldAcc, c = Math.cos(wind), s = Math.sin(wind);
   const turn = (x, z) => [c * x + s * z, -s * x + c * z], wrap = (x, p) => x - p * Math.round(x / p);
   const at = [w.x, w.z], wet = [w.x - D[0], w.z - D[1]], org = [w.ox, w.oz];
@@ -38,11 +39,12 @@ function worldShift(wind, D, gustPos){
     w.pat[i] = D[i] - org[i] - a.base[i];
   }
   /* The rows of plankton and the gusts lie along the wind. A turn of the wind turns them around the camera, not around the start: 10 km away one degree would
-     carry them by 175 m. So the place of the camera in these axes is summed up step by step */
-  const dG = turn(at[0] - a.at[0], at[1] - a.at[1]);
-  a.row = a.row.map((v, i) => wrap(v + dG[i], PLK_ROW_PER[i]));
+     carry them by 175 m. So the place of the camera in these axes is summed up step by step. The rows lie in the water, so for them the place is counted from the water
+     that the own current carries; the gusts run through the air */
+  const dG = turn(at[0] - a.at[0], at[1] - a.at[1]), dC = turn(C[0] - a.own[0], C[1] - a.own[1]);
+  a.row = a.row.map((v, i) => wrap(v + dG[i] - dC[i], PLK_ROW_PER[i]));
   a.gust = [wrap(a.gust[0] + dG[0], GUST_PER), a.gust[1] + dG[1]];
-  a.at = at;
+  a.at = at; a.own = [C[0], C[1]];
   const rL = turn(w.x - w.ox, w.z - w.oz);
   w.plkRow = a.row.map((v, i) => wrap(v - rL[i], PLK_ROW_PER[i]));
   w.gust = [wrap(a.gust[0] - gustPos - rL[0], GUST_PER), a.gust[1] - rL[1]];

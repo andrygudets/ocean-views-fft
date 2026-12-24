@@ -1,0 +1,30 @@
+{
+  "$schema": "../module.schema.json",
+  "format": 1,
+  "kind": "object",
+  "hosts": ["three"],
+  "title": { "en": "Rocks", "ru": "Скалы" },
+  "tip": { "en": "On the sea floor, only with the floor on", "ru": "На дне, только с включённым дном" },
+  "about": "Rocks on the sea floor, all around the camera wherever it goes, and stones at the places a scene names.",
+  "needs": ["floor"],
+  "scripts": ["rocks.js"],
+  "params": {
+    "per": { "type": "integer", "minimum": 0, "maximum": 100, "default": 14, "description": "Rocks in a tile of the floor, 128 × 128 m; where they lie is chosen by the number of the tile." },
+    "stones": {
+      "type": "array",
+      "default": [],
+      "description": "Single stones besides them, each at its own place.",
+      "items": {
+        "type": "object",
+        "required": ["at", "size", "turn", "shape"],
+        "additionalProperties": false,
+        "properties": {
+          "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Its middle: [x, z], m, x to the east, z to the south." },
+          "size": { "type": "array", "items": { "type": "number", "minimum": 0.1 }, "minItems": 3, "maxItems": 3, "description": "Half sizes: [x, y, z], m, y — upward. The top stands 4 m above the depth the waves are computed for, about 2 m above the sand, so a stone with y below 1 would hang over it." },
+          "turn": { "type": "number", "description": "Turn around the vertical, rad." },
+          "shape": { "type": "integer", "minimum": 0, "maximum": 23, "description": "Number of the shape, one of 24." }
+        }
+      }
+    }
+  }
+}

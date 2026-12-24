@@ -38,7 +38,8 @@ const ocean = {
   get hsWind(){ return hsWind; },             /* the same without the swell: size of the breakers and of the bubble clouds */
   get jT(){ return jFoam; },                  /* Jacobian threshold of foam birth and breaking */
   get foamAmt(){ return foamAmt; },           /* gain on the displayed foam density */
-  get drift(){ return [driftPosX, driftPosZ]; },     /* accumulated current drift D, m */
+  get drift(){ return [driftPosX, driftPosZ]; },     /* accumulated current drift D, m: by the wind and by the own current of the sea */
+  get ownDrift(){ return [ownPosX, ownPosZ]; },      /* the part of the own current in it, C, m */
   get windTime(){ return [windTimeX, windTimeZ]; },  /* accumulated wind time W, s */
   get gustPos(){ return gustPos; },           /* path of the gusts along the wind, m */
   get slopeVar(){ return slopeVarFFT; },     /* slope variance of FFT waves */

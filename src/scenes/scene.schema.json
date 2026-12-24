@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scene",
+  "description": "A place in the world with its air, water, waves, floor and objects, in physical units. The name of the file is the name of the scene. A scene takes everything from its parent (from) and names only what differs; the root, sea.json, names every part and every field. null in place of a part or a field says that the scene has none of it: it may stand where the type here has \"null\", and none is what switches it off, the value the core gets then (a part: values of its fields, the others stay those of the root). 0 is another thing: it is there and stands at zero now. A child takes the absence from its parent; naming the part or the field brings it back, a part — from the values of the root. The root has everything. The build checks every scene by this file and puts it into the page without $schema, format, about and sources.",
+  "type": "object",
+  "required": ["format"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "description": "This file, for the editor: scene.schema.json." },
+    "format": { "type": "integer", "const": 1, "description": "Version of the format." },
+    "from": { "type": "string", "description": "Name of the parent; without it the scene stands on the root, sea. The root itself has no parent." },
+    "title": {
+      "type": "object",
+      "description": "Name of the scene in the list of the page. A scene without a title is not in the list: it is a base for others. Not inherited.",
+      "required": ["en", "ru"],
+      "additionalProperties": false,
+      "properties": {
+        "en": { "type": "string", "minLength": 1, "description": "In English." },
+        "ru": { "type": "string", "minLength": 1, "description": "In Russian." }
+      }
+    },
+    "order": { "type": "integer", "description": "Place in the list of the page, from the lowest number to the highest, equal ones by the name of the scene; a scene with a title and no order stands after the others. Not inherited." },
+    "about": { "type": "string", "description": "What the scene is, for people." },
+    "sources": {
+      "type": "object",
+      "description": "Where the numbers come from, for people. The key is a part or a field of the scene, \"water\" or \"water.current\"; the field may be one the scene takes from its parent.",
+      "additionalProperties": { "type": "string" }
+    },
+
+    "place": {
+      "type": "object",
+      "description": "Place and season, for the sun, the moon and the stars (js/scene/celestial.js). The seas are shown in the middle of the local summer.",
+      "additionalProperties": false,
+      "properties": {
+        "lat": { "type": "number", "minimum": -90, "maximum": 90, "description": "Latitude, degrees, to the north." },
+        "doy": { "type": "integer", "minimum": 1, "maximum": 366, "description": "Day of the year." }
+      }
+    },
+    "time": {
+      "type": "object",
+      "description": "Time at the start.",
+      "additionalProperties": false,
+      "properties": {
+        "hour": { "type": "number", "minimum": 0, "maximum": 24, "description": "Local solar time, hours." },
+        "day": { "type": "integer", "minimum": 0, "description": "Whole days since the start, for the moon and the stars." }
+      }
+    },
+    "air": {
+      "type": "object",
+      "description": "Wind, clouds and haze. The seas have those of a typical summer day.",
+      "additionalProperties": false,
+      "properties": {
+        "wind": { "type": "number", "minimum": 3, "maximum": 100, "description": "Wind speed, m/s." },
+        "dir": { "type": "number", "minimum": -180, "maximum": 180, "description": "Where the wind blows to, degrees: 0 — to the east (+x), 90 — to the south (+z)." },
+        "cloud": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Cloud cover: 0 — clear sky, 1 — overcast." },
+        "mist": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Sea spray haze: 0 — none." }
+      }
+    },
+    "sky": {
+      "type": "object",
+      "description": "The moon.",
+      "additionalProperties": false,
+      "properties": {
+        "moon": { "type": ["string", "null"], "none": "off", "enum": ["auto", "manual", "off", null], "description": "auto — by the calendar, manual — by moonH and moonPh, off — hidden." },
+        "moonH": { "type": "number", "minimum": -20, "maximum": 90, "description": "Height of the moon above the horizon, degrees, for manual." },
+        "moonPh": { "type": "number", "minimum": 0, "maximum": 1, "description": "Lit share of the moon, for manual: 0 — new moon, 1 — full." }
+      }
+    },
+    "water": {
+      "type": "object",
+      "description": "Optics, density and current of the water.",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "enum": ["I", "IA", "IB", "II", "III"], "description": "Jerlov water type, from the clearest to the most turbid; its absorption and scattering — JERLOV, js/ocean/seas.js." },
+        "secchi": { "type": "number", "minimum": 0, "maximum": 60, "description": "Clarity: Secchi depth, m, from 1; 0 — the value computed for the water type (secchiOf, js/ocean/seas.js: I — 39, IA — 32, II — 16, III — 7). It is given where measurements differ from that value." },
+        "salt": { "type": "number", "minimum": 0, "maximum": 42, "description": "Salinity, g/kg, for the density of the water (js/ocean/medium.js); 1 g/kg changes it by less than 0.1 %." },
+        "temp": { "type": "number", "minimum": -2, "maximum": 40, "description": "Temperature of the surface, °C, for the density of the water." },
+        "current": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 10, "description": "Speed of the sea's own current at the surface, m/s, besides the drift by the wind; one velocity for the whole sea (js/ocean/medium.js)." },
+        "currentDir": { "type": "number", "minimum": -360, "maximum": 360, "description": "Where that current goes, degrees, as the wind: 0 — to the east, 90 — to the south." },
+        "scat": { "type": "number", "minimum": 0, "maximum": 4, "description": "Light in the water: factor of the sunlight that enters it." },
+        "rays": { "type": ["number", "null"], "none": -1, "minimum": -1, "maximum": 1, "description": "Shafts of light under water: −1 — none, 0 — by the light, 1 — three times stronger." },
+        "snow": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Particles seen under water: 0 — none." }
+      }
+    },
+    "waves": {
+      "type": "object",
+      "description": "Wind waves, the swell and the look of the surface.",
+      "additionalProperties": false,
+      "properties": {
+        "fetch": { "type": "number", "minimum": 10, "maximum": 800, "description": "Fetch, km: the distance over which the wind raises the waves." },
+        "swell": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 5, "description": "Height of the swell, m: 0 — none." },
+        "swellT": { "type": "number", "minimum": 1, "maximum": 30, "description": "Peak period of the swell, s; a high swell gets a longer one, so that it is never too steep (swellPeriod, js/ocean/seas.js)." },
+        "swellDir": { "type": "number", "minimum": -360, "maximum": 360, "description": "Direction of travel of the swell, degrees, as the wind: 0 — to the east, 90 — to the south." },
+        "chop": { "type": "number", "minimum": 0.5, "maximum": 1.8, "description": "Sharpness of the crests." },
+        "brk": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Breaking of the crests: 0 — none." },
+        "rip": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Ripples: 0 — none, 1 — as measured by Cox and Munk." },
+        "glint": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Sparkles of the sun on the water: 0 — none." },
+        "glow": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 4, "description": "Light through the crests: 0 — none." },
+        "glowFrom": { "type": "number", "minimum": 0, "maximum": 1, "description": "How far down the wave that light goes: 0 — none, 1 — the whole wave." }
+      }
+    },
+    "foam": {
+      "type": ["object", "null"],
+      "none": { "amount": 0, "spray": 0 },
+      "description": "Foam and spray.",
+      "additionalProperties": false,
+      "properties": {
+        "amount": { "type": "number", "minimum": 0, "maximum": 0.03, "description": "Amount of foam: 0 — none, 0.015 — usual, 0.03 — twice as much." },
+        "texture": { "type": "number", "minimum": 0, "maximum": 1, "description": "Texture of the foam: 0 — none." },
+        "breakup": { "type": "number", "minimum": 0, "maximum": 1, "description": "How fast the foam tears into shreds: 0 — solid until it decays, 1 — at once." },
+        "decay": { "type": "number", "minimum": 0.2, "maximum": 2, "description": "Decay of the foam, 1/s; not 0, or the foam would pile up forever." },
+        "spray": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Amount of spray: 0 — none." }
+      }
+    },
+    "life": {
+      "type": ["object", "null"],
+      "none": { "chl": 0, "patches": 0, "chalk": 0, "glow": 0 },
+      "description": "Plankton.",
+      "additionalProperties": false,
+      "properties": {
+        "chl": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 10, "description": "Chlorophyll, mg/m³." },
+        "patches": { "type": "number", "minimum": 0, "maximum": 1, "description": "Patches of the plankton: 0 — spread evenly, 1 — clouds and rows along the wind." },
+        "chalk": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 10, "description": "Cells of coccolithophores, millions per litre: a turquoise bloom." },
+        "glow": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 300, "description": "Glow of the plankton at night: light that can be shaken out of the water, as cells/ml of 6·10⁸ photons each. In the seas it is right by the order of magnitude only." },
+        "sparks": { "type": "number", "minimum": 0, "maximum": 1, "description": "Share of that light in large single sparks (Noctiluca, Pyrocystis, crustaceans). In the seas it is right by the order of magnitude only." }
+      }
+    },
+    "floor": {
+      "type": ["object", "null"],
+      "none": { "on": false, "silt": 0 },
+      "description": "The sea floor.",
+      "additionalProperties": false,
+      "properties": {
+        "on": { "type": "boolean", "description": "Whether the floor is there; without it the sea is deep." },
+        "kind": { "type": "string", "enum": ["sand", "carbonate", "coral", "mud"], "description": "sand — sand with seagrass meadows, carbonate — white carbonate sand, coral — coral with sand, mud — dark mud." },
+        "depth": { "type": "number", "minimum": 1, "maximum": 11000, "description": "Depth of the sea, m." },
+        "silt": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 3, "description": "Silt the waves raise from the floor: 0 — none." }
+      }
+    },
+    "objects": {
+      "type": "array",
+      "description": "Objects of the host that stand in the scene. The list replaces that of the parent as a whole.",
+      "items": {
+        "type": "object",
+        "required": ["id", "use"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "description": "Name of the object, its own in the scene." },
+          "use": { "type": "string", "minLength": 1, "description": "Name of the module that makes the object: a folder of src/objects." },
+          "title": {
+            "type": "object",
+            "description": "Name of the object in the panel, in place of the title of its module: two objects of one module need different ones.",
+            "required": ["en", "ru"],
+            "additionalProperties": false,
+            "properties": {
+              "en": { "type": "string", "minLength": 1, "description": "In English." },
+              "ru": { "type": "string", "minLength": 1, "description": "In Russian." }
+            }
+          },
+          "tip": {
+            "type": "object",
+            "description": "Tooltip of that line, in place of the tip of its module.",
+            "required": ["en", "ru"],
+            "additionalProperties": false,
+            "properties": {
+              "en": { "type": "string", "minLength": 1, "description": "In English." },
+              "ru": { "type": "string", "minLength": 1, "description": "In Russian." }
+            }
+          },
+          "params": { "type": "object", "description": "Settings of the object: params of its module, src/objects/<use>/module.json, which says what each of them is and its limits. One that is not given has the default of the module." }
+        }
+      }
+    }
+  }
+}

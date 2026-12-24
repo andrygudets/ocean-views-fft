@@ -1,0 +1,23 @@
+{
+  "$schema": "../module.schema.json",
+  "format": 1,
+  "kind": "object",
+  "hosts": ["three"],
+  "title": { "en": "Buoy", "ru": "Буй" },
+  "tip": { "en": "On an anchor, only with the floor on", "ru": "На якоре, только с включённым дном" },
+  "about": "A lateral buoy with a lantern that flashes by day and by night: on an anchor, or sunken and lying on the floor.",
+  "needs": ["floor"],
+  "scripts": ["lantern.js", "buoyphysics.js", "sunken.js", "buoy.js"],
+  "params": {
+    "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "default": [0, 0], "description": "Where it stands, about: [x, z], m, x to the east, z to the south. The anchor lies against the wind from there. A sunken one lies exactly there." },
+    "sunk": { "type": "boolean", "default": false, "description": "true — it has sunk and lies on its side in the sand of the floor, with no anchor and no rope." },
+    "turn": { "type": "number", "default": 0.6, "description": "Only of a sunken one: where its top points, rad: 0 — to the east, π/2 — to the south." },
+    "paint": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3, "default": [0.57758, 0.021219, 0.011612], "description": "Paint of the hull: [r, g, b], linear; the bands on it stay white." },
+    "lantern": { "type": "string", "enum": ["off", "flash", "steady"], "default": "flash", "description": "The lantern, by day and by night: off — it does not shine, flash — it flashes, steady — it burns all the time." },
+    "reach": { "type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "How far the light of the lantern reaches: 1 — while it adds 2/255 to the screen, 0 — it lights nothing around." },
+    "color": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3, "default": [1, 0.06, 0.03], "description": "Colour of the light: [r, g, b], linear; the glass of the lens has a tenth of it." },
+    "power": { "type": "number", "minimum": 0, "default": 30, "description": "Irradiance at 1 m at full brightness, in the units of light() (js/api.js); by eye." },
+    "period": { "type": "number", "minimum": 0.5, "default": 4, "description": "From flash to flash, s." },
+    "flash": { "type": "number", "minimum": 0, "default": 1, "description": "Length of a flash, s, its soft beginning and end included." }
+  }
+}

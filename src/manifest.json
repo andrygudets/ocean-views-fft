@@ -13,11 +13,15 @@
     "js/ocean/targets.js",
     "js/ocean/spectrum.js",
     "js/ocean/seas.js",
+    "@scenes",
+    "js/ocean/scenes.js",
     "js/ocean/settings.js",
+    "js/ocean/medium.js",
     "js/ocean/simulate.js",
     "js/ocean/boat.js",
     "js/ocean/ocean.js",
     "js/ocean/heights.js",
+    "js/ocean/waterpoint.js",
     "js/scene/world.js",
     "js/scene/programs.js",
     "js/scene/radial.js",
@@ -25,6 +29,7 @@
     "js/scene/floormesh.js",
     "js/scene/celestial.js",
     "js/scene/env.js",
+    "js/scene/lamps.js",
     "js/scene/ripples.js",
     "js/scene/plankton.js",
     "js/scene/underwater.js",
@@ -51,6 +56,7 @@
     },
     {
       "output": "../bin/ocean-three.html",
+      "host": "three",
       "template": "index.html",
       "styles": ["css/style.css"],
       "libs": ["THREE"],
@@ -61,8 +67,9 @@
         "js/three/solids.js",
         "js/three/seaobject.js",
         "js/three/adapter.js",
-        "js/app/buoy.js",
-        "js/app/props.js",
+        "js/three/stage.js",
+        "@objects",
+        "js/app/objectspanel.js",
         "js/app/page-three.js",
         "js/app/controls.js",
         "js/app/main.js"
@@ -119,6 +126,11 @@
       "file": "shaders/common/plume.glsl",
       "about": "Shared by the plume field: density and age sampling with manual bilinear filtering and unpacking of the 8-bit fallback format.",
       "trailingNewline": false
+    },
+    {
+      "name": "SPRAY_COMMON",
+      "file": "shaders/common/spray.glsl",
+      "about": "Density of the flying spray by the plume field and what it leaves of the light on the way to the water; needs PLUME_COMMON."
     },
     {
       "name": "FFT_COMMON",
@@ -292,6 +304,11 @@
       "file": "shaders/common/bend.glsl"
     },
     {
+      "name": "LAMPS_COMMON",
+      "file": "shaders/common/lamps.glsl",
+      "about": "Light of the lamps of a host at a point, through the surface of the water too; needs LIGHTING and BEND."
+    },
+    {
       "name": "WATERMASS",
       "file": "shaders/common/watermass.glsl"
     },
@@ -315,7 +332,9 @@
         "SKYAT",
         "FAN",
         "FANREST",
-        "WATERMAP"
+        "WATERMAP",
+        "PLUME_COMMON",
+        "SPRAY_COMMON"
       ],
       "trailingNewline": false
     },
@@ -346,7 +365,9 @@
         "HDR",
         "SKYAT",
         "FAN",
-        "WATERMAP"
+        "WATERMAP",
+        "PLUME_COMMON",
+        "SPRAY_COMMON"
       ],
       "trailingNewline": false
     },
@@ -525,6 +546,17 @@
       "trailingNewline": false
     },
     {
+      "name": "LAMPMARK_FS",
+      "file": "shaders/scene/lampmark.frag",
+      "about": "Per node of the water: is the light of a lamp of the host seen there or through it.",
+      "prepend": [
+        "HDR",
+        "TONE",
+        "WATERMAP"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "OBJPACK_FS",
       "file": "shaders/scene/objpack.frag",
       "about": "Objects of the host for the water shader, together with the shafts of light.",
@@ -603,7 +635,8 @@
         "TONE",
         "LIGHTING",
         "WATERLINE",
-        "PLUME_COMMON"
+        "PLUME_COMMON",
+        "SPRAY_COMMON"
       ],
       "trailingNewline": false
     },
@@ -632,6 +665,20 @@
         "LIGHTING",
         "PLANKTON",
         "UNDERWATER",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SHAFTCOMP_FS",
+      "file": "shaders/scene/shaftcomp.frag",
+      "about": "Shafts of the lamps of a host under water over the frame, from half resolution.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
         "WATERLINE"
       ],
       "trailingNewline": false

@@ -147,10 +147,54 @@ canvas.addEventListener('wheel', e => {
 const ui = {};
 ['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire','debug'].forEach(id => ui[id] = document.getElementById(id));
 const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
-/* The panel is filled with settings (js/ocean/settings.js), the markup has only the ranges; the view toggles and the speed of time belong to the page */
-const PAGE_SETTINGS = { boat: false, auto: true, speed: 8 };
+/* Which field of the description of a scene (js/ocean/scenes.js) a control of the panel shows; the time is in clock */
+const FIELDS = {
+  amp: ['air', 'wind'], wind: ['air', 'dir'], cloud: ['air', 'cloud'], mist: ['air', 'mist'],
+  fetch: ['waves', 'fetch'], swell: ['waves', 'swell'], chop: ['waves', 'chop'], brk: ['waves', 'brk'], rip: ['waves', 'rip'], glint: ['waves', 'glint'], glow: ['waves', 'glow'], glowFrom: ['waves', 'glowFrom'],
+  foam: ['foam', 'amount'], ftex: ['foam', 'texture'], foamBreakup: ['foam', 'breakup'], foamDecay: ['foam', 'decay'], sprayAmt: ['foam', 'spray'],
+  clar: ['water', 'secchi'], scat: ['water', 'scat'], rays: ['water', 'rays'], snow: ['water', 'snow'],
+  plk: ['life', 'chl'], plkVar: ['life', 'patches'], cocco: ['life', 'chalk'], bio: ['life', 'glow'],
+  bottom: ['floor', 'on'], silt: ['floor', 'silt'],
+  moon: ['sky', 'moon'], moonH: ['sky', 'moonH'], moonPh: ['sky', 'moonPh'],
+};
+/* The control k has nothing to set in the sea chosen: the scene lacks its field (js/ocean/scenes.js), or that of the control it belongs to: without the moon its height and phase, without the glow of the crests its
+   height. Its line is hidden and its value is not read */
+const PART_OF = { moonH: 'moon', moonPh: 'moon', glowFrom: 'glow' };
+function absent(k){ return ocean.lacks(seaNow, ...FIELDS[k]) || (k in PART_OF && absent(PART_OF[k])); }
+/* The lines of what the sea has; the silt only while the floor is on */
+function showLines(){
+  for (const k in FIELDS) ui[k].closest('.row').style.display = absent(k) || (k === 'silt' && !ui.bottom.checked) ? 'none' : '';
+  showGroups();
+}
+/* A group without a visible line is hidden with its title. The lines of the objects come and go by themselves (js/app/objectspanel.js) */
+function showGroups(){
+  for (const g of document.querySelectorAll('#panel .group')) g.style.display = [...g.querySelectorAll('.row')].some(r => r.style.display !== 'none') ? '' : 'none';
+}
+/* Chlorophyll at the position plk of its slider, mg/m³: the cube of the position, 10 at the end. The colour of the water changes most at the lowest values, and
+   a linear slider turned the water green at its first steps; chlPos — the position for a value */
+function chlOf(plk){ return 10 * Math.pow(plk, 3); }
+function chlPos(chl){ return Math.cbrt(chl / 10); }
+/* Night glow at the position x of its slider, cells/ml: 0 — none, then from 0.01 to 300 by equal ratios; glowPos — the position for a number of cells */
+function glowCells(x){ return x > 0 ? 0.01 * Math.pow(30000, x) : 0; }
+function glowPos(n){ return n > 0 ? Math.log(n / 0.01) / Math.log(30000) : 0; }
+const SCALES = { plk: [chlOf, chlPos], bio: [glowCells, glowPos] };   /* sliders with a scale of their own: value of a position, position of a value */
+/* The list of the seas is that of the ocean (src/scenes); the names go into the dictionary, so that the language switch changes them as the rest of the panel */
+for (const { name, title } of ocean.scenes){
+  const o = document.createElement('option');
+  o.value = name; o.dataset.i18n = 'scene.' + name; o.textContent = L(...title);
+  I18N[o.dataset.i18n] = title;
+  ui.sea.append(o);
+}
+/* The panel is filled from the description of a scene, the markup has only the ranges; the sea at the start, the view toggles and the speed of time belong to the page */
+const PAGE_SETTINGS = { sea: 'pacific', boat: false, wire: false, debug: false, auto: true, speed: 8 };
 function fill(S, keep = []){
   for (const k in ui) if (k in S && !keep.includes(k)) ui[k][ui[k].type === 'checkbox' ? 'checked' : 'value'] = S[k];
+}
+/* Values of the controls for the description D */
+function panelOf(D){
+  const S = {};
+  for (const k in FIELDS){ const [part, field] = FIELDS[k], v = D[part][field]; S[k] = SCALES[k] ? SCALES[k][1](v) : v; }
+  return S;
 }
 /* Local solar time of the scene: hour — 0…24, day — whole days since the start (phase of the moon, stars). The slider shows it rounded. */
 const clock = { hour: 0, day: 0 };
@@ -158,8 +202,9 @@ function hourText(h){
   const m = Math.floor(h * 60 + 0.01) % 1440;
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 }
-clock.hour = ocean.settingsFor('pacific').hour;
-fill({ ...ocean.settingsFor('pacific'), ...PAGE_SETTINGS });
+let seaNow = ocean.scene(PAGE_SETTINGS.sea);   /* description of the sea chosen; readSettings keeps it equal to the panel */
+clock.hour = seaNow.time.hour;
+fill({ ...panelOf(seaNow), ...PAGE_SETTINGS, hour: clock.hour });
 /* Sun and moon now, for the sea chosen; the moon as the panel sets it */
 function skyNow(){ return ocean.sky(readSettings()); }
 /* By the calendar the sliders of the moon only show where it is, as the slider of the time does; touched, they take over (below) */
@@ -186,26 +231,32 @@ function clockStep(dt){
 /* Text of a value: no more than two decimals. Foam is shown to its usual amount (0.015 of the slider): 1 — usual, 2 — twice as much */
 function valueText(k){
   if (k === 'hour') return hourText(clock.hour);
-  const v = k === 'plk' ? ocean.chlorophyll(parseFloat(ui.plk.value)) : k === 'bio' ? ocean.glowCells(parseFloat(ui.bio.value)) : parseFloat(ui[k].value) / (k === 'foam' ? 0.015 : 1);
+  const x = parseFloat(ui[k].value), v = SCALES[k] ? SCALES[k][0](x) : x / (k === 'foam' ? 0.015 : 1);
   return String(+v.toFixed(2)) + (k === 'speed' ? '×' : '');
 }
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = valueText(k);
+  showLines();
   moonShow.h = NaN;
   moonShow();
 }
-/* Settings as the panel shows them — the only thing the ocean knows about the panel */
+/* The description of the sea with the values of the panel and the clock written into it — the only thing the ocean knows about the panel. What the scene lacks stays as the description has it */
 function readSettings(){
-  const S = { ...clock };
-  for (const k in ui) if (k !== 'hour') S[k] = ui[k].type === 'checkbox' ? ui[k].checked : ui[k].type === 'range' ? parseFloat(ui[k].value) : ui[k].value;
-  return S;
+  for (const k in FIELDS){
+    if (absent(k)) continue;
+    const e = ui[k], [part, field] = FIELDS[k], v = e.type === 'checkbox' ? e.checked : e.type === 'range' ? parseFloat(e.value) : e.value;
+    seaNow[part][field] = SCALES[k] ? SCALES[k][0](v) : v;
+  }
+  seaNow.time.hour = clock.hour; seaNow.time.day = clock.day;
+  return seaNow;
 }
-/* Choosing a sea loads its profile: a typical summer day there (seas.js: set, clarity), the other settings return to their
-   defaults (settings.js). Kept are the time, its speed, the moon and the view toggles (boat camera, moving sun, wire). The camera turns to the light, 25° aside from the
+/* Choosing a sea loads its description (scenes.js): a typical summer day there, what it does not name returns to the
+   defaults of the root. Kept are the time, its speed, the moon and the view toggles (boat camera, moving sun, wire). The camera turns to the light, 25° aside from the
    sun (or the moon at night), so that every sea opens with the same light. */
 const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire', 'debug'];
 function applySea(){
-  fill(ocean.settingsFor(ui.sea.value), SEA_KEEP);
+  seaNow = ocean.scene(ui.sea.value);
+  fill(panelOf(seaNow), SEA_KEEP);
   const c = skyNow();
   const b = c.sun[1] > -0.1 ? c.sun : (c.moon[1] > 0 ? c.moon : null);
   if (b){

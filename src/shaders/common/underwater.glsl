@@ -25,16 +25,18 @@ vec3 pathInt(vec3 k, float t){
 }
 /* Even the clearest sea has some particles: b_p 0.02 1/m is chlorophyll 0.02 mg/m³ by the formula of Loisel and Morel. Type I of the tables has none */
 vec3 beamB(){ return max(waterBp(0.5), vec3(0.02)); }
+/* Henyey — Greenstein with the mean cosine of the particles, 1/sr: how much light of the beam s goes back along the view ray d; tau — b times the way of the light: each further scattering widens the glow */
+float beamPhase(vec3 d, vec3 s, float tau){
+  float g = max(WATER_GP * exp(-0.08 * tau), 0.6);
+  return (1.0 - g * g) / (12.566 * pow(1.0 + g * g + 2.0 * g * dot(d, s), 1.5));
+}
 vec3 sunIn(vec3 d, float z, float t){
   if (uSun.y <= 0.0 || uScatK <= 0.0) return vec3(0.0);
   float mu = -uSunTr.y;
   vec3 c = waterCt(0.5), b = beamB();
   vec3 E = uSunE * uSun.y * (uBeam / mu) * (1.0 - uSurfLoss) * uScatK * exp(-c * z / mu);
   vec3 amt = 1.0 - exp(-b * pathInt(c * (1.0 - d.y / mu), t));
-  /* Henyey — Greenstein with the mean cosine of the particles; each further scattering widens the glow */
-  float tau = b.g * (min(t, 1.0 / c.g) + z / mu), g = max(WATER_GP * exp(-0.08 * tau), 0.6);
-  float ph = (1.0 - g * g) / (12.566 * pow(1.0 + g * g + 2.0 * g * dot(d, uSunTr), 1.5));
-  return E * amt * ph * gShaft;
+  return E * amt * beamPhase(d, uSunTr, b.g * (min(t, 1.0 / c.g) + z / mu)) * gShaft;
 }
 vec3 underIn(vec3 d, float z, float t){
   vec3 c = waterCt(0.5), k = c - uKdT * d.y;

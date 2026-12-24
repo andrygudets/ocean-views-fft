@@ -2,8 +2,9 @@ uniform sampler2D uNoiseT;   /* tile of gradient noise and its gradient (scene/n
 uniform vec2 uDriftPos;      /* accumulated current drift D = ∫u dt minus the origin, m (js/scene/world.js): the surface water travels with it */
 uniform vec2 uPlkRow;        /* shift of the rows, m, along and across the wind: a turn of the wind turns them around the camera */
 uniform vec4 uPlkQ;          /* plankton patches: spread of ln(density), share of the wind rows, 1 — there is plankton, correction that keeps the mean at 1 */
-/* Generations of the clouds (js/scene/plankton.js): six sizes, two generations each: xy — how far the surface has drifted since it was born, m, zw — its place in the
-   noise, cells; their weights; depth over which the drift falls e times, m; shift of the water by the waves at the camera, m; drift at the depth of the camera, m */
+/* Generations of the clouds (js/scene/plankton.js): six sizes, two generations each: xy — how far the wind has carried the surface since it was born, m,
+   zw — its place in the noise, cells, with the own current of the sea in it; their weights; depth over which the drift by the wind falls e times, m;
+   shift of the water by the waves at the camera, m; drift at the depth of the camera, m */
 uniform vec4 uPlkG[12];
 uniform vec2 uPlkW[6];
 uniform float uPlkH;
@@ -14,7 +15,7 @@ float fnoise(vec2 p, float f){ return 2.0 * textureLod(uNoiseT, p / 64.0, log2(m
 /* The same by the level itself: several sizes of noise at one pixel share one logarithm, l = noiseLod(metres per pixel) − log2(size of a cell, m) */
 float noiseLod(float fp){ return log2(max(8.0 * fp, 1e-9)); }
 float fnoiseL(vec2 p, float l){ return 2.0 * textureLod(uNoiseT, p / 64.0, max(l, 0.0)).r - 1.0; }
-/* Share of the surface drift at depth z (plkCarryJS) */
+/* Share of the drift by the wind at depth z: driftShare (js/ocean/medium.js) */
 float plkCarry(float z){ return 0.1 + 0.9 * exp(-z / uPlkH); }
 /* Noise of size number o, L metres, at point x: both generations, each carried by the drift at this depth, c */
 float plkGen(int o, vec2 x, float c, float L, float fp){

@@ -14,7 +14,8 @@ const gl = renderer.getContext();
 const sea = createThreeOcean(THREE, renderer, { fail: showError, L });
 const scene = new THREE.Scene(), camera3 = new THREE.PerspectiveCamera();
 scene.add(sea.object, sea.lights);
-const props = caribProps(THREE, sea, scene);   /* buoy and rocks (js/app/props.js) */
+/* What the scene lists in its objects (js/three/stage.js), its lines in the panel (js/app/objectspanel.js). changed: on pause the frame is drawn anew (js/app/main.js) */
+const stage = new SeaStage(THREE, sea, scene, OBJECT_MODULES, { fail: showError, changed(){ still.view = 'changed'; } }), objectLines = objectsPanel(stage, OBJECT_MODULES);
 camera3.matrixAutoUpdate = false;
 
 /* The frame: linear brightness and depth. The tone mapping is our own curve, so that both pages show the same colours (toneCurve, shaders/common/tone.glsl);
@@ -31,7 +32,7 @@ renderer.toneMapping = THREE.CustomToneMapping;
 const WIRE_BACK = new THREE.Color().setRGB(0.0008, 0.0018, 0.0047), BLACK = new THREE.Color(0);   /* behind the wire mesh, linear */
 
 const ocean = Object.create(sea.core, Object.getOwnPropertyDescriptors({
-  update: sea.update, floorLimit: sea.floorLimit, heightQuery: sea.heightQuery,
+  update: sea.update, floorLimit: sea.floorLimit,
   view: (projection, view, W, H, sway) => ({ projection, view, W, H, sway }),
   draw(v, P, time){
     renderer.getDrawingBufferSize(draw.size);
@@ -42,7 +43,9 @@ const ocean = Object.create(sea.core, Object.getOwnPropertyDescriptors({
     camera3.matrix.fromArray(v.view).invert();
     camera3.matrix.elements[12] += sea.core.origin.ox; camera3.matrix.elements[14] += sea.core.origin.oz;
     camera3.updateMatrixWorld(true);
-    props.update(P, time, camera3);
+    stage.set(P.objects);
+    stage.update(P, time, camera3);
+    objectLines.update();
     sea.prepare(camera3, P, time, { sway: v.sway });
     if (frameRT.width !== v.W || frameRT.height !== v.H) frameRT.setSize(v.W, v.H);
     renderer.setClearColor(P.wire ? WIRE_BACK : BLACK, 1);

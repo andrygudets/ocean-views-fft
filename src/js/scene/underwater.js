@@ -4,17 +4,30 @@ const SUNMAP_N = 256, SUNMAP_R = 40;   /* texels; half of the window, m: a texel
 const progSunMap = program('sunmap', FS_VS, SUNMAP_FS);
 const progShaft = program('undershaft', SKY_VS, UNDERSHAFT_FS);
 const progSnow = program('snow', SNOW_VS, SNOW_FS);
+/* The same with the light of the lamps of a host (waterLit, js/scene/programs.js): it is counted at the vertices */
+const SNOW_LAMPS = '#define SNOW_LAMPS 0', SNOW_LAMPS_ON = SNOW_LAMPS.replace('0', '1');
+if (!SNOW_VS.includes(SNOW_LAMPS) || !SNOW_FS.includes(SNOW_LAMPS)) fail('snow.vert, snow.frag: SNOW_LAMPS');
+if (waterLit) waterLit.set(progSnow, program('snow, lamps', SNOW_VS.replace(SNOW_LAMPS, SNOW_LAMPS_ON + '\n' + BEND + LAMPS_COMMON), SNOW_FS.replace(SNOW_LAMPS, SNOW_LAMPS_ON)));
 const sunMapTex = gpuTexTile('rgba8', SUNMAP_N), sunMapFB = gpuTarget([sunMapTex], SUNMAP_N, SUNMAP_N);
 const snowPoints = gpuPoints();
 const SNOW_BOX_JS = 6, BIO_BOX_JS = 26;   /* same as SNOW_BOX and BIO_BOX in snow.vert */
 
 /* Half the frame, two numbers per pixel: RG16F, 4.7 MB at 2880×1620; recreated on resize */
 let shaftFB = null;
+/* For the shafts of the lamps of a host over the water (F.rays, js/scene/lamps.js), made when a lamp first gives them: a map of the light of their own, as sunMapTex, and a target of the texture of shaftFB with a
+   second one, the light of the shafts (progShaftLit, js/scene/programs.js), RGBA16F, 9.3 MB at 2880×1620. raysFree — no lamp needs them */
+let lampMapFB = null, raysFB = null;
+function raysFree(){
+  if (raysFB){ gpuFree({ fb: raysFB.fb, tex: raysFB.tex.slice(1) }); raysFB = null; }   /* the first texture is that of shaftFB */
+  if (lampMapFB){ gpuFree(lampMapFB); lampMapFB = null; }
+}
+const raysTarget = shaft => gpuTarget([shaft.tex[0], gpuTex(mipRGBAKey, { size: [shaft.w, shaft.h], clamp: true })], shaft.w, shaft.h);
 const shaftFmt = pickFmt(['rg16f', 'rgba16f', 'rgba32f'], true, true);
 function shaftTarget(W, H){
   const w = Math.max(1, W >> 1), h = Math.max(1, H >> 1);
   if (shaftFB && w === shaftFB.w && h === shaftFB.h) return;
   if (shaftFB) gpuFree(shaftFB);
+  if (raysFB){ gpuFree(raysFB); raysFB = null; }
   shaftFB = gpuTarget([gpuTex(shaftFmt, { size: [w, h], clamp: true })], w, h);
 }
 
@@ -25,19 +38,45 @@ function underRange(env){
   return Math.min(6.9 / Math.min(...c), 400);
 }
 
-/* The passes before the scene. o: eye, depth, W, H, uni — scene uniforms, frame — camera frame, sky — uniforms of the fullscreen ray. */
+/* The passes before the scene. o: eye, depth, W, H, uni — scene uniforms, frame — camera frame, sky — uniforms of the fullscreen ray, rays — F.rays, warm — the first frame. */
 function underLight(o, env, P){
-  const mu = -env.sunTr[1], cell = 2 * SUNMAP_R / SUNMAP_N;
-  /* the window follows the beams that reach the camera, by whole texels: the pattern does not shimmer */
-  const at = [0, 2].map(i => Math.round((o.eye[i] - o.depth * env.sunTr[i] / mu) / cell) * cell), win = [at[0], at[1], SUNMAP_R, 1 / SUNMAP_N];
-  if (P.rays > 0){
-    gpuPass({ prog: progSunMap, target: sunMapFB, tex: { uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uFoamTex: ocean.foam },
+  const mu = -env.sunTr[1], lit = o.rays.length > 0;
+  /* a window of the map around the point x, z, half of its side R, m: it moves by whole texels, so the pattern does not shimmer */
+  const windowAt = (x, z, R) => { const cell = 2 * R / SUNMAP_N; return [Math.round(x / cell) * cell, Math.round(z / cell) * cell, R, 1 / SUNMAP_N]; };
+  const map = (target, win) => {
+    gpuPass({ prog: progSunMap, target, tex: { uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uFoamTex: ocean.foam },
       uni: Object.assign({}, o.uni, { uSunWin: win, uFoamAmt: ocean.foamAmt }) });
-    gpuMips(sunMapTex);
-  }
+    gpuMips(target.tex[0]);
+  };
+  /* the window follows the beams that reach the camera */
+  const win = windowAt(o.eye[0] - o.depth * env.sunTr[0] / mu, o.eye[2] - o.depth * env.sunTr[2] / mu, SUNMAP_R);
+  if (P.rays > 0) map(sunMapFB, win);
   shaftTarget(o.W, o.H);
-  gpuPass({ prog: progShaft, target: shaftFB, state: { depthMask: false }, tex: { uSunT: sunMapTex, uNoiseT: noiseTex, uWaterline: wlTex },
-    uni: Object.assign({}, o.uni, o.sky, { uSunWin: win, uRays: P.rays, uRange: o.range }) });
+  const shafts = (prog, target, tex, uni) => gpuPass({ prog, target, state: { depthMask: false }, tex: { uSunT: sunMapTex, uNoiseT: noiseTex, uWaterline: wlTex, ...tex },
+    uni: Object.assign({}, o.uni, o.sky, { uSunWin: win, uRays: P.rays, uRange: o.range }, uni) });
+  if (!lit || o.warm) shafts(progShaft, shaftFB);
+  if (lit){
+    /* the beams of a lamp enter the water between it and the eye; nothing farther than the range of sight is asked */
+    const w = windowAt(o.eye[0], o.eye[2], Math.min(SUNMAP_R, o.range));
+    if (!lampMapFB) lampMapFB = gpuTarget([gpuTexTile('rgba8', SUNMAP_N)], SUNMAP_N, SUNMAP_N);
+    map(lampMapFB, w);
+    if (!raysFB) raysFB = raysTarget(shaftFB);
+    shafts(progShaftLit, raysFB, { uLampT: lampMapFB.tex[0] }, { ...lampUni({ env }, o.rays), uLampWin: w });
+  } else if (o.warm && progShaftLit){   /* its pipeline, on one pixel */
+    const t = raysTarget({ tex: [gpuTex(shaftFmt, { size: [1, 1], clamp: true })], w: 1, h: 1 });
+    shafts(progShaftLit, t, { uLampT: sunMapTex }, { ...lampUni({ env }, []), uLampWin: win });
+    gpuFree(t);
+  }
+}
+/* The shafts of the lamps over the frame: a part of it (sceneParts, js/scene/render.js). objects — of the host, as there: what stands nearer hides a part of the light. In the first frame without them — only the pipeline.
+   It is asked for in every frame, in the air too: here their targets are freed when the host has no lamp at all; one that is dark between two flashes stays in F.sources and keeps them */
+function underRays(F, objects){
+  if (!F.lamps.length && !F.sources.length) raysFree();
+  const lit = F.rays.length > 0, near = lit && objects && objects.plan.rect;
+  if (!progShaftComp || !(lit || F.warm)) return null;
+  return { name: 'rays', prog: progShaftComp, scissor: lit ? null : WARM, state: { blend: 'premul', depthMask: false },
+    tex: { uRayT: lit ? raysFB.tex[1] : noiseTex, uObjD: near ? objects.depth : noiseTex, uWaterline: wlTex },
+    uni: { ...objectsUni(F), uObjR: near ? objects.plan.rect : [2, 2, -2, -2] } };
 }
 
 /* Points that flash around the camera. Each stands for a flash every 4–10 s, 7 on the mean, each time of another organism. An organism in the open water flashes about once in an hour and a half

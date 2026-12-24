@@ -1,7 +1,7 @@
 /* Is an object of the host seen at all? A pixel is an object (x). Row 0: how many times its image is above the threshold of the eye — through the surface (x) and in it (z), below 1 it is not seen; the way of
    the light from it to the eye, m (y, w). Row 1: the same for the object seen directly in the water; the contrast through the surface and in it; size of the first image, pixels.
-     contrast — the light of the object by its own colour against what is behind it there, after the real water along the ray (scene/watermap.frag), over all the light that comes from that place: the
-       reflected sky, the water, the haze;
+     contrast — the light of the object by its own colour, that of the lamps of the host too, against what is behind it there, after the real water along the ray (scene/watermap.frag), over all the light that comes from that place: the
+       reflected sky, the water, the haze, the flying spray;
      smear — the slopes finer than the image and the scattering in the water spread an image of size W over S, S² = W² + 2π·smear², and it pales as many times as its area grows;
      threshold — SEE_MIN for a large spot, for a small one of S pixels SEE_MIN·(1 + (SPOT/S)²): the smaller, the stronger it must be. Turbid water and chaos of rays so raise the smallest size that is seen;
      variegation — waves of the size of the spot change the brightness of the water by themselves, and a spot weaker than maskAt times that is lost among them: a large one is seen on motley water, a small one is not.
@@ -13,6 +13,11 @@ uniform vec2 uTan;                           /* tangents of half the angles of t
 uniform float uPixAng, uBottom, uFloorY, uMist, uSide;   /* uFloorY — mean height of the floor; uSide: 0 — the camera is in the air, 1 — in the water, 2 — at the surface, both are counted */
 uniform mat4 uVP;
 uniform float uRipR, uLostK, uLostVar[16];
+uniform sampler2D uAux1, uAux2;              /* G — height of the coarse and middle cascades, for the spray */
+uniform float uHs, uSprayOn;                 /* uSprayOn: 1 — there is spray in the air, 0 — none */
+uniform vec3 uKdT;                           /* attenuation of the light by depth, 1/m, for the lamps */
+/* The chunks common/bend.glsl and common/lamps.glsl stand right here (js/scene/programs.js): they need uKdT */
+#define OBJSEE_LAMPS
 out vec4 frag;
 const float SEE_MIN = 0.01, SPOT = 3.0;      /* SPOT — by eye */
 /* A spot must differ from the water around it as many times more than the water itself does, by the distance: near the camera the eye follows a rock and finds it early, far away it is one of many specks.
@@ -103,6 +108,21 @@ bool inFrame(vec3 p, float m){
   vec4 q = uVP * vec4(p, 1.0);
   return q.w > 0.0 && max(abs(q.x), abs(q.y)) < (1.15 + m) * q.w;
 }
+/* Light of the lamps on an object: brightness of a white matte surface in it. The lamps are here at their full power, also those dark now (F.sources, js/scene/lamps.js): a flash must not switch objects on and off.
+   lo, hi — the box of the object, y0 — height of the water, wet — the object is looked for in the water: only the part of the box on that side counts. The light is taken at its middle, in a long box — at the point
+   of its axis nearest to the lamp; a lamp inside the object lights it as from its surface */
+vec3 lampsUpon(vec3 lo, vec3 hi, float y0, bool wet){
+  if (wet) hi.y = min(hi.y, y0); else lo.y = max(lo.y, y0);
+  lo.y = min(lo.y, hi.y);
+  vec3 C = 0.5 * (lo + hi), H = 0.5 * (hi - lo), E = vec3(0.0), l;
+  float least = min(H.x, min(H.y, H.z)), r = max(least, 0.01);
+  H = max(H - (H.x + H.y + H.z - least - max(H.x, max(H.y, H.z))), 0.0);   /* less the middle one of the three sizes: only a long box has something left */
+  for (int i = 0; i < uLampN; i++){
+    vec3 p = clamp(uLampP[i].xyz, C - H, C + H), v = uLampP[i].xyz - p;
+    E += lampTo(i, p, wet ? max(y0 - p.y, 1e-3) : min(y0 - p.y, -1e-3), l) * min(max(dot(v, v), 1e-4) / (r * r), 1.0);
+  }
+  return E * 0.31831;
+}
 /* under — the camera is in the water; down — through the surface, else in it. Returns times above the threshold, way, contrast, size */
 vec4 seen(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form, bool under, bool down){
   vec3 tint = tint4.rgb, C = 0.5 * (lo + hi), H = 0.5 * (hi - lo);
@@ -133,10 +153,11 @@ vec4 seen(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form, bool 
   if (s0 > cut && !inFrame(E, (max(w.x, w.y) + 3.0 * max(b.x, b.y)) * uPixAng / uTan.y)) return vec4(0.0);
   vec3 q = spotOf(w * sqrt(tint4.w), b, thin / (tot * uPixAng)), mask = vec3(0.0);
   /* light */
-  vec3 dir = vec3(u.x * sqrt(1.0 - ci * ci), 0.0, u.y * sqrt(1.0 - ci * ci)), lit0 = tint * uWhiteW + glow, air = tint * uWhiteA + glow, veil, bg, diff;
+  vec3 dir = vec3(u.x * sqrt(1.0 - ci * ci), 0.0, u.y * sqrt(1.0 - ci * ci)), lamp = tint * lampsUpon(lo, hi, y0, wet), lit0 = tint * uWhiteW + glow, air = tint * uWhiteA + glow + lamp, veil, bg, diff;
   float F;
   if (!under){
     float e = exp(-s0 * (1.7e-4 + 0.005 * uMist * (1.0 - exp(-h / 4.0)) * 4.0 / h));
+    if (uSprayOn > 0.5) e *= sprayLeft(uAux1, uAux2, uCam, E, uHs);   /* the flying plumes before the water, as in scene/nodes.frag */
     vec3 sky = skyAt(normalize(dir + vec3(0.0, ci + all, 0.0))).rgb;
     F = rough(ci, all);
     veil = skyAt(vec3(u.x, 0.0, u.y)).rgb * (1.0 - e);
@@ -145,7 +166,7 @@ vec4 seen(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form, bool 
       /* behind the object — the water farther along the ray and the floor */
       float rest = uBottom > 0.5 ? max(y0 - d - uFloorY, 0.0) / max(ct, 0.05) : 1e3;
       vec3 k = c + kd * ct, lit = exp(-kd * d), t = exp(-k * rest), behind = body * (1.0 - t) + (uBottom > 0.5 ? uFloorC * uWhiteW / 1.7689 : vec3(0.0)) * t;
-      vec3 o = (tint * uWhiteW * lit + glow) / 1.7689;
+      vec3 o = (tint * uWhiteW * lit + glow + lamp) / 1.7689;
       diff = max(abs(o - behind * lit), 0.2 * o) * exp(-c * s) * (1.0 - F) * (1.0 - w0.hidden) * e;   /* its lit and shaded sides differ even where the mean is that of the water */
       below = behind * exp(-k * s) + body * (1.0 - exp(-k * s));
     } else {
@@ -159,7 +180,7 @@ vec4 seen(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form, bool 
     F = down ? schlick(ct) : sa >= 1.0 ? 1.0 : schlick(sqrt(1.0 - sa * sa));
     vec3 sky = F >= 1.0 ? in1 : 1.7689 * skyAt(normalize(dir + vec3(0.0, down ? ct : sqrt(max(1.0 - sa * sa, 0.0)) + 0.01, 0.0))).rgb;
     if (down) diff = max(abs(1.7689 * air - sky), 0.2 * air) * (1.0 - F) * (1.0 - w0.hidden) * e;
-    else { vec3 o = lit0 * exp(-kd * d); diff = max(abs(o - in1 * exp(-kd * d)), 0.2 * o) * F * exp(-c * s) * e; }
+    else { vec3 o = lit0 * exp(-kd * d) + lamp; diff = max(abs(o - in1 * exp(-kd * d)), 0.2 * o) * F * exp(-c * s) * e; }
     bg = ((1.0 - F) * sky + F * in1) * e + in1 * (1.0 - e);
   }
   bg = max(bg, vec3(1e-7));
@@ -170,7 +191,7 @@ float direct(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form){
   vec3 tint = tint4.rgb, p = clamp(uCam, lo, hi), H = hi - lo;
   float s = max(distance(p, uCam), 0.1);
   WaterHere w0 = waterAtFan(fanOf(p.xz));
-  vec3 lit = exp(-w0.light * max(-p.y, 0.0)), in1 = 1.7689 * w0.body * lit, o = tint * uWhiteW * lit + glow;
+  vec3 lit = exp(-w0.light * max(-p.y, 0.0)), in1 = 1.7689 * w0.body * lit, o = tint * (uWhiteW * lit + lampsUpon(lo, hi, 0.0, true)) + glow;
   vec2 w = vec2(max(H.x, H.z), max(H.y, 0.5 * min(H.x, H.z))) * sqrt(tint4.w) / (s * uPixAng);
   return judge(max(abs(o - in1), 0.2 * o) * exp(-w0.low * s) / max(in1, vec3(1e-7)), spotOf(w, vec2(BLUR / uPixAng), thin / (s * uPixAng)), vec3(0.0));
 }

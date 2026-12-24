@@ -8,8 +8,9 @@ The water properties and the floor are set by the chosen sea (§4.2). Waves, foa
 
 To run: open `bin/ocean-webgl.html` in a browser. WebGL2 and the extension
 `EXT_color_buffer_float` (rendering to floating-point textures) are required. Without them the page shows
-an error message. `bin/ocean-three.html` is the same sea drawn with three.js, which is built into the page, with solid objects in the water:
-a buoy, and rocks in the Caribbean.
+an error message. `bin/ocean-three.html` is the same sea drawn with three.js, which is built into the page, with solid objects in the water.
+They stand in the Caribbean while the floor is on: a buoy on an anchor with a red lantern, a sunken buoy with a green one, on the sand ~10 m
+from the anchor, and rocks.
 
 Controls: on a wide screen the panel opens with the "Settings" button and by default is collapsed to
 the groups "Sea and wind" (sea, wind speed and direction, fetch, swell) and "Camera and view" (camera on a boat, wireframe); on a phone it is hidden entirely in
@@ -20,13 +21,17 @@ with the wave. The "Wireframe" checkbox draws the water and floor mesh as lines 
 surface. The "Spray" slider sets the amount of spray fog independently of the foam; at zero spray is
 switched off completely. The other groups: "Water surface" (crests, ripples, glitter), "Foam and spray" (with the sea spray haze),
 "Water body" (clarity, light, crest glow, shafts of light, particles), "Plankton" (§4.9), "Sea floor" (with the silt from waves), "Time and sky", "Moon".
+In `bin/ocean-three.html` the group "Sea floor" also holds the objects: a checkbox for each, and under a buoy the sliders "Lantern", with three positions (off, flashes, steady), and "Lantern light",
+the reach of its light from 0 to 1 (§4.11). Settings of what the chosen sea does not have are not shown: the Pacific Ocean has no floor and no group for it.
 Changing the sea loads its typical summer day: wind, waves, foam, clouds, clarity and floor (§4.2). The time of day, its
 speed and the view toggles (camera on a boat, running time, wireframe) and the moon are kept, and the camera turns towards the sun, or the moon at
 night. The speed of time goes from real time to 24×, 8× by default (§4.5). The small button in the top right corner pauses the waves, foam, spray, clouds and the time of day; the camera and
 the settings keep working, and while nothing changes the page draws no new frames. The interface is in English or Russian: the flag buttons at the
 bottom of the panel switch the language, and the page remembers the choice.
 
-The sources are in `src/`, the page is built by `python3 build.py`. The rules for working with the code are in
+The sources are in `src/`, the page is built by `python3 build.py`. A sea is a scene, a JSON file of its own in `src/scenes/`: its place, air, water, waves,
+floor and objects in physical units, and where the numbers come from. It names only what differs from its parent (`from`); the root of all is `src/scenes/sea.json`. The build
+checks the scenes against `src/scenes/scene.schema.json` and puts them into the page. The rules for working with the code are in
 `AGENTS.md`.
 
 Shader paths below are given relative to `src/shaders/`.
@@ -89,11 +94,17 @@ by `ω·t` every frame. The phase is computed in integers: each frequency is rou
 time is counted in ticks of 1/4096 s modulo 2²⁴ (a period of 4096 s), and the phase `2π·(n·t mod 2²⁴)/2²⁴` comes from an
 unsigned integer product, exactly. A float phase `ω·t` loses precision as the session goes on; the integer one does not.
 
-The waves are also carried by the surface current `u = 0.03·U` along the wind, the same one that carries foam and ripples (sections 1.7,
-2.1). `K·u` is added to the frequency of each wave (Doppler shift); in `timePack` this is the factor
+The waves are also carried by the surface current `u`, the same one that carries foam and ripples (sections 1.7,
+2.1): the drift by the wind, `0.03·U` along it, plus the own current of the sea (`currentAt`, `js/ocean/medium.js`). `K·u` is added to the frequency of each wave (Doppler shift); in `timePack` this is the factor
 `exp(−i·K·u·t)`, that is, the whole wave field shifts by `u·t`. The drift enters the same way, as an integer: the accumulated
 drift modulo the tile, in fractions of the tile × 2²⁴ (`js/ocean/simulate.js`). Without it the foam and ripples, which travel with
 the current, would slide over the waves, and the water would seem to run backwards.
+
+**The own current** of a sea is one velocity for the whole of it and does not depend on the wind. Two seas have it: the Black Sea 0.4 m/s to the south, the Rim Current along the
+western shore (0.3–0.5 m/s), and the Caribbean 0.3 m/s to the west, by surface drifters in the Venezuela Basin [55]. For places like the other three no measurements were found, and it is 0 there.
+Under the surface the two parts go apart. The drift by the wind falls to a tenth in the upper metres, `0.1 + 0.9·exp(−z/(1 + 0.5·Hs))` (by eye). The own current falls as
+`(1 − z/h)^(1/7)`, the profile measured in tidal currents [56]: nearly the same at all depths, less only near the floor. The floating buoy and its rope get both at their depth; the clouds of
+plankton (§4.9) are carried by the own current as a whole, and only the drift by the wind tears them.
 
 ### 1.4. Sharp crests
 
@@ -215,11 +226,11 @@ The FFT does not compute waves shorter than 0.8 m. Ripples are added by the wate
 `scene/water.frag`): eight levels of gradient noise [8] with lengths from 40 to 1.5 cm (ratio 1.6). A level is two noise fields
 that run at ±35° to the wind, each compressed along its travel by a factor of 1.6 and with its own rotated lattice. Where they cross, the pattern changes all the time and does not
 slide as one film. The slope variance along the wind is ~1.35 times that across it (numpy), as Cox and Munk measured for the sea (1.1–1.4). The crests are
-sharper than the troughs: the height of a field is `n + 0.6·n²`. Each level travels with the surface current `0.03·U`, like the foam, and runs over it at
+sharper than the troughs: the height of a field is `n + 0.6·n²`. Each level travels with the surface current `u` (section 1.3), like the foam, and runs over it at
 the speed of its own wave according to the law of capillary-gravity waves: `c = √(g/k + (σ/ρ)·k)`,
-`σ/ρ ≈ 7.4·10⁻⁵ m³/s²`. The shift and the phase are accumulated as integrals: `D = ∫ 0.03·U·wind dt` (m) and
-`W = ∫ wind dt` (s), and the shift of a field is `D + c·W`, with `W` turned to its direction; at constant wind this is
-`(0.03·U + c)·t`. So a change of wind speed or direction does not shift the ripples and the foam pattern
+`σ/ρ ≈ 7.4·10⁻⁵ m³/s²`. The shift and the phase are accumulated as integrals: `D = ∫ u dt` (m) and
+`W = ∫ wind dt` (s), and the shift of a field is `D + c·W`, with `W` turned to its direction; at constant wind and current this is
+`(u + c)·t`. So a change of wind speed or direction does not shift the ripples and the foam pattern
 abruptly. For centimetre ripples, surface tension keeps the speed from falling below
 ~0.23 m/s.
 
@@ -277,8 +288,8 @@ the "Foam decay" slider (0.2–2 1/s, default 0.7, time constant ~1.4 s): this i
 the observed 1.4–4.8 s [14], and the trails behind the crests are shorter because of it. The slider does not go down to zero: foam
 would not decay and would accumulate without end.
 
-Foam is a passive tracer; it is carried by the surface current, about 1–3 % of the wind speed [20, 21].
-Every frame the foam field shifts downwind by `0.03·U·dt` (transport "back along the current" in the foam
+Foam is a passive tracer; it is carried by the surface current (section 1.3), in which the drift by the wind is about 1–3 % of the wind speed [20, 21].
+Every frame the foam field shifts by `u·dt` (transport "back along the current" in the foam
 pass). The density is drawn where the foam lies, with no time shift.
 
 Foam is born only at the top of a crest, not over the whole face. The factor `crest` is 1 if
@@ -370,7 +381,7 @@ grows to 8 times. Mixed by opacity alone, melting foam would turn into an even g
 the light. The choice fades where the fibres are finer than the pixel (0.4–1 m) and as the "Foam texture" slider goes from 0.6 to 0; there the opacity alone decides.
 
 The texture pattern is static relative to the water: its coordinates travel with the same current as the foam
-(`pT = rest − D`, where `rest` is the pixel's rest point, section 1.5, and `D = ∫ 0.03·U·wind dt` is
+(`pT = rest − D`, where `rest` is the pixel's rest point, section 1.5, and `D = ∫ u dt` is
 the accumulated drift of the current; the same integrals `D` and
 `W` drive the ripples, §1.7; the ripples also rock the pattern, see there), and the pattern itself does not change. Streaks and clumps go through one
 coordinate warp (`foamWarp`), stretched along the wind by a factor of 1.15: at 1.5 the decaying patches
@@ -489,10 +500,10 @@ consists of two parts:
 7. Waterline on the lens (`scene/waterline.frag`): only when the lens can touch the water
    (section 4.7).
 8. Before the scene: the cloud field (`scene/clouds.frag`, 256² 8-bit, only under cloud cover, §4.5) and, once when the
-   floor is switched on or its type changes, the floor tile (`scene/floortex.frag`, §4.3). With the camera at or under the water:
+   floor is switched on or its type changes, the floor tile (`scene/floortex.frag`, §4.3). Then the map of the water in the frame,
+   its turbidity and foam (`scene/watermap.frag`), and the nodes of the mesh (`scene/nodes.frag`, section 1.6). With the camera at or under the water:
    the focusing of the light by the waves (`scene/sunmap.frag`) and the shafts and plankton along the rays (`scene/undershaft.frag`), §4.7.
-   Then the map of the water in the frame, its turbidity and foam (`scene/watermap.frag`), and the nodes of the mesh (`scene/nodes.frag`, section 1.6).
-9. Scene: floor, water, sky, spray fog, particles in the water (§4.7). The floor is drawn as a separate pass only under water, right at the
+9. Scene: floor, solid objects (only in `bin/ocean-three.html`), water, sky, spray fog, particles in the water (§4.7). The floor is drawn as a separate pass only under water, right at the
    water surface and in wireframe mode; from above it is drawn by the water shader along the refracted ray. The sky is drawn after
    the water, at the far depth: the early depth test discards it where there is already water.
    From above the water is drawn in two steps. The mesh is drawn first by a light shader (`scene/waterplace.frag`), which
@@ -500,10 +511,20 @@ consists of two parts:
    place on the triangle by the ray of the pixel. So it does not count the extra points at the edges of the triangles: a card
    counts points by 2×2. The view from below, the camera at the surface and wireframe mode are drawn by triangles. The shader is compiled
    in three variants (`js/scene/programs.js`): over the screen without the plankton, over the screen with it, and by triangles with everything.
+   For the lamps `bin/ocean-three.html` has a second one of each (below).
 10. Edge smoothing (`scene/aa.frag`). The scene is drawn into its own `RGBA8` texture with a 24-bit depth, and this pass writes
     it to the canvas. It works only where the depth has an edge: a crest against the water behind it
     or the sky. A crest is nearly horizontal and rises by a pixel in 10–20, so the pass follows the step along the edge up to 16 pixels to each side and mixes the colours by the line between its ends:
     morphological antialiasing [51], but by the depth. Sun glitter, ripples and foam texture stay sharp. In wireframe mode all lines are smoothed, by FXAA [37].
+
+While a lamp shines (§4.11; only `bin/ocean-three.html` has lamps), the frame changes in three places:
+
+- The water from above is drawn by two programs. Before the light shader of the mesh the pass `scene/lampmark.frag` marks the nodes where the light of the lamps is seen, and `scene/waterplace.frag`
+  writes the mark with the cell. Then both programs go over the screen: the one with the light of the lamps draws the marked cells, the usual one all the others. So the longer
+  shader counts only the pixels where its light may be seen.
+- With the camera at or under the water the pass of the shafts (`scene/undershaft.frag`) also counts those of the lamps, by a second map of the focusing of the light. Their light is added to the frame
+  after the spray fog and before the particles (`scene/shaftcomp.frag`), §4.7.
+- The water by triangles, the floor, the objects and the particles are drawn by programs with the light of the lamps if a lamp is near enough to be seen there.
 
 Quantities common to the whole frame (light of the sun or the moon, colours of the sky, irradiance that entered the water, the body of average water)
 are computed once per frame in JavaScript (`js/scene/celestial.js`, `js/scene/env.js`) and passed to the shaders.
@@ -569,31 +590,33 @@ QAA [24]). Water without a floor is therefore dark: clear ocean water has a wate
 blue: it absorbs red and green. The amount of particles varies over the sea with a slow "water
 mass" noise (patches of ~180, ~48 and ~9 m, by a factor of 1.4–0.6), which travels with the current.
 
-**The sea** is chosen in the list under the wind speed; it sets the water type, the floor type and depth (the floor is switched on by
-the "Sea floor" checkbox, §4.3) and the default clarity (`js/ocean/seas.js`):
+**The sea** is chosen in the list above the wind speed; it sets the water type, the floor type and depth (the floor is switched on by
+the "Sea floor" checkbox, §4.3) and the default clarity (`src/scenes/`):
 
 | Sea | Water type | Floor | Based on |
 |---|---|---|---|
 | Pacific Ocean (open) | I | no floor | the South Pacific Gyre, the clearest natural water [25] |
-| Mediterranean Sea | I | sand with algae, 20 m | "very clear" and type 1 in the north-east of the sea [26]; clarity 25 m: 24 m on average by satellite [38] |
+| Mediterranean Sea | I | sand with algae, 20 m | "very clear" and type 1 in the north-east of the sea [26]; clarity 24 m, the average by satellite [38] |
 | Black Sea | III | dark mud, 15 m | type 5 (= III) in the western part, much dissolved organic matter [26]; clarity 14 m, an estimate between 7.4 m in the worst years and the record 20–22 m of 2016 [39] |
 | Caribbean Sea | IA | white carbonate sand, 8 m | plankton-poor blue waters, Kd(490) from 0.03 m⁻¹ [27] |
 | Surin (Andaman Sea) | II | corals with sand, 10 m | Secchi depth 8–15 m on the reefs of the south of the sea [28]; clarity 12 m, for Surin an estimate |
 
-The profile of a sea also sets a typical summer day (`set` in `js/ocean/seas.js`). Wind speed and direction are means of the ERA5 reanalysis for 2020–2024 at one point of
+The scene of a sea also sets a typical summer day. Wind speed and direction are means of the ERA5 reanalysis for 2020–2024 at one point of
 each sea [40]. Clouds are taken lower than there where it counts thin high ones. The period and
-direction of the swell are means of a wave model for the same month of 2022–2025 [43], its height is chosen by the mean height of the waves
-there. Fetch, crests and foam are an estimate:
+direction of the swell are means of a wave model for the same month of 2022–2025 [43], the peak period taken as 1.2 of the mean one; its height is chosen by the mean height of the waves
+there, in the Caribbean it is that of the swell itself. Fetch, crests and foam are an estimate:
 
 | Sea | Latitude, month | Wind | Fetch | Swell | Clouds | Floor |
 |---|---|---|---|---|---|---|
-| Pacific Ocean (open) | 26° S, January | 5.5 m/s, trade from the east | 800 km | 1.9 m, 12 s, from the south | 0.35 | off |
+| Pacific Ocean (open) | 26° S, January | 5.5 m/s, trade from the east | 800 km | 1.9 m, 12 s, from the south-south-west | 0.35 | none |
 | Mediterranean Sea | 35° N, July | 4.5 m/s from the north-north-west | 200 km | 0.6 m, 5.8 s, from the north-north-west | 0.03 | off |
 | Black Sea | 43.5° N, July | 5.5 m/s from the north | 150 km | 0.2 m, 5 s, from the north-north-west | 0.15 | off |
 | Caribbean Sea | 15° N, July | 10 m/s, trade from the east | 50 km | 0.9 m, 8 s, from the east | 0.35 | on |
 | Surin (Andaman Sea) | 9.4° N, April, before the monsoon | 3 m/s from the north-north-west | 60 km | 0.6 m, 13 s, from the south-west | 0.3 | on |
 
 Crest sharpness, breaking, spray and foam follow the wind; foam of the less salty Black Sea decays faster.
+A scene also holds the own current of the sea (section 1.3) and the salinity and the temperature of the water. These two set only its density, for the floating buoy: 18.2 g/kg in the Black Sea [57],
+32.7 g/kg in the Andaman Sea [58]; the other salinities and all the temperatures are an estimate.
 
 **"Clarity"** is the slider of the Secchi disk visibility depth, m. The default comes from the measurements in
 the table, and for the Pacific Ocean and the Caribbean Sea it is the value computed for the water type after Lee et al. [24]: `ln(|0.14 − R_rs|/0.013) / (2.5·min Kd)` (I: 39 m, IA: 32, II: 16,
@@ -715,7 +738,8 @@ only the mean floor colour is taken (`floorColorFar`). The relief slope is store
 a cell: averaged over the cell, the mip levels do not flicker) and summed over the three scales; coral heads add their
 analytic slope. The floor
 height below a water point is computed at the nodes of the mesh (`scene/nodes.frag`): in the fragment it is only the start of the search for
-the floor point along the ray.
+the floor point along the ray. The nodes also tell whether the floor is seen there at all: what it adds, in the light of the lamps too (§4.11), is compared with all the light of the place,
+the reflected sky, the water and the haze; the flying spray before the water (section 3.2) takes from it. Where it is less than 1 %, the floor is not looked for.
 
 The light pattern on the floor is computed from the real waves (`waveCaustic`). A wave acts as a lens: the slope of
 the surface deflects the sun ray. The brightness on the floor equals `1/|det|`, where `det` is the determinant of
@@ -796,11 +820,22 @@ the breaking shift), the underwater view is switched on:
   horizon is up to twice as bright as the view down, which agrees with a Monte Carlo of the scattering (type I) within 5–23 % up to 40° above the horizon. The image is attenuated by `exp(−c·path)`, as from above.
 - The glow around the sun (`sunIn`): particles scatter the direct beam forward (Henyey–Greenstein with their mean cosine; it widens with the
   path). In the clearest waters the scattering of particles is taken not below 0.02 1/m, chlorophyll of ~0.02 mg/m³: type I of the tables has none.
-- Shafts of light. A window of 80 m around the camera (256²) holds how the waves focus the beams at four depths, 1.5 to 40 m, by the same
+- Shafts of light are one mechanism for the sun, the moon and a lamp over the water (§4.11). A window of 80 m around the camera (256²) holds how the waves focus the beams at four depths, 1.5 to 40 m, by the same
   formula as the light on the floor (§4.3), with shade under foam. Each ray sums it over 16 steps up to 45 m at half resolution. A ray crosses many
   shafts, and the sum differs from the mean by only ~5 %, so the difference is amplified 4 times, by eye.
-  Their strength follows the direct beam: the height of the sun or the moon (reflection at the surface, share of the sky light) and clouds. The "Shafts of light" slider (−1 to 1, default 0) only
-  weakens them, to none at −1, or makes them up to 3 times stronger.
+  The "Shafts of light" slider (−1 to 1, default 0) only weakens them, to none at −1, or makes them up to 3 times stronger.
+  - The sun and the moon: the strength follows the direct beam, that is, the height (reflection at the surface, share of the sky light) and clouds.
+  - A lamp has a map of its own, in a window around the camera that reaches no farther than the range of sight. The map is made for parallel light from above. The beam of a lamp is broken at flat water, and its bundle spreads:
+    from the surface to the depth `D` it grows `J` times, the mean of its two directions; so the map is read where the beam enters the water, for a smaller depth `D_map`:
+
+    ```
+    D_map = D/J · (1 − 0.75·ci/ct) / (0.25·ct),     J = √( (1 + 0.75·(D/A)·(ci/ct)³) · L/x )
+    ```
+
+    `ci` and `ct` are the cosines of the beam in the air and in the water, `A` is the height of the lamp over the water, `L` the horizontal distance from the lamp to the point, `x` the part of it in the air.
+    The pattern grows `J` times too: a low lamp gives a fan of broad shafts, a high one narrower ones. What is drawn is the light that the waves gather above the mean; it is added to the frame, and over a flat
+    sea there is none. A lamp whose shafts would add less than 2/255 to the colour on the screen, for this place of the camera and this water, gets none (`raysOf`, `js/scene/lamps.js`): by day nearly every lamp, while
+    a strong one at night is seen from afar.
 - The surface from below. In a cone of about 97° overhead (Snell's window) the sky is seen through refraction, its radiance n² = 1.77 times
   higher; the sun is refracted by the rough surface (Walter et al. [44]). Outside the cone, total internal reflection shows the water body and
   the floor. Crests glow against the sun, foam and bubbles let diffuse light through.
@@ -876,7 +911,7 @@ The amount and the bloom are 0 by default (the glow at night belongs to the sea)
 - "Patches" (0 — even, default and maximum 1): the density is log-normal with the mean kept (`plkField`, `common/plankton.glsl`): clouds and filaments of 8–300 m that
   travel with the current, and rows along the wind from 3–8 m/s (Langmuir circulation); under water also thin layers. The shape is an estimate.
 - "Turquoise bloom": coccolithophores, million cells per litre; in the Black Sea up to 9–20 [47]. Their chalk plates scatter light and hardly absorb it. The
-  backscattering of 0.003 1/m per million cells is an estimate.
+  backscattering of 0.0017 1/m per million cells is fitted to the brightness of a bloom in the Black Sea [59].
 - "Glow at night": flashes of ~475 nm where the shear of the water is above the threshold of the cells, 0.02–0.3 Pa by species [49]. In the open water the shear is at most ~0.003 Pa (estimate), in a breaker, at ~0.8 W/kg
   [53], ~0.9 Pa. So it is the shaken water that glows and not the foam: all the cells of the breaker flash at once and spend their light. It is brightest at the moment of the collapse, fades in ~0.5 s, faster than
   the foam, and leaves a dim trail of ~1.5 s that falls apart into sparks (both times by eye); the cloud under and around the breaker down to 1.2–3 m gives a soft halo. The wind drags the skin of the water at ~0.1 Pa, about the
@@ -884,7 +919,7 @@ The amount and the bloom are 0 by default (the glow at night belongs to the sea)
   - Under water single large organisms are seen, to 8–12 m. Their light falls with the square of the distance, compressed as the night of the page (below); a flash lasts 0.1–0.6 s [48], [52]; how often they flash follows the wind (by eye), with depth they thin out.
   - The slider is in cells per ml of 6·10⁸ photons each [52], 0 — off, then 0.01 to 300 by equal ratios. 100 cells/ml are about as bright as foam under the full moon (estimate, [50]); the brightness goes with the power 0.45 of
     the number, as the night of the page is compressed.
-  - Choosing a sea sets its value and the share of the light in large sparks (`bio` of `SEAS`, `js/ocean/seas.js`). They are right by the order of magnitude only [54]:
+  - Choosing a sea sets its value and the share of the light in large sparks (`life.glow` and `life.sparks` of its scene, `src/scenes/`). They are right by the order of magnitude only [54]:
 
     | Sea | Cells/ml | In large sparks | Basis |
     |---|---|---|---|
@@ -915,6 +950,33 @@ camera: around the start, one degree would carry them by 175 m at 10 km.
 
 The water height above the camera and the floor height under it arrive one to three frames late, so they are asked for the place the camera reaches in 0.05 s.
 
+### 4.11. Lamps
+
+A lamp is a point that shines alike to all sides (`js/scene/lamps.js`). The lamps of `bin/ocean-three.html` are the lanterns of its two buoys. By default they flash, by day and by night, for 1 s every 4 s,
+that of the sunken buoy every 5 s; the rhythm and the power are chosen by eye. Of more than 8 lamps the nearest to the camera count.
+
+The power `P` of a lamp is the irradiance it gives at 1 m to a surface facing it, in the units of the light of the sun. At the distance `d` it is
+
+```
+E = P/d² · (1 − (d/R)⁴)² · exp(−Kd·w)
+```
+
+where `w` is the part of the way that goes through the water and `R` the range. The range is the distance at which the lamp adds 2/255 to the colour on the screen of a white matte surface (albedo 0.92), on top of
+the light of the frame: farther away nobody sees its light. So a lamp reaches farther at night than by day and less far in the water; the bracket brings the light to zero at the range without an edge.
+The slider "Lantern light" is the share of this range; at 0 the lamp lights nothing around it. The glint of a lamp on the sea can be far brighter than that surface, up to 15 times in a wind from 14 m/s
+and up to 100 times at 3 m/s, so it has a longer range of its own by the same rule.
+
+The lamp and the place it lights may each be in the air or in the water (`lampRay`, `common/lamps.glsl`). On one side of the surface the light goes straight. To the other side it goes through flat water and
+is broken at it: a part is mirrored by the exact Fresnel formulas, and the spreading of the broken bundle stands in place of `1/d²`. The eye may be on either side too. A lamp on its side is mirrored in the waves
+and ripples by the lobe of the sun glint, from above with its glitter (§4.2); a lamp on the other side shines through the rough surface, as the sun does for a camera under water [44].
+
+The light of a lamp falls on all that is there: the water with its glint, foam and body, the floor, the particles, the objects. The objects are lit by three.js, which counts a straight way and no water, so the colour of
+those in the water is corrected by the true light (`lampsReal`). To a camera under water a lamp over it gives shafts of light too (§4.7).
+
+Where on the sea its light is seen from above is found at the nodes of the water mesh, as the objects are (section 1.6): at every node an estimate from above tells whether the lamps change the colour on the screen there by
+2/255 or more, on the water itself or on what is seen through it (`scene/lampmark.frag`, section 4.1). Whether the floor and the objects are seen at all is asked with every lamp at its full brightness, or they would go
+out between the flashes.
+
 ## 5. Limitations of the model
 
 - A crest does not curl into a tube: breaking is an imitation on top of a height-field model.
@@ -932,9 +994,10 @@ The water height above the camera and the floor height under it arrive one to th
 - Foam does not shade the floor, and the spray fog is not reflected in the water.
 - The spray fog is computed at half resolution and stretched over the frame: at a sharp crest edge
   a bright halo is possible. The plume field with a cell of ~2 m cannot hold a plume narrower than ~3 m.
-- The camera depth under water comes from the probe measurement, which arrives one to three frames late. Shafts of light are computed for a flat
-  surface and without the shortest waves; plankton does not change the light that reaches the depth under a patch. The shape of the underwater radiance distribution by direction
+- The camera depth under water comes from the probe measurement, which arrives one to three frames late. Shafts of light, those of the lamps too, are computed for a flat
+  surface and without the shortest waves (a cell of their map is up to 0.31 m); plankton does not change the light that reaches the depth under a patch. The shape of the underwater radiance distribution by direction
   is fitted, not measured. The crest glow is a heuristic, not a scattering computation.
+- Lamps are points and cast no shadows: neither the crests nor the objects hide their light. Between the air and the water it goes through a flat surface.
 - Edges are smoothed over the finished frame: thin details within one surface are not smoothed.
 
 ## 6. Sources
@@ -1081,3 +1144,8 @@ The water height above the camera and the floor height under it arrive one to th
     NATO ASI Series 51, 1999, pp. 407–416, https://rd.springer.com/chapter/10.1007/978-94-017-0912-5_16; Noctiluca in the Black Sea — Piontkovski S. et al.,
     https://meetingorganizer.copernicus.org/EGU21/EGU21-1479.html; Sargasso Sea — Van Keuren J. et al. Marine Biology 104, 1990, https://doi.org/10.1007/bf01313168; bays of Puerto Rico —
     https://scielo.sa.cr/j/rbt/a/WSrFyQKcBSzTztRtZvzg9Dp/?lang=en
+55. Centurioni, Niiler, 2003. Surface drifters: the current of 0.3 m/s to the west in the Venezuela Basin of the Caribbean Sea.
+56. Lewis et al. Renewable Energy 114, 2017. The profile of tidal currents by depth, the seventh root.
+57. Black Sea Environmental Programme. Mean salinity of the Black Sea, 18.2 g/kg.
+58. FAO survey of the Thai coast. Salinity in the south of the Andaman Sea, 32.6–32.8 g/kg.
+59. Stanichny, Kubryakova, Kubryakov, 2021. Brightness of a coccolithophore bloom in the Black Sea: Rrs 0.018 1/sr at 555 nm for 10 million cells per litre.

@@ -1,3 +1,21 @@
+/* What the engine makes on the graphics card, known by kind, so that all of it can be taken away at once: gpuNew alone makes, gpuDrop alone deletes. Only probe.js goes past them, it deletes what it has
+   made itself. kind — as in the functions of WebGL, create… and delete…; 'Sync' — a fence after the commands already submitted; type — of a shader. The sets stand above the first file that makes something at load (draw.js) */
+const gpuMade = Object.fromEntries(['Texture', 'Framebuffer', 'Buffer', 'VertexArray', 'Program', 'Shader', 'Query', 'Sync'].map(kind => [kind, new Set()]));
+function gpuNew(kind, type){
+  const o = kind === 'Sync' ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : gl['create' + kind](type);
+  gpuMade[kind].add(o);
+  return o;
+}
+function gpuDrop(kind, o){
+  gl['delete' + kind](o);
+  gpuMade[kind].delete(o);
+}
+/* All that is left, at the end of the ocean: none of its functions may be called after that. A program in use would stay on the card, so none is */
+function gpuFreeAll(){
+  gl.useProgram(null);
+  for (const kind in gpuMade) for (const o of gpuMade[kind]) gpuDrop(kind, o);
+}
+
 /* Floating-point textures and a framebuffer with several targets. */
 const texInfo = new WeakMap();   /* mips: whether this texture has mip levels (by the probe result) */
 
@@ -12,7 +30,7 @@ function texCapOf(ifmt){
    Operations unsupported by the probes are replaced: without linear filtering — NEAREST, without mip levels —
    level 0 only, and anisotropy is enabled only for a format that passed the strict check. */
 function makeTex(ifmt, type, filter, mips, size, fmt){
-  const t = gl.createTexture();
+  const t = gpuNew('Texture');
   const w = Array.isArray(size) ? size[0] : (size || N), h = Array.isArray(size) ? size[1] : (size || N);
   const cap = texCapOf(ifmt);
   const linear = !cap || cap.linear;
@@ -45,7 +63,7 @@ function genMips(tex){
 }
 
 function makeFB(texs){
-  const fb = gl.createFramebuffer();
+  const fb = gpuNew('Framebuffer');
   gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
   const bufs = texs.map((t, i) => {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);

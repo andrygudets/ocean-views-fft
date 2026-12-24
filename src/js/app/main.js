@@ -84,7 +84,7 @@ function frame(now){
 
   travel(...moveWish(), ui.boat.checked ? 1 : 4, dtCam);   /* the boat gains and loses speed slowly */
 
-  const P = ocean.params({ ...readSettings(), debugBig: dbgBig });
+  const P = ocean.params(readSettings(), { wire: ui.wire.checked, debug: ui.debug.checked, debugBig: dbgBig });
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
     if (!stillStep(P, W, H)){ requestAnimationFrame(frame); return; }

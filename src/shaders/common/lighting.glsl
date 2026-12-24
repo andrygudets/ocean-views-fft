@@ -231,6 +231,8 @@ vec3 floorColorFar(vec3 p, vec3 S){
    caustics become a little softer. */
 const float FLOOR_BLUR_K = 0.008;
 
+/* Normal and albedo of the floor by the last floorColor: whoever calls it adds the light of the lamps by them (lampsMatte, common/lamps.glsl) */
+vec3 gFlN, gFlAlb;
 /* Floor colour: sand with dunes and grain, soft seagrass meadows.
    Lighting: refracted sun with wave caustics + diffuse light.
    fp — metres per pixel on the floor, blur — blur by the water body, m.
@@ -298,6 +300,7 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
     }
   }
 
+  gFlN = Nf; gFlAlb = alb;
   /* light: under water the sun shines along the refracted ray */
   float depth = max(-p.y, 0.0);
   /* Floor irradiance: sun along the refracted ray Tr — horizontal irradiance E_sun·S.y·0.97 (Fresnel at

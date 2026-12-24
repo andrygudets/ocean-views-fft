@@ -1,10 +1,13 @@
 /* What createOcean returns: the whole of the ocean for a host. Nothing else of the core is seen from outside. */
 const API = {
-  /* Settings (js/ocean/settings.js): the seas, the settings of a sea, and frame parameters P made of settings. P goes to every call below */
-  seas: SEAS, settingsFor, params: frameParams, chlorophyll: chlOf, glowCells,
-  /* Sun and moon for settings S: unit directions, lit — lit share of the moon */
-  sky(S){
-    const s = SEAS[S.sea], c = placeMoon(celestial(s.lat, s.doy, S.day, S.hour), { mode: S.moon, h: S.moonH, lit: S.moonPh });
+  /* scene(d) — complete description of a scene, new and free to edit: d — its name or a description of the host's own, { from: 'carib', air: { wind: 20 }, floor: null } (js/ocean/scenes.js),
+     null — the scene has none of it: there stand the values that switch it off, and lacks(D, part, field) says true, for the field and for every field of an absent part.
+     params(D, view) — frame parameters P of a description D, view — { wire, debug, debugBig } (js/ocean/settings.js). P goes to every call below */
+  scene: sceneOf, lacks: sceneLacks, params: frameParams,
+  scenes: sceneList(),   /* the scenes to choose from, in the order of the list: [{ name, title: [en, ru] }]; those that only serve as a base for others are not here */
+  /* Sun and moon of a description D: unit directions, lit — lit share of the moon */
+  sky(D){
+    const c = placeMoon(celestial(D.place.lat, D.place.doy, D.time.day, D.time.hour), { mode: D.sky.moon, h: D.sky.moonH, lit: D.sky.moonPh });
     return { sun: c.sun, moon: c.moon, lit: moonLit(c) };
   },
 
@@ -18,19 +21,33 @@ const API = {
     gpuClock.start(!!P.debug);
     env = sceneEnv(P, time);   /* before the simulation step: the floor drop uses the Hs of the previous frame */
     ocean.update(time, dt, P, at, cam, still);
+    probesAsk(P, time);
   },
   takeSample: ocean.takeSample,
   get hs(){ return ocean.hs; },   /* significant wave height, m */
   /* The lowest height a camera may have at the local point (x, z), m */
-  floorLimit: (P, x, z) => P.bottom ? -P.depth + floorUnder(x, z, SEAS[P.sea].floor) + FLOOR_CLEAR : -Infinity,
+  floorLimit: (P, x, z) => P.bottom ? -P.depth + floorUnder(x, z, P.floor.kind) + FLOOR_CLEAR : -Infinity,
 
-  /* Height of the water, or of the floor while it is on, at any points of the world, up to 64 per query (js/ocean/heights.js) */
-  heightQuery, floorQuery,
+  /* The medium: what surrounds a body, for the physics of the objects of a host (js/ocean/medium.js, heights.js). The density of the water, kg/m³, is P.rho.
+     water(n), floor(n) — a probe for up to n points, the heights there: at(points) — [[x, z], …], world, m, where to ask from now on, [] — nowhere; read() — the newest answer
+     { time, points, y, sx, sz } or null: heights, m, and slopes at the points of the very list that was given to at(), so a new question takes a new list;
+     clear() — forget everything, an answer on its way too, and ask nowhere until the next at(); free() — not needed any more.
+     A probe makes no calls to the graphics card: update asks for all of them at once and hands out the answers, 1–3 frames old. The water is asked about in every frame, the floor once
+     after every at() and only while it is on. There may be any number of probes.
+     point() — the water at one moving body between those answers, for anything that floats: height, slopes and velocity of the water now (js/ocean/waterpoint.js).
+     current(P, depth) — [vx, vz], m/s, at depth m under the surface: the drift by the wind and the own current of the sea together;
+     wind(P) — [vx, vz], m/s; airRho — density of the air, kg/m³; gravity — m/s² */
+  medium: { water: waterProbe, floor: floorProbe, point: () => new WaterPoint(), current: currentAt, wind: windAt, airRho: AIR_RHO, gravity: G },
 
   /* The frame. view — the camera by the matrices of the host. draw — all by our own means. Or: prepare returns the frame F, parts(F) — descriptions of its parts
-     (js/scene/render.js), which the host draws itself */
+     (js/scene/render.js), which the host draws itself. lamps — sources of light of the host besides the sun and the moon: [{ at, color, power, peak, reach, of }], at — [x, y, z], world, m;
+     color — [r, g, b], linear; power — the irradiance at 1 m, in the units of light() below: at d metres it is power/d²; peak — its power at full brightness, power when not given: a lamp that flashes
+     gives it and stays in the list while it is dark, with power 0, so that a flash does not switch on and off what is seen in its light; reach — 0…1, 1 when not given: how far its light goes. The rule: 1 — to the
+     distance where it adds 2/255 to the colour on the screen of a white matte surface facing it, 0 — it lights nothing around it and costs nothing; of — the object a lamp is known by from frame to
+     frame, the lamp itself when not given. F.lamps — those of them that light something in this frame, with their range (js/scene/lamps.js): by it the host lights its own objects, and the core
+     the surface of the sea, seen from above and from below. F.sources — the same lamps at full brightness, those that are dark now too: only for the question whether something is seen */
   view: sceneView,
-  prepare: (view, P, time) => scenePrepare(view, env, P, time),
+  prepare: (view, P, time, lamps = []) => scenePrepare(view, env, P, time, lamps),
   parts: sceneParts,      /* (F, objects) — with solid objects of the host among them */
   nearObject: objectNear, planObjects: objectsPlan, packObjects: objectsPack,   /* js/scene/objects.js */
   bend: BEND,             /* GLSL: vec3 oceanBend(vec3 v, float h), where the objects of the picture for the refracted rays are drawn (common/bend.glsl) */
@@ -44,10 +61,14 @@ const API = {
   light(){
     const k = env.sky, sy = Math.max(env.sun[1], 0), sky = env.edSky.map((v, i) => v + (k.sunE[i] - k.sunB[i]) * sy);
     return { dir: env.sun, direct: k.sunB, sky, water: env.lsea.map((v, i) => Math.PI * v + 0.05 * sky[i]
-      + (env.bottom ? 0.7 * FLOOR_ALB[env.sea.floor][i] * env.edUp[i] * Math.exp(-2 * env.kdT[i] * (env.floorDepth + env.floorDrop)) : 0)) };   /* a shallow floor lights from below */
+      + (env.bottom ? 0.7 * FLOOR_ALB[env.floorKind][i] * env.edUp[i] * Math.exp(-2 * env.kdT[i] * (env.floorDepth + env.floorDrop)) : 0)) };   /* a shallow floor lights from below */
   },
 
   /* What the graphics card can do and what was picked */
   gpu: { ...gpu, used: { disp: dispKey, norm: mipRGBAKey, foam: foamKey, spray: sprayKey, plume: plumeKey, plumeEnc, plumeManual } },
+
+  /* The ocean is not needed any more: all that it has made on the graphics card is deleted (js/engine/textures.js). After that none of its functions may be called. The context stays, its state is the
+     business of the host */
+  free: gpuFreeAll,
 };
 let env = null;   /* environment of the frame (js/scene/env.js) */

@@ -53,7 +53,8 @@ function objectNear(F, { lo, hi }){
 }
 
 /* items — the objects that passed the coarse test: { id, lo, hi, glow — its own brightness, linear, if it glows; thin — its thickness, m, if it is a rope or a mast, color — share of light it reflects, white if not given; form — its measured
-     shape, if known (js/three/solids.js): axis and half sizes along it and across, an oval seen from above, and fill, the share of its box that its silhouette fills }. Asks for this frame, takes the newest answer and returns the plan:
+     shape, if known (js/three/solids.js): axis and half sizes along it and across, an oval seen from above, and fill, the share of its box that its silhouette fills; lamp — the lamp of the host whose lens it is:
+     while it shines (F.lamps) the water itself mirrors it and lets it through (scene/water.frag, lampsOn), and the lens is only seen directly }. Asks for this frame, takes the newest answer and returns the plan:
      looks[i] — { direct, refracted, reflected }: 0 — not seen this way, else the size of the smallest detail worth drawing, m; fade — 0…1 for each way: its size to be drawn with;
      rect — the part of the screen seen directly, [x0, y0, x1, y1] from −1 to 1, or null; water — something is seen in or through the surface; reflected — the reflections are counted at all (REFLECTED);
      out[i] — the object may stick out of the water */
@@ -83,8 +84,9 @@ function objectsPlan(F, items){
   });
   gpuDataSet(boxTex, 5, OBJ_MAX, boxData);
   const uni = { ...F.fan, uCam: eye, uPixAng: 2 * th / H, uRipR: rippleRest(P) * P.rip * P.rip, uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar), uBoxN: GPU.i(items.length) };
-  gpuPass({ prog: progObjSee, target: seeFB, tex: { uBoxes: boxTex, uNodeP: nodeTex[0], uSkyMap: skyMapTex, ...wmRead },
-    uni: { ...uni, ...whites(env), uSun: env.sun, uSunB: env.sky.sunB, uSpark: P.glint * (1 - env.storm), uFloorC: FLOOR_ALB[env.sea.floor] || [0, 0, 0], uTan: [th * v.asp, th], uBottom: env.bottom, uFloorY: 2 - env.floorDepth - env.floorDrop, uMist: env.mist,
+  gpuPass({ prog: progObjSee, target: seeFB, tex: { uBoxes: boxTex, uNodeP: nodeTex[0], uSkyMap: skyMapTex, ...wmRead, uAux1: ocean.aux1, uAux2: ocean.aux2, uPlume: ocean.plume },
+    uni: { ...uni, ...lampUni(F, F.sources), ...whites(env), uKdT: env.kdT, uSun: env.sun, uSunB: env.sky.sunB, uSpark: P.glint * (1 - env.storm), uFloorC: FLOOR_ALB[env.floorKind] || [0, 0, 0], uTan: [th * v.asp, th], uBottom: env.bottom, uFloorY: 2 - env.floorDepth - env.floorDrop, uMist: env.mist,
+           uSprayOn: F.spray ? 1 : 0, uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: ocean.hs,
            uSide: F.nearSurf ? 2 : F.under ? 1 : 0, uVP: GPU.m4(VP) } });
   if (!seeAsked && items.length){ seeRead.request(); seeAsked = items.map(q => q.id); }
   /* the map of the markers, of the size of a panel of the pictures */
@@ -106,7 +108,7 @@ function objectsPlan(F, items){
   /* An object vanishes smoothly: one with a marker melts in the water (water.frag), another shrinks while its image goes down to the threshold; in the air — while it is down to a pixel and a half */
   const fade = w => q => q.n === 0 ? 1 : 0.4 + 0.6 * smooth(1, 1.5, q[w].score);
   let rect = null, water = false;
-  for (const { id, lo, hi, form } of items){
+  for (const { id, lo, hi, form, lamp } of items){
     let q = known.get(id);
     if (!q){ const w = () => ({ score: 1, share: 1, dist: 0, miss: 0 }); q = { n: 0, used: 0, down: w(), up: w(), direct: w() }; known.set(id, q); }
     q.used = sceneFrameNo;
@@ -131,10 +133,11 @@ function objectsPlan(F, items){
     /* Through and in the surface. A detail is worth drawing if it is larger than a pixel of the half-size picture on the way of the ray and than what the ripples blur, a quarter
        of their slope times the depth; the less light is left, the coarser */
     const under = lo[1] < wave, deep = Math.max(-hi[1], 0), high = Math.max(hi[1], 0);
+    const shines = !!lamp && F.lamps.some(q => q.of === lamp);
     const way = (w, blur) => Math.max(2 * px * (w.dist || near), blur) / Math.sqrt(Math.min(Math.max(3 * w.share, 0.05), 1));
-    if (seen(q.down) && ((dry && under) || (wet && sticks))) look.refracted = way(q.down, 0.25 * slope * deep);
-    if (REFLECTED && seen(q.up) && (F.under ? under : sticks)) look.reflected = way(q.up, slope * (F.under ? deep : high));   /* the picture is of one side, that of the camera (scene/objpack.frag) */
-    water = water || look.refracted > 0 || look.reflected > 0;
+    if (!shines && seen(q.down) && ((dry && under) || (wet && sticks))) look.refracted = way(q.down, 0.25 * slope * deep);
+    if (REFLECTED && !shines && seen(q.up) && (F.under ? under : sticks)) look.reflected = way(q.up, slope * (F.under ? deep : high));   /* the picture is of one side, that of the camera (scene/objpack.frag) */
+    if (look.refracted > 0 || look.reflected > 0) water = true;
     looks.push(look); out.push(sticks);
   }
   if (sceneFrameNo % 64 === 0) for (const [id, q] of known) if (q.used < sceneFrameNo - 120) known.delete(id);
@@ -148,7 +151,7 @@ function objectsPack(F, o){
   return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel, ...F.fan, uSide: F.under ? -1 : 1 },
     tex: { uNodeP: nodeTex[0], uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex, uMark: markFB.tex[0] } };
 }
-function objectsPart(F, o){   /* rect: the part of the frame it covers */
-  return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rect: o.plan.rect,
+function objectsPart(F, o){   /* rects: the part of the frame it covers */
+  return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rects: [o.plan.rect],
     tex: { uObjC: o.color, uObjD: o.depth, uShaft: F.shaftTex, uWaterline: wlTex, uCloudTex: cloudTex, uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3 } };
 }

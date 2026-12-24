@@ -1,0 +1,45 @@
+{
+  "$schema": "scene.schema.json",
+  "format": 1,
+  "from": "shallow",
+  "title": { "en": "Caribbean Sea", "ru": "Карибский бассейн" },
+  "order": 40,
+  "about": "Shallow water over white sand in the Caribbean Sea on a typical summer day.",
+
+  "place": { "lat": 15, "doy": 200 },
+  "air": { "wind": 10, "dir": 174, "cloud": 0.35 },
+  "water": { "type": "IA", "salt": 36, "temp": 28, "current": 0.3, "currentDir": 180 },
+  "waves": { "fetch": 50, "swell": 0.9, "swellT": 8, "swellDir": -177, "chop": 1.2, "brk": 0.45 },
+  "foam": { "amount": 0.015, "decay": 0.7, "spray": 0.2 },
+  "life": { "glow": 0.2, "sparks": 0.8 },
+  "floor": { "kind": "carbonate", "depth": 8 },
+  "objects": [
+    { "id": "buoy", "use": "buoy" },
+    { "id": "sunken", "use": "buoy", "title": { "en": "Sunken buoy", "ru": "Затонувший буй" }, "tip": { "en": "On the sea floor, 10 m from the anchor", "ru": "На дне, в 10 м от якоря" },
+      "params": { "sunk": true, "at": [26, 7], "paint": [0.03, 0.075, 0.04], "color": [0.05, 1, 0.25], "power": 40, "period": 5 } },
+    { "id": "rocks", "use": "rocks", "params": { "stones": [
+      { "at": [9, -7], "size": [3.2, 2.6, 2.4], "turn": 0.4, "shape": 0 },
+      { "at": [14.5, -10.5], "size": [1.7, 1.6, 1.5], "turn": 2.1, "shape": 1 }
+    ] } }
+  ],
+
+  "sources": {
+    "place.doy": "The middle of the local summer: July in the northern seas.",
+    "air.wind": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "air.dir": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "air.cloud": "Taken lower than in the ERA5 reanalysis, which counts thin high clouds here.",
+    "water.type": "Plankton-poor blue waters (Kd(490) from 0.03 m⁻¹, NOAA, Zhao et al. 2013); the turquoise comes from the shallow carbonate sand.",
+    "water.salt": "An estimate.",
+    "water.temp": "An estimate.",
+    "water.current": "0.3 m/s in the Venezuela Basin (surface drifters, Centurioni and Niiler 2003).",
+    "water.currentDir": "To the west in the Venezuela Basin (surface drifters, Centurioni and Niiler 2003).",
+    "waves.fetch": "An estimate.",
+    "waves.swell": "The mean height of the swell itself there.",
+    "waves.swellT": "Mean of the wave model of Open-Meteo for the same month of 2022–2025; the peak period is 1.2 of the mean one.",
+    "waves.swellDir": "Mean of the wave model of Open-Meteo for the same month of 2022–2025.",
+    "waves.chop": "An estimate.",
+    "waves.brk": "An estimate.",
+    "foam": "An estimate.",
+    "life.glow": "As the open Sargasso Sea in summer, 600–1200 flashes per m³ (Van Keuren et al. 1990); a bay with Pyrodinium is about 160."
+  }
+}

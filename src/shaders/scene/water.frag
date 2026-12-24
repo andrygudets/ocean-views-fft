@@ -57,6 +57,8 @@ uniform vec2 uPatPos;    /* drift for the pattern of the foam: uDriftPos with a 
 uniform float uLostVar[16];   /* its part averaged by a pixel of size 0.05·2^m m (spectrum.js) */
 /* Two variants of one text (js/scene/programs.js): 1 — over the screen, the place in the mesh is read from a picture of it; 0 — by the triangles of the mesh */
 #define WATER_SCREEN 0
+/* 1 — with the light of the lamps of a host; the chunk common/lamps.glsl then stands right here (js/scene/programs.js) */
+#define WATER_LAMPS 0
 #if WATER_SCREEN
 vec4 vLook;                   /* metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met, by the waves at the vertices (scene/mirror.frag); from > to — nowhere */
 vec3 vHaze;                   /* colour of the haze: the sky at the horizon in the direction of the view (water.vert) */
@@ -498,6 +500,92 @@ float glintCount(vec2 p, float side, float lam){   /* p — water point without 
   }
   return c;
 }
+/* Glint of a light on the rough surface: GGX lobe, Smith visibility, Schlick Fresnel. Returns the factor by which the irradiance of the light is multiplied. S — to the light, V — to the eye, N — normal turned to
+   the eye: it already has ripples, roughness alpha2 — only what ripples and waves do not show in the pixel, varU. For the count of sparkles: aPx — area of the pixel on the water, m², x — water point without
+   the drift. What belongs to the light: on — it may shine here at all; even — share of its sparkles that is smoothed out, 1 — none are counted; wet — light and eye are in the water, under the surface */
+float glintOf(vec3 S, vec3 V, vec3 N, float alpha2, float varU, float aPx, vec2 x, bool on, float even, bool wet){
+  float NoL = dot(N, S), NoVg = max(dot(N, V), 1e-3);
+  if (!(NoL > 0.0 && on)) return 0.0;
+  vec3 Hs = normalize(S + V);
+  float NoH = max(dot(N, Hs), 0.0), VoH = max(dot(V, Hs), 0.0);
+  /* Rearrangements for FP16 (and more accurate in FP32): s2 = |N×H|² instead of 1 − NoH² (no subtracting close numbers),
+     D = r²/(π·α²) with r = α²/dg ≤ 1 (dg² at α² ~ 5·10⁻⁴ would go denormal, the reciprocal to Inf). */
+  vec3 nxh = cross(N, Hs);
+  mediump float s2 = dot(nxh, nxh);
+  mediump float dg = alpha2 * (1.0 - s2) + s2;
+  mediump float rD = alpha2 / dg;
+  float Dg = rD * rD / (3.14159265 * alpha2);
+  /* Sparkles: the lobe share of invisible waves (varU) at the band slightly finer than a pixel is replaced by point counting; where
+     the lobe is set only by the sun disc size (floor 0.0005), the waves are drawn by ripples and there is no count. */
+  /* Sparkles — reflection of a direct beam: clouds hide the sun, and sparkles fade with it; slider 0,
+     full cloud cover — no count at all (uniform conditions). */
+  if (uGlint > 0.0 && even < 1.0 && Dg > 1e-3){
+    float sideP = sqrt(aPx);
+    float nOct = max(log2(2.2 * sideP / 0.017), 1.0);
+    float sigC = varU / nOct;
+    float sG = uGlint * varU / (varU + 0.0005) / nOct * (1.0 - even);
+    /* Sparkle probability — by the Gaussian slope distribution of the same variance (sea slopes by Cox–Munk are
+       nearly Gaussian), not by GGX: GGX has heavy tails, and rare sparkles fell all over the water outside the path. */
+    float pG = exp(-s2 / (max(1.0 - s2, 1e-4) * alpha2)) / (3.14159265 * alpha2);   /* slope density p(ζ) */
+    float lamG = 2.4 * pG * sigC;
+    /* The count is only a multiplier of the GGX lobe: mean count/λ = 1, and the mean brightness at any lobe point is the same
+       as of the smooth glint. The former replacement of the lobe by a Gaussian (p(ζ)/cos⁴θh) cut off the outer part of the GGX lobe
+       by the sparkle share — dark spots and rings ran along wave slopes in the sun path. */
+    /* At λ < 10⁻³ — smooth lobe, no count: rare single sparkles far from the sun path read as noise
+       across the full frame width (threshold 10⁻³ removes ~80 % of them, sparkles in the path stay), and at very small λ a count of 0
+       between sparkles made the path halo 3–5 levels darker than smooth GGX. Mean brightness is the same. */
+    float cntR = (sG > 0.0 && lamG >= 1e-3 && lamG < 50.0) ? glintCount(x, sideP, lamG) / lamG : 1.0;
+    Dg *= mix(1.0, cntR, sG);
+  }
+  mediump float Vg = 0.5 / (NoL * sqrt(NoVg * NoVg * (1.0 - alpha2) + alpha2) + NoVg * sqrt(NoL * NoL * (1.0 - alpha2) + alpha2));
+  float cF = wet ? sqrt(max(1.0 - 1.7689 * (1.0 - VoH * VoH), 0.0)) : VoH;   /* from the water the angle in the air counts; beyond the critical one, 0, all is mirrored */
+  mediump float xF = clamp(1.0 - cF, 0.0, 1.0), xF2 = xF * xF;   /* x⁵ by multiplications: pow of a negative (VoH > 1 from rounding) — NaN */
+  mediump float Fs = 0.02 + 0.98 * xF2 * xF2 * xF;
+  /* glint capped at 6·10⁴ before adding (tone() saturates from ~7): in FP16 a sparkle 1/λ would give Inf, and Inf − Inf — NaN */
+  return min(Dg * Vg * Fs * NoL, 6e4);
+}
+/* Light through the rough surface: refraction by the facets the pixel does not show (Walter et al. 2007, eq. 21). Returns the factor by which the irradiance of the light is multiplied. i — to the light, o — to
+   the eye, both away from the surface, n — normal on the side of the light, ni, no — indices of the medium of the light and of the eye, v — variance of the slopes */
+float throughOf(vec3 i, vec3 o, vec3 n, float ni, float no, float v){
+  float nO = -dot(n, o), nI = dot(n, i);
+  if (nI <= 0.0 || nO <= 0.0) return 0.0;
+  vec3 h = normalize(-(ni * i + no * o));
+  if (dot(h, n) < 0.0) h = -h;
+  float cH = dot(h, n), oH = abs(dot(o, h)), iH = abs(dot(i, h)), aT = clamp(v, 0.002, 0.5);
+  vec3 nh = cross(n, h);
+  float s2 = dot(nh, nh), rT = aT / (aT * cH * cH + s2), den = no * oH - ni * iH;
+  float bt = oH * iH * no * no * 0.97 * rT * rT / (3.14159265 * aT) / max(nO * den * den, 1e-4) * nO / (nO + 0.08);   /* nearly edge-on facets gave single white pixels */
+  return min(bt, 400.0);
+}
+#if WATER_LAMPS
+/* The lamps at point p of the surface, by the same formulas whichever side of it the lamp and the eye are on. V — to the eye, N — normal turned to the eye, under — the eye is in the water; varU, aPx, x — as in
+   glintOf. Returns what the facets send to the eye: a lamp on its side is mirrored, one on the other side shines through. foam — the light of the lamps for the foam: from above by the law of the sun there, from
+   below as brightness of a white matte layer; body — irradiance of a horizontal plane that enters the water from the air */
+vec3 lampsOn(vec3 p, vec3 V, vec3 N, bool under, float varU, float aPx, vec2 x, out vec3 foam, out vec3 body){
+  vec3 c = vec3(0.0);
+  foam = vec3(0.0); body = vec3(0.0);
+  for (int i = 0; i < uLampN; i++){
+    bool wet = uLampC[i].a > 0.0;
+    vec3 l;
+    float d;
+    vec3 E = lampRay(i, p, wet ? 1e-3 : -1e-3, l, d), G = E * lampWin(d, uLampG[i]);   /* at the surface on the side of the lamp */
+    E *= lampWin(d, uLampP[i].w);
+    if (wet == under) c += G * glintOf(l, V, N, clamp(varU + 0.0005, 0.0005, 0.5), varU, aPx, x, true, under ? 1.0 : 0.0, under);   /* no sparkles from below: the water blurs them, as those of the sun */
+    /* no facet turns a ray between these media farther than by the critical angle: beyond it the formula, which knows only the sizes of its cosines, gives a false glow at the sides of a lamp.
+       The factor brings the light to zero there: a hard limit would draw an arc where the glow ends */
+    else if (dot(l, V) < -1.0 / 1.33) c += G * smoothstep(1.0 / 1.33, 1.0 / 1.33 + 0.08, -dot(l, V)) * throughOf(l, V, -N, wet ? 1.33 : 1.0, wet ? 1.0 : 1.33, varU);
+    vec3 e = wet ? vec3(0.0) : E * max(l.y, 0.0) * 0.97;
+    body += e;
+    foam += under ? (wet ? E * max(-l.y, 0.0) : e) * 0.31831 : E * 0.55 * clamp((dot(N, l) + 0.4) / 1.4, 0.0, 1.0);
+  }
+  return c;
+}
+uniform vec3 uWhiteA;            /* brightness of a white matte object in the air */
+/* underLit with the light of the lamps on the object */
+vec3 objLit(vec3 col, vec3 p, float z, float blur){ return col * lampsReal(p, max(z, 1e-3), uWhiteA, underLit(vec3(1.0), p, z, blur)); }
+#else
+#define objLit underLit
+#endif
 /* Sky in the reflected ray d; a ray below the horizon meets the water again: sky by Fresnel, the rest — water body Lsea */
 vec3 reflSky(vec3 d, vec3 Lsea){
   /* without a branch: above the horizon F2 = 1 and the water body does not enter. With a branch, a wave where the
@@ -627,12 +715,25 @@ vec3 g1, g2, gN; float g11, g12, g22;
 vec2 gShare(vec3 s){ float h1 = dot(s, g1), h2 = dot(s, g2); return vec2(g22 * h1 - g12 * h2, g11 * h2 - g12 * h1) / max(g11 * g22 - g12 * g12, 1e-12); }
 /* The way to the next pixel in the same triangle, as the card itself continues it over its edge: d — to the point, dd — how the ray of the neighbour differs */
 vec2 gStep(vec3 d, vec3 dd){ float a = dot(gN, d), b = dot(gN, d + dd); return gShare((d + dd) * (abs(b) > 0.1 * abs(a) && a * b > 0.0 ? a / b : 10.0) - d); }
-/* What the vertices give the pixel in the other variant. false — there is no water here */
+/* 1 — the cells where the light of lamps may be seen are marked in this frame (scene/lampmark.frag): the program with lamps draws only them, the usual one all the others; 0 — the usual one draws all */
+uniform float uMarks;
+bool gMine = true;   /* the pixel belongs to this program */
+bool mineAt(vec4 g){ return g.a > 0.5 && (g.z > 3.5 / 255.0) == (WATER_LAMPS > 0); }
+/* What the vertices give the pixel in the other variant. false — there is no water here, or another program draws it */
 bool fromMesh(){
-  vec4 g4 = texelFetch(uPlace, ivec2(gl_FragCoord.xy), 0);
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec4 g4 = texelFetch(uPlace, at, 0);
+  if (uMarks > 0.5){
+    /* A pixel of the other program is counted on up to the last derivative if it stands in one quad of 2 × 2 with a pixel of this one: else the edge of the marks would show. Each pixel looks at itself and across the
+       quad, so the two of a row know all four. No more fetches and no waiting for one after another: all the pixels of the screen come here twice */
+    vec4 h4 = texelFetch(uPlace, at ^ 1, 0);
+    gMine = mineAt(g4);
+    float quad = float(gMine) + float(mineAt(h4));
+    if (quad + abs(dFdx(quad)) < 0.5) return false;
+  }
   if (g4.a < 0.5) return false;
   ivec2 c0 = ivec2(g4.xy * 255.0 + 0.5);
-  int tri = int(g4.z * 255.0 + 0.5);   /* scene/waterplace.frag; the corners of all four go around the same way */
+  int tri = int(g4.z * 255.0 + 0.5) & 3;   /* scene/waterplace.frag; the corners of all four go around the same way */
   ivec2 ex = ivec2(1, 0), ey = ivec2(0, 1), A = c0, B = c0 + ex, C = c0 + ey;
   if (tri == 1){ A = c0 + 1; B = c0 + ey; C = c0 + ex; }
   else if (tri == 2){ A = c0 + ex; B = c0 + 1; C = c0; }
@@ -828,6 +929,7 @@ void main(){
   float gR = dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12);
   if (gEx) dNx = gEy ? vec2(0.0) : dNy * sqrt(min(1.0 / gR, 9.0));
   if (gEy) dNy = gEx ? vec2(0.0) : dNx * sqrt(min(gR, 9.0));
+  if (!gMine) discard;   /* no derivatives below */
 #endif
   /* on the top of a crest the next pixel is already behind it: its normal says nothing about this one, and dark dashes ran along the crest */
   float nvL = max(0.35 * abs(V.y), 0.02), rim = smoothstep(0.5, 3.0, abs(dot(N, V)) / nvL);
@@ -967,30 +1069,30 @@ void main(){
       x5 *= x5 * x5 * x5 * x5;
       open = c2 > 0.0 ? 0.98 - 0.98 * x5 : 0.0;
       if (lookU.x < lookU.y && open > 0.0){
-        vec4 ob = objMeet(vWorld, normalize(1.33 * I + (ct - 1.33 * ci) * nM), lookU, false, sO, atO);
+        vec3 dU = normalize(1.33 * I + (ct - 1.33 * ci) * nM);
+        vec4 ob = objMeet(vWorld, dU, lookU, false, sO, atO);
+#if WATER_LAMPS
+        if (ob.a > 0.0) ob.rgb *= lampsReal(vWorld + dU * sO, min(-dU.y * sO, -1e-3), uWhiteA, vec3(1.0));
+#endif
         cU = mix(cU, ob.rgb * 1.7689 * open + cU * (1.0 - open), ob.a * sharp.g);
       }
       if (lookR.x < lookR.y){
         vec3 dD = normalize(dR);
         vec4 ob = objMeet(vWorld, dD, lookR, true, sO, atO);
         if (ob.a > 0.0){
-          vec3 cO = underLit(ob.rgb, vWorld + dD * sO, -dD.y * sO, FLOOR_BLUR_K * sO);
+          vec3 cO = objLit(ob.rgb, vWorld + dD * sO, -dD.y * sO, FLOOR_BLUR_K * sO);
           cU += ob.a * sharp.g * (1.0 - open) * (cO * exp(-waterCt(0.5) * sO) + underIn(dD, 0.0, sO) - underBody(dD, 0.0));
         }
       }
     }
     /* The sun through the rough surface: refraction by the facets the pixel does not show (Walter et al. 2007, eq. 21), with the same blurred
        slope and roughness as the sky: with its own sharp one it strewed the horizon with white pixels. What particles scatter out of the beam is the glow around it (sunIn) */
-    float nI = dot(nM, I), nS = dot(nM, S);
-    if (nS > 0.0 && nI > 0.0){
-      vec3 hT = normalize(1.33 * I - S);
-      if (dot(hT, nM) < 0.0) hT = -hT;
-      float cH = dot(hT, nM), iH = abs(dot(I, hT)), sH = abs(dot(S, hT)), aT = clamp(vM, 0.002, 0.5);
-      vec3 nh = cross(nM, hT);
-      float s2 = dot(nh, nh), rT = aT / (aT * cH * cH + s2), den = 1.33 * iH - sH;
-      float bt = iH * sH * 1.7689 * 0.97 * rT * rT / (3.14159265 * aT) / max(nI * den * den, 1e-4) * nI / (nI + 0.08);   /* nearly edge-on facets gave single white pixels */
-      cU += uSunB * uScatK * min(bt, 400.0) * exp(-beamB() * 0.924 * dist);
-    }
+    float bt = throughOf(S, -I, nM, 1.0, 1.33, vM);
+    if (bt > 0.0) cU += uSunB * uScatK * bt * exp(-beamB() * 0.924 * dist);
+#if WATER_LAMPS
+    vec3 lampF, lampE;
+    cU += lampsOn(vWorld, -I, -nM, true, vM, aPx, qB - ripOff, lampF, lampE) * exp(-beamB() * 0.924 * dist);
+#endif
     /* Crests glow from inside against the sun, as from above (uGlow) */
     float hU = vWorld.y * uOver.x;
     if (uScatK > 0.0 && uGlow.x > 0.0 && hU > uGlow.y){
@@ -1001,6 +1103,9 @@ void main(){
     vec2 fb = mix(textureLod(uFoamTex, rest / TILE1_M, max(log2(foot / tx1), 0.0)).rg, textureLod(uFoamTex, rest / TILE1_M, max(log2(fpx / tx1), 0.0)).rg, sharp.g);
     vec3 lit = uEdUp * 0.31831;
     cU = mix(cU, lit * vec3(0.75, 0.9, 0.93), (1.0 - exp(-14.0 * uBub.x * fb.g)) * uFoamK);
+#if WATER_LAMPS
+    lit += lampF;   /* after the bubbles: they take no light of lamps */
+#endif
     cU = mix(cU, lit * 0.6, 0.85 * smoothstep(0.15, 0.8, uFoamAmt * fb.r) * uFoamK);
     cU += bioL;
     frag = vec4(tone(underFog(cU, I, dist)), 1.0);
@@ -1027,6 +1132,10 @@ void main(){
      coloured the water body like a matte object — the slope toward the sun lighter — and that ripple damped the ripple of the sky reflection: the water
      up close looked matte. The «Light in water» slider — a multiplier of the sun part. */
   vec3 Linf = waterLinf(T, massT);
+#if WATER_LAMPS
+  vec3 lampF, lampE, lampS = lampsOn(vWorld, V, N, false, varU, aPx, qB - ripOff, lampF, lampE);   /* for the foam; what enters the water; mirrored and through the surface */
+  Linf += waterRad(T, lampE, massT) / (1.7689 * (1.0 - 1.7 * waterRrs(massT)));   /* as waterLinf */
+#endif
   vec3 under = Linf;
   float lenF = 1e4;   /* path to the floor, m */
   /* Floor above the surface (the floor is at -35 m and below, so practically never): the point is treated as water without
@@ -1056,6 +1165,9 @@ void main(){
       fP.h = p.y = mix(fP.h, p.y, wFar);
       len = length(p - vWorld);
       fc = floorColor(fP, p.xz, S, t, fpF, FLOOR_BLUR_K * len, true);
+#if WATER_LAMPS
+      fc += gFlAlb * lampsMatte(p, gFlN, max(-p.y, 1e-3)) * 0.31831;
+#endif
       if (wFar > 0.0) fc = mix(fc, floorColorFar(p, S), wFar);
     }
     /* the floor image is attenuated along the path, scattered light of the water body grows with the path — as in underFog (common/underwater.glsl).
@@ -1084,12 +1196,15 @@ void main(){
     vec3 atO = vec3(0.0);
     vec4 ob = vec4(0.0);
     if (look.x < look.y) ob = objMeet(vWorld, R, look, up, sO, atO);
+#if WATER_LAMPS
+    if (up && ob.a > 0.0) ob.rgb *= lampsReal(vWorld + R * sO, min(-R.y * sO, -1e-3), uWhiteA, vec3(1.0));
+#endif
     if (up) refl += mix(reflSky(R, uLsea), ob.rgb, ob.a);
     else if (ob.a > 0.0){
       /* near the threshold an object with a marker comes through the water little by little; what is before the marker is not it */
       vec2 mk = texelFetch(uShaft, ivec2(clamp(atO.xy, 0.0, 0.9999) * uObjP.xy) + ivec2(3 * int(uObjP.x), 0), 0).gb;
       float show = mk.x > 0.0 && atO.z > 0.98 * mk.y ? smoothstep(1.0, 2.0, mk.x) : 1.0;
-      vec3 cO = underLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO) / 1.7689;
+      vec3 cO = objLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO) / 1.7689;
       under = mix(under, cO * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a * show);
     }
   }
@@ -1184,48 +1299,11 @@ void main(){
   float F = 0.02 + 0.98 * pow(1.0 - cosv, 5.0 * exp(-2.69 * sigV)) / (1.0 + 22.7 * sigV * sqrt(sigV));
   vec3 col = under * (1.0 - F) + refl * F;
 
-  /* Sun glint: GGX lobe, Smith visibility, Schlick Fresnel. Irradiance of the direct beam — uSunB, one light
-     that enters the water body (waterEd) and lights foam: one light unit for the whole shader. Normal N already has ripples,
-     roughness alpha2 — only what ripples and waves do not show in the pixel. */
-  float NoL = dot(N, S), NoVg = max(dot(N, V), 1e-3);
-  if (NoL > 0.0 && S.y > -0.05){
-    vec3 Hs = normalize(S + V);
-    float NoH = max(dot(N, Hs), 0.0), VoH = max(dot(V, Hs), 0.0);
-    /* Rearrangements for FP16 (and more accurate in FP32): s2 = |N×H|² instead of 1 − NoH² (no subtracting close numbers),
-       D = r²/(π·α²) with r = α²/dg ≤ 1 (dg² at α² ~ 5·10⁻⁴ would go denormal, the reciprocal to Inf). */
-    vec3 nxh = cross(N, Hs);
-    mediump float s2 = dot(nxh, nxh);
-    mediump float dg = alpha2 * (1.0 - s2) + s2;
-    mediump float rD = alpha2 / dg;
-    float Dg = rD * rD / (3.14159265 * alpha2);
-    /* Sparkles: the lobe share of invisible waves (varU) at the band slightly finer than a pixel is replaced by point counting; where
-       the lobe is set only by the sun disc size (floor 0.0005), the waves are drawn by ripples and there is no count. */
-    /* Sparkles — reflection of direct sun: clouds hide it, and sparkles fade with it; slider 0,
-       full cloud cover — no count at all (uniform conditions). */
-    if (uGlint > 0.0 && uStorm < 1.0 && Dg > 1e-3){
-      float sideP = sqrt(aPx);
-      float nOct = max(log2(2.2 * sideP / 0.017), 1.0);
-      float sigC = varU / nOct;
-      float sG = uGlint * varU / (varU + 0.0005) / nOct * (1.0 - uStorm);
-      /* Sparkle probability — by the Gaussian slope distribution of the same variance (sea slopes by Cox–Munk are
-         nearly Gaussian), not by GGX: GGX has heavy tails, and rare sparkles fell all over the water outside the path. */
-      float pG = exp(-s2 / (max(1.0 - s2, 1e-4) * alpha2)) / (3.14159265 * alpha2);   /* slope density p(ζ) */
-      float lamG = 2.4 * pG * sigC;
-      /* The count is only a multiplier of the GGX lobe: mean count/λ = 1, and the mean brightness at any lobe point is the same
-         as of the smooth glint. The former replacement of the lobe by a Gaussian (p(ζ)/cos⁴θh) cut off the outer part of the GGX lobe
-         by the sparkle share — dark spots and rings ran along wave slopes in the sun path. */
-      /* At λ < 10⁻³ — smooth lobe, no count: rare single sparkles far from the sun path read as noise
-         across the full frame width (threshold 10⁻³ removes ~80 % of them, sparkles in the path stay), and at very small λ a count of 0
-         between sparkles made the path halo 3–5 levels darker than smooth GGX. Mean brightness is the same. */
-      float cntR = (sG > 0.0 && lamG >= 1e-3 && lamG < 50.0) ? glintCount(qB - ripOff, sideP, lamG) / lamG : 1.0;
-      Dg *= mix(1.0, cntR, sG);
-    }
-    mediump float Vg = 0.5 / (NoL * sqrt(NoVg * NoVg * (1.0 - alpha2) + alpha2) + NoVg * sqrt(NoL * NoL * (1.0 - alpha2) + alpha2));
-    mediump float xF = clamp(1.0 - VoH, 0.0, 1.0), xF2 = xF * xF;   /* x⁵ by multiplications: pow of a negative (VoH > 1 from rounding) — NaN */
-    mediump float Fs = 0.02 + 0.98 * xF2 * xF2 * xF;
-    /* glint capped at 6·10⁴ before adding (tone() saturates from ~7): in FP16 a sparkle 1/λ would give Inf, and Inf − Inf — NaN */
-    col += uSunB * min(Dg * Vg * Fs * NoL, 6e4);
-  }
+  /* Sun glint. Irradiance of the direct beam — uSunB, one light that enters the water body (waterEd) and lights foam: one light unit for the whole shader */
+  col += uSunB * glintOf(S, V, N, alpha2, varU, aPx, qB - ripOff, S.y > -0.05, uStorm, false);
+#if WATER_LAMPS
+  col += lampS;
+#endif
 
   /* White water slides down the front slope (breaking fetches ww and slope front — above, before the view-from-below branch).
      Slope — by the large wave: the coarse cascade in full, the middle one from level LODJ (details larger than ~14 m), no ripples.
@@ -1402,6 +1480,9 @@ void main(){
     vec3 alb = mix(0.92, 0.62, age) * vec3(0.97, 0.99, 1.0);
     float wrapL = clamp((dot(N, S) + 0.4) / 1.4, 0.0, 1.0);
     vec3 lightF = uSunE * 0.55 * wrapL + uSkyAnti * 0.6;
+#if WATER_LAMPS
+    lightF += lampF;
+#endif
     vec3 foamCol = alb * lightF * mix(1.0, fl.y, uTex) * (1.0 + 0.12 * thick) * foamShade * foamTint
                  + uSunE * 0.15 * glint;                /* weak glint on bubble domes (near tier) */
     /* The whiter the foam at the point, the more it weighs against the water under it: white threads cover the water, dark places let

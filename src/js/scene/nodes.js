@@ -3,6 +3,8 @@
 const NODES_W = RAD_MAX + 1, NODES_H = RAD_MAX + 1;
 const nodeTex = ['rgba32f', 'rgba32f', mipRGBAKey, ...(NODE_SLOPES ? [mipRGBAKey] : [])].map(k => gpuTex(k, { filter: 'nearest', size: [NODES_W, NODES_H], clamp: true }));
 const nodeFB = gpuTarget(nodeTex, NODES_W, NODES_H);
+/* Marks of the lamps at the nodes (scene/lampmark.frag): 65 KB, only for a host with lamps. The linear filter gives four nodes at once (scene/waterplace.vert) */
+const lampFB = waterLit ? gpuTarget([gpuTex('r8', { size: [NODES_W, NODES_H], clamp: true })], NODES_W, NODES_H) : null;
 /* Map of the water in the frame (scene/watermap.frag), counted before the nodes: attenuation of the image in two layers, of the light, brightness. Its cells are 1.5–3 times coarser than those of
    the mesh: the finest patches of the water are 9 m. 0.5 MB */
 const WM_N = [128, 128];

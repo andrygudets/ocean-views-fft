@@ -1,0 +1,8 @@
+{
+  "$schema": "scene.schema.json",
+  "format": 1,
+  "from": "sea",
+  "about": "The root with the floor on: a base for shallow seas. Without a title: not in the list of the page.",
+
+  "floor": { "on": true }
+}

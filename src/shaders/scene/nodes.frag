@@ -16,10 +16,15 @@ layout(location = 3) out vec4 oSlope;        /* xz of the normal toward the came
 #endif
 /* The refracted ray goes on through the surface, the reflected one stays on the side of the camera: this gives the signs of y.
    Noticeable: the light of the object that comes to the eye over all the light of the water there — the sky reflected in it and its own. Everything is taken from the light of the frame, so it holds
-   at night too, and from the water of the place (scene/watermap.frag). The sun glitter and the glow of the plankton are left out. What is seen of a certain object — scene/objsee.frag */
+   at night too, and from the water of the place (scene/watermap.frag). The light of the lamps of a host adds to it, the flying spray before the water takes from it. The sun glitter and the glow of the plankton are left
+   out. What is seen of a certain object — scene/objsee.frag */
 uniform vec3 uWhiteW, uWhiteA, uFloorC;      /* brightness of a white matte object just under the surface, in the air; colour of the floor */
 uniform float uRipR, uLostK, uLostVar[16];   /* slopes finer than the cell, as in water.frag */
 const float SEE_MIN = 0.01;                  /* same as in water.vert, water.frag */
+uniform float uSprayOn;                      /* 1 — there is spray in the air, 0 — none */
+uniform vec3 uKdT;                           /* attenuation of the light by depth, 1/m, for the lamps */
+/* 1 — with the light of the lamps of a host; the chunks common/bend.glsl and common/lamps.glsl then stand right here (js/scene/programs.js): they need uKdT */
+#define NODES_LAMPS 0
 
 /* Bilinear sample of level 0 with weights in float: 4 texelFetch, tile repeat — by mod (as with REPEAT textures).
    The hardware filter computes weights in fixed point, and the grid moves with the camera: near vertices
@@ -60,6 +65,19 @@ float seenFor(vec3 a, float y, WaterHere w){
 float most(vec3 a){ return min(max(a.r, max(a.g, a.b)), 100.0); }
 float schlick(float c){ float f = 1.0 - clamp(c, 0.0, 1.0); return 0.02 + 0.98 * f * f * f * f * f; }
 const float AIR_FAR = 2e4;                   /* in the air nothing here is too far */
+#if NODES_LAMPS
+/* The light of the lamps along the refracted ray T of the node P, way metres long: brightness of a white matte surface turned to each of them. The lamps are here at their full power, also those dark now (F.sources,
+   js/scene/lamps.js): a flash must not switch the floor and the objects on and off. atEnd — at the end of the ray; most of all on it — onRay, for each lamp at the point nearest to it */
+void lampsAlong(vec3 P, vec3 T, float way, out vec3 atEnd, out vec3 onRay){
+  vec3 end = P + T * way, l;
+  atEnd = onRay = vec3(0.0);
+  for (int i = 0; i < uLampN; i++){
+    vec3 p = P + T * clamp(dot(uLampP[i].xyz - P, T), 0.0, way);
+    atEnd += 0.31831 * lampTo(i, end, max(-end.y, 1e-3), l);
+    onRay += 0.31831 * lampTo(i, p, max(-p.y, 1e-3), l);
+  }
+}
+#endif
 
 const float FAR_SOFT = 0.0077;               /* rad */
 void main(){
@@ -120,11 +138,21 @@ void main(){
     vec3 sky = min(skyAt(R).rgb, skyAt(normalize(vec3(R.x, abs(R.y) + sig, R.z))).rgb);
     /* the haze of the air and of the spray before the water (applyHaze, common/lighting.glsl) */
     float hC = max(uCam.y - P.y, 0.1), e = exp(-distance(P, uCam) * (1.7e-4 + 0.005 * uMist * (1.0 - exp(-hC / 4.0)) * 4.0 / hC));
+    if (uSprayOn > 0.5) e *= sprayLeft(uDisp1, uDisp2, uCam, P, uHs);   /* and its flying plumes */
     vec3 veil = skyAt(vec3(I.x, 0.0, I.z)).rgb * (1.0 - e), all = Fd * sky + (1.0 - Fd) * w.body, show = (1.0 - Fd) * (1.0 - w.hidden) * e / max(e * all + veil, vec3(1e-7));
     /* the floor: what it adds in place of the water that would be there */
-    float deep = max(P.y - oPlace.w, 0.0);
+    float deep = max(P.y - oPlace.w, 0.0), look = seenFor(show * max(uWhiteW / 1.7689, w.body), T.y, w);
     vec3 fl = uBottom > 0.5 ? show * abs(uFloorC * uWhiteW / 1.7689 - w.body) * exp(-(0.5 * (w.up + w.low) / max(-T.y, 0.1) + w.light) * deep) : vec3(0.0);
-    oDown = vec4(T.xz, most(fl), seenFor(show * max(uWhiteW / 1.7689, w.body), T.y, w));
+#if NODES_LAMPS
+    /* the lamps: on the floor where the ray meets its mean level, the relief is ~2 m high on the mean; on objects — from above, as if the brightest place of the ray were everywhere on it. The light of the day fades with
+       the depth, that of a lamp in the water does not: what is seen farther counts */
+    float way = uBottom > 0.5 ? max(P.y + uFloorDepth + uFloorDrop - 2.0, 0.0) / max(-T.y, 0.1) : 1e3;
+    vec3 onFloor, onRay;
+    lampsAlong(P, T, way, onFloor, onRay);
+    if (uBottom > 0.5) fl += show * uFloorC * onFloor / 1.7689 * exp(-0.5 * (w.up + w.low) / max(-T.y, 0.1) * deep);
+    look = max(seenFor(show * (max(uWhiteW / 1.7689, w.body) + onRay / 1.7689), T.y, w), seenFor(show * onRay / 1.7689, 0.0, w));
+#endif
+    oDown = vec4(T.xz, most(fl), look);
   } else {
     /* From the water: the sky through the surface and total reflection of the water; the water on the way to the surface hides both */
     float cA = turned ? 0.0 : abs(dot(T, N)), Fd = turned ? 1.0 : schlick(cA + 0.2), Fu = turned ? 1.0 : schlick(cA);

@@ -1,6 +1,6 @@
 /* Shader compilation and program linking. program() caches uniform locations in p.u(name). */
 function compile(type, src, name){
-  const s = gl.createShader(type);
+  const s = gpuNew('Shader', type);
   gl.shaderSource(s, src);
   gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
@@ -8,7 +8,7 @@ function compile(type, src, name){
   return s;
 }
 function program(name, vs, fs, varyings){
-  const p = gl.createProgram();
+  const p = gpuNew('Program');
   gl.attachShader(p, compile(gl.VERTEX_SHADER, vs, name + ' (vertex)'));
   gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs, name + ' (fragment)'));
   if (varyings) gl.transformFeedbackVaryings(p, varyings, gl.INTERLEAVED_ATTRIBS);

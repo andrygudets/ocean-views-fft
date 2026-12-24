@@ -1,10 +1,11 @@
 /* Simulation passes per frame: spectrum, FFT, assembly, foam and breaking thresholds, foam accumulation. */
 let hs = 0, hsWind = 0, sigma = 0, jFoam = -10, foamAmt = 0;
 const SPRAY_FADE = 2.5;   /* decay of the spray field, 1/s */
-/* Accumulated integrals of the surface current: D = ∫ 0.03·U·wind dt (m), W = ∫ wind dt (s).
-   Wind speed and direction may change, but the drift history stays continuous: the foam pattern and
+/* Accumulated integrals of the surface current: D = ∫ currentAt(P, 0) dt (m, medium.js), the drift by the wind and the own current of the sea together,
+   C = ∫ P.current dt (m), the own current alone, W = ∫ wind dt (s).
+   Wind and current may change, but the drift history stays continuous: the foam pattern and
    the ripples come from D and W, not from the current U·t. */
-let driftPosX = 0, driftPosZ = 0, windTimeX = 0, windTimeZ = 0;
+let driftPosX = 0, driftPosZ = 0, ownPosX = 0, ownPosZ = 0, windTimeX = 0, windTimeZ = 0;
 /* Path of the gusts along the wind, m, modulo the period of their pattern (water.frag, gustK): gusts run over the water at 0.4 of the wind speed */
 const GUST_PER = 17280;
 let gustPos = 0;
@@ -39,12 +40,14 @@ let specKey = '';
 /* Simulation step. P — parameters (wind U, m/s; fetch F, m; direction wind, rad; swell — height swell, m, peak period swellT, s, direction swellDir, rad; steepness chop;
    depth; foam foam, foamDecay, foamBreakup; spray sprayAmt; breaking brk), time — time, s, dt — step, s. */
 function simulate(time, dt, P){
-  /* Drift integrals: the same step dt and the same wind as the foam advection (below) and the water drawing.
-     When the wind speed or direction changes, the accumulated history does not jump. */
-  const uDrift = 0.03 * P.U;
+  /* Drift integrals: the same step dt and the same current as the foam advection (below) and the water drawing.
+     When the wind or the current changes, the accumulated history does not jump. */
+  const drift = currentAt(P, 0);
   const wdx = Math.cos(P.wind), wdz = Math.sin(P.wind);
-  driftPosX += uDrift * wdx * dt;
-  driftPosZ += uDrift * wdz * dt;
+  driftPosX += drift[0] * dt;
+  driftPosZ += drift[1] * dt;
+  ownPosX += P.current[0] * dt;
+  ownPosZ += P.current[1] * dt;
   windTimeX += wdx * dt;
   windTimeZ += wdz * dt;
   gustPos = (gustPos + 0.4 * P.U * dt) % GUST_PER;
@@ -136,7 +139,7 @@ function simulate(time, dt, P){
         uReserve: Math.pow(2, 2 - 2 * P.foamBreakup),
         /* enhanced breaking foam — the sharpest third of the foam area (from the wind, as the foam itself) */
         uJB: jB, uBreak: P.brk, uWd: [wdx, wdz], uSRate: SPRAY_FADE, uCrest: crestSpd, uFoamN: FOAM_N,
-        uDrift: uDrift,   /* foam drift along the wind, m/s */
+        uDrift: drift,   /* the surface current carries the foam, m/s */
         uSprayOn: P.sprayAmt > 0 ? 1 : 0 } });
     foamCur = 1 - foamCur;
     gpuMips(foamTex[foamCur]);   /* the spray field has no mip levels */

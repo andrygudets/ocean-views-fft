@@ -1,16 +1,9 @@
-/* Seas: water type, floor and default slider values.
+/* Water of the seas: its optics, the silt and the plankton in it, the period of the swell.
 
    Water properties — absorption a and scattering b of Jerlov types from tables 4–6 of Solonenko, Mobley 2015 (Applied
    Optics 54(17)), at 600/550/450 nm (R/G/B channels). Type I has almost no particles: its b is the scattering of sea
    water itself b_w; on top of it — particle scattering b_p. Backscatter: water fraction 0.5, particles 0.0183
-   (Petzold). The water type for each sea follows measurements:
-   - Pacific Ocean, open: I — South Pacific gyre, the clearest natural water (Morel et al. 2007);
-   - Mediterranean Sea: I — "very clear" and type 1 at north-eastern stations (METU thesis, table 10);
-   - Black Sea: III — type 5 (= Jerlov III) in the western part, much dissolved organic matter (ibid.);
-   - Caribbean Sea: IA — plankton-poor blue waters (Kd(490) from 0.03 m⁻¹, NOAA, Zhao et al. 2013);
-     the turquoise comes from shallow carbonate sand;
-   - Surin, Andaman Sea: II — Secchi disc visibility 8–15 m on the reefs in the south of the sea (SJST); for Surin
-     itself there are no measurements, the type is an estimate. */
+   (Petzold). Which sea has which type — src/scenes. */
 const JERLOV = {
   I:   { a: [0.228, 0.062, 0.018],    b: [0.00122, 0.0017, 0.00381] },
   IA:  { a: [0.228, 0.0622, 0.0221],  b: [0.00283, 0.00354, 0.00631] },
@@ -22,42 +15,11 @@ const WATER_BW = JERLOV.I.b;
 /* Absorption of pure water, 1/m, at 600/550/450 nm (Pope, Fry 1997, Applied Optics 36: 0.002224 / 0.000565 / 0.0000922
    1/cm). On top of it — impurities: particles and dissolved organic matter; the «Clarity» slider changes them. */
 const WATER_AW = [0.2224, 0.0565, 0.0092];
-/* secchi — default clarity, m (the slider «Clarity»): from measurements where they differ from the value computed for the
-   water type (secchiOf: I — 39, IA — 32, II — 16, III — 7).
-   - Mediterranean: 24 m on average by satellite, eastern part together with the Red Sea (Frontiers in Marine Science, 2024, 1358899);
-   - Black Sea: 7.4 m in the worst years (early 1990s), 20–22 m the record of 2016; 14 m is an estimate between them;
-   - Surin: 8–15 m on the reefs in the south of the sea.
-   lat, doy — latitude and day of the year for the sun, the moon and the stars (scene/celestial.js): the middle of the local summer, January in the South
-   Pacific, July in the northern seas; for Surin the Thai summer, April: from May to October the monsoon closes the islands.
-   set — settings of a typical summer day, the rest are the defaults of index.html: wind speed and direction (0 — to the east, 90 — to the south),
-   fetch, clouds, foam. Wind speed and direction — means of the ERA5 reanalysis for 2020–2024 at one point of each sea; clouds are taken
-   lower where the reanalysis counts thin high ones (Pacific, Caribbean, Surin). Fetch, crests and foam are an estimate; foam of the less salty
-   Black Sea decays faster.
-   swell — peak period, s, and direction of travel, degrees (as the wind) of the swell; its height is set.swell, m. Period and direction — means of the wave
-   model of Open-Meteo for the same month of 2022–2025 (peak = 1.2 of the mean period); the height brings the whole sea to the mean height
-   there (Pacific 2 m, Mediterranean and Black Sea 0.7, Surin 0.65), in the Caribbean it is the mean of the swell itself.
-   bio — glow of the plankton at night: light that can be shaken out of the water, as cells/ml of 6·10⁸ photons each, and the share of it in large single
-   sparks (Noctiluca, Pyrocystis, crustaceans). Right by the order of magnitude only:
-   - Black Sea: ten times the central Mediterranean (Tokarev et al. 1999), many Noctiluca (Piontkovski et al. 2021);
-   - Caribbean: as the open Sargasso Sea in summer, 600–1200 flashes per m³ (Van Keuren et al. 1990); a bay with Pyrodinium is about 160, by the slider;
-   - Pacific and Surin: no measurements found, an estimate.
-   floor: 0 — sand with seagrass meadows, 1 — white carbonate sand, 2 — coral with sand, 3 — dark mud */
-const SEAS = {
-  pacific: { type: 'I',   floor: 0, floorDepth: 35, lat: -26, doy: 20, swell: [12, -72], bio: [0.05, 0.8],
-             set: { amp: 5.5, wind: 176, fetch: 800, swell: 1.9, chop: 1.2, brk: 0.4, sprayAmt: 0.15, foam: 0.015, foamDecay: 0.7, cloud: 0.35 } },
-  med:     { type: 'I',   floor: 0, floorDepth: 20, secchi: 25, lat: 35, doy: 200, swell: [5.8, 64], bio: [0.1, 0.6],
-             set: { amp: 4.5, wind: 63, fetch: 200, swell: 0.6, chop: 1.2, brk: 0.35, sprayAmt: 0.1, foam: 0.014, foamDecay: 0.8, cloud: 0.03 } },
-  black:   { type: 'III', floor: 3, floorDepth: 15, secchi: 14, lat: 43.5, doy: 200, swell: [5, 64], bio: [1, 0.4],
-             set: { amp: 5.5, wind: 94, fetch: 150, swell: 0.2, chop: 1.25, brk: 0.35, sprayAmt: 0.1, foam: 0.012, foamDecay: 1.1, foamBreakup: 0.65, cloud: 0.15 } },
-  carib:   { type: 'IA',  floor: 1, floorDepth: 8, lat: 15, doy: 200, swell: [8, -177], bio: [0.2, 0.8],
-             set: { amp: 10, wind: 174, fetch: 50, swell: 0.9, chop: 1.2, brk: 0.45, sprayAmt: 0.2, foam: 0.015, foamDecay: 0.7, cloud: 0.35, bottom: true } },
-  surin:   { type: 'II',  floor: 2, floorDepth: 10, secchi: 12, lat: 9.4, doy: 105, swell: [13, -42], bio: [1, 0.6],
-             set: { amp: 3, wind: 75, fetch: 60, swell: 0.6, chop: 1.1, brk: 0.25, sprayAmt: 0.05, foam: 0.012, foamDecay: 0.8, cloud: 0.3, bottom: true } },
-};
-
-/* Peak period of the swell, s: that of the sea, longer for a swell raised with the slider, so that it is never steeper than 0.04 (height to length;
+/* Types of the floor by the words of a scene (floor.kind, src/scenes/scene.schema.json); the place in the list is the number of the type in the shaders (uFloorType, common/scene.glsl) */
+const FLOOR_KINDS = ['sand', 'carbonate', 'coral', 'mud'];
+/* Peak period of the swell, s: that of the scene, T, longer for a swell of a greater height H, m, so that it is never steeper than 0.04 (height to length;
    waves break at 0.14, and a swell is much gentler) */
-function swellPeriod(sea, H){ return Math.max(sea.swell[0], Math.sqrt(2 * Math.PI * H / (0.04 * G))); }
+function swellPeriod(T, H){ return Math.max(T, Math.sqrt(2 * Math.PI * H / (0.04 * G))); }
 
 /* Backscatter b_b and the water fraction in it η_w per channel */
 function waterBb(t){

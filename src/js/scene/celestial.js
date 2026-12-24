@@ -1,4 +1,4 @@
-/* Sun, moon and stars: directions from the latitude and the day of the year of the sea (js/ocean/seas.js) and the local solar time.
+/* Sun, moon and stars: directions from the latitude and the day of the year of the sea (js/ocean/scenes.js) and the local solar time.
    World axes: +x — east, +y — up, +z — south. Low-precision formulas, errors of degrees: no equation of time, circular orbits, the
    moon goes along the ecliptic. */
 const RAD = Math.PI / 180, MOON_AGE0 = 10;   /* age of the moon at the start, days: three quarters lit, up from the evening, sets about 2 at night; then the Milky Way is seen */

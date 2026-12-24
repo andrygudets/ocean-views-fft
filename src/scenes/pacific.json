@@ -1,0 +1,37 @@
+{
+  "$schema": "scene.schema.json",
+  "format": 1,
+  "from": "sea",
+  "title": { "en": "Pacific Ocean (open)", "ru": "Тихий океан (открытый)" },
+  "order": 10,
+  "about": "The open South Pacific on a typical summer day.",
+
+  "place": { "lat": -26, "doy": 20 },
+  "air": { "wind": 5.5, "dir": 176, "cloud": 0.35 },
+  "water": { "type": "I", "salt": 35.7, "temp": 25 },
+  "waves": { "fetch": 800, "swell": 1.9, "swellT": 12, "swellDir": -72, "chop": 1.2, "brk": 0.4 },
+  "foam": { "amount": 0.015, "decay": 0.7, "spray": 0.15 },
+  "life": { "glow": 0.05, "sparks": 0.8 },
+  "floor": null,
+
+  "sources": {
+    "place.doy": "The middle of the local summer: January in the South Pacific.",
+    "air.wind": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "air.dir": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "air.cloud": "Taken lower than in the ERA5 reanalysis, which counts thin high clouds here.",
+    "water.type": "The South Pacific gyre, the clearest natural water (Morel et al. 2007).",
+    "water.salt": "An estimate.",
+    "water.temp": "An estimate.",
+    "water.current": "0: no measurements found for such a place, the centre of the gyre.",
+    "waves.fetch": "An estimate.",
+    "waves.swell": "The height that brings the whole sea to its mean height there, 2 m.",
+    "waves.swellT": "Mean of the wave model of Open-Meteo for the same month of 2022–2025; the peak period is 1.2 of the mean one.",
+    "waves.swellDir": "Mean of the wave model of Open-Meteo for the same month of 2022–2025.",
+    "waves.chop": "An estimate.",
+    "waves.brk": "An estimate.",
+    "foam": "An estimate.",
+    "life.glow": "An estimate: no measurements found.",
+    "life.sparks": "An estimate: no measurements found.",
+    "floor": "None: the open ocean is deep there, the floor is not seen."
+  }
+}

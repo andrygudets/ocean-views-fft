@@ -2,14 +2,19 @@
      object — of three.js; the objects of its parts are inside it, as usual there;
      parts — nodes of the same kind. Only a node without parts is drawn, and each has a box of its own, so that a long or a hollow whole does not take more place than it fills: a few compact parts, not too many;
      physics — not needed for what stands still. update(node, world) moves the node and changes its shape, once a frame, before its parts do the same; world: { P — frame parameters, time, dt, s, eye — the camera,
-       world coordinates, m }; stop(node), if given, — it was taken out of the water: next time it starts anew;
+       world coordinates, m, light — the light of the frame, light() (js/api.js) }; stop(node), if given, — it was taken out of the water: next time it starts anew;
      thin — thickness of a rope or a mast, m: its box says nothing of it; glow — its own brightness, linear, if it gives light itself: then it is seen farther;
-     color — [r, g, b] the share of light it reflects, linear: by default the brightest colour of its materials, white if they have textures. By these it is known where a part is seen at all.
+     color — [r, g, b] the share of light it reflects, linear: by default the brightest colour of its materials, white if they have textures. By these it is known where a part is seen at all;
+     lampOf — the lamp whose lens it is, null — of none: while that lamp shines, the glint of the lamp on the water stands for the image of the lens in it;
+     lamps — the light it gives to what is around it: [{ at, color, power, peak, reach, on }], at — [x, y, z] in the axes of object, m; color — [r, g, b], linear; power — the irradiance at 1 m, in the units of
+       light() (js/api.js): at d metres it is power/d²; peak — its power at full brightness, power when not given: by it, not by the moment of a flash, it is known what is seen in its light; reach — 0…1, 1 when not given: how far its light goes, 1 — while it adds 2/255 to the screen, 0 — it lights nothing around (js/scene/lamps.js); on — true
+       when not given, false — it is switched off: at once, and nothing is counted for it. Plain numbers, no lights of three.js. physics may change them from frame to frame; power 0 — it is dark now, as
+       between two flashes; one that flashes gives its peak. The list is live: a host may push a lamp into it or take one out at any time, also after addObject. A lamp is known by its object, which stays the same while its numbers change.
    A mesh whose vertices change from frame to frame has userData.moves = true: its box is counted anew.
    sea.addObject(node) puts it into the water (js/three/adapter.js); node.object is added to the scene as usual */
 class SeaObject {
-  constructor({ object, parts = [], physics = null, thin = 0, glow = 0, color = null }){
-    Object.assign(this, { object, parts, physics, thin, glow, color, on: true, box: null, level: 0 });
+  constructor({ object, parts = [], physics = null, thin = 0, glow = 0, color = null, lampOf = null, lamps = [] }){
+    Object.assign(this, { object, parts, physics, thin, glow, color, lampOf, lamps, on: true, box: null, level: 0 });
     for (const p of parts) if (p.object.parent === null) object.add(p.object);
   }
   /* One step of it and of its parts; on — it is in the water at all */

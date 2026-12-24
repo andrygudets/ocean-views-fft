@@ -1,0 +1,35 @@
+{
+  "$schema": "scene.schema.json",
+  "format": 1,
+  "from": "sea",
+  "title": { "en": "Mediterranean Sea", "ru": "Средиземное море" },
+  "order": 20,
+  "about": "The open east of the Mediterranean Sea on a typical summer day.",
+
+  "place": { "lat": 35, "doy": 200 },
+  "air": { "wind": 4.5, "dir": 63, "cloud": 0.03 },
+  "water": { "type": "I", "secchi": 24, "salt": 38.5, "temp": 25 },
+  "waves": { "fetch": 200, "swell": 0.6, "swellT": 5.8, "swellDir": 64, "chop": 1.2, "brk": 0.35 },
+  "foam": { "amount": 0.014, "decay": 0.8, "spray": 0.1 },
+  "life": { "glow": 0.1, "sparks": 0.6 },
+  "floor": { "kind": "sand", "depth": 20 },
+
+  "sources": {
+    "place.doy": "The middle of the local summer: July in the northern seas.",
+    "air.wind": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "air.dir": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "water.type": "\"Very clear\" and type 1 at north-eastern stations (METU thesis, table 10).",
+    "water.secchi": "24 m on average by satellite, the eastern part together with the Red Sea (Frontiers in Marine Science, 2024, 1358899).",
+    "water.salt": "An estimate.",
+    "water.temp": "An estimate.",
+    "water.current": "0: no measurements found for such a place, the open east of the sea.",
+    "waves.fetch": "An estimate.",
+    "waves.swell": "The height that brings the whole sea to its mean height there, 0.7 m.",
+    "waves.swellT": "Mean of the wave model of Open-Meteo for the same month of 2022–2025; the peak period is 1.2 of the mean one.",
+    "waves.swellDir": "Mean of the wave model of Open-Meteo for the same month of 2022–2025.",
+    "waves.chop": "An estimate.",
+    "waves.brk": "An estimate.",
+    "foam": "An estimate.",
+    "life.glow": "The central part of the sea has a tenth of the glow of the Black Sea (Tokarev et al. 1999)."
+  }
+}

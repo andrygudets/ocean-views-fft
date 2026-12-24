@@ -7,6 +7,11 @@ uniform float uPixAng, uSnowN, uBio;
 uniform float uBioH;             /* depth over which the shear of the waves fades, m */
 out vec3 vRel;
 out vec3 vK;                     /* cover; flash; brightness of the particle */
+/* 1 — with the light of the lamps of a host; the chunks common/bend.glsl and common/lamps.glsl then stand right here (js/scene/programs.js, js/scene/underwater.js) */
+#define SNOW_LAMPS 0
+#if SNOW_LAMPS
+flat out vec3 vLamp;             /* light of the lamps at the particle, with its share scattered to the eye */
+#endif
 const float SNOW_BOX = 6.0, BIO_BOX = 26.0;   /* the flashes of large plankton are seen farther than the particles: to 8–12 m */
 void main(){
   uint id = uint(gl_VertexID);
@@ -36,6 +41,17 @@ void main(){
   }
   vRel = rel;
   vK = vec3(fade * (1.0 - fly) * min(px * px / (size * size), 1.0) * (0.35 + 0.5 * a.x), fade * min(fl, 1.0), 0.6 + 0.8 * a.y);
+#if SNOW_LAMPS
+  vLamp = vec3(0.0);
+  if (fly < 0.5 && fade > 0.0){   /* a flash shines by itself */
+    vec3 l;
+    for (int i = 0; i < uLampN; i++){
+      vec3 E = lampTo(i, uCam + rel, max(z, 1e-3), l);
+      float f = 0.5 + 0.5 * max(dot(rel / dist, l), 0.0);   /* brighter against the lamp, by the law of the sun (snow.frag) */
+      vLamp += E * (0.6 + 2.2 * f * f * f * f);
+    }
+  }
+#endif
   gl_PointSize = min(2.0 * size + 1.0, 32.0);
   gl_Position = (fade <= 0.0 || (fly > 0.5 && fl < 0.01)) ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(uCam + rel, 1.0);
 }

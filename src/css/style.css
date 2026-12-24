@@ -58,6 +58,7 @@ body.phone #panel .section-title { padding-top: 14px; }
   display: grid; grid-template-columns: 140px minmax(0, 1fr) 42px; column-gap: 8px;
   align-items: center; height: var(--line);
 }
+#panel .row.named { grid-template-columns: 140px minmax(0, 1fr) 56px; }   /* a slider with names for its positions: a word is wider than a number */
 #panel .row label { overflow: hidden; line-height: 1.25; white-space: nowrap; text-overflow: ellipsis; }
 #panel .val { overflow: hidden; color: #bfe3f5; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 #panel select { grid-column: 2 / -1; width: 100%; min-width: 0; height: 21px; font: inherit; }

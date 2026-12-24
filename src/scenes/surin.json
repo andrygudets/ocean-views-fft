@@ -1,0 +1,37 @@
+{
+  "$schema": "scene.schema.json",
+  "format": 1,
+  "from": "shallow",
+  "title": { "en": "Surin (Andaman Sea)", "ru": "Сурин (Андаманское море)" },
+  "order": 50,
+  "about": "The coral reefs of the Surin Islands in the Andaman Sea on a typical day of the Thai summer.",
+
+  "place": { "lat": 9.4, "doy": 105 },
+  "air": { "wind": 3, "dir": 75, "cloud": 0.3 },
+  "water": { "type": "II", "secchi": 12, "salt": 32.7, "temp": 29 },
+  "waves": { "fetch": 60, "swell": 0.6, "swellT": 13, "swellDir": -42, "chop": 1.1, "brk": 0.25 },
+  "foam": { "amount": 0.012, "decay": 0.8, "spray": 0.05 },
+  "life": { "glow": 1, "sparks": 0.6 },
+  "floor": { "kind": "coral", "depth": 10 },
+
+  "sources": {
+    "place.doy": "The Thai summer, April: from May to October the monsoon closes the islands.",
+    "air.wind": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "air.dir": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
+    "air.cloud": "Taken lower than in the ERA5 reanalysis, which counts thin high clouds here.",
+    "water.type": "An estimate by the Secchi disc visibility of 8–15 m on the reefs in the south of the Andaman Sea (SJST); there are no measurements for Surin itself.",
+    "water.secchi": "8–15 m on the reefs in the south of the Andaman Sea (SJST).",
+    "water.salt": "32.6–32.8 g/kg in the south of the Andaman Sea (FAO survey of the Thai coast).",
+    "water.temp": "An estimate.",
+    "water.current": "0: no measurements found for such a place, with tidal currents that turn.",
+    "waves.fetch": "An estimate.",
+    "waves.swell": "The height that brings the whole sea to its mean height there, 0.65 m.",
+    "waves.swellT": "Mean of the wave model of Open-Meteo for the same month of 2022–2025; the peak period is 1.2 of the mean one.",
+    "waves.swellDir": "Mean of the wave model of Open-Meteo for the same month of 2022–2025.",
+    "waves.chop": "An estimate.",
+    "waves.brk": "An estimate.",
+    "foam": "An estimate.",
+    "life.glow": "An estimate: no measurements found.",
+    "life.sparks": "An estimate: no measurements found."
+  }
+}
