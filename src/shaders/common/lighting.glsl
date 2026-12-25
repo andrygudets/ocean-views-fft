@@ -3,9 +3,9 @@ uniform float uL1;
 uniform float uUnder, uCamDepth;   /* 1 — camera under water; camera depth below the surface, m */
 
 /* Water of the selected sea (js/ocean/seas.js): absorption a, scattering by particles b_p and by the water
-   itself b_w of the Jerlov type (Solonenko, Mobley 2015), channels R/G/B — 600/550/450 nm, already multiplied
-   by the «Clarity» slider correction. Scattering by water is symmetric (back fraction 0.5), by particles strongly
-   forward: mean cosine g = 0.924, back fraction 0.0183 (after Petzold). From a, b_w, b_p — every quantity below,
+   itself b_w of the Jerlov type (Solonenko, Mobley 2015), channels R/G/B — 600/550/450 nm, in red more, as the eye sees it
+   (RED_MORE), already multiplied by the correction of the «Clarity» slider and, b_p, by the «Particles» slider; in a and b_p
+   is also the silt at the camera (below). Scattering by water is symmetric (back fraction 0.5), by particles strongly forward: mean cosine g = 0.924, back fraction 0.0183 (after Petzold). From a, b_w, b_p — every quantity below,
    the same for water above, below and for the floor. t — «water body» patches (0 — 1.4× more particles, 1 — 0.6×),
    0.5 — average water. */
 uniform vec3 uWaterA, uWaterBp, uWaterBw;
@@ -24,6 +24,7 @@ uniform vec2 uTwiD;
 uniform vec3 uEdUp;   /* the irradiance of a horizontal plane that entered the water, sun and sky (waterEdUpJS, scene/env.js) */
 uniform sampler2D uCloudTex;   /* cloud fbm on their plane (scene/clouds.frag), a ±3.6 window around the wind shift */
 uniform float uScatK;     /* slider «Light in water»: multiplier of the sun light in the body, 0 — none */
+uniform float uHaze;      /* attenuation of light in clear air, 1/m (applyHaze) */
 uniform float uSurfLoss;  /* fraction of light reflected by foam on the surface (from the Monahan foam coverage) */
 const float WATER_GP = 0.924, WATER_BBP = 0.0183;
 const float WATER_T = 0.5;   /* average water: floor and underwater view */
@@ -32,13 +33,37 @@ const float WATER_T = 0.5;   /* average water: floor and underwater view */
 uniform vec3 uPlkA, uPlkBp, uPlkBb;
 uniform vec3 uPlkCh;      /* the chalk of coccolithophores within uPlkBb. Its plates come off the cells and spread: its patches are far weaker than those of the cells, 0.7 + 0.3·gPlk (by eye) */
 float gPlk = 1.0;
-vec3 waterA(float t){ return uWaterA + uPlkA * gPlk; }
-vec3 waterBp(float t){ return uWaterBp * mix(1.4, 0.6, t) + uPlkBp * gPlk + 35.0 * (1.0 - gPlk) * uPlkCh; }   /* 35 = 0.7 / backward share 0.02 */
+/* Silt that the waves raise from the floor (js/ocean/seas.js): scattering of particles, and SILT_A of it, by colours, is absorption. uWaterA and uWaterBp hold that at the camera, and so do the per-frame constants
+   from JS. gSilt — the silt here less that one, 1/m: over a floor with a map of heights a pass that knows the ground sets it by siltPlace; without a map the silt is the same everywhere, and it stays 0 */
+uniform vec4 uSiltW;      /* the wind waves: height · frequency / 2.828, m/s, and wave number, 1/m; the same of the swell */
+uniform vec3 uSiltK;      /* speed of the water at the ground from which silt rises, m/s; its amount, 1/m; the silt at the camera, 1/m */
+const vec3 SILT_A = vec3(0.01, 0.02, 0.05);
+float gSilt = 0.0;
+/* gSilt over ground h metres deep: a copy of siltAt, change them together */
+float siltPlace(float h){
+  vec2 u = uSiltW.xz / sinh(min(uSiltW.yw * max(h, 0.5), 50.0));
+  float x = max(dot(u, u) / (uSiltK.x * uSiltK.x) - 1.0, 0.0);
+  return uSiltK.y * x / (1.0 + x / 12.0) - uSiltK.z;
+}
+vec3 waterA(float t){ return uWaterA + gSilt * SILT_A + uPlkA * gPlk; }
+vec3 waterBp(float t){ return (uWaterBp + gSilt) * mix(1.4, 0.6, t) + uPlkBp * gPlk + 35.0 * (1.0 - gPlk) * uPlkCh; }   /* 35 = 0.7 / backward share 0.02 */
 /* backscattering */
-vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * uWaterBp * mix(1.4, 0.6, t) + uPlkBb * gPlk + 0.7 * (1.0 - gPlk) * uPlkCh; }
+vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * (uWaterBp + gSilt) * mix(1.4, 0.6, t) + uPlkBb * gPlk + 0.7 * (1.0 - gPlk) * uPlkCh; }
 /* image attenuation along the path, 1/m: absorption and scattering; what particles scatter forward (by an angle
-   ~g) hardly leaves the image — their contribution is b_p·(1 − g) */
+   ~g) is not lost: it leaves the image of a small detail and comes to the eye from around it. So it does not take from the brightness, only
+   from the contrast of a pattern (imageKeep), and their contribution here is b_p·(1 − g) */
 vec3 waterCt(float t){ return waterA(t) + uWaterBw + waterBp(t) * (1.0 - WATER_GP); }
+/* Share of the contrast of a detail D metres large against what is around it that s metres of water leave; b — scattering of the particles, 1/m, that of green for all the colours, or details would take a tint.
+   For the waves seen from below only. The floor and what stands in the water are drawn as they are, behind the haze of the water: mixed with what is around it a solid thing looks transparent.
+   What is not scattered stays, and of the light scattered forward what turns by less than half the angular size of the detail: the cumulative function of Henyey and Greenstein; every further scattering widens the angle.
+   The limits of sight of the floor and of things (js/scene/sight.js) know nothing of it, as the picture: they go by waterCt alone */
+float imageKeep(float b, float s, float D){
+  const float g = WATER_GP;
+  float t = max(b * s, 1e-6), sharp = exp(-t), th = min(atan(0.5 * D, s) * sqrt(3.0 / max(t, 1.0)), 3.14159265);
+  return sharp + (1.0 - sharp) * (1.0 - g * g) / (2.0 * g) * (1.0 / (1.0 - g) - inversesqrt(1.0 + g * g - 2.0 * g * cos(th)));
+}
+/* The size for it, m: of the waves of the surface seen from below */
+const float KEEP_PATTERN = 1.0;
 /* diffuse attenuation of irradiance with depth, 1/m, after Lee et al. 2005, 2013:
    (1 + 0.005·θ)·a + 4.259·(1 − 0.265·η_w)·(1 − 0.52·e^(−10.8·a))·b_b, θ — the sun zenith angle in degrees,
    η_w — the water fraction of the backscattering */
@@ -52,22 +77,15 @@ vec3 waterMuD(float t){ vec3 a = waterA(t); return sqrt(3.0 * a * (a + uWaterBw 
 /* reflectance of the water body below the surface r_rs = L_u/E_d, 1/sr (QAA, Lee et al. 2002): 0.089·u + 0.125·u², u = b_b/(a + b_b) */
 vec3 waterRrs(float t){ vec3 bb = waterBb(t); vec3 u = bb / (waterA(t) + bb); return 0.089 * u + 0.125 * u * u; }
 #define ABSORB uKdT
-/* Measured floor albedo (Maritorena, Morel, Gentili 1994, fig. 6; HydroLight/OSOAA data), at 600/550/450 nm:
-   coral sand, green algae (Boodlea), brown algae (Turbinaria and Sargassum), red coralline algae. For mud
-   and living coral no measurements were found: mud is dark grey-brown, an estimate; living coral — like brown
-   algae (their colour comes from symbiotic algae), an estimate. */
-const vec3 ALB_SAND = vec3(0.518, 0.456, 0.339);
+/* The floor (src/floors): albedo of its ground and the mean one of all that lies there, for the light from the floor under water (floorMean, js/scene/env.js) */
+uniform vec3 uFloorGround, uFloorMean;
+vec3 floorAlbMean(){ return uFloorMean; }
+/* Measured albedo of what grows on the floor (Maritorena, Morel, Gentili 1994, fig. 6; HydroLight/OSOAA data), at 600/550/450 nm:
+   green algae (Boodlea), brown algae (Turbinaria and Sargassum), red coralline algae. For living coral no measurements were found: it is
+   taken like brown algae (their colour comes from symbiotic algae), an estimate. */
 const vec3 ALB_GREEN = vec3(0.215, 0.269, 0.055);
 const vec3 ALB_BROWN = vec3(0.094, 0.058, 0.024);
 const vec3 ALB_RED = vec3(0.179, 0.073, 0.073);
-const vec3 ALB_MUD = vec3(0.08, 0.07, 0.05);
-/* mean floor albedo of the selected type: for the light from the floor under water */
-vec3 floorAlbMean(){
-  if (uFloorType > 2.5) return ALB_MUD;
-  if (uFloorType > 1.5) return mix(ALB_SAND, ALB_BROWN, 0.35);
-  if (uFloorType > 0.5) return ALB_SAND;
-  return mix(ALB_SAND, ALB_GREEN, 0.3);
-}
 
 /* Share of the sky the clouds cover in direction d (0 — clear): the clouds appear only with the slider */
 float cloudA(vec3 d){
@@ -150,11 +168,11 @@ vec3 waterLinf(vec3 T, float t){
   return waterRad(T, uEdUp, t) / (1.7689 * (1.0 - 1.7 * waterRrs(t)));
 }
 
-/* Air haze — clear marine air: visibility ~23 km (the MODTRAN Rural-VIS-23km model), attenuation by
-   Koschmieder 3.912 / 23 km = 1.7·10⁻⁴ 1/m (3.912 = ln 50, a 2 % contrast threshold). The former 0.0012 1/m
-   meant a visibility of 3.3 km: a light veil lay on the dark water already at the boat, and the water nearby
-   looked matte. */
-vec3 applyHaze(vec3 col, vec3 hazeCol, float dist){ return mix(col, hazeCol, 1.0 - exp(-dist * 0.00017)); }
+/* Air haze — clear marine air: uHaze — attenuation by Koschmieder, 3.91 / visibility, 1/m (3.91 ≈ ln 50, a 2 % contrast
+   threshold). The visibility is that of the scene (air.visibility, js/ocean/settings.js); in the seas of the page it is 23 km
+   (the MODTRAN Rural-VIS-23km model), 1.7·10⁻⁴ 1/m. The former 0.0012 1/m meant a visibility of 3.3 km: a light veil lay on
+   the dark water already at the boat, and the water nearby looked matte. */
+vec3 applyHaze(vec3 col, vec3 hazeCol, float dist){ return mix(col, hazeCol, 1.0 - exp(-dist * uHaze)); }
 
 /* Sea spray haze (uMistC) near the surface in strong wind: density rho0*exp(-y/H), the integral along the ray */
 float mistDepth(float ye, float yp, float d){
@@ -253,7 +271,7 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
     Nf = normalize(vec3(-gH.x, 1.0, -gH.y));
   } else {
     float e2 = 0.04;
-    float kD = uFloorType > 2.5 ? 0.2 : 1.0;   /* mud is smooth: almost no fine sand ripples */
+    float kD = uFloorLook.y;
     d0 = kD * floorDetail(q, fpEff);
     float dx = kD * floorDetail(q + vec2(e2, 0.0), fpEff) - d0;
     float dz = kD * floorDetail(q + vec2(0.0, e2), fpEff) - d0;
@@ -263,10 +281,9 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   /* sand: large tone patches, light dune crests, grain */
   float wGrain = 1.0 - smoothstep(0.01, 0.04, fpEff);
   float wMid   = 1.0 - smoothstep(0.05, 0.2, fpEff);
-  /* Albedo by floor type — measured spectra (ALB_*), tone patches ±15 % */
+  /* Albedo of the ground, tone patches ±15 % */
   float fbS = f.b.r;   /* sand tone from the floor tile */
-  vec3 alb = ALB_SAND * mix(0.85, 1.15, fbS);
-  if (uFloorType > 2.5) alb = ALB_MUD * mix(0.85, 1.15, fbS);
+  vec3 alb = uFloorGround * mix(0.85, 1.15, fbS);
   if (!lite){
     alb *= 0.92 + 0.16 * clamp(d0 / 0.07, 0.0, 1.0);
     alb *= 1.0 + wGrain * 0.16 * (vnoise(q * 60.0) - 0.5) + wMid * 0.10 * (vnoise(q * 11.0) - 0.5);
@@ -280,16 +297,16 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   if (lite){
     gm = grass * 0.68;
   } else {
-    if (uFloorType < 0.5){   /* leaf stripes — only on sand with meadows */
+    if (uFloorLook.z > 0.0){   /* leaf stripes — only where there are meadows */
       blades = vnoise(vec2(q.x * 6.0 + 1.6 * sin(t * 0.6 + q.y * 0.3), q.y * 1.1));
       gm = grass * mix(0.68, smoothstep(0.25, 0.65, blades + 0.35 * grass), wB);
     } else gm = 0.0;
   }
-  if (uFloorType > 0.5) gm = 0.0;   /* seagrass meadows — only on sand with seagrass */
+  gm *= uFloorLook.z;
   alb = mix(alb, ALB_GREEN * mix(0.6, 1.0, blades), gm * 0.95);
   /* Corals: on heads — colony colour in patches of ~3 m, rough
      surface darker in pits (fbm ~0.3 m, fades with pixel size) */
-  if (uFloorType > 1.5 && uFloorType < 2.5){
+  if (floorCoral()){
     float m = f.m;
     if (m > 0.0){
       float k = f.b.b * 3.0;   /* colonies in patches (~3 m, from the floor tile): brown, red calcareous, green */

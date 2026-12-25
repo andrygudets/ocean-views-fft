@@ -7,12 +7,29 @@
   "about": "The coral reefs of the Surin Islands in the Andaman Sea on a typical day of the Thai summer.",
 
   "place": { "lat": 9.4, "doy": 105 },
-  "air": { "wind": 3, "dir": 75, "cloud": 0.3 },
-  "water": { "type": "II", "secchi": 12, "salt": 32.7, "temp": 29 },
-  "waves": { "fetch": 60, "swell": 0.6, "swellT": 13, "swellDir": -42, "chop": 1.1, "brk": 0.25 },
-  "foam": { "amount": 0.012, "decay": 0.8, "spray": 0.05 },
-  "life": { "glow": 1, "sparks": 0.6 },
-  "floor": { "kind": "coral", "depth": 10 },
+  "time": { "hour": 16.5, "day": 0 },
+  "air": { "wind": 3, "dir": 75, "cloud": 0.3, "mist": 0.2, "visibility": 23 },
+  "sky": {
+    "zenith": [0.05, 0.15, 0.45], "horizon": [0.45, 0.62, 0.85], "sunset": [0.95, 0.5, 0.3],
+    "night": 1,
+    "moon": "auto", "moonH": 30, "moonPh": 1
+  },
+  "water": {
+    "type": "II", "secchi": 12,
+    "salt": 32.7, "temp": 29,
+    "current": 0, "currentDir": 0,
+    "scat": 1, "rays": 0, "snow": 1
+  },
+  "waves": {
+    "fetch": 60,
+    "swell": 0.6, "swellT": 13, "swellDir": -42,
+    "chop": 1.1, "brk": 0.25, "rip": 1, "glint": 1,
+    "glow": 1, "glowFrom": 0.7
+  },
+  "foam": { "amount": 0.012, "texture": 0.6, "breakup": 0.5, "decay": 0.8, "spray": 0.05 },
+  "life": { "chl": 0.37, "patches": 1, "chalk": 0, "glow": 1, "sparks": 0.6 },
+  "floor": { "on": true, "kind": "coral", "depth": 10, "silt": 1 },
+  "objects": [],
 
   "sources": {
     "place.doy": "The Thai summer, April: from May to October the monsoon closes the islands.",
@@ -31,6 +48,7 @@
     "waves.chop": "An estimate.",
     "waves.brk": "An estimate.",
     "foam": "An estimate.",
+    "life.chl": "South-western coast of Thailand, mean of April 2018–2022 by satellite (Laosuwan et al. 2024); there are no measurements for Surin itself.",
     "life.glow": "An estimate: no measurements found.",
     "life.sparks": "An estimate: no measurements found."
   }

@@ -9,7 +9,7 @@ out vec2 vLip;                               /* horizontal shift of the lip, m *
 out float vBreak;
 out float vFloorY;                           /* height of the floor under the vertex, m (if the floor is on) */
 /* What is worth looking for under the water is known here, at the vertices, and not anew in every pixel: a cell is ~23 × 4 pixels, and depth, angle and light change
-   slowly over it. vSee — how noticeable the floor is, from above (scene/nodes.frag) */
+   slowly over it. vSee — what of the floor is seen from above: 0 — nothing, 1 — its even tone, 2 — its pattern too (scene/nodes.frag) */
 out float vSee;
 out vec4 vLook;                              /* objects near the reflected (xy) and the refracted (zw) ray (scene/mirror.frag): from and to, m; from > to — none */
 out vec3 vHaze;                              /* colour of the clear-air haze: the sky at the horizon in the direction of the view, at the nadir — aside of the sun; it changes only with the azimuth */

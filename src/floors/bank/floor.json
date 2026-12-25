@@ -1,0 +1,14 @@
+{
+  "$schema": "../floor.schema.json",
+  "format": 1,
+  "about": "White carbonate sand, the same as in carbonate, on a bank with a few shoals and channels, whose edge goes down to deep water. The shape is made up after the look of the banks of the Caribbean and the Bahamas, not after a survey: the heights are chosen by eye, no slope is steeper than 45°. Within 60 m of (0, 0) the map is level at 0: there the objects of the scene stand. low and high are such that 0 is one of the 1024 steps of the map, the 900th. The albedo is that of coral sand, measured (Maritorena, Morel, Gentili 1994, fig. 6; HydroLight/OSOAA data); the speed and the amount of the silt are chosen by eye.",
+  "look": {
+    "ground": [0.518, 0.456, 0.339],
+    "dunes": 1,
+    "ripples": 1,
+    "meadows": 0,
+    "heads": false,
+    "silt": { "speed": 0.25, "amount": 0.12 }
+  },
+  "map": { "file": "bank.frag", "prepend": ["NOISE"], "side": 2048, "at": [630, 0], "low": -31.5, "high": 4.305 }
+}

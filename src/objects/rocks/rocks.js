@@ -33,8 +33,9 @@ function rockGeometry(shape, [cols, rows, waves]){
   return g;
 }
 
-/* Where they lie: every tile of the floor, 128 m, has its own rocks by its number, so nothing repeats; the stones of the scene stand among them. The floor is about 2 m above the depth of the waves, the tops
-   stay 4 m above that depth: the depth is at least 1.3 of the wave height + 9 m, so no trough bares them. In the world, the height — above the depth of the waves */
+/* Where they lie: every tile of the floor, 128 m, has its own rocks by its number, so nothing repeats; the stones of the scene stand among them. The sand is about 2 m above the depth of the waves, the tops
+   stand 4 m above that depth: the depth is at least 1.3 of the wave height + 9 m, so no trough bares them. Where the ground is lower, on the slopes of a map of heights, a rock whose foot is over the ground goes down to it
+   (settle, below); up it never goes: on a shoal the sand covers it. In the world, the height — above the depth of the waves */
 const TILE = 128, SIDE = 7, UP = new THREE.Vector3(0, 1, 0);
 const one = (id, x, z, sx, sy, sz, turn, shape) => ({ id, shape, size: Math.max(sx, sy, sz),
   matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, 4 - sy, z), new THREE.Quaternion().setFromAxisAngle(UP, turn), new THREE.Vector3(sx, sy, sz)) });
@@ -52,6 +53,7 @@ function create({ per, stones }, id){
   }
   const laid = { i: NaN, j: NaN }, floors = core.medium.floor(64), SKIRT = 0.3;   /* the sand slopes under a rock: a little lower than at its middle, m */
   let asked = null, answered = null;
+  const sunk = new Map();   /* by the name of a rock: how far it has gone down to the ground, m, below 0 */
   const rocks = new SolidSet(THREE, { shapes: Array.from({ length: SHAPES }, (_, k) => LEVELS.map(l => rockGeometry(k, l))), errors: ERRORS, max: Math.max(SIDE * SIDE * per + stones.length, 1), color: [0.22, 0.2, 0.17],
     material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }) });
   /* The tiles around the camera (x, z), anew when it comes to another one */
@@ -60,7 +62,15 @@ function create({ per, stones }, id){
     if (ci === laid.i && cj === laid.j) return;
     laid.i = ci; laid.j = cj;
     for (let j = -h; j <= h; j++) for (let i = -h; i <= h; i++) list.push(...rocksOf(ci + i, cj + j));
+    for (const o of list) o.matrix.elements[13] += sunk.get(o.id) || 0;
     rocks.lay(list, [ci * TILE, 0, cj * TILE]);
+    for (const id of sunk.keys()) if (!rocks.forms.has(id)) sunk.delete(id);   /* one that the set has forgotten is asked about anew, at its first height */
+  }
+  /* The ground under a rock is known now: a rock that hangs over it goes down until its foot is in the sand; then its true size is counted, there */
+  function settle(id, ground){
+    const q = rocks.all.find(o => o.id === id), dy = q ? ground - SKIRT - q.lo[1] : 0;
+    if (dy < -SKIRT){ rocks.move(id, dy); sunk.set(id, (sunk.get(id) || 0) + dy); }
+    rocks.measure(id, ground - SKIRT);
   }
 
   /* The true size of every rock, once: the floor at its place is asked for from the graphics card, 64 rocks a time. The answer is counted from the mean level of
@@ -68,7 +78,7 @@ function create({ per, stones }, id){
      answer is dropped and the rocks are asked about again */
   function measure(P){
     const a = floors.read();
-    if (a && a !== answered && asked){ answered = a; if (!asked.moved) asked.forEach((q, i) => rocks.measure(q.id, a.y[i] + asked.depth - SKIRT)); asked = null; }
+    if (a && a !== answered && asked){ answered = a; if (!asked.moved) asked.forEach((q, i) => settle(q.id, a.y[i] + asked.depth)); asked = null; }
     if (asked) return;
     const next = rocks.all.filter(q => !q.form).slice(0, 64);
     if (next.length){ floors.at(next.map(q => [q.world[12], q.world[14]])); asked = Object.assign(next, { depth: P.depth, moved: false }); }

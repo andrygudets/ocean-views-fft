@@ -83,10 +83,9 @@ function flPiece(lod, vi, vj, coral){
   }
   return gpuMesh(new Float32Array(v), 3, new Uint32Array(tri), new Uint32Array(line));
 }
-/* The set of pieces for a floor type: kit[variant][level]. Built once, when such a floor is first switched on */
+/* The set of pieces for a floor by its look: kit[variant][level]. Built once, when such a floor is first switched on */
 const flKits = {};
-function floorKit(type){
-  const coral = type === 2;
+function floorKit({ heads: coral }){
   if (!flKits[coral]){
     const kit = [], m = coral ? FL_VAR : 1;
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) kit.push(FL_LODS.map(l => flPiece(l, i, j, coral)));
@@ -95,12 +94,13 @@ function floorKit(type){
   return flKits[coral];
 }
 
-/* The pieces to draw, near ones first: those within range m of the camera and inside the frame. v — view (sceneView), midY — mean height of the floor */
-function floorPieces(v, type, midY, range){
-  const kit = floorKit(type), { eye, Fw, Rt, Ut, th, asp } = v, out = [];
-  const rad = Math.hypot(FL_SIDE / 2, FL_SIDE / 2, 4), tx = th * asp, kx = rad * Math.hypot(1, tx), ky = rad * Math.hypot(1, th);
+/* The pieces to draw, near ones first: those within range m of the camera and inside the frame. v — view (sceneView), look — of the floor, [low, high] — between which heights it lies
+   (floorSpan, js/scene/floortex.js): how high the ground of a piece stands is known only to the shader, so a sphere holds all of the piece that may be there */
+function floorPieces(v, look, [low, high], range){
+  const kit = floorKit(look), { eye, Fw, Rt, Ut, th, asp } = v, out = [];
+  const midY = 0.5 * (low + high), rad = Math.hypot(FL_SIDE / 2, FL_SIDE / 2, 4 + 0.5 * (high - low)), tx = th * asp, kx = rad * Math.hypot(1, tx), ky = rad * Math.hypot(1, th);
   const i0 = Math.floor((world.ox + eye[0]) / FL_SIDE), j0 = Math.floor((world.oz + eye[2]) / FL_SIDE), n = Math.ceil(range / FL_SIDE);
-  const mod = a => ((a % FL_VAR) + FL_VAR) % FL_VAR, up = Math.max(eye[1] - midY, 0);
+  const mod = a => ((a % FL_VAR) + FL_VAR) % FL_VAR, up = Math.max(eye[1] - high, 0);
   for (let j = j0 - n; j <= j0 + n; j++) for (let i = i0 - n; i <= i0 + n; i++){
     const x = i * FL_SIDE - world.ox, z = j * FL_SIDE - world.oz;
     const d = Math.hypot(Math.max(x - eye[0], eye[0] - x - FL_SIDE, 0), up, Math.max(z - eye[2], eye[2] - z - FL_SIDE, 0));

@@ -11,7 +11,7 @@ out float vAway;
 const float AROUND = 12.0;
 void main(){
   int i = int(aPos.x + 0.5), k = int(aPos.y + 0.5);
-  vec4 own = texelFetch(uBoxes, ivec2(3, i), 0);
+  vec4 own = texelFetch(uBoxes, ivec2(2, i), 0);
   vAway = 0.0;
   vMark = vec2(float(i) + 1.0, texelFetch(uSeen, ivec2(i, 0), 0).x);
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

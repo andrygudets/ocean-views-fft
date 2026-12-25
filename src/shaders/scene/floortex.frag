@@ -1,5 +1,5 @@
 /* Floor tile: FT_N x FT_N cells per period of FT_T m, repeated over the world (scene/floortex.js). Drawn once —
-   when the floor is turned on and when its type changes, then the mip levels. All noise lattices are closed over the
+   when the floor is turned on and when it becomes another one, then the mip levels. All noise lattices are closed over the
    period (a whole number of cells per period), the wave vectors of the ridges lie on the lattice of the period: the tile
    joins without a seam. Writes the tile relief and its slope (RGB10_A2) and the static albedo fields (RGBA8). Large
    basins and small humps — the same tile at scales ×8 and ×1/8 when read (floorRelief, common/scene.glsl). */
@@ -21,7 +21,7 @@ float floorTile(vec2 p){
   const vec2 kA = vec2(8.0, 4.0) * FT_K, kB = vec2(-10.0, 20.0) * FT_K;
   float dunes = 0.32 * sin(dot(w, kA) + 2.0 * vnT(p, 15.0, vec2(0.0))) * env
               + 0.12 * sin(dot(w, kB) + 3.0 * vnT(p, 41.0, vec2(0.0))) * (0.5 + 0.5 * env);
-  return 1.2 * env + dunes * floorDuneK();
+  return 1.2 * env + dunes * uFloorLook.x;
 }
 
 void main(){

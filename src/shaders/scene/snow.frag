@@ -1,4 +1,5 @@
-/* A particle: a soft spot lit by the light of its depth, brighter against the sun (particles scatter forward) and in the shafts of light */
+/* A particle: a soft spot lit by the light of its depth, brighter against the sun (particles scatter forward) and in the shafts of light. A particle and a flash have no size: every scattering takes the light
+   out of such a point, the forward one too */
 in vec3 vRel;
 in vec3 vK;
 uniform vec3 uBioC;
@@ -20,7 +21,7 @@ void main(){
 #if SNOW_LAMPS
   L += vLamp * 0.31831 * 0.7 * vK.z;
 #endif
-  vec3 thr = exp(-waterCt(0.5) * dist);   /* the water of the sea dims a flash and takes its colour towards its own */
+  vec3 thr = exp(-(waterCt(0.5) + WATER_GP * waterBp(0.5)) * dist);   /* what the water leaves of a point: a + b_w + b_p. It dims a flash and takes its colour towards its own */
   float al = a * thr.g * vK.x, fl = a * vK.y;
   /* premultiplied: the flash only adds light */
   frag = toneLay(vec4(toneCurve(underFog(L, d, dist)) * al + toneCurve(uBioC * 2.5 * fl * thr), al));

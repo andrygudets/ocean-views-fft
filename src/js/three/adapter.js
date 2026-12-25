@@ -3,7 +3,9 @@
    renderer.getContext, resetState, ExternalTexture, RawShaderMaterial, ShaderMaterial, onBeforeRender.
    THREE — the module of three.js, renderer — a WebGLRenderer, host — as in createOcean. Checked with three.js r188.
    A host that takes the ocean out of its page first frees its stage (SeaStage.free, js/three/stage.js) or takes its objects out of the water itself, then calls free() of what this function returns. */
-function createThreeOcean(THREE, renderer, host = {}){
+function createThreeOcean(THREE, renderer, host){ const s = createThreeOceanSteps(THREE, renderer, host); for (;;){ const r = s.next(); if (r.done) return r.value; } }
+/* The same by steps, a generator: a page shows by them how far the start is. Nothing else may use the renderer between them */
+function* createThreeOceanSteps(THREE, renderer, host = {}){
   const gl = renderer.getContext();
   /* Our passes among those of three.js: three.js remembers the state of the context, so it is told to forget it before and after, and gets its target back */
   function ours(fn){
@@ -16,7 +18,12 @@ function createThreeOcean(THREE, renderer, host = {}){
       renderer.setRenderTarget(target, face, level);
     }
   }
-  const core = ours(() => createOcean(gl, { ...host, engine: true }));
+  const making = createOceanSteps(gl, { ...host, engine: true });
+  let made;
+  renderer.resetState();
+  try { while (!(made = making.next()).done) yield; }
+  finally { ours(() => {}); }
+  const core = made.value;
 
   /* A texture of ours for three.js: the same WebGL texture, no copy. Its filters and wrapping are already set, three.js does not touch them */
   const textures = new WeakMap();
@@ -95,8 +102,8 @@ function createThreeOcean(THREE, renderer, host = {}){
   /* The parts of the frame as children of one group. They stand in the local coordinates of the core and carry their own matrix uVP, so the place of the group
      means nothing; the camera of three.js and all other objects stand at their true place in the world.
      ORDER — renderOrder: the floor among the solid objects of the scene (0), the water and the sky after them — covered pixels are not counted; then
-     the transparent objects of the scene, then the spray, the shafts of the lamps under water and the particles */
-  const ORDER = { tile: 0, pack: 0, floor: 0, objects: 0.5, water: 1, sky: 2, spray: 1000, rays: 1000.5, snow: 1001, debug: 0 };
+     the transparent objects of the scene, then the spray, the particles and the glow of the water around the lamps: laid under the particles it had dark specks */
+  const ORDER = { tile: 0, pack: 0, floor: 0, objects: 0.5, water: 1, sky: 2, spray: 1000, snow: 1001, rays: 1001.5, debug: 0 };
   const group = new THREE.Group(), pool = {};
   group.name = 'ocean';
   function objectOf(kind, type, i){
@@ -186,6 +193,14 @@ function createThreeOcean(THREE, renderer, host = {}){
     root.traverse(o => { for (const m of o.isMesh ? [].concat(o.material) : []) (m.color && !m.map && !m.vertexColors ? m.color.toArray() : [1, 1, 1]).forEach((v, i) => { c[i] = Math.max(c[i], v); }); });
     return c.some(v => v > 0) ? c : [1, 1, 1];
   }
+  /* The sides of a part, by which it is known where it is seen (js/three/cube.js): from its pictures, made once, along the axes of the world, anew when it turns. null — an image of its textures has not come yet */
+  const cubes = new SideCubes(THREE, renderer);
+  function sidesOf(o){
+    if (!o.cube && !(o.cube = cubes.of(o.object, o.color))) return null;
+    const e = o.object.matrixWorld.elements;
+    if (!o.turn || [0, 1, 2, 4, 5, 6, 8, 9, 10].some(i => e[i] !== o.turn[i])){ o.turn = [...e]; o.sides = SideCubes.turned(o.cube, e); }
+    return o.sides;
+  }
   function boxOf(root){
     whole.makeEmpty();
     root.updateWorldMatrix(true, true);
@@ -210,8 +225,8 @@ function createThreeOcean(THREE, renderer, host = {}){
         const b = bulbs.get(lamp) || bulbNew(lamp);
         b.held = true;
         if (!tree.on || lamp.on === false || !((lamp.reach ?? 1) > 0)) continue;
-        b.on = true;
         if (o || !(Math.max(lamp.power, lamp.peak ?? 0) > 0)) continue;
+        b.on = true;
         if (n.parts.length && !n.box) n.object.updateWorldMatrix(true, false);   /* all its parts are hidden: measure has not come to its matrix */
         (out = out || []).push({ ...lamp, at: P3.set(...lamp.at).applyMatrix4(n.object.matrixWorld).toArray(), of: lamp });
       }
@@ -223,13 +238,16 @@ function createThreeOcean(THREE, renderer, host = {}){
     planned = null;
     water.at([]);   /* nothing sticks out, until it is found below */
     const { ox, oz } = core.origin, items = [], local = b => ({ lo: [b.lo[0] - ox, b.lo[1], b.lo[2] - oz], hi: [b.hi[0] - ox, b.hi[1], b.hi[2] - oz] });
-    const near = b => core.nearObject(F, local(b));
+    const near = (b, keep, size) => core.nearObject(F, local(b), keep, size);
     const parts = [];
     for (const o of trees) o.gather(near, parts);   /* measured in prepare */
-    for (const o of parts) items.push({ id: o.id, ...o.box, glow: o.glow, thin: o.thin, color: o.color || (o.color = colorOf(o.object)), lamp: o.lampOf, of: o });
-    for (const s of sets) if (s.on !== false) s.gather(near, items);
+    for (const o of parts){
+      const sides = sidesOf(o);
+      items.push({ id: o.id, ...o.box, glow: o.glow, thin: o.thin, sides, color: sides ? null : o.color || colorOf(o.object), lamp: o.lampOf, of: o });
+    }
+    for (const s of sets) if (s.on !== false) s.gather(near, items, cubes, id => core.objectRests(F, id));
     if (!items.length) return null;
-    const mine = items.map(q => ({ id: q.id, ...local(q), glow: q.glow, thin: q.thin, color: q.color, form: q.form, lamp: q.lamp, level: q.q ? 0 : q.of.level, item: q })), plan = ours(() => core.planObjects(F, mine));
+    const mine = items.map(q => ({ id: q.id, ...local(q), glow: q.glow, thin: q.thin, sides: q.sides, color: q.color, form: q.form, lamp: q.lamp, level: q.q ? 0 : q.of.level, item: q })), plan = ours(() => core.planObjects(F, mine));
     planned = plan;
     if (!plan.rect && !plan.water) return null;
     const w = Math.max(1, Math.ceil(0.6 * W)), h = Math.max(1, Math.ceil(0.6 * H));
@@ -357,18 +375,19 @@ function createThreeOcean(THREE, renderer, host = {}){
     beam.color.setRGB(...l.direct); dome.color.setRGB(...l.sky); dome.groundColor.setRGB(...l.water);
   }
   /* The lamps of the objects for the materials of the scene: a PointLight each, made when the lamp is first seen, with the range of the core (js/scene/lamps.js), whose window it has itself; it is disposed
-     of when the lamp is in no list any more. The number of visible lights is built into the programs of the materials, so a lamp that flashes stays visible between the flashes, with no intensity, and
-     leaves only when it has not shone for BULB_REST seconds; one that is switched off, reaches nowhere or is out of the water leaves at once */
-  const bulbs = new Map(), BULB_REST = 10;   /* lamp of the object → { light, shone — when it shone last, s; in this frame: held — it is in the list of some node, on — it is switched on and in the water } */
+     of when the lamp is in no list any more. The number of visible lights is built into the programs of the materials, and a new number means a wait for new ones. So it depends only on how many lamps there are that shine or
+     flash, up to core.lampsMax: those of F.lamps are visible, and in the places that are left others, dark between two flashes or out of the frame, with no intensity */
+  const bulbs = new Map();   /* lamp of the object → { light; in this frame: held — it is in the list of some node, on — it is switched on, in the water, and shines or flashes } */
   function bulbNew(lamp){
     const light = new THREE.PointLight(0xffffff, 0, 0, 2);
     light.visible = false;
     lights.add(light);
-    const b = { light, shone: -Infinity, held: true, on: false };
+    const b = { light, held: true, on: false };
     bulbs.set(lamp, b);
     return b;
   }
-  function shineLamps(F, time){
+  function shineLamps(F){
+    let room = core.lampsMax;
     const { ox, oz } = core.origin;
     for (const [lamp, b] of bulbs){
       if (!b.held){ lights.remove(b.light); b.light.dispose(); bulbs.delete(lamp); continue; }
@@ -376,11 +395,12 @@ function createThreeOcean(THREE, renderer, host = {}){
       if (q){
         b.light.position.set(q.at[0] + ox, q.at[1], q.at[2] + oz);
         b.light.color.setRGB(...q.color);
-        b.light.distance = q.range; b.shone = time;
+        b.light.distance = q.range;
       }
       b.light.intensity = q ? q.power : 0;
-      b.light.visible = b.on && time - b.shone < BULB_REST;
+      b.light.visible = !!q; if (q) room--;
     }
+    for (const b of bulbs.values()) if (room > 0 && b.on && !b.light.visible){ b.light.visible = true; room--; }
   }
 
   /* The last pass: edges of the finished frame (scene/aa.frag), then the tone mapping and the colour space of the renderer */
@@ -432,7 +452,7 @@ function createThreeOcean(THREE, renderer, host = {}){
       const view = viewOf(camera, W, H, sway), lamps = lampsNow(), F = ours(() => core.prepare(view, P, time, lamps));
       objects = solidPlan(F, W, H);
       shine(camera);
-      shineLamps(F, time);
+      shineLamps(F);
       const parts = ours(() => core.parts(F, F.wire ? null : objects)), warm = parts.filter(p => p.scissor);
       if (warm.length) warmUp(warm);
       show(parts.filter(p => !p.scissor), group);
@@ -480,6 +500,7 @@ function createThreeOcean(THREE, renderer, host = {}){
       for (const kinds of geometries.values()) for (const k in kinds) kinds[k].dispose();
       for (const k in rts) rts[k].dispose();
       if (edges) edges.material.dispose();   /* its geometry is one of geometries */
+      cubes.free();
       if (wires) for (const q of [wires.lines.geometry, wires.lines.material, wires.mesh, wires.body]) q.dispose();
       ours(() => core.free());
     },

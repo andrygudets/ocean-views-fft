@@ -8,21 +8,28 @@ void main(){
   if (uWire > 0.5){ frag = vec4(toneOf(vec3(0.30, 0.25, 0.15)), 1.0); return; }   /* wire mode: floor lines are dimmed so the water mesh reads above them */
   float dist = length(uCam - vWorld);
   float fw = length(fwidth(vWorld.xz));   /* take derivatives before any branches */
-  /* far away under water the floor is already hidden by the water body: reduced computation first, then mean colour only */
   vec3 col, dir = normalize(vWorld - uCam);
   bool wet = rayStartsUnder(dir);
-  /* seen from the air the floor is under the water, which draws it itself; in the water less than a tenth of the pattern is left: the mean colour will do */
+  if (wet) underInit();   /* first of all the density of the plankton on the way: it takes part in the losses */
+  /* The pattern of the floor gives way to its mean colour only where the water has left 3 to 1 % of it, little by little: at a tenth, all at once, a dark coral head turned into sand at a line. Before that a reduced
+     computation, from 5 %. By the way in the water alone: how dark it is at that depth changes nothing in the contrast. Seen from the air the floor is under the water, which draws it itself */
   vec3 cW = waterCt(0.5);
-  bool dim = !wet || min(cW.r, min(cW.g, cW.b)) * dist + min(uKdT.r, min(uKdT.g, uKdT.b)) * max(uCamDepth - dir.y * dist, 0.0) > 2.3;
-  if (dist > 160.0 || dim) col = floorColorFar(vWorld, uSun);
+  float lost = min(cW.r, min(cW.g, cW.b)) * dist, even = wet ? max(smoothstep(3.5, 4.6, lost), smoothstep(130.0, 160.0, dist)) : 1.0;
+#if FLOOR_LAMPS
+  const bool LIT = true;   /* the light of a lamp on the floor is no pattern: at night it is seen where nothing is left of that, so it is counted to the end of the range */
+#else
+  const bool LIT = false;
+#endif
+  if (even >= 1.0 && !LIT) col = floorColorFar(vWorld, uSun);
   else {
     FloorPt f = floorAt(vWorld.xz, fw);   /* vertex height is interpolated: the exact one comes from the floor tile */
-    col = floorColor(f, vWorld.xz, uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0);
+    col = floorColor(f, vWorld.xz, uSun, uTime, fw, FLOOR_BLUR_K * dist, dist > 90.0 || lost > 3.0);
+    if (even > 0.0) col = mix(col, floorColorFar(vWorld, uSun), even);
 #if FLOOR_LAMPS
     col += gFlAlb * lampsMatte(vec3(vWorld.x, f.h, vWorld.z), gFlN, max(-f.h, 1e-3)) * 0.31831;
 #endif
   }
-  if (wet){ underInit(); col = underFog(col, dir, dist); }   /* the ray starts under water: water body instead of the haze */
+  if (wet) col = underFog(col, dir, dist);   /* the ray starts under water: water body instead of the haze */
   else col = airFog(col, uCam, vWorld, dir, dist);
   frag = vec4(tone(col), 1.0);
 }

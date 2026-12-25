@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Scene",
-  "description": "A place in the world with its air, water, waves, floor and objects, in physical units. The name of the file is the name of the scene. A scene takes everything from its parent (from) and names only what differs; the root, sea.json, names every part and every field. null in place of a part or a field says that the scene has none of it: it may stand where the type here has \"null\", and none is what switches it off, the value the core gets then (a part: values of its fields, the others stay those of the root). 0 is another thing: it is there and stands at zero now. A child takes the absence from its parent; naming the part or the field brings it back, a part — from the values of the root. The root has everything. The build checks every scene by this file and puts it into the page without $schema, format, about and sources.",
+  "description": "A place in the world with its air, water, waves, floor and objects, in physical units. The name of the file is the name of the scene. A scene takes from its parent (from) all that it does not name itself, so it may name only what differs; the root, sea.json, names every part and every field, and so do the seas of the page. null in place of a part or a field says that the scene has none of it: it may stand where the type here has \"null\", and none is what switches it off, the value the core gets then (a part: values of its fields, the others stay those of the root). 0 is another thing: it is there and stands at zero now. A child takes the absence from its parent; naming the part or the field brings it back, a part — from the values of the root. The root has everything. The build checks every scene by this file and puts it into the page without $schema, format, about and sources.",
   "type": "object",
   "required": ["format"],
   "additionalProperties": false,
@@ -53,14 +53,19 @@
         "wind": { "type": "number", "minimum": 3, "maximum": 100, "description": "Wind speed, m/s." },
         "dir": { "type": "number", "minimum": -180, "maximum": 180, "description": "Where the wind blows to, degrees: 0 — to the east (+x), 90 — to the south (+z)." },
         "cloud": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Cloud cover: 0 — clear sky, 1 — overcast." },
-        "mist": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Sea spray haze: 0 — none." }
+        "mist": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Sea spray haze: 0 — none." },
+        "visibility": { "type": "number", "minimum": 1, "maximum": 300, "description": "How far one sees through clear air, km: the distance at which 2 % of a contrast is left (Koschmieder), so the air dims the light by 3.91 / (1000 · visibility) 1/m. The spray haze comes on top of it." }
       }
     },
     "sky": {
       "type": "object",
-      "description": "The moon.",
+      "description": "Colours of the clear sky, brightness of the night and the moon (skyState, js/scene/celestial.js).",
       "additionalProperties": false,
       "properties": {
+        "zenith": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 2 }, "minItems": 3, "maxItems": 3, "description": "Colour of the clear sky by day overhead: [r, g, b], linear; a third of it is left at sunset. By −4° of the sun it passes into the colours of the twilight, which are the same for all scenes." },
+        "horizon": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 2 }, "minItems": 3, "maxItems": 3, "description": "The same at the horizon, with the sun high: [r, g, b], linear." },
+        "sunset": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 2 }, "minItems": 3, "maxItems": 3, "description": "Colour that the horizon goes to as the sun goes down, by 65 % of the way at sunset: [r, g, b], linear." },
+        "night": { "type": "number", "minimum": 0.1, "maximum": 10, "description": "Brightness of the night, factor: of the sky, the clouds, the spray haze and the light of the moon. In full with the sun at −12° and lower, not at all by day. The stars, the disc of the moon and the glow of the plankton keep theirs." },
         "moon": { "type": ["string", "null"], "none": "off", "enum": ["auto", "manual", "off", null], "description": "auto — by the calendar, manual — by moonH and moonPh, off — hidden." },
         "moonH": { "type": "number", "minimum": -20, "maximum": 90, "description": "Height of the moon above the horizon, degrees, for manual." },
         "moonPh": { "type": "number", "minimum": 0, "maximum": 1, "description": "Lit share of the moon, for manual: 0 — new moon, 1 — full." }
@@ -72,14 +77,14 @@
       "additionalProperties": false,
       "properties": {
         "type": { "type": "string", "enum": ["I", "IA", "IB", "II", "III"], "description": "Jerlov water type, from the clearest to the most turbid; its absorption and scattering — JERLOV, js/ocean/seas.js." },
-        "secchi": { "type": "number", "minimum": 0, "maximum": 60, "description": "Clarity: Secchi depth, m, from 1; 0 — the value computed for the water type (secchiOf, js/ocean/seas.js: I — 39, IA — 32, II — 16, III — 7). It is given where measurements differ from that value." },
+        "secchi": { "type": "number", "minimum": 0, "maximum": 60, "description": "Clarity: Secchi depth, m, from 1, of the water with all that is in it, the plankton of the scene (life.chl, life.chalk) too, but without the silt of the waves; what the plankton leaves goes to the impurities of the water type (clarityK, js/ocean/seas.js), and where it is murkier than this depth by itself, it alone counts. 0 — the value computed for the water type (secchiOf: I — 39, IA — 32, II — 16, III — 7). It is given where measurements, or the chlorophyll of the sea, give another value." },
         "salt": { "type": "number", "minimum": 0, "maximum": 42, "description": "Salinity, g/kg, for the density of the water (js/ocean/medium.js); 1 g/kg changes it by less than 0.1 %." },
         "temp": { "type": "number", "minimum": -2, "maximum": 40, "description": "Temperature of the surface, °C, for the density of the water." },
         "current": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 10, "description": "Speed of the sea's own current at the surface, m/s, besides the drift by the wind; one velocity for the whole sea (js/ocean/medium.js)." },
         "currentDir": { "type": "number", "minimum": -360, "maximum": 360, "description": "Where that current goes, degrees, as the wind: 0 — to the east, 90 — to the south." },
         "scat": { "type": "number", "minimum": 0, "maximum": 4, "description": "Light in the water: factor of the sunlight that enters it." },
         "rays": { "type": ["number", "null"], "none": -1, "minimum": -1, "maximum": 1, "description": "Shafts of light under water: −1 — none, 0 — by the light, 1 — three times stronger." },
-        "snow": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Particles seen under water: 0 — none." }
+        "snow": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Particles in the water, neither plankton nor silt: factor of the scattering by the impurities of the water and of the number of points seen under water; 0 — none, 1 — as the clarity asks for." }
       }
     },
     "waves": {
@@ -118,7 +123,7 @@
       "description": "Plankton.",
       "additionalProperties": false,
       "properties": {
-        "chl": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 10, "description": "Chlorophyll, mg/m³." },
+        "chl": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 10, "description": "Chlorophyll of the upper layer of this sea at the season of the scene, mg/m³; 0 — no plankton." },
         "patches": { "type": "number", "minimum": 0, "maximum": 1, "description": "Patches of the plankton: 0 — spread evenly, 1 — clouds and rows along the wind." },
         "chalk": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 10, "description": "Cells of coccolithophores, millions per litre: a turquoise bloom." },
         "glow": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 300, "description": "Glow of the plankton at night: light that can be shaken out of the water, as cells/ml of 6·10⁸ photons each. In the seas it is right by the order of magnitude only." },
@@ -132,9 +137,9 @@
       "additionalProperties": false,
       "properties": {
         "on": { "type": "boolean", "description": "Whether the floor is there; without it the sea is deep." },
-        "kind": { "type": "string", "enum": ["sand", "carbonate", "coral", "mud"], "description": "sand — sand with seagrass meadows, carbonate — white carbonate sand, coral — coral with sand, mud — dark mud." },
+        "kind": { "type": "string", "minLength": 1, "description": "Name of the floor: a folder of src/floors, whose floor.json says what lies there. sand — sand with seagrass meadows, carbonate — white carbonate sand, bank — the same sand on a bank whose edge goes down to deep water, by a map of heights, coral — coral with sand, mud — dark mud." },
         "depth": { "type": "number", "minimum": 1, "maximum": 11000, "description": "Depth of the sea, m." },
-        "silt": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 3, "description": "Silt the waves raise from the floor: 0 — none." }
+        "silt": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 3, "description": "Silt the waves raise from the floor, factor of the amount that the floor gives (silt of its look, src/floors): 0 — none. Over a floor with a map of heights it follows the depth of the ground at the place." }
       }
     },
     "objects": {

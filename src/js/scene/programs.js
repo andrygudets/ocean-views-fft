@@ -8,9 +8,12 @@ const WATER_SCREEN = '#define WATER_SCREEN 0';
 if (!WATER_FS.includes(WATER_SCREEN)) fail('water.frag: WATER_SCREEN');
 const WATER_SCREEN_FS = WATER_FS.replace(WATER_SCREEN, WATER_SCREEN.replace('0', '1'));
 const progWater = program('water', SKY_VS, WATER_SCREEN_FS.replace(WATER_FULL, WATER_FULL.replace('true', 'false')));
+yield;   /* a step of the start: here a page may show how far it is (createOceanSteps, build.py) */
 const progWaterP = program('water, plankton', SKY_VS, WATER_SCREEN_FS);
+yield;
 const progWaterPlace = program('water: place', WATERPLACE_VS, WATERPLACE_FS), progWaterNodes = program('water: nodes', FS_VS, WATERNODES_FS);
 const progWaterF = program('water, full', WATER_VS, WATER_FS);
+yield;
 /* The same three with the light of the lamps of a host (common/lamps.glsl), by the usual program, which knows nothing of lamps. Over the screen both draw while a lamp shines, each its own cells of the mesh: the heavier
    one those where the light may be seen, by the marks at the nodes (progLampMark). By the triangles it stands in place of the usual one. A page that draws alone has none.
    What stands in the water is in the same map: the floor and the objects of the host (below) and the particles (js/scene/underwater.js) */
@@ -19,6 +22,7 @@ if (!WATER_FS.includes(WATER_LAMPS)) fail('water.frag: WATER_LAMPS');
 const waterLit = host.engine ? new Map([progWater, progWaterP, progWaterF].map(p =>
   [p, program(p.label + ', lamps', p.src.vs, p.src.fs.replace(WATER_LAMPS, WATER_LAMPS.replace('0', '1') + LAMPS_COMMON))])) : null;
 
+yield;
 const progWaterMap = program('watermap', FANROWS_VS, WATERMAP_FS);   /* map of the water in the frame */
 const NODES_LAMPS = '#define NODES_LAMPS 0';
 if (!NODES_FS.includes(NODES_LAMPS)) fail('nodes.frag: NODES_LAMPS');
@@ -30,18 +34,20 @@ const progFloor = program('floor',   FLOOR_VS, FLOOR_FS);
 const FLOOR_LAMPS = '#define FLOOR_LAMPS 0';
 if (!FLOOR_FS.includes(FLOOR_LAMPS)) fail('floor.frag: FLOOR_LAMPS');
 if (waterLit) waterLit.set(progFloor, program('floor, lamps', FLOOR_VS, FLOOR_FS.replace(FLOOR_LAMPS, FLOOR_LAMPS.replace('0', '1') + '\n' + BEND + LAMPS_COMMON)));
+yield;
 const progSky   = program('sky',     SKY_VS, SKY_FS);
 const progWaterline = program('waterline', FS_VS, WATERLINE_FS);   /* waterline at the near plane */
 const progFog   = program('sprayfog', SKY_VS, SPRAYFOG_FS);           /* spray fog, half resolution */
 const progFogComp = program('fogcomp', SKY_VS, FOGCOMP_FS);           /* compositing the spray fog */
 const progAA    = program('aa', FS_VS, AA_FS);                        /* edge smoothing of the finished frame */
-/* Shafts under water with those of the lamps of a host over it, and what lays the light of these over the frame (js/scene/underwater.js) */
+/* Shafts under water with the glow of the water around the lamps of a host, and what lays the light of this glow over the frame (js/scene/underwater.js) */
 const SHAFT_LAMPS = '#define SHAFT_LAMPS 0';
 if (!UNDERSHAFT_FS.includes(SHAFT_LAMPS)) fail('undershaft.frag: SHAFT_LAMPS');
 const progShaftLit = waterLit ? program('undershaft, lamps', SKY_VS, UNDERSHAFT_FS.replace(SHAFT_LAMPS, SHAFT_LAMPS.replace('0', '1') + '\n' + BEND + LAMPS_COMMON)) : null;
 const progShaftComp = waterLit ? program('shaftcomp', SKY_VS, SHAFTCOMP_FS) : null;
 /* Objects of a host with an engine (objectParts, js/scene/render.js) */
 /* It counts a pixel per object, so the light of the lamps stands in its one program */
+yield;
 const OBJSEE_LAMPS = '#define OBJSEE_LAMPS';
 if (!OBJSEE_FS.includes(OBJSEE_LAMPS)) fail('objsee.frag: OBJSEE_LAMPS');
 const progObjSee = host.engine ? program('objsee', FS_VS, OBJSEE_FS.replace(OBJSEE_LAMPS, BEND + LAMPS_COMMON)) : null;

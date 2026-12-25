@@ -6,6 +6,7 @@ uniform highp sampler2D uNodeP, uNodeS, uNodeO;   /* the nodes: place and height
 uniform vec3 uCam, uKdT, uEdUp, uFloorC;          /* attenuation of the light by depth, 1/m; irradiance that entered the water; mean colour of the floor */
 uniform vec2 uGrid;
 uniform float uObjOn, uBottom;
+uniform vec3 uFloorSpan;                         /* lowest and highest level of the ground, m; 1 — it has a map of heights, 0 — none (floorSpan, js/scene/floortex.js) */
 /* The chunks common/bend.glsl and common/lamps.glsl stand right here (js/scene/programs.js): they need uKdT */
 #define LAMPMARK_LAMPS
 out vec4 frag;
@@ -68,8 +69,12 @@ vec3 lampsAdd(vec4 o, vec3 I, vec2 n, float sig, vec4 look, WaterHere w, float f
     sum += E * (foam * WHITE * 0.55 * clamp((dot(N, l) + reach + 0.4) / 1.4, 0.0, 1.0));
     /* through the surface: the floor where the refracted ray meets it, in places twice as light as its mean colour, and the objects in the water */
     if (uBottom > 0.5 && o.y > o.w){
-      float len = (o.y - o.w) / max(-T.y, 0.1);
-      sum += min(2.0 / WHITE * uFloorC, 1.0) * whiteBy(i, o.xyz + T * len, max(-o.w, 1e-3), turn * len, false) * exp(-ct * len) / 1.7689;
+      float ty = max(-T.y, 0.1), len = (o.y - o.w) / ty, z = max(-o.w, 1e-3), way = len;
+      if (uFloorSpan.z > 0.5){   /* on the slopes of a map the ray may meet the ground anywhere between its levels: the place nearest to the lamp counts, seen from the highest one */
+        vec2 to = max(o.y - uFloorSpan.yx, 0.0) / ty;
+        len = clamp(dot(uLampP[i].xyz - o.xyz, T), to.x, to.y); z = max(ty * len - o.y, 1e-3); way = to.x;
+      }
+      sum += min(2.0 / WHITE * uFloorC, 1.0) * whiteBy(i, o.xyz + T * len, z, turn * len, false) * exp(-ct * way) / 1.7689;
     }
     if (look.z <= look.w) sum += thingBy(i, o.xyz, T, look.zw, turn, false) * exp(-ct * look.z) / 1.7689;
     /* and in it: when the lamp and the object are both in the air, three.js counts the light right, and both programs show the same */

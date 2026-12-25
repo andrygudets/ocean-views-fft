@@ -6,10 +6,14 @@ uniform vec2  uOrg;   /* origin of the local coordinates in the world, m (js/sce
    uFloorDrop lowers it further when waves are higher than ~20 m, so that troughs do not reach the sand. */
 uniform float uFloorDrop;
 uniform float uFloorDepth;   /* floor depth of the selected sea, m */
-uniform float uFloorType;    /* 0 — sand with seagrass meadows, 1 — white carbonate sand, 2 — coral with sand, 3 — dark mud */
+uniform vec4 uFloorLook;     /* what lies there (look, src/floors/floor.schema.json): strength of the ridges of the relief, strength of the fine sand ripples, seagrass meadows 0…1, coral heads 0 or 1 */
+/* The map of heights of the floor (map in src/floors/floor.schema.json, js/scene/floortex.js). uFloorMap: its middle in the world, m; 1 / its sides, 1/m. uFloorMapH: height of its lowest place over the depth of the
+   sea, m; from there to its highest one, m; the limit under the waves, m over that depth as well, above which no ground stands; 1 — there is a map, 0 — none, and all the rest is 0 too */
+uniform vec4 uFloorMap, uFloorMapH;
+uniform float uFloorHere;    /* how deep the ground lies about the camera, m: without a map the depth of the sea (floorHere, js/scene/floortex.js) */
 const int CORAL_N = int(FT_T / 4.0);   /* the heads repeat after the period of the floor tile: the mesh of the floor is built of ready pieces (js/scene/floormesh.js,
                                           which has a copy of this function) */
-/* Coral heads (floor type 2): in a 4 m cell, with probability 0.55 — a head at a random point, radius 0.6–1.8 m,
+/* Coral heads (uFloorLook.w): in a 4 m cell, with probability 0.55 — a head at a random point, radius 0.6–1.8 m,
    height 0.3–1.2 m, smooth dome H·(1 − r²)² (r — distance to the centre in fractions of the radius). Result: x — height, yz — its
    gradient, w — head share (0 — sand between heads, 1 — coral): for the floor colour. */
 vec4 coralHeads(vec2 p){
@@ -34,15 +38,14 @@ vec4 coralHeads(vec2 p){
   }
   return r;
 }
-/* Dune strength by floor type: on mud the relief is smooth, between corals the sand is thinner */
-float floorDuneK(){ return uFloorType > 2.5 ? 0.25 : (uFloorType > 1.5 ? 0.6 : 1.0); }
 /* Floor — one repeating tile FT_N x FT_N with period FT_T m (scene/floortex.js, scene/floortex.frag), drawn
-   once when the floor is enabled. uFloorA: rgb — tile relief and its slope; uFloorB: sand tone, seagrass field, coral
+   once when the floor is enabled. uFloorA: rgb — relief and its slope, layer 0 — of the tile, layer 1 — of the map, only in a floor that has one; uFloorB: sand tone, seagrass field, coral
    colony colour, colony roughness. The tile is read at three scales with a rotation between them:
    ×1 — dunes and patches; ×8 (period 1 km) — large basins; ×1/8 (period 16 m) — small hummocks near the camera.
    Rotation and different scales break the tile repetition. Waves, light, sea depth and coral heads — per pixel.
    textureLod only with level by pixel size: the functions are called in branches and in the vertices. */
-uniform highp sampler2D uFloorA, uFloorB;
+uniform highp sampler2DArray uFloorA;
+uniform highp sampler2D uFloorB;
 const float FT_H0 = -1.0, FT_HR = 4.0, FT_SR = 1.0;   /* tile relief −1…3 m, slope ±1 (floortex.frag) */
 const float FT_D = FT_T / FT_N;                       /* tile cell, m */
 const float FT_HM = 0.6;                              /* mean tile relief, m */
@@ -55,7 +58,7 @@ vec2 ftU18(vec2 p){ return (FT_R18 * p) * (8.0 / FT_T) + vec2(0.13, 0.79); }
 float ftLod(float fp, float d){ return log2(max(fp, 1e-4)) - log2(d); }   /* d is a constant: the levels of all scales share one logarithm */
 /* tile relief and its slope at tile point u: vec3(height, d/dx, d/dz) */
 vec3 ftRel(vec2 u, float lod){
-  vec4 a = textureLod(uFloorA, u, lod);
+  vec4 a = textureLod(uFloorA, vec3(u, 0.0), lod);
   return vec3(FT_H0 + FT_HR * a.r, (a.gb * 2.0 - 1.0) * FT_SR);
 }
 /* The fine scale fades with pixel size: its hummocks are ~0.7–2.7 m */
@@ -75,12 +78,32 @@ vec3 floorRelief(vec2 p, float fp){
   }
   return r;
 }
-bool floorCoral(){ return uFloorType > 1.5 && uFloorType < 2.5; }
+/* How deep the lowest places of the ground lie, m: with a map — by its low, else at the depth of the sea */
+float floorDeep(){ return uFloorDepth + uFloorDrop - min(uFloorMapH.x, uFloorMapH.z); }
+/* The ground without the coral heads: the tile and, where the floor has one, its map of heights; m over the depth of the sea (uFloorDepth + uFloorDrop), and its slope: vec3(height, d/dx, d/dz). p — in the world */
+const float FT_SOFT = 2.0;   /* the ground bends to the limit under the waves so many metres below it */
+vec3 floorGround(vec2 p, float fp){
+  vec3 r = floorRelief(p, fp);
+  if (uFloorMapH.w > 0.5){
+    /* The texture repeats, the map does not: a cell of the level read is left out at its edges. Beyond them the heights go on, so the slope across an edge is none */
+    vec2 u = (p - uFloorMap.xy) * uFloorMap.zw + 0.5;
+    float lod = max(log2(max(fp, 1e-4) * max(uFloorMap.z, uFloorMap.w) * FT_N), 0.0), e = min(exp2(lod) / FT_N, 0.5);
+    vec4 a = textureLod(uFloorA, vec3(clamp(u, e, 1.0 - e), 1.0), lod);
+    r.x += uFloorMapH.x + uFloorMapH.y * a.r;
+    r.yz += (a.gb * 1023.0 - 512.0) / 511.0 * vec2(lessThan(abs(u - 0.5), vec2(0.5)));
+    /* the smooth minimum of the ground and the limit, a polynomial; w is its derivative by the height of the ground */
+    float w = clamp(0.5 + 0.5 * (uFloorMapH.z - r.x) / FT_SOFT, 0.0, 1.0);
+    r.x = mix(uFloorMapH.z, r.x, w) - FT_SOFT * w * (1.0 - w);
+    r.yz *= w;
+  }
+  return r;
+}
+bool floorCoral(){ return uFloorLook.w > 0.0; }
 /* p in both functions below — a local point: the floor lies in the world and takes the origin back in.
-   Floor height, m: tile + sea depth + coral heads; fp — floor pixel size, m */
+   Floor height, m: ground + sea depth + coral heads; fp — floor pixel size, m */
 float floorHc(vec2 p, float fp){
   p += uOrg;
-  float h = -uFloorDepth - uFloorDrop + floorRelief(p, fp).x;
+  float h = -uFloorDepth - uFloorDrop + floorGround(p, fp).x;
   if (floorCoral()) h += coralHeads(p).x;
   return h;
 }
@@ -90,7 +113,7 @@ float floorHc(vec2 p, float fp){
 struct FloorPt { float h; vec2 g; vec4 b; float m; };
 FloorPt floorAt(vec2 p, float fp){
   p += uOrg;
-  vec3 r = floorRelief(p, fp);
+  vec3 r = floorGround(p, fp);
   FloorPt f;
   f.h = -uFloorDepth - uFloorDrop + r.x;
   f.g = r.yz;

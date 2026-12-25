@@ -9,6 +9,8 @@ function peakOmega(U, F){ return Math.max(22 * Math.cbrt(G * G / (U * F)), 0.877
    not reach the sand (margin 9 m). One depth for both: with the waves computed for the 8 m of the Caribbean and Hs 16 m
    they were too short and steep, and the surface folded over itself. */
 function floorDepthAt(U, F, swell, depth){ return Math.max(depth, 1.3 * Math.hypot(hsAt(U, F), swell) + 9); }
+/* The highest place the ground of a floor with a map of heights may have, m from the mean level of the water: its banks stand above that depth, and the troughs must not lay them bare either (margin 2 m) */
+function floorTopAt(U, F, swell){ return -(1.3 * Math.hypot(hsAt(U, F), swell) + 2); }
 /* Hs from the integral of the JONSWAP spectrum over frequency, m: it does not depend on the depth (within 1 % of the grid at a
    fetch of 100 km, 6 % lower at 800 km and 100 m/s). */
 function hsAt(U, F){

@@ -5,6 +5,7 @@ const API = {
      params(D, view) — frame parameters P of a description D, view — { wire, debug, debugBig } (js/ocean/settings.js). P goes to every call below */
   scene: sceneOf, lacks: sceneLacks, params: frameParams,
   scenes: sceneList(),   /* the scenes to choose from, in the order of the list: [{ name, title: [en, ru] }]; those that only serve as a base for others are not here */
+  floors: Object.keys(FLOORS),   /* names of the floors in the page, for floor.kind of a description of the host's own: those that its scenes name (src/floors) */
   /* Sun and moon of a description D: unit directions, lit — lit share of the moon */
   sky(D){
     const c = placeMoon(celestial(D.place.lat, D.place.doy, D.time.day, D.time.hour), { mode: D.sky.moon, h: D.sky.moonH, lit: D.sky.moonPh });
@@ -26,7 +27,7 @@ const API = {
   takeSample: ocean.takeSample,
   get hs(){ return ocean.hs; },   /* significant wave height, m */
   /* The lowest height a camera may have at the local point (x, z), m */
-  floorLimit: (P, x, z) => P.bottom ? -P.depth + floorUnder(x, z, P.floor.kind) + FLOOR_CLEAR : -Infinity,
+  floorLimit: (P, x, z) => P.bottom ? -P.depth + floorUnder(x, z, P.floor) + FLOOR_CLEAR : -Infinity,
 
   /* The medium: what surrounds a body, for the physics of the objects of a host (js/ocean/medium.js, heights.js). The density of the water, kg/m³, is P.rho.
      water(n), floor(n) — a probe for up to n points, the heights there: at(points) — [[x, z], …], world, m, where to ask from now on, [] — nowhere; read() — the newest answer
@@ -47,9 +48,12 @@ const API = {
      frame, the lamp itself when not given. F.lamps — those of them that light something in this frame, with their range (js/scene/lamps.js): by it the host lights its own objects, and the core
      the surface of the sea, seen from above and from below. F.sources — the same lamps at full brightness, those that are dark now too: only for the question whether something is seen */
   view: sceneView,
+  lampsMax: LAMPS_MAX,   /* how many lamps at most stand in F.lamps */
   prepare: (view, P, time, lamps = []) => scenePrepare(view, env, P, time, lamps),
   parts: sceneParts,      /* (F, objects) — with solid objects of the host among them */
-  nearObject: objectNear, planObjects: objectsPlan, packObjects: objectsPack,   /* js/scene/objects.js */
+  /* js/scene/objects.js. nearObject(F, box, keep, size) — may anything in the box { lo, hi }, local coordinates, be seen and noticed; keep — it holds something that gives light: only the camera is asked about; size — when it is a group of separate
+     things: the square of the greatest extent of the largest one, m² */
+  nearObject: objectNear, objectRests, planObjects: objectsPlan, packObjects: objectsPack,
   bend: BEND,             /* GLSL: vec3 oceanBend(vec3 v, float h), where the objects of the picture for the refracted rays are drawn (common/bend.glsl) */
   edges: progAA.src,   /* shaders of the last pass, which smooths the edges of the finished frame (scene/aa.frag) */
   draw(view, P, time, target = null){ return sceneDraw(scenePrepare(view, env, P, time), target); },   /* returns F; F.names — names of the pictures of the debug view (P.debug) */
@@ -61,7 +65,7 @@ const API = {
   light(){
     const k = env.sky, sy = Math.max(env.sun[1], 0), sky = env.edSky.map((v, i) => v + (k.sunE[i] - k.sunB[i]) * sy);
     return { dir: env.sun, direct: k.sunB, sky, water: env.lsea.map((v, i) => Math.PI * v + 0.05 * sky[i]
-      + (env.bottom ? 0.7 * FLOOR_ALB[env.floorKind][i] * env.edUp[i] * Math.exp(-2 * env.kdT[i] * (env.floorDepth + env.floorDrop)) : 0)) };   /* a shallow floor lights from below */
+      + (env.bottom ? 0.7 * env.floorMean[i] * env.edUp[i] * Math.exp(-2 * env.kdT[i] * (env.floorDepth + env.floorDrop)) : 0)) };   /* a shallow floor lights from below */
   },
 
   /* What the graphics card can do and what was picked */

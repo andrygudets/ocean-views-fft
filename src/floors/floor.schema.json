@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Floor",
+  "description": "A kind of the sea floor: the file src/floors/<name>/floor.json and next to it, if it has them, the shader of its tile and the map of its heights. The name of the folder is the name of the floor, by it a scene names it (floor.kind in src/scenes/scene.schema.json). The build checks every floor by this file and puts those that a scene names into the pages, without $schema, format and about. What a floor is for the rest of the ocean says the head of src/js/scene/floortex.js.",
+  "type": "object",
+  "required": ["format", "look"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "description": "This file, for the editor: ../floor.schema.json." },
+    "format": { "type": "integer", "const": 1, "description": "Version of the format." },
+    "about": { "type": "string", "description": "What the floor is and where its numbers come from, for people." },
+    "look": {
+      "type": "object",
+      "description": "What lies there. The mean colour of the floor is counted from it (floorMean, src/js/scene/env.js).",
+      "required": ["ground", "dunes", "ripples", "meadows", "heads", "silt"],
+      "additionalProperties": false,
+      "properties": {
+        "ground": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3, "description": "Albedo of the ground, share of the light it reflects, at 600/550/450 nm; the floor has patches of it 15 % darker and lighter." },
+        "dunes": { "type": "number", "minimum": 0, "maximum": 2, "description": "Strength of the ridges of the relief, 14 and 6 m from crest to crest: 0 — none, 1 — as on open sand. Read by the common shader of the tile (src/shaders/scene/floortex.frag); a tile of its own may read it too." },
+        "ripples": { "type": "number", "minimum": 0, "maximum": 2, "description": "Strength of the fine ridges and ripples of the sand, 0.9 and 0.24 m from crest to crest, seen near the camera: 0 — none, 1 — as on open sand." },
+        "meadows": { "type": "number", "minimum": 0, "maximum": 1, "description": "Seagrass: 0 — none, 1 — soft meadows; between them the same meadows, thinner. In the mean colour of the floor the full ones count as 0.3 of it." },
+        "heads": { "type": "boolean", "description": "Coral heads, 0.3–1.2 m high and 1.2–3.6 m wide. In the mean colour of the floor they count as 0.35 of it." },
+        "silt": {
+          "type": "object",
+          "description": "Silt that the waves raise (siltWaves and siltAt, src/js/ocean/seas.js).",
+          "required": ["speed", "amount"],
+          "additionalProperties": false,
+          "properties": {
+            "speed": { "type": "number", "minimum": 0.01, "maximum": 10, "description": "Speed of the water at the floor from which the waves raise it, m/s." },
+            "amount": { "type": "number", "minimum": 0, "maximum": 1, "description": "How much of it there is, as the scattering it adds to the water, 1/m: just above that speed u₀ it grows as amount · ((u/u₀)² − 1), in the strongest waves it levels off at 12 times the amount." }
+          }
+        }
+      }
+    },
+    "tile": {
+      "type": "object",
+      "description": "A shader of its own that fills the tile of the floor, in place of the common one (src/shaders/scene/floortex.frag), which serves a floor without this field. What it has to write says the head of src/js/scene/floortex.js.",
+      "required": ["file"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string", "minLength": 1, "description": "File of the text, next to floor.json: a fragment shader without the header, which the core puts before it (HDR, src/shaders/common/header.glsl). Comments are taken out." },
+        "prepend": {
+          "type": "array",
+          "description": "What goes before the text, in this order: names of shaders of src/manifest.json, each with all that it prepends itself, as NOISE and SCENE. Not those with template there, nor what prepends them: they bring the header themselves.",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "map": {
+      "type": "object",
+      "description": "A map of heights: banks, slopes and channels, all of them under water, laid out once in the world. The tile lies on top of it, so heights and slopes of both add up. The map is written into 512 × 512 cells, whatever its file has. Its slopes are kept up to 45°: a steeper place is lit as one of 45°, and the view from above may miss it. Beyond its edge the heights of the border go on, so whoever makes a map makes its border even, or the slope of the border goes on as a wall without end. The waves do not know the map, they are computed for the depth of the sea: under them the ground is held 2 m deeper than their troughs, at −(1.3 · Hs + 2) m.",
+      "required": ["file", "side", "low", "high"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string", "minLength": 1, "description": "File of the heights, next to floor.json. x.png — a grey picture, 16 bits a point, at most 1024 points a side, not interlaced: black — low, white — high, its top edge — the north (−z), its left edge — the west (−x); the numbers are taken as they stand, without gamma, and a smooth surface is laid by them (a cubic B-spline). 8 bits a point are allowed, but these are 256 steps from low to high, and on a gentle slope they show as terraces. The picture goes into the page as it is, 2 bytes a point. x.frag — a shader, for places that are made up; it defines float mapHeight(vec2 u): u — from 0 to 1, from the north-west corner to the east and to the south; the result — from 0 (low) to 1 (high). The core puts the header before it (HDR, src/shaders/common/header.glsl) and its own main after it, whose names begin with map and uMap. Comments are taken out." },
+        "prepend": {
+          "type": "array",
+          "description": "Only with a shader: what goes before its text, as in tile.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "side": {
+          "description": "Size of the map, m: a number for a square one or [along x, along z]. A cell is 1/512 of it.",
+          "anyOf": [
+            { "type": "number", "minimum": 10, "maximum": 100000 },
+            { "type": "array", "items": { "type": "number", "minimum": 10, "maximum": 100000 }, "minItems": 2, "maxItems": 2 }
+          ]
+        },
+        "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Middle of the map in the world, [x, z], m; [0, 0] when not given, where the camera of the page starts." },
+        "low": { "type": "number", "minimum": -11000, "maximum": 11000, "description": "Height of black, m, counted from the depth of the sea (floor.depth of the scene), up: the ground there lies so much higher, below 0 — lower. A tile adds its relief, about 2 m on the mean." },
+        "high": { "type": "number", "minimum": -11000, "maximum": 11000, "description": "Height of white, counted as low and greater than it. What would stand above the limit under the waves is levelled off there." }
+      }
+    }
+  }
+}

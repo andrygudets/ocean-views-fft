@@ -16,10 +16,10 @@ const heightKinds = {
      still missing floorUnder (js/scene/floortex.js) knows that it has to read the height under the camera at once */
   floor: { probes: new Set(), rows: 0, asked: [], always: false,
     make: () => program('floors', FS_VS, FLOORS_FS),
-    ready: P => P.bottom && ftType === P.floor.kind,
+    ready: P => P.bottom && ftKind === P.floor.kind,
     pass(P){
-      const { kind, depth } = P.floor, [a, b] = floorTexUpdate(kind);
-      return { tex: { uFloorA: a, uFloorB: b }, uni: { uOrg: [world.ox, world.oz], uFloorType: kind, uFloorDepth: depth, uFloorDrop: P.depth - depth } };
+      const { depth } = P.floor, [a, b] = floorTexUpdate(P.floor);
+      return { tex: { uFloorA: a, uFloorB: b }, uni: { uOrg: [world.ox, world.oz], ...floorUni(P.floor), uFloorDepth: depth, uFloorDrop: P.depth - depth } };
     } },
 };
 const heightsProg = k => k.prog || (k.prog = k.make());

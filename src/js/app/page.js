@@ -10,4 +10,4 @@ if (!gl){
   showError(L('WebGL2 is not available in this browser.', 'WebGL2 недоступен в этом браузере.'));
   throw new Error('WebGL2');
 }
-const ocean = createOcean(gl, { fail: showError, L });
+loading.work = stepsOf(createOceanSteps(gl, { fail: showError, L }), createOceanSteps.count);

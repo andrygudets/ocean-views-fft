@@ -177,6 +177,7 @@ function frame(now){
     fpsEl.textContent = Math.round(frames * 1000 / (now - fpsT)) + ' FPS';
     frames = 0; fpsT = now;
   }
+  loading.frame();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -1,8 +1,10 @@
 /* Many different solid objects in one batch of three.js (BatchedMesh). Each is an object of its own: shape, place, box, level of detail, and whether it is seen — directly, through the
    surface or in it (js/scene/objects.js). They stand in a small tree: cells of CELL m, so most of them are dropped by whole cells.
      shapes — for each shape its levels of detail, the finest first: [geometry, …], of the unit size; errors — how far the surface of a level is from the true one, in units
-     color — the share of light they reflect, linear, by which it is known where they are seen at all
+     color — the share of light they reflect, linear, while an image of a texture of the material has not come. Where they are seen at all is known by the sides of their shapes (js/three/cube.js): one cube a shape, drawn when
+       the first object of this shape may be seen, and turned with every object
      measure(id, floor) — the true size of an object, once: what stands above the floor, in its own turn. Until then its box is taken
+     move(id, dy) — one object up or down, before its measure
      sea.addSolids(set) — into the water; set.object — into the scene */
 class SolidSet {
   static CELL = 64;
@@ -17,38 +19,30 @@ class SolidSet {
     this.slots = Array.from({ length: max }, () => { const i = b.addInstance(this.levels[0][0]); b.setVisibleAt(i, false); return i; });
     this.B = new THREE.Box3(); this.M = new THREE.Matrix4();
     this.all = []; this.cells = [];
-    /* for the measure: vertices, triangles and colours of the second level of every shape */
-    this.meshes = shapes.map(s => { const g = s[Math.min(1, s.length - 1)]; return { p: g.attributes.position.array, i: g.index.array, c: g.attributes.color && g.attributes.color.array }; });
+    this.looks = shapes.map(s => s[Math.min(1, s.length - 1)]);   /* the second level of every shape: for its cube and for the measure */
+    this.cubes = shapes.map(() => null);
     this.forms = new Map();   /* by id */
   }
-  /* The true size of object id: floor — height below which it is buried, in the numbers of its matrix. Its middle and half sizes along its own axes, the share of that box its silhouette fills, its mean colour
-     as the sun and the eye above see it. The object stands still, so this is counted once and kept */
+  /* The true size of object id: floor — height below which it is buried, in the numbers of its matrix. Its middle and half sizes along its own axes. The object stands
+     still, so this is counted once and kept */
   measure(id, floor){
     const q = this.all.find(o => o.id === id);
     if (!q || this.forms.has(id)) return;
-    const { p, i, c } = this.meshes[q.shape], e = q.world, n = p.length / 3, v = new Float32Array(3 * n), l = Math.hypot(e[0], e[2]) || 1, ax = e[0] / l, az = e[2] / l;
+    const g = this.looks[q.shape], p = g.attributes.position.array, i = g.index.array, e = q.world, n = p.length / 3, v = new Float32Array(3 * n), l = Math.hypot(e[0], e[2]) || 1, ax = e[0] / l, az = e[2] / l;
     for (let k = 0; k < n; k++){   /* along its axis, up, across */
       const a = p[3 * k], b = p[3 * k + 1], d = p[3 * k + 2], x = e[0] * a + e[4] * b + e[8] * d, z = e[2] * a + e[6] * b + e[10] * d;
       v[3 * k] = x * ax + z * az; v[3 * k + 1] = e[1] * a + e[5] * b + e[9] * d + e[13]; v[3 * k + 2] = z * ax - x * az;
     }
-    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], sum = [0, 0, 0], sides = [[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]];
-    let area = 0;
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     for (let t = 0; t < i.length; t += 3){
       const A = 3 * i[t], B = 3 * i[t + 1], C = 3 * i[t + 2];
       if ((v[A + 1] + v[B + 1] + v[C + 1]) / 3 < floor) continue;
       for (const k of [A, B, C]) for (let j = 0; j < 3; j++){ const w = j === 1 ? Math.max(v[k + 1], floor) : v[k + j]; lo[j] = Math.min(lo[j], w); hi[j] = Math.max(hi[j], w); }
-      const u = [v[B] - v[A], v[B + 1] - v[A + 1], v[B + 2] - v[A + 2]], w = [v[C] - v[A], v[C + 1] - v[A + 1], v[C + 2] - v[A + 2]];
-      const nx = 0.5 * (u[1] * w[2] - u[2] * w[1]), ny = 0.5 * (u[2] * w[0] - u[0] * w[2]), nz = 0.5 * (u[0] * w[1] - u[1] * w[0]);
-      for (const [sx, sz] of sides){   /* seen from four sides at 45° from above */
-        const s = Math.max(nx * sx + 0.714 * ny + nz * sz, 0);
-        area += s;
-        for (let j = 0; j < 3; j++) sum[j] += s * (c ? (c[A + j] + c[B + j] + c[C + j]) / 3 : this.color[j]);
-      }
     }
-    if (area <= 0){ this.forms.set(id, { buried: true }); q.form = this.forms.get(id); return; }
-    const W = hi[0] - lo[0], Y = hi[1] - lo[1], D = hi[2] - lo[2], box = 2 * ((D + W) * Y * 0.7 + 2 * W * D * 0.714), a = 0.5 * (lo[0] + hi[0]), d = 0.5 * (lo[2] + hi[2]);
+    if (lo[0] > hi[0]){ this.forms.set(id, { buried: true }); q.form = this.forms.get(id); return; }   /* nothing of it is above the floor */
+    const W = hi[0] - lo[0], D = hi[2] - lo[2], a = 0.5 * (lo[0] + hi[0]), d = 0.5 * (lo[2] + hi[2]);
     const x = e[12] + a * ax - d * az, z = e[14] + a * az + d * ax, hx = Math.hypot(0.5 * W * ax, 0.5 * D * az), hz = Math.hypot(0.5 * W * az, 0.5 * D * ax);
-    this.forms.set(id, { lo: [x - hx, lo[1], z - hz], hi: [x + hx, hi[1], z + hz], axis: [ax, az], half: [0.5 * W, 0.5 * D], fill: Math.min(area / box, 1), color: sum.map(s => s / area) });
+    this.forms.set(id, { lo: [x - hx, lo[1], z - hz], hi: [x + hx, hi[1], z + hz], axis: [ax, az], half: [0.5 * W, 0.5 * D] });
     q.form = this.forms.get(id);
   }
   /* Lays the objects out anew. list — { id, shape, matrix (its place in the world), size, glow (its own brightness, linear, if it gives light) }; origin — [x, y, z] the numbers for the graphics card are counted from, near the camera */
@@ -66,25 +60,45 @@ class SolidSet {
       q.foot = [0.5 * (q.lo[0] + q.hi[0]) - origin[0], q.lo[1] - origin[1], 0.5 * (q.lo[2] + q.hi[2]) - origin[2]];   /* it shrinks to the middle of its foot */
       const key = Math.floor(o.matrix.elements[12] / SolidSet.CELL) + ',' + Math.floor(o.matrix.elements[14] / SolidSet.CELL);
       let c = cells.get(key);
-      if (!c) cells.set(key, c = { lo: [...q.lo], hi: [...q.hi], items: [] });
+      if (!c) cells.set(key, c = { lo: [...q.lo], hi: [...q.hi], glows: false, size: 0, items: [] });   /* size — of its largest object, the square of the diagonal of the box, m² */
       for (let i = 0; i < 3; i++){ c.lo[i] = Math.min(c.lo[i], q.lo[i]); c.hi[i] = Math.max(c.hi[i], q.hi[i]); }
+      if (q.glow > 0) c.glows = true;
+      c.size = Math.max(c.size, (q.hi[0] - q.lo[0]) ** 2 + (q.hi[1] - q.lo[1]) ** 2 + (q.hi[2] - q.lo[2]) ** 2);
       c.items.push(q);
       return q;
     });
     this.cells = [...cells.values()];
     if (this.forms.size > 4 * this.max){ const near = new Set(this.all.map(q => q.id)); for (const id of this.forms.keys()) if (!near.has(id)) this.forms.delete(id); }
   }
+  /* Object id up or down by dy, m, until the next lay. Before its measure: that is of the place where the object stands */
+  move(id, dy){
+    const q = this.all.find(o => o.id === id), c = this.cells.find(c => c.items.includes(q));
+    for (const v of [q.world, q.matrix.elements]) v[13] += dy;
+    for (const v of [q.lo, q.hi, q.foot]) v[1] += dy;
+    c.lo[1] = Math.min(c.lo[1], q.lo[1]); c.hi[1] = Math.max(c.hi[1], q.hi[1]);
+    q.scale = 1;
+    this.object.setMatrixAt(q.slot, q.matrix);
+  }
   /* All of them up or down with the floor, m */
   lift(y){ this.y = y; this.object.position.y = this.origin[1] + y; }
-  /* The objects that may be seen; near(box) — the coarse test */
-  gather(near, out){
+  /* The sides of object q along the axes of the world, null while its cube cannot be drawn; cubes — SideCubes */
+  sidesOf(q, cubes){
+    if (!this.cubes[q.shape]){
+      const g = this.looks[q.shape];
+      this.cubes[q.shape] = cubes.of({ geometry: g, material: this.object.material });
+      g.dispose();   /* the batch has a copy of its own */
+    }
+    return this.cubes[q.shape] && SideCubes.turned(this.cubes[q.shape], q.world);
+  }
+  /* The objects that may be seen; near(box, keep, size) — the coarse test (nearObject, js/api.js), of a cell, then of what stands in it; rests(id) — the object is left out of this frame (objectRests, js/scene/objects.js). The sides of an object are counted once, at its first time here after the lay */
+  gather(near, out, cubes, rests){
     const y = this.y || 0, up = q => ({ lo: [q.lo[0], q.lo[1] + y, q.lo[2]], hi: [q.hi[0], q.hi[1] + y, q.hi[2]] });
     for (const c of this.cells){
-      if (!near(up(c))) continue;
+      if (!near(up(c), c.glows, c.size)) continue;
       for (const q of c.items){
-        if (q.form && q.form.buried) continue;
+        if ((q.form && q.form.buried) || rests(q.id)) continue;
         const f = q.form, b = up(f || q);
-        if (near(b)) out.push({ id: q.id, ...b, glow: q.glow, color: f ? f.color : this.color, form: f, of: this, q });
+        if (near(b, q.glow > 0)) out.push({ id: q.id, ...b, glow: q.glow, color: this.color, sides: q.sides || (q.sides = this.sidesOf(q, cubes)), form: f, of: this, q });
       }
     }
   }

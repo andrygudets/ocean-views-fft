@@ -1,5 +1,5 @@
 /* The nodes of the mesh in one texture for the water over the screen: four panels of uNodesW — place and height of the floor; rest point and shift of the lip; metres of the reflected and of the refracted ray
-   between which an object may be met; colour of the haze and how noticeable the floor is. The same as water.vert gives the triangles */
+   between which an object may be met; colour of the haze and what of the floor is seen. The same as water.vert gives the triangles */
 uniform vec2 uGrid;
 uniform vec3 uCam;
 uniform float uObjOn, uNodesW;

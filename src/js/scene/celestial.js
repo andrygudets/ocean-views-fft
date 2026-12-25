@@ -37,7 +37,7 @@ function keyLog(keys, x){   /* keys: [elevation, value or colour], from high to 
   if (x >= keys[0][0]) return keys[0][1];
   for (let i = 1; i < keys.length; i++) if (x >= keys[i][0]){
     const [x0, a] = keys[i - 1], [x1, b] = keys[i], f = (x - x0) / (x1 - x0);
-    return a.map((v, c) => v * Math.pow(b[c] / v, f));
+    return a.map((w, c) => { const v = Math.max(w, 1e-5); return v * Math.pow(b[c] / v, f); });   /* a colour of a scene may have a zero, which has no logarithm */
   }
   return keys[keys.length - 1][1];
 }
@@ -53,19 +53,21 @@ function discShape(e){
   return [0.267 * RAD * 1.7 * (1 + 0.5 * Math.exp(-h / 12)), 1 - (R(h - 0.267) - R(h + 0.267)) / 32];
 }
 
-/* The light of the sky for the frame: c — celestial(…), storm — cloud cover.
+/* The light of the sky for the frame: c — celestial(…), storm — cloud cover, own — what the scene sets (P.sky, js/ocean/settings.js): zenith, horizon, sunset — colours of the clear sky by day overhead and
+   at the horizon, and what the horizon goes to with the sun low; night — brightness of the night, 1 — as the keys below have it.
    One light source for the whole scene, light: the sun down to −5° (its direct light is already zero at −3°), below that the moon;
    both are zero at the change, so nothing jumps. */
-function skyState(c, storm){
+function skyState(c, storm, own){
   const Sy = c.sun[1], e = Math.asin(Math.max(-1, Math.min(1, Sy))) / RAD, y = Math.max(Sy, 0);
   const sf = 1 - smoothJS(0, 0.5, y), night = 1 - smoothJS(-11, -5, e), dayK = e > -5;
+  const dark = Math.pow(own.night, 1 - smoothJS(-12, 0, e));   /* in full from the end of nautical twilight, by day 1. Not for the stars, the disc of the moon and the plankton */
   const lit = moonLit(c);
   const moonK = night * lit * lit * smoothJS(-0.02, 0.12, c.moon[1]);
   const eM = Math.asin(Math.max(-1, Math.min(1, c.moon[1]))) / RAD;
   const tint = lightTint(eM).map((v, i) => v / [1, 0.95, 0.85][i]);   /* a low moon is orange */
   const base = lightTint(e), discS = discShape(e), discM = discShape(eM);
   const rise = smoothJS(-0.05, 0.1, Sy);
-  const moonE = mixJS([0.75, 0.75, 0.8], [0.6, 0.78, 1], smoothJS(3, 20, eM)).map((v, i) => 0.2 * v * tint[i] * moonK);
+  const moonE = mixJS([0.75, 0.75, 0.8], [0.6, 0.78, 1], smoothJS(3, 20, eM)).map((v, i) => 0.2 * v * tint[i] * moonK * dark);
   /* irradiance of the light: whole (0.35 under overcast) and the direct beam (0 under overcast: the clouds hide the disc) */
   const E = dayK ? base.map(v => 2 * v * rise) : moonE;
   const all = 1 + (0.35 - 1) * storm, beam = (1 - 0.5 * storm) * (1 - smoothJS(0.5, 0.95, storm));
@@ -73,14 +75,14 @@ function skyState(c, storm){
   /* sky: horizon and zenith */
   /* low — the sun by the horizon: the sky and the glow dim, as for a camera that adapts to the sun in the frame, or the disc has nothing to be brighter than (by eye) */
   const low = 1 - smoothJS(1, 10, e);
-  const hor0 = mixJS([0.45, 0.62, 0.85], [0.95, 0.5, 0.3], sf * 0.65).map(v => v * (1 - 0.35 * low)), zen0 = [0.05, 0.15, 0.45].map(v => v * (1 + (0.35 - 1) * sf));
+  const hor0 = mixJS(own.horizon, own.sunset, sf * 0.65).map(v => v * (1 - 0.35 * low)), zen0 = own.zenith.map(v => v * (1 + (0.35 - 1) * sf));
   let hor = keyLog([[0, hor0], [-4, [0.42, 0.30, 0.36]], [-8, [0.11, 0.11, 0.17]], [-12, [0.035, 0.045, 0.075]], [-18, [0.011, 0.017, 0.029]]], e);
   let zen = keyLog([[0, zen0], [-4, [0.018, 0.045, 0.13]], [-8, [0.010, 0.022, 0.065]], [-12, [0.005, 0.011, 0.032]], [-18, [0.0035, 0.006, 0.015]]], e);
-  hor = hor.map((v, i) => v + moonK * [0.010, 0.016, 0.028][i]);
-  zen = zen.map((v, i) => v + moonK * [0.005, 0.010, 0.022][i]);
+  hor = hor.map((v, i) => (v + moonK * [0.010, 0.016, 0.028][i]) * dark);
+  zen = zen.map((v, i) => (v + moonK * [0.005, 0.010, 0.022][i]) * dark);
   /* K — brightness of clouds and spray haze at night against the day formulas */
   const K = keyLog([[0, [1, 1, 1]], [-5, [0.35, 0.36, 0.42]], [-10, [0.08, 0.09, 0.12]], [-18, [0.022, 0.027, 0.038]]], e)
-    .map((v, i) => v + moonK * [0.03, 0.036, 0.048][i]);
+    .map((v, i) => (v + moonK * [0.03, 0.036, 0.048][i]) * dark);
   hor = mixJS(hor, [0.40, 0.44, 0.48].map((v, i) => v * K[i]), storm * 0.8);
   zen = mixJS(zen, [0.16, 0.19, 0.23].map((v, i) => v * K[i]), storm * 0.8);
   const up = Math.min(Math.max(Sy + 0.2, 0), 1);

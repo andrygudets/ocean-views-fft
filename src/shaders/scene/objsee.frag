@@ -1,16 +1,20 @@
 /* Is an object of the host seen at all? A pixel is an object (x). Row 0: how many times its image is above the threshold of the eye — through the surface (x) and in it (z), below 1 it is not seen; the way of
    the light from it to the eye, m (y, w). Row 1: the same for the object seen directly in the water; the contrast through the surface and in it; size of the first image, pixels.
-     contrast — the light of the object by its own colour, that of the lamps of the host too, against what is behind it there, after the real water along the ray (scene/watermap.frag), over all the light that comes from that place: the
-       reflected sky, the water, the haze, the flying spray;
-     smear — the slopes finer than the image and the scattering in the water spread an image of size W over S, S² = W² + 2π·smear², and it pales as many times as its area grows;
-     threshold — SEE_MIN for a large spot, for a small one of S pixels SEE_MIN·(1 + (SPOT/S)²): the smaller, the stronger it must be. Turbid water and chaos of rays so raise the smallest size that is seen;
+     contrast — by how much the sides of the object that the eye sees, each in the light it is drawn in (sideLight, js/scene/objects.js) and in that of the lamps of the host, differ from what is behind it there, after the real water
+       along the ray (scene/watermap.frag), by the law of the picture; over all the light that comes from that place: the reflected sky, the water, the haze, the flying spray;
+     smear — the slopes finer than the image spread an image of size W over S, S² = W² + 2π·smear², and it pales as many times as its area grows. The scattering in the water does not: neither does it in the picture;
+     threshold — that of the eye, by luminance or as another tint (common/noticed.glsl), for a small spot of S pixels 1 + (SPOT/S)² times higher: the smaller, the stronger it must be. A chaos of rays so raises the smallest size
+       that is seen;
      variegation — waves of the size of the spot change the brightness of the water by themselves, and a spot weaker than maskAt times that is lost among them: a large one is seen on motley water, a small one is not.
    The sea is taken flat here with the mean reflection of its waves; where exactly the rays meet the object is found by the nodes */
 uniform highp sampler2D uBoxes, uNodeP;
 uniform int uBoxN;
 uniform vec3 uCam, uWhiteW, uWhiteA, uFloorC;
+uniform vec4 uSideL[6];                      /* brightness of a white side turned along +x, −x, +y, −y, +z, −z, as in uBoxes */
+uniform vec3 uLoss, uAhead;                  /* the mean water, for an eye in it: attenuation of the image, 1/m; how many times brighter it is along a horizontal ray than straight down */
 uniform vec2 uTan;                           /* tangents of half the angles of the view */
-uniform float uPixAng, uBottom, uFloorY, uMist, uSide;   /* uFloorY — mean height of the floor; uSide: 0 — the camera is in the air, 1 — in the water, 2 — at the surface, both are counted */
+uniform float uPixAng, uBottom, uFloorY, uMist, uHaze, uSide;   /* uFloorY — mean height of the floor, taken where uFloorMapH (common/scene.glsl) does not say that it has a map of heights: with a map it is that of the node where the ray enters the water; uHaze — attenuation of the light in clear air, 1/m; uSide: 0 — the camera is in the air, 1 — in the water, 2 — at the surface, both are counted */
+uniform vec4 uFloorMapH;
 uniform mat4 uVP;
 uniform float uRipR, uLostK, uLostVar[16];
 uniform sampler2D uAux1, uAux2;              /* G — height of the coarse and middle cascades, for the spray */
@@ -19,14 +23,13 @@ uniform vec3 uKdT;                           /* attenuation of the light by dept
 /* The chunks common/bend.glsl and common/lamps.glsl stand right here (js/scene/programs.js): they need uKdT */
 #define OBJSEE_LAMPS
 out vec4 frag;
-const float SEE_MIN = 0.01, SPOT = 3.0;      /* SPOT — by eye */
+const float SPOT = 3.0;                      /* by eye */
 /* A spot must differ from the water around it as many times more than the water itself does, by the distance: near the camera the eye follows a rock and finds it early, far away it is one of many specks.
    On frames without the threshold rocks at 1.25 changed a pixel by 13 of 255, less than the ripples beside them; from 2.5 they are plain */
 float maskAt(float way){ return mix(0.4, 2.0, smoothstep(30.0, 250.0, way)); }
 const float STEP = 0.1;                      /* the waves rock the estimate: it goes to the new value by this share per answer, or what is near the threshold would blink */
 uniform vec3 uSun, uSunB;                    /* direction of the light and its direct beam */
 uniform float uSpark;                        /* strength of the sparkles, 0 — none */
-const float BLUR = 0.008;                    /* scattering, m of blur per metre: FLOOR_BLUR_K of common/lighting.glsl */
 float lostAt(float side){
   float lm = clamp(log2(max(side * uLostK, 1e-4) / 0.05), 0.0, 15.0);
   int li = int(lm);
@@ -47,10 +50,33 @@ vec3 spotOf(vec2 w, vec2 b, float thin){
   vec2 S = sqrt(w * w + 6.2832 * b * b);
   return vec3(S, w.x * w.y / (S.x * S.y));
 }
-/* Times above the threshold: c — contrast by colours, q — of spotOf, v — variegation of the water by colours at the size of the spot, times maskAt */
-float judge(vec3 c, vec3 q, vec3 v){
-  vec3 t = vec3(SEE_MIN * (1.0 + SPOT * SPOT / (q.x * q.y)));
-  return most(c * q.z / sqrt(t * t + v * v));
+/* Times above the threshold, by luminance or as another tint, whichever is more: x — by how much the spot differs from what is behind it, there — all the light of that place, q — of spotOf, v — variegation of the water at the size
+   of the spot, times maskAt; all of them brightness on the way to the screen, by colours */
+float judge(vec3 x, vec3 there, vec3 q, vec3 v){
+  float small = 1.0 + SPOT * SPOT / (q.x * q.y);
+  vec3 t = small * vec3(tintOver(there.r), tintOver(there.g), tintOver(there.b));
+  x *= q.z;
+  return max(dot(LUMA, x) / length(vec2(small * leastOver(dot(LUMA, there)), dot(LUMA, v))), most(x / sqrt(t * t + v * v)));
+}
+/* The three sides of object i that are seen along v, the unit direction from it to the eye: lit — their brightness in the air, own — their colours, part — the share of each in the picture; fill — the share of its box that
+   the object fills */
+struct Sides { vec3 lit[3], own[3], part; float fill; };
+Sides sidesOf(int i, vec3 v){
+  Sides o;
+  o.part = v * v; o.fill = 0.0;
+  for (int k = 0; k < 3; k++){
+    int n = 2 * k + (v[k] < 0.0 ? 1 : 0);
+    vec4 q = texelFetch(uBoxes, ivec2(4 + n, i), 0);
+    o.lit[k] = q.rgb; o.own[k] = q.rgb / max(uSideL[n].rgb, vec3(1e-9)); o.fill += o.part[k] * q.a;
+  }
+  return o;
+}
+/* By how much they differ from the brightness behind them, by colours. Each side by itself: a light top on light sand does not hide a dark flank. fade — what is left of the light of the day there, lamp — brightness of a white
+   surface in the light of the lamps, glow — its own */
+vec3 unlike(Sides o, vec3 fade, vec3 lamp, float glow, vec3 behind){
+  vec3 x = vec3(0.0);
+  for (int k = 0; k < 3; k++) x += o.part[k] * abs(o.lit[k] * fade + o.own[k] * lamp + glow - behind);
+  return x;
 }
 /* Slope variance of all the waves shorter than l, m: those of the FFT and the ripples, 1.5–40 cm, equal per octave */
 float slopesBelow(float l){ return lostAt(0.5 * l / uLostK) + uRipR * clamp(log2(max(l, 1e-3) / 0.015) / 4.74, 0.0, 1.0); }
@@ -124,13 +150,13 @@ vec3 lampsUpon(vec3 lo, vec3 hi, float y0, bool wet){
   return E * 0.31831;
 }
 /* under — the camera is in the water; down — through the surface, else in it. Returns times above the threshold, way, contrast, size */
-vec4 seen(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form, bool under, bool down){
-  vec3 tint = tint4.rgb, C = 0.5 * (lo + hi), H = 0.5 * (hi - lo);
+vec4 seen(int i, vec3 lo, vec3 hi, float glow, float thin, vec4 form, bool under, bool down){
+  vec3 C = 0.5 * (lo + hi), H = 0.5 * (hi - lo);
   vec2 to = clamp(uCam.xz, lo.xz, hi.xz) - uCam.xz;
   float L = max(length(to), 0.05);
   vec2 u = length(to) > 0.05 ? to / L : normalize(C.xz - uCam.xz + 1e-3);
   bool wet = under != down;                    /* the object looked for is in the water */
-  float y0 = 0.0, x = 0.0, h = 1.0, d = 1.0;
+  float y0 = 0.0, x = 0.0, h = 1.0, d = 1.0, yF = uFloorY;
   ivec2 n = ivec2(uGrid);
   for (int k = 0; k < 2; k++){                 /* the second time — with the height of the wave where the ray meets it */
     if (wet ? lo.y > y0 - 0.05 : hi.y < y0 + 0.05) return vec4(0.0);
@@ -138,39 +164,43 @@ vec4 seen(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form, bool 
     d = wet ? max(y0 - min(hi.y, y0), 0.05) : max(0.5 * (max(lo.y, y0) + hi.y) - y0, 0.05);
     x = down ? turnAt(h, d, L, under ? 0.75 : 1.33) : L * h / (h + d);
     vec2 at = fanOf(uCam.xz + u * x);
-    if (k == 0 && all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) y0 = clamp(texelFetch(uNodeP, ivec2(at * uGrid + 0.5), 0).y, -0.5 * h, 0.5 * h);
+    if (k == 0 && all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))){
+      vec4 o = texelFetch(uNodeP, ivec2(at * uGrid + 0.5), 0);
+      y0 = clamp(o.y, -0.5 * h, 0.5 * h);
+      if (uFloorMapH.w > 0.5) yF = o.w;
+    }
   }
   vec3 E = vec3(uCam.x + u.x * x, y0, uCam.z + u.y * x);
   float s0 = sqrt(h * h + x * x), s = sqrt(d * d + (L - x) * (L - x)), ci = h / s0, ct = d / s;
   WaterHere w0 = waterAtFan(fanOf(E.xz)), w1 = waterAtFan(fanOf(uCam.xz + to));
-  vec3 c = 0.5 * (w0.up + (wet || under ? w1.low : w0.up)), kd = 0.5 * (w0.light + w1.light), body = w0.body;
+  vec3 c = under ? min(0.5 * (w0.up + w1.low), uLoss) : 0.5 * (w0.up + (wet ? w1.low : w0.up)), kd = 0.5 * (w0.light + w1.light), body = w0.body;
+  Sides o = sidesOf(i, vec3(-u.x * (L - x), wet ? d : -d, -u.y * (L - x)) / s);   /* the ray leaves the object toward the surface */
   /* size of the image and its smear, pixels */
   float tot = s0 + s, lat = 2.0 * halfAlong(vec2(-u.y, u.x), H.xz, form), lon = 2.0 * halfAlong(u, H.xz, form), hgt = hi.y - lo.y, tan1 = sqrt(max(1.0 - ct * ct, 0.0)) / max(ct, 0.05);
   float cut = max(lat, lon), sig = sqrt(0.5 * (uRipR + lostAt(cut))), all = sqrt(0.5 * (uRipR + lostAt(1e4)));   /* waves longer than the object move its image, they do not tear it */
-  float nr = under ? 1.33 : 0.75, turn = down ? min(abs(1.0 - nr * ci / max(ct, 0.05)), 4.0) : 2.0, side = down ? abs(ct - nr * ci) : 2.0 * ci, b1 = sig * turn * s, b2 = sig * side * s, b0 = wet ? BLUR * s : 0.0;
+  float nr = under ? 1.33 : 0.75, turn = down ? min(abs(1.0 - nr * ci / max(ct, 0.05)), 4.0) : 2.0, side = down ? abs(ct - nr * ci) : 2.0 * ci, b1 = sig * turn * s, b2 = sig * side * s;
   vec2 w = vec2(lat / tot, down && !under ? (lon + hgt * min(tan1, 1.2)) * ci / s0 : (lon * ct + hgt * sqrt(max(1.0 - ct * ct, 0.0))) / tot) / uPixAng;
-  vec2 b = vec2(sqrt(b2 * b2 + b0 * b0) / tot, sqrt(b1 * b1 + b0 * b0) * (down && !under ? ci / (max(ct, 0.05) * s0) : 1.0 / tot)) / uPixAng;
+  vec2 b = vec2(b2 / tot, b1 * (down && !under ? ci / (max(ct, 0.05) * s0) : 1.0 / tot)) / uPixAng;
   if (s0 > cut && !inFrame(E, (max(w.x, w.y) + 3.0 * max(b.x, b.y)) * uPixAng / uTan.y)) return vec4(0.0);
-  vec3 q = spotOf(w * sqrt(tint4.w), b, thin / (tot * uPixAng)), mask = vec3(0.0);
+  vec3 q = spotOf(w * sqrt(o.fill), b, thin / (tot * uPixAng)), mask = vec3(0.0);
   /* light */
-  vec3 dir = vec3(u.x * sqrt(1.0 - ci * ci), 0.0, u.y * sqrt(1.0 - ci * ci)), lamp = tint * lampsUpon(lo, hi, y0, wet), lit0 = tint * uWhiteW + glow, air = tint * uWhiteA + glow + lamp, veil, bg, diff;
+  vec3 dir = vec3(u.x * sqrt(1.0 - ci * ci), 0.0, u.y * sqrt(1.0 - ci * ci)), lamp = lampsUpon(lo, hi, y0, wet), veil, bg, diff;
   float F;
   if (!under){
-    float e = exp(-s0 * (1.7e-4 + 0.005 * uMist * (1.0 - exp(-h / 4.0)) * 4.0 / h));
+    float e = exp(-s0 * (uHaze + 0.005 * uMist * (1.0 - exp(-h / 4.0)) * 4.0 / h));
     if (uSprayOn > 0.5) e *= sprayLeft(uAux1, uAux2, uCam, E, uHs);   /* the flying plumes before the water, as in scene/nodes.frag */
     vec3 sky = skyAt(normalize(dir + vec3(0.0, ci + all, 0.0))).rgb;
     F = rough(ci, all);
     veil = skyAt(vec3(u.x, 0.0, u.y)).rgb * (1.0 - e);
-    vec3 V = vec3(-dir.x, ci, -dir.z), sun = glintAt(V, vec2(0.0), 2.0 * all * all).rgb, below = body;
+    vec3 V = vec3(-dir.x, ci, -dir.z), sun = glintAt(V, vec2(0.0), 2.0 * all * all).rgb * pathDense(s0 * uPixAng / sqrt(max(ci, 0.02))), below = body;
     if (down){
       /* behind the object — the water farther along the ray and the floor */
-      float rest = uBottom > 0.5 ? max(y0 - d - uFloorY, 0.0) / max(ct, 0.05) : 1e3;
+      float rest = uBottom > 0.5 ? max(y0 - d - yF, 0.0) / max(ct, 0.05) : 1e3;
       vec3 k = c + kd * ct, lit = exp(-kd * d), t = exp(-k * rest), behind = body * (1.0 - t) + (uBottom > 0.5 ? uFloorC * uWhiteW / 1.7689 : vec3(0.0)) * t;
-      vec3 o = (tint * uWhiteW * lit + glow + lamp) / 1.7689;
-      diff = max(abs(o - behind * lit), 0.2 * o) * exp(-c * s) * (1.0 - F) * (1.0 - w0.hidden) * e;   /* its lit and shaded sides differ even where the mean is that of the water */
+      diff = unlike(o, lit, lamp, glow, 1.7689 * behind * lit) / 1.7689 * exp(-c * s) * (1.0 - F) * (1.0 - w0.hidden) * e;
       below = behind * exp(-k * s) + body * (1.0 - exp(-k * s));
     } else {
-      diff = max(abs(air - sky), 0.2 * air) * F * (1.0 - w0.hidden) * e;
+      diff = unlike(o, vec3(1.0), lamp, glow, sky) * F * (1.0 - w0.hidden) * e;
     }
     bg = (F * sky + sun + (1.0 - F) * below) * e + veil;
     mask = variegation(V, E, s0, q.xy, below, w0) * e * maskAt(s0);
@@ -179,37 +209,45 @@ vec4 seen(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form, bool 
     float sa = 1.33 * sqrt(max(1.0 - ci * ci, 0.0));
     F = down ? schlick(ct) : sa >= 1.0 ? 1.0 : schlick(sqrt(1.0 - sa * sa));
     vec3 sky = F >= 1.0 ? in1 : 1.7689 * skyAt(normalize(dir + vec3(0.0, down ? ct : sqrt(max(1.0 - sa * sa, 0.0)) + 0.01, 0.0))).rgb;
-    if (down) diff = max(abs(1.7689 * air - sky), 0.2 * air) * (1.0 - F) * (1.0 - w0.hidden) * e;
-    else { vec3 o = lit0 * exp(-kd * d) + lamp; diff = max(abs(o - in1 * exp(-kd * d)), 0.2 * o) * F * exp(-c * s) * e; }
+    if (down) diff = 1.7689 * unlike(o, vec3(1.0), lamp, glow, sky / 1.7689) * (1.0 - F) * (1.0 - w0.hidden) * e;
+    else { vec3 lit = exp(-kd * d); diff = unlike(o, lit, lamp, glow, in1 * lit) * F * exp(-c * s) * e; }
     bg = ((1.0 - F) * sky + F * in1) * e + in1 * (1.0 - e);
   }
   bg = max(bg, vec3(1e-7));
-  return vec4(judge(diff / bg, q, mask / bg), tot, most(diff / bg), sqrt(q.x * q.y));
+  return vec4(judge(diff, bg, q, mask), tot, most(diff / bg), sqrt(q.x * q.y));
 }
-/* The object straight through the water */
-float direct(vec3 lo, vec3 hi, float glow, float thin, vec4 tint4, vec4 form){
-  vec3 tint = tint4.rgb, p = clamp(uCam, lo, hi), H = hi - lo;
-  float s = max(distance(p, uCam), 0.1);
-  WaterHere w0 = waterAtFan(fanOf(p.xz));
-  vec3 lit = exp(-w0.light * max(-p.y, 0.0)), in1 = 1.7689 * w0.body * lit, o = tint * (uWhiteW * lit + lampsUpon(lo, hi, 0.0, true)) + glow;
-  vec2 w = vec2(max(H.x, H.z), max(H.y, 0.5 * min(H.x, H.z))) * sqrt(tint4.w) / (s * uPixAng);
-  return judge(max(abs(o - in1), 0.2 * o) * exp(-w0.low * s) / max(in1, vec3(1e-7)), spotOf(w, vec2(BLUR / uPixAng), thin / (s * uPixAng)), vec3(0.0));
+/* The object straight through the water, against the water behind it and against the mean floor right behind it, whichever it differs from more */
+float direct(int i, vec3 lo, vec3 hi, float glow, float thin){
+  vec3 p = clamp(uCam, lo, hi), H = hi - lo, v = uCam - 0.5 * (lo + hi);
+  float s = max(distance(p, uCam), 0.1), yF = uFloorY;
+  v /= max(length(v), 1e-3);
+  vec2 at = fanOf(p.xz);
+  WaterHere w0 = waterAtFan(at);
+  if (uFloorMapH.w > 0.5 && all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) yF = texelFetch(uNodeP, ivec2(at * uGrid + 0.5), 0).w;
+  Sides o = sidesOf(i, v);
+  vec3 lit = exp(-w0.light * max(-p.y, 0.0)), lamp = lampsUpon(lo, hi, 0.0, true), e = exp(-min(w0.low, uLoss) * s);   /* the picture hazes it by the mean water, with the plankton along the ray (underFog): where the water of the place is clearer, by that */
+  vec3 water = 1.7689 * w0.body * lit * mix(uAhead, vec3(1.0), clamp(v.y, 0.0, 1.0));   /* the brighter the nearer the ray is to the horizon */
+  vec3 q = spotOf(vec2(max(H.x, H.z), max(H.y, 0.5 * min(H.x, H.z))) * sqrt(o.fill) / (s * uPixAng), vec2(0.0), thin / (s * uPixAng));
+  float a = judge(unlike(o, lit, lamp, glow, water) * e, max(water, vec3(1e-7)), q, vec3(0.0));
+  if (uBottom < 0.5) return a;
+  vec3 ground = uFloorC * uWhiteW * exp(-w0.light * max(-yF, 0.0));
+  return max(a, judge(unlike(o, lit, lamp, glow, ground) * e, max(ground * e + water * (1.0 - e), vec3(1e-7)), q, vec3(0.0)));
 }
 void main(){
   int i = int(gl_FragCoord.x);
   frag = vec4(0.0);
   if (i >= uBoxN) return;
   vec4 A = texelFetch(uBoxes, ivec2(0, i), 0), B = texelFetch(uBoxes, ivec2(1, i), 0);
-  vec4 tint = texelFetch(uBoxes, ivec2(2, i), 0), form = texelFetch(uBoxes, ivec2(3, i), 0);
+  vec4 form = texelFetch(uBoxes, ivec2(2, i), 0);
   vec4 a = vec4(0.0), r = vec4(0.0);
   for (int k = 0; k < 2; k++){
     if (uSide != 2.0 && uSide != float(k)) continue;
-    vec4 p = seen(A.xyz, B.xyz, A.w, B.w, tint, form, k == 1, true), q = REFLECTED == 1 ? seen(A.xyz, B.xyz, A.w, B.w, tint, form, k == 1, false) : vec4(0.0);
+    vec4 p = seen(i, A.xyz, B.xyz, A.w, B.w, form, k == 1, true), q = REFLECTED == 1 ? seen(i, A.xyz, B.xyz, A.w, B.w, form, k == 1, false) : vec4(0.0);
     if (p.x > a.x) a = p;
     if (q.x > r.x) r = q;
   }
-  vec2 was = texelFetch(uBoxes, ivec2(4, i), 0).xy;   /* the last answer, 0 — none */
+  vec2 was = texelFetch(uBoxes, ivec2(3, i), 0).xy;   /* the last answer, 0 — none */
   if (was.x > 0.0 && a.x > 0.0) a.x = mix(was.x, a.x, STEP);
   if (was.y > 0.0 && r.x > 0.0) r.x = mix(was.y, r.x, STEP);
-  frag = gl_FragCoord.y < 1.0 ? vec4(a.xy, r.xy) : vec4(uSide > 0.5 ? direct(A.xyz, B.xyz, A.w, B.w, tint, form) : 0.0, a.z, r.z, a.w);
+  frag = gl_FragCoord.y < 1.0 ? vec4(a.xy, r.xy) : vec4(uSide > 0.5 ? direct(i, A.xyz, B.xyz, A.w, B.w) : 0.0, a.z, r.z, a.w);
 }

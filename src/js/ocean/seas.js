@@ -13,10 +13,8 @@ const JERLOV = {
 };
 const WATER_BW = JERLOV.I.b;
 /* Absorption of pure water, 1/m, at 600/550/450 nm (Pope, Fry 1997, Applied Optics 36: 0.002224 / 0.000565 / 0.0000922
-   1/cm). On top of it — impurities: particles and dissolved organic matter; the «Clarity» slider changes them. */
+   1/cm). On top of it — impurities: particles and dissolved organic matter; the «Clarity» slider changes them, and the plankton (planktonIOP). */
 const WATER_AW = [0.2224, 0.0565, 0.0092];
-/* Types of the floor by the words of a scene (floor.kind, src/scenes/scene.schema.json); the place in the list is the number of the type in the shaders (uFloorType, common/scene.glsl) */
-const FLOOR_KINDS = ['sand', 'carbonate', 'coral', 'mud'];
 /* Peak period of the swell, s: that of the scene, T, longer for a swell of a greater height H, m, so that it is never steeper than 0.04 (height to length;
    waves break at 0.14, and a swell is much gentler) */
 function swellPeriod(T, H){ return Math.max(T, Math.sqrt(2 * Math.PI * H / (0.04 * G))); }
@@ -36,52 +34,65 @@ function kdLee(a, bb, eta, theta){
 }
 /* Secchi disc visibility depth, m, after Lee et al. 2015: ln(|0.14 − R_rs|/0.013) / (2.5·min Kd), R_rs —
    above water, in the channel with the smallest Kd: r_rs = 0.089·u + 0.125·u² under water and R_rs = 0.52·r_rs/(1 − 1.7·r_rs)
-   (QAA, Lee et al. 2002). Sun at 30° from the zenith. */
-function secchiIOP(a, bp){
+   (QAA, Lee et al. 2002). Sun at 30° from the zenith. a — absorption of all that is in the water, bp — scattering of its particles, bbPlk — backscattering of
+   the plankton, which has a backward share of its own (planktonIOP). */
+function secchiIOP(a, bp, bbPlk = [0, 0, 0]){
   let best = -1, kdB = 0, rB = 0;
   for (let i = 0; i < 3; i++){
-    const bbw = 0.5 * WATER_BW[i], bb = bbw + 0.0183 * bp[i], eta = bbw / bb;
+    const bbw = 0.5 * WATER_BW[i], bb = bbw + 0.0183 * bp[i] + bbPlk[i], eta = bbw / bb;
     const kd = kdLee(a[i], bb, eta, 30);
     if (best < 0 || kd < kdB){ best = i; kdB = kd; const u = bb / (a[i] + bb); rB = 0.089 * u + 0.125 * u * u; }
   }
   const Rrs = 0.52 * rB / (1 - 1.7 * rB);
   return Math.log(Math.abs(0.14 - Rrs) / 0.013) / (2.5 * kdB);
 }
-/* Water properties of type t with impurity factor k: a = a_w + k·(a − a_w), b_p = k·b_p; water scattering b_w stays the same */
+/* What the red of the screen loses beyond the absorption at 600 nm, 1/m, by channel. The eye sees red by the light of 600–700 nm, and water absorbs the longer
+   waves more strongly: counted by the full spectrum with the curves of the eye, red fades by 0.34–0.37 1/m over the first 2–5 m, against 0.25 at 600 nm alone. This is the absorption of
+   the water itself, so it is the same for all types and any clarity. The tables above stay as published */
+const RED_MORE = [0.09, 0, 0];
+/* Water properties of type t with impurity factor k: a = a_w + k·(a − a_w), in red RED_MORE on top, b_p = k·b_p; water scattering b_w stays the same */
 function waterIOP(t, k){
   const J = JERLOV[t];
-  return { a: J.a.map((v, i) => WATER_AW[i] + k * Math.max(v - WATER_AW[i], 0)),
+  return { a: J.a.map((v, i) => WATER_AW[i] + RED_MORE[i] + k * Math.max(v - WATER_AW[i], 0)),
            bp: J.b.map((v, i) => k * Math.max(v - WATER_BW[i], 0)) };
 }
+/* Disc visibility of the type as published, m, without plankton */
 function secchiOf(t){ const w = waterIOP(t, 1); return secchiIOP(w.a, w.bp); }
-/* Impurity factor k at which the disc visibility equals s, m (bisection over ln k; visibility falls with k).
-   There is nothing clearer than pure sea water: for s above its visibility k = 0. */
-function clarityK(t, s){
-  const sec = k => { const w = waterIOP(t, k); return secchiIOP(w.a, w.bp); };
+/* Impurity factor k at which the disc visibility in the water of type t with the plankton plk (planktonIOP) in it equals s, m (bisection over ln k; visibility
+   falls with k). A Secchi depth is measured in the water as it is, with its usual plankton: only what is left goes to the impurities. There is nothing clearer
+   than pure sea water with that plankton: for s above its visibility k = 0. */
+function clarityK(t, s, plk){
+  const sec = k => { const w = waterIOP(t, k); return secchiIOP(w.a.map((v, i) => v + plk.a[i]), w.bp, plk.bb); };
   if (s >= sec(0)) return 0;
   let lo = Math.log(1e-4), hi = Math.log(1e4);
   for (let i = 0; i < 40; i++){ const m = 0.5 * (lo + hi); if (sec(Math.exp(m)) > s) lo = m; else hi = m; }
   return Math.exp(0.5 * (lo + hi));
 }
 /* Silt the waves raise from the floor: added particle scattering, 1/m, the same in every channel. The water at the floor moves
-   with the speed of linear waves u = Hs·ω/(2√2·sinh(kD)) (ω — spectrum peak, D — floor depth); above the threshold
-   (sand 0.25 m/s, mud 0.12 m/s) the amount grows as (u/u_t)² − 1 and levels off. The thresholds and the amount are chosen by eye, not
-   measured. Wind waves and swell add up as energy. P — frame parameters, P.silt — the slider «Silt from waves», 0 — none. */
-function siltB(floor, P){
-  if (P.silt <= 0) return 0;
-  const at = (H, w) => {   /* speed at the floor of waves of height H and frequency w */
+   with the speed of linear waves u = Hs·ω/(2√2·sinh(k·h)) (ω — spectrum peak, k — its wave number, h — depth of the ground); above the threshold u_t
+   the amount grows as (u/u_t)² − 1 and levels off. Wind waves and swell add up as energy.
+   siltWaves — what does not depend on the place: waves — H·ω/2.828, m/s, and k, 1/m, of the wind waves, then the same of the swell, k by the depth the waves are computed for, P.depth;
+   speed — the threshold, m/s, and amount, 1/m, — those of this floor (silt of its look, src/floors), the amount times P.silt, the slider «Silt from waves», 0 — none. P — frame parameters.
+   siltAt — the silt over ground h metres deep. Its copy for the place of a pixel is siltPlace (common/lighting.glsl): change them together */
+function siltWaves({ speed, amount }, P){
+  if (!P.bottom || P.silt <= 0) return { waves: [0, 1, 0, 1], speed, amount: 0 };
+  const of = (H, w) => {
     const k0 = w * w / G;
     let k = k0;
     for (let i = 0; i < 40; i++) k = 0.5 * (k + k0 / Math.tanh(k * P.depth));
-    return H * w / (2.828 * Math.sinh(Math.min(k * P.depth, 50)));
+    return [H * w / 2.828, k];
   };
-  const u = Math.hypot(at(hsAt(P.U, P.F), peakOmega(P.U, P.F)), P.swell > 0 ? at(P.swell, 2 * Math.PI / P.swellT) : 0), mud = floor === 3;
-  const x = Math.max(Math.pow(u / (mud ? 0.12 : 0.25), 2) - 1, 0);
-  return P.silt * (mud ? 0.24 : 0.12) * x / (1 + x / 12);
+  return { waves: [...of(hsAt(P.U, P.F), peakOmega(P.U, P.F)), ...(P.swell > 0 ? of(P.swell, 2 * Math.PI / P.swellT) : [0, 1])], speed, amount: P.silt * amount };
 }
-/* Absorption of the silt as a share of its scattering: more in the blue, the water turns yellowish-green */
+function siltAt({ waves: [a1, k1, a2, k2], speed, amount }, h){
+  const at = (a, k) => a / Math.sinh(Math.min(k * Math.max(h, 0.5), 50));   /* the ground lies deeper than 0.5 m everywhere (floorTopAt): only against a division by 0 */
+  const x = Math.max(Math.pow(Math.hypot(at(a1, k1), at(a2, k2)) / speed, 2) - 1, 0);
+  return amount * x / (1 + x / 12);
+}
+/* Absorption of the silt as a share of its scattering: more in the blue, the water turns yellowish-green. A copy stands in common/lighting.glsl */
 const SILT_A = [0.01, 0.02, 0.05];
-/* Plankton on top of the water of the sea: added absorption a, scattering bp and backscattering bb, 1/m, at 600/550/450 nm.
+/* Plankton in the water of the sea, besides the water itself and its impurities: absorption a, scattering bp and backscattering bb, 1/m, at 600/550/450 nm. The Secchi depth
+   of a scene holds the plankton that the scene names (water.holds, js/ocean/scenes.js): the impurities are what is left (clarityK).
    chl — chlorophyll, mg/m³: absorption of particles A·chl^E (Bricaud et al. 1998, table as published in the Ocean Optics Web Book) and of the organic
    matter dissolved with them, 20 % of it at 440 nm, exp(−0.014·(λ − 440)); scattering 0.416·chl^0.766 at 550 nm (Loisel and Morel 1998) and its
    backward share 0.002 + 0.01·(0.5 − 0.25·lg chl)·(λ/550)^ν (Morel et al. 2002).

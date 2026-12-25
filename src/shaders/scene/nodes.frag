@@ -1,6 +1,6 @@
 /* Map of the nodes of the water mesh (js/scene/radial.js), counted once per frame right after the camera is known; whoever needs the water of this frame reads it: the mesh itself
-   (scene/water.vert) and the search for what is seen through the water and in it. A texel is a vertex (column, row). Besides its place on the wave a node holds the two rays the camera's ray
-   splits into there. The ripples are not in it: they are finer than its cells. */
+   (scene/water.vert) and the search for what is seen through the water and in it. A texel is a vertex (column, row). Besides its place on the wave a node holds what of the floor is seen through the
+   surface there: it is counted only while there is a floor. The ripples are not in it: they are finer than its cells. */
 uniform float uL1, uJT, uBreak, uHs;   /* uJT — threshold of foam birth by the Jacobian (by the wind); uWindAng, uBottom — in SCENE */
 uniform float uTexN;                         /* side of the FFT textures (N) */
 uniform sampler2D uDisp1, uDisp2, uDisp3;
@@ -9,20 +9,25 @@ uniform sampler2D uJac;                      /* components of the smoothed Jacob
 uniform vec3 uCam;
 layout(location = 0) out vec4 oPlace;        /* xyz — place, local coordinates; w — height of the floor under it, m (if the floor is on) */
 layout(location = 1) out vec4 oRest;         /* xy — rest point; zw — horizontal shift of the lip, m */
-layout(location = 2) out vec4 oDown;         /* refracted ray: xz of its direction; how noticeable the floor is, by its colour against the water (from above); metres along it until a white object is less noticeable than SEE_MIN, negative — not seen at all;
-                                                 AIR_FAR — the ray goes in the air */
+layout(location = 2) out vec4 oDown;         /* xy — xz of the direction of the refracted ray; z — what of the floor is seen along it: 0 — nothing, 1 — its even tone alone, 2 — its pattern too, between them the one and the other fade away; −1 — the
+                                                 node is seen from the water, no floor is looked for; w — 0. Without a floor all are 0 */
 #if NODE_SLOPES
 layout(location = 3) out vec4 oSlope;        /* xz of the normal toward the camera's side; spread of the slopes the node does not show, on an axis; how long the cell is, m */
 #endif
-/* The refracted ray goes on through the surface, the reflected one stays on the side of the camera: this gives the signs of y.
-   Noticeable: the light of the object that comes to the eye over all the light of the water there — the sky reflected in it and its own. Everything is taken from the light of the frame, so it holds
-   at night too, and from the water of the place (scene/watermap.frag). The light of the lamps of a host adds to it, the flying spray before the water takes from it. The sun glitter and the glow of the plankton are left
-   out. What is seen of a certain object — scene/objsee.frag */
-uniform vec3 uWhiteW, uWhiteA, uFloorC;      /* brightness of a white matte object just under the surface, in the air; colour of the floor */
+/* What of the floor is seen, for a camera in the air. How far the pattern of the floor and its even tone are seen in the water of the frame is counted before (js/scene/sight.js): until s = B / (c + K·|y|) metres of a ray with the
+   vertical part y. Here they are carried to the place: the image is lost in its own water (scene/watermap.frag); less of it comes through the surface; and it must be brighter to be noticed over the light of the place, the mirror of the
+   sky, the haze of the air, the flying spray and the path of the sun or the moon, than over calm mean water seen straight down (leastOver, common/noticed.glsl). What the light of the lamps of a host adds is asked by itself. The glow of the plankton is left out.
+   The picture goes by these numbers (scene/water.frag). What is seen of a certain object — scene/objsee.frag */
+uniform vec3 uSeePattern, uSeeTone;          /* the two limits: B, c, K */
+uniform vec3 uSeeTint, uTintBy;              /* limit of the floor as another tint; the colour that ends it: shares */
+uniform vec2 uTintMean;                      /* as uSeeMean, for that colour */
+uniform vec2 uSeeMean;                       /* the mean water, by luminance: what a metre takes from the image, 1/m; the least brightness noticed over it, seen from above (sightMean) */
+uniform vec3 uFloorC, uSunB;                 /* mean colour of the floor; direct beam of the sun or the moon */
+uniform float uPixAng;                       /* angle of one pixel, rad */
 uniform float uRipR, uLostK, uLostVar[16];   /* slopes finer than the cell, as in water.frag */
-const float SEE_MIN = 0.01;                  /* same as in water.vert, water.frag */
 uniform float uSprayOn;                      /* 1 — there is spray in the air, 0 — none */
 uniform vec3 uKdT;                           /* attenuation of the light by depth, 1/m, for the lamps */
+uniform float uHaze;                         /* attenuation of the light in clear air, 1/m */
 /* 1 — with the light of the lamps of a host; the chunks common/bend.glsl and common/lamps.glsl then stand right here (js/scene/programs.js): they need uKdT */
 #define NODES_LAMPS 0
 
@@ -57,25 +62,30 @@ vec4 bspline(sampler2D tex, vec2 uv){
   return mix(mix(s3, s2, s.x), mix(s1, s0, s.x), s.z);   /* s.x + s.y = 1, s.z + s.w = 1: B-spline pair weights */
 }
 
-/* Metres until SEE_MIN is left of what is noticeable, a by colours, along a ray in the water with the vertical part y */
-float seenFor(vec3 a, float y, WaterHere w){
-  vec3 m = log(max(a, vec3(1e-6)) / SEE_MIN) / (0.5 * (w.up + w.low) + w.light * abs(y));
-  return max(m.r, max(m.g, m.b));
-}
-float most(vec3 a){ return min(max(a.r, max(a.g, a.b)), 100.0); }
+/* Metres of a ray with the vertical part y to which something is seen, by its limit l; q — logarithm of what the surface leaves of the contrast; k — loss of the image here to that of the mean water */
+float seenTo(vec3 l, float q, float k, float y){ return max((l.x + q) / (l.y * k + l.z * abs(y)), 0.0); }
+/* What of it is left at way metres: all up to 0.8 of the limit far, nothing from the limit on */
+float seenAt(float way, float far){ return smoothstep(0.0, 1.0, (far - way) / max(0.2 * far, 1e-3)); }
 float schlick(float c){ float f = 1.0 - clamp(c, 0.0, 1.0); return 0.02 + 0.98 * f * f * f * f * f; }
-const float AIR_FAR = 2e4;                   /* in the air nothing here is too far */
+/* Glint of the sun or the moon on the wave N, V — to the eye, all the finer slopes, of the variance a, as its roughness: the lobe of glintOf in water.frag, as glintAt of scene/objsee.frag */
+vec3 glintHere(vec3 V, vec3 N, float a){
+  float nl = dot(N, uSun), nv = max(dot(N, V), 1e-3);
+  if (nl <= 0.0) return vec3(0.0);
+  vec3 h = normalize(V + uSun), x = cross(N, h);
+  a = min(a + 0.0005, 0.5);
+  float s2 = dot(x, x), g = a / (a * (1.0 - s2) + s2);
+  return uSunB * schlick(dot(h, V)) * g * g / (3.1416 * a) * nl * 0.5 / (nl * sqrt(nv * nv * (1.0 - a) + a) + nv * sqrt(nl * nl * (1.0 - a) + a));
+}
 #if NODES_LAMPS
-/* The light of the lamps along the refracted ray T of the node P, way metres long: brightness of a white matte surface turned to each of them. The lamps are here at their full power, also those dark now (F.sources,
-   js/scene/lamps.js): a flash must not switch the floor and the objects on and off. atEnd — at the end of the ray; most of all on it — onRay, for each lamp at the point nearest to it */
-void lampsAlong(vec3 P, vec3 T, float way, out vec3 atEnd, out vec3 onRay){
-  vec3 end = P + T * way, l;
-  atEnd = onRay = vec3(0.0);
+/* The light of the lamps at the end of the refracted ray T of the node P, which lies between the metres way.x and way.y: brightness of a white matte surface turned to each of them, for each lamp at the point nearest to it. The lamps
+   are here at their full power, also those dark now (F.sources, js/scene/lamps.js): a flash must not switch the floor on and off */
+vec3 lampsAlong(vec3 P, vec3 T, vec2 way){
+  vec3 l, sum = vec3(0.0);
   for (int i = 0; i < uLampN; i++){
-    vec3 p = P + T * clamp(dot(uLampP[i].xyz - P, T), 0.0, way);
-    atEnd += 0.31831 * lampTo(i, end, max(-end.y, 1e-3), l);
-    onRay += 0.31831 * lampTo(i, p, max(-p.y, 1e-3), l);
+    vec3 end = P + T * clamp(dot(uLampP[i].xyz - P, T), way.x, way.y);
+    sum += 0.31831 * lampTo(i, end, max(-end.y, 1e-3), l);
   }
+  return sum;
 }
 #endif
 
@@ -116,48 +126,63 @@ void main(){
   oPlace = vec4(P, uBottom > 0.5 ? floorHc(P.xz, 0.0) : 0.0);
   oRest = vec4(p0, nB * lip);
 
-  /* Rays: the slope of the waves that the cell of the mesh shows */
+  /* Without a floor nothing is looked for along the rays: only the slopes are left, for a host with objects */
+  oDown = vec4(0.0);
+#if !NODE_SLOPES
+  if (uBottom < 0.5) return;
+#endif
+  /* The slope of the waves that the cell of the mesh shows */
   vec2 g = textureLod(uNrm1, p0 / uL1, lod1).xy + textureLod(uNrm2, uv2, lod2).xy + textureLod(uNrm3, uv3, lod3).xy;
   vec3 I = normalize(P - uCam), N = normalize(vec3(-g.x, 1.0, -g.y));
-  bool below = dot(I, N) > 0.0;                                     /* the camera sees this place from the water */
-  if (below) N = -N;
-  float c = -dot(I, N), n = below ? 1.33 : 0.75;
-  vec3 T = refract(I, N, n);
-  bool turned = dot(T, T) < 0.5;                                    /* total reflection: nothing goes through */
+  bool below = dot(I, N) > 0.0;                                     /* the back of the wave: seen from the water or, over the crest, not at all */
   float lm = clamp(log2(max(s * uLostK, 1e-4) / 0.05), 0.0, 15.0);
   int li = int(lm);
   float sig = sqrt(0.5 * (uRipR + mix(uLostVar[li], uLostVar[min(li + 1, 15)], lm - float(li))));   /* slope spread on each axis that the node does not show */
-  vec3 R = reflect(I, N);
 #if NODE_SLOPES
-  oSlope = vec4(N.xz, sig, s);
+  oSlope = vec4(below ? -N.xz : N.xz, sig, s);
+  if (uBottom < 0.5) return;
 #endif
+  /* From the water the floor is seen directly, not through the surface */
+  if (below && uCam.y <= P.y){ oDown.z = -1.0; return; }
+
+  /* The ray through the surface. On the top of a crest the normal turns away from the camera; it is bent back, as in water.frag: the pixels between a node before the crest and one behind it look for the floor too */
+  float c = -dot(I, N), low = max(0.35 * abs(I.y), 0.02), dist = distance(P, uCam);
+  if (c < low){ N = normalize(N - I * (low - c)); c = -dot(I, N); }
+  vec3 T = refract(I, N, 0.75), R = reflect(I, N);
   WaterHere w = waterAtFan(aPos);
-  if (!below){
-    /* The mean Fresnel of a rough surface, as in water.frag; of it and of the smooth one — what shows more. The sky: also higher than the ray, where the facets look */
-    float F0 = schlick(c), F1 = 0.02 + 0.98 * pow(1.0 - min(c, 1.0), 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * sig * sqrt(sig)), Fd = min(F0, F1), Fu = max(F0, F1);
-    vec3 sky = min(skyAt(R).rgb, skyAt(normalize(vec3(R.x, abs(R.y) + sig, R.z))).rgb);
-    /* the haze of the air and of the spray before the water (applyHaze, common/lighting.glsl) */
-    float hC = max(uCam.y - P.y, 0.1), e = exp(-distance(P, uCam) * (1.7e-4 + 0.005 * uMist * (1.0 - exp(-hC / 4.0)) * 4.0 / hC));
-    if (uSprayOn > 0.5) e *= sprayLeft(uDisp1, uDisp2, uCam, P, uHs);   /* and its flying plumes */
-    vec3 veil = skyAt(vec3(I.x, 0.0, I.z)).rgb * (1.0 - e), all = Fd * sky + (1.0 - Fd) * w.body, show = (1.0 - Fd) * (1.0 - w.hidden) * e / max(e * all + veil, vec3(1e-7));
-    /* the floor: what it adds in place of the water that would be there */
-    float deep = max(P.y - oPlace.w, 0.0), look = seenFor(show * max(uWhiteW / 1.7689, w.body), T.y, w);
-    vec3 fl = uBottom > 0.5 ? show * abs(uFloorC * uWhiteW / 1.7689 - w.body) * exp(-(0.5 * (w.up + w.low) / max(-T.y, 0.1) + w.light) * deep) : vec3(0.0);
-#if NODES_LAMPS
-    /* the lamps: on the floor where the ray meets its mean level, the relief is ~2 m high on the mean; on objects — from above, as if the brightest place of the ray were everywhere on it. The light of the day fades with
-       the depth, that of a lamp in the water does not: what is seen farther counts */
-    float way = uBottom > 0.5 ? max(P.y + uFloorDepth + uFloorDrop - 2.0, 0.0) / max(-T.y, 0.1) : 1e3;
-    vec3 onFloor, onRay;
-    lampsAlong(P, T, way, onFloor, onRay);
-    if (uBottom > 0.5) fl += show * uFloorC * onFloor / 1.7689 * exp(-0.5 * (w.up + w.low) / max(-T.y, 0.1) * deep);
-    look = max(seenFor(show * (max(uWhiteW / 1.7689, w.body) + onRay / 1.7689), T.y, w), seenFor(show * onRay / 1.7689, 0.0, w));
-#endif
-    oDown = vec4(T.xz, most(fl), look);
-  } else {
-    /* From the water: the sky through the surface and total reflection of the water; the water on the way to the surface hides both */
-    float cA = turned ? 0.0 : abs(dot(T, N)), Fd = turned ? 1.0 : schlick(cA + 0.2), Fu = turned ? 1.0 : schlick(cA);
-    vec3 body = 1.7689 * w.body, sky = turned ? body : 1.7689 * skyAt(T).rgb, e = exp(-0.5 * (w.up + w.low) * distance(P, uCam)), veil = body * (1.0 - e);
-    vec3 a = (1.0 - Fd) * max(1.7689 * uWhiteA, sky) * e / max(((1.0 - Fd) * sky + Fd * body) * e + veil, vec3(1e-7));
-    oDown = turned ? vec4(0.0, 0.0, 0.0, -1e3) : vec4(T.xz, most(a), AIR_FAR);
+  /* The way to the ground: first by its height under the node; over a map of heights two steps more by the height at the end of the ray, and the shortest of the ways found */
+  float ty = max(-T.y, 0.1), way = max(P.y - oPlace.w, 0.0) / ty;
+  if (uFloorMapH.w > 0.5){
+    float len = way;
+    for (int i = 0; i < 2; i++){ len = max(P.y - floorHc(P.xz + T.xz * len, s), 0.0) / ty; way = min(way, len); }
   }
+  /* The mean Fresnel of a rough surface, as in water.frag; of it and of the smooth one — what shows more. The sky: also higher than the ray, where the facets look */
+  float Fd = min(schlick(c), 0.02 + 0.98 * pow(1.0 - min(c, 1.0), 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * sig * sqrt(sig)));
+  vec3 sky = min(skyAt(R).rgb, skyAt(normalize(vec3(R.x, abs(R.y) + sig, R.z))).rgb);
+  /* the haze of the air and of the spray before the water (applyHaze, common/lighting.glsl) */
+  float hC = max(uCam.y - P.y, 0.1), e = exp(-dist * (uHaze + 0.005 * uMist * (1.0 - exp(-hC / 4.0)) * 4.0 / hC));
+  if (uSprayOn > 0.5) e *= sprayLeft(uDisp1, uDisp2, uCam, P, uHs);   /* and its flying plumes */
+  vec3 all = Fd * sky + (1.0 - Fd) * w.body;
+  float dense = pathDense(dist * uPixAng / sqrt(max(-I.y, 0.02)));
+  if (dense > 0.0 && uSunB.g > 0.0) all += dense * glintHere(-I, N, 2.0 * sig * sig);
+  /* all the light of the place, and how much of what is under the surface comes through */
+  vec3 there = max(e * all + skyAt(vec3(I.x, 0.0, I.z)).rgb * (1.0 - e), vec3(1e-7)), loss = 0.5 * (w.up + w.low);
+  float show = (1.0 - Fd) * (1.0 - w.hidden) * e;
+  float q = log(clamp(show * uSeeMean.y / leastOver(dot(LUMA, there)), 1e-6, 1.0)), k = dot(LUMA, loss) / uSeeMean.x;
+  float far = seenTo(uSeePattern, q, k, T.y), pattern = seenAt(way, far), tone;
+  /* the even tone — by luminance or as another tint; the pattern never without it */
+  far = max(far, seenTo(uSeeTone, q, k, T.y));
+  q = log(clamp(show * uTintMean.y / tintOver(dot(uTintBy, there)), 1e-6, 1.0)); k = dot(uTintBy, loss) / uTintMean.x;
+  tone = seenAt(way, max(far, seenTo(uSeeTint, q, k, T.y)));
+#if NODES_LAMPS
+  /* the lamps: on the floor where the ray meets its mean level, the relief is ~2 m high on the mean; with a map — in the brightest place of the ray between its highest and its lowest level. The light of the day fades with the depth, that of
+     a lamp in the water does not */
+  if (uLampN > 0){
+    vec2 ends = max(P.y + uFloorDepth + uFloorDrop - 2.0 - min(vec2(uFloorMapH.x + uFloorMapH.y, uFloorMapH.x), uFloorMapH.z), 0.0) / ty;
+    vec3 x = show * uFloorC / 1.7689 * lampsAlong(P, T, ends) * exp(-loss * way);
+    float lit = smoothstep(1.0, 2.0, min(dot(LUMA, x) / (SEE_MIN * dot(LUMA, there)), dot(LUMA, toneCurve(there + x) - toneCurve(there)) / SEE_STEP));
+    pattern = max(pattern, lit); tone = max(tone, lit);
+  }
+#endif
+  oDown = vec4(T.xz, tone + pattern, 0.0);
 }

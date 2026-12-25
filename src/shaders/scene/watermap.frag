@@ -1,4 +1,4 @@
-/* Map of the water in the frame, counted before the nodes: a texel stands where a node of the mesh would (common/fan.glsl), so it covers what the camera
+/* Map of the water in the frame, counted before the nodes and only when somebody reads it (js/scene/render.js): a texel stands where a node of the mesh would (common/fan.glsl), so it covers what the camera
    sees and is finer near it. The real water of the place: patches of particles with the silt that the waves raise, plankton, foam and bubbles; by the same functions as the water itself */
 uniform vec2 uWmN;
 uniform sampler2D uFoamTex;
@@ -16,6 +16,8 @@ void main(){
   float fp = min(r.step, 0.3 * distance(x, uEyeXZ) + 1.0), t = waterMass(x - uDriftPos, fp);
   vec2 f = textureLod(uFoamTex, x / uL1, log2(max(fp * uFoamN / uL1, 1.0))).rg;
   float g1 = uPlkQ.z > 0.5 ? plkField(x, 1.0, fp) : 1.0, g2 = uPlkQ.z > 0.5 ? plkField(x, uLow, fp) : 1.0;
+  /* over a map of heights the silt is that of the ground here; without the coral heads: a cell would hit one or miss it. The depth as in water.frag */
+  if (uBottom > 0.5 && uFloorMapH.w > 0.5) gSilt = siltPlace(uFloorDepth + uFloorDrop + max(2.0 - floorGround(x + uOrg, fp).x, 0.0));
   gPlk = g2;
   oLower = vec4(waterCt(t), 0.0);
   gPlk = g1;

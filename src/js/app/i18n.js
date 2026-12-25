@@ -11,6 +11,9 @@ function L(en, ru){ return LANG === 'ru' ? ru : en; }
 const I18N = {
   title:       ['Ocean — WebGL2 FFT demo', 'Океан — WebGL2 FFT демо'],
   settings:    ['Settings', 'Настройки'],
+  hidePanel:   ['Hide the panel', 'Спрятать панель'],
+  loadOcean:   ['Preparing the ocean', 'Готовлю океан'],
+  loadFrame:   ['Drawing the first frame', 'Рисую первый кадр'],
   collapse:    ['Collapse', 'Свернуть'],
   head:        ['Ocean', 'Океан'],
   headSub:     ['(FFT, JONSWAP spectrum)', '(FFT, спектр JONSWAP)'],
@@ -56,7 +59,7 @@ const I18N = {
   raysTip:        ['Seen from under water; by themselves they follow the height of the sun or the moon and by clouds. −1 — none, 1 — stronger',
                    'Видны из-под воды; сами следуют за высотой солнца или луны и облаками. −1 — нет, 1 — сильнее'],
   snow:           ['Particles', 'Взвесь'],
-  snowTip:        ['Seen from under water', 'Видна из-под воды'],
+  snowTip:        ['Particles besides plankton and silt: they make the water turbid and are seen from under it', 'Частицы кроме планктона и мути от волн: от них вода мутнее, из-под воды их видно'],
   secPlk:         ['Plankton', 'Планктон'],
   plk:            ['Chlorophyll, mg/m³', 'Хлорофилл, мг/м³'],
   plkTip:         ['Amount of plankton: the water turns green and murky', 'Количество планктона: вода зеленеет и мутнеет'],

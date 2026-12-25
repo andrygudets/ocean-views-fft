@@ -43,7 +43,7 @@ void look(vec3 o, vec3 I, vec2 n, float sig, float cell, inout vec4 r){
     bool byUp = REFLECTED == 1 && seen.z >= 1.0, byDn = seen.x >= 1.0;
     if (!byUp && !byDn) continue;
     vec3 lo = texelFetch(uBoxes, ivec2(0, i), 0).xyz, hi = texelFetch(uBoxes, ivec2(1, i), 0).xyz;
-    float level = texelFetch(uBoxes, ivec2(4, i), 0).z;   /* of the water at the object, with a little for its slope */
+    float level = texelFetch(uBoxes, ivec2(3, i), 0).z;   /* of the water at the object, with a little for its slope */
     vec3 l = lo, h = hi;
     if (uSide > 0.0) l.y = max(l.y, level - 0.3); else h.y = min(h.y, level + 0.3);
     if (byUp && l.y < h.y && way < length(max(abs(l.xz - uCam.xz), abs(h.xz - uCam.xz)))){

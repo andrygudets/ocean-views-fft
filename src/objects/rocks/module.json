@@ -20,7 +20,7 @@
         "additionalProperties": false,
         "properties": {
           "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Its middle: [x, z], m, x to the east, z to the south." },
-          "size": { "type": "array", "items": { "type": "number", "minimum": 0.1 }, "minItems": 3, "maxItems": 3, "description": "Half sizes: [x, y, z], m, y — upward. The top stands 4 m above the depth the waves are computed for, about 2 m above the sand, so a stone with y below 1 would hang over it." },
+          "size": { "type": "array", "items": { "type": "number", "minimum": 0.1 }, "minItems": 3, "maxItems": 3, "description": "Half sizes: [x, y, z], m, y — upward. The top stands 4 m above the depth the waves are computed for, about 2 m above the sand; a stone that would hang over the ground goes down to it." },
           "turn": { "type": "number", "description": "Turn around the vertical, rad." },
           "shape": { "type": "integer", "minimum": 0, "maximum": 23, "description": "Number of the shape, one of 24." }
         }

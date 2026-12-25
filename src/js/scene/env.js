@@ -1,13 +1,14 @@
 /* Frame environment (scene layer): sun, clouds, sea spray haze, water of the selected sea, floor.
    Computed from the frame parameters P and the simulation (ocean); passed to shaders as a set of uniforms (sceneUniforms). */
 
-/* Water of the selected sea: clear water (absorption Pope, Fry 1997, scattering b_w) and Jerlov type impurities
-   multiplied by k — so that the disc visibility (Lee 2015) equals the "Clarity" slider (seas.js, clarityK). Turbidity
+/* Water of the selected sea: clear water (absorption Pope, Fry 1997, scattering b_w), its plankton and Jerlov type impurities
+   multiplied by k — so that the disc visibility (Lee 2015) with the plankton of the scene equals the "Clarity" slider (seas.js,
+   clarityK). More or less plankton than the scene has changes the water, not k. Turbidity set by the slider
    comes from the impurities, not from the water itself, and the colour of the body changes with their composition:
    for types II–III these are scattering particles — more turbid means lighter and greener; for types I–IA — mostly
    absorbing dissolved organic matter — more turbid means darker. Previously the slider scaled the water itself too,
    the scattering-to-absorption ratio did not change, and in the open sea clarity almost did not change the picture. */
-const clarCache = { s: -1, t: '', k: 1 };   /* impurity multiplier for the "Clarity" slider: computed when it changes */
+const clarCache = { of: '', k: 1 };   /* impurity multiplier for the "Clarity" slider: computed when it, the type or the plankton of the scene changes */
 
 /* Copy of the formulas of common/lighting.glsl and common/noise.glsl in double — for the per-frame constants that
    otherwise every pixel would compute: the sky at the zenith, waterEdSky, waterKd(WATER_T). Change together with the GLSL. */
@@ -68,21 +69,27 @@ function lseaJS(a, bbp, bw, edUp){
   });
 }
 
-/* Mean albedo of the floor by its type: a copy of floorAlbMean (common/lighting.glsl) */
-const FLOOR_ALB = [[0.427, 0.400, 0.254], [0.518, 0.456, 0.339], [0.370, 0.317, 0.229], [0.08, 0.07, 0.05]];
+/* Mean albedo of a floor by its look (src/floors): the ground, with 0.3 of it under full meadows, 0.35 under coral heads. Counted only here, the shaders get it (uFloorMean, uFloorC).
+   ALB_GREEN, ALB_BROWN — copies of those of common/lighting.glsl */
+const ALB_GREEN = [0.215, 0.269, 0.055], ALB_BROWN = [0.094, 0.058, 0.024];
+function floorMean({ ground, meadows, heads }){ return mixJS(mixJS(ground, ALB_GREEN, 0.3 * meadows), ALB_BROWN, heads ? 0.35 : 0); }
 const BIO_C = [0.005, 0.075, 0.2125];   /* colour of a flash of the plankton, ~475 nm */
 const PLK_VAR = 0.0316;   /* measured on the tile */
 /* Frame environment. Called before the simulation step: the floor drop takes Hs of the previous frame. */
 function sceneEnv(P, time){
-  if (P.clar !== clarCache.s || P.type !== clarCache.t){ clarCache.s = P.clar; clarCache.t = P.type; clarCache.k = clarityK(P.type, P.clar); }
+  const clarOf = [P.type, P.clar, ...P.held].join();
+  if (clarOf !== clarCache.of){ clarCache.of = clarOf; clarCache.k = clarityK(P.type, P.clar, planktonIOP(...P.held)); }
   const wIOP = waterIOP(P.type, clarCache.k);
-  /* silt from the floor goes on top of the clarity of the sea: the slider stays the clarity of calm water */
-  const silt = P.bottom ? siltB(P.floor.kind, P) : 0;
+  wIOP.bp = wIOP.bp.map(v => v * P.snow);   /* the slider «Particles»: the scattering of the impurities; the plankton and the silt have sliders of their own */
+  /* silt from the floor goes on top of the clarity of the sea: the slider stays the clarity of calm water. Over a map of heights it is that of the ground about the camera (floorHere, js/scene/floortex.js): all the
+     constants of the frame hold it, and so does the view under water; the water seen from above takes that of its place (siltPlace, common/lighting.glsl) */
+  const floorDrop = P.bottom ? P.depth - P.floor.depth : 0, waves = siltWaves(P.floor.look.silt, P);
+  const silt = siltAt(waves, floorHere({ floor: P.floor, floorDepth: P.floor.depth, floorDrop }));
   wIOP.a = wIOP.a.map((v, i) => v + silt * SILT_A[i]);
   wIOP.bp = wIOP.bp.map(v => v + silt);
   /* plankton: its mean density; bbp — backscattering of all particles, for the per-frame constants */
   const plk = planktonIOP(P.plk, P.cocco), aAll = wIOP.a.map((v, i) => v + plk.a[i]), bbp = wIOP.bp.map((v, i) => 0.0183 * v + plk.bb[i]);
-  const k = skyState(placeMoon(celestial(P.place.lat, P.place.doy, P.day, P.hour), P.moon), P.cloud), sun = k.light;
+  const k = skyState(placeMoon(celestial(P.place.lat, P.place.doy, P.day, P.hour), P.moon), P.cloud, P.sky), sun = k.light;
   const surfLoss = 0.5 * Math.min(3.84e-6 * Math.pow(P.U, 3.41), 1);
   const edSky = edSkyJS(k, P.cloud, time, surfLoss);
   const edUp = waterEdUpJS(k.sunE, sun[1], P.scat, surfLoss, edSky);
@@ -113,11 +120,13 @@ function sceneEnv(P, time){
     kdT,
     storm: P.cloud,   /* cloud cover — separate from wind */
     mist: P.mist * smooth(12, 30, P.U),   /* sea spray haze — only at strong wind */
+    haze: P.haze,     /* extinction of clear air, 1/m */
     bottom: P.bottom ? 1 : 0,
-    floorKind: P.floor.kind, floorDepth: P.floor.depth,
+    floor: P.floor, floorMean: floorMean(P.floor.look), floorDepth: P.floor.depth,
     /* the floor is lowered to the depth the waves are computed for (floorDepthAt, ocean/spectrum.js) */
-    floorDrop: P.bottom ? P.depth - P.floor.depth : 0,
-    waterA: wIOP.a, waterBp: wIOP.bp, waterBw: WATER_BW,
+    floorDrop,
+    waterA: wIOP.a, waterBp: wIOP.bp, waterBw: WATER_BW,   /* with the silt at the camera, without the plankton */
+    silt, siltWaves: waves,   /* that silt, 1/m; what gives it at another place (seas.js) */
     /* surface foam reflects part of the light, less of it enters the body: foam fraction by Monahan,
        W = 3.84·10⁻⁶·U^3.41, foam albedo ~0.5 */
     surfLoss,

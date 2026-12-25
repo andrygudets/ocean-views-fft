@@ -53,7 +53,7 @@ vec3 underIn(vec3 d, float z, float t){
 }
 /* The whole ray d from depth z: to the surface, to the floor or to where nothing is seen */
 vec3 underBody(vec3 d, float z){
-  float D = uFloorDepth + uFloorDrop, t = 1e4;
+  float D = uFloorHere, t = 1e4;
   if (d.y > 0.0) t = min(z / max(d.y, 1e-4), t);
   else if (uBottom > 0.5) t = min(max(D - z, 0.0) / max(-d.y, 1e-3), t);
   vec3 L = underIn(d, z, t);

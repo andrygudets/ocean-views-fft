@@ -11,7 +11,7 @@ What the build does for each page (order and contents come from src/manifest.jso
   3. Puts the scripts (scripts) in place of {{SCRIPT}}, one after another, in list order.
      The "@core" entry is the ocean itself: the files of the list core as the body of one function
      createOcean(gl, host), which returns the API object of js/api.js. The "@shaders" entry of that
-     list is where the shaders go, "@scenes" — the descriptions of the scenes. The "@objects" entry of a page is where
+     list is where the shaders go, "@floors" — the kinds of the sea floor, "@scenes" — the descriptions of the scenes. The "@objects" entry of a page is where
      the modules of objects go; such a page names its host (host).
      Third-party libraries (libs) go before our scripts, each in its own <script data-lib>. Their ES
      modules are joined into one constant (bundle), for modules do not load from file://.
@@ -27,8 +27,8 @@ What the build does for each page (order and contents come from src/manifest.jso
      Before that every scene is checked, and the build stops at the first mistake with the file, the field and what is
      wrong: a file that is not JSON; anything that scene.schema.json does not allow, and a keyword in that schema that the
      build does not know; an unknown parent (from) or a circle of parents; a part or a field that the root, sea.json, does
-     not name or has none of; a key of sources that is no part and no field; two objects of one id in a scene; an object of an unknown
-     module, a param its module does not have or does not allow.
+     not name or has none of; a key of sources that is no part and no field; an unknown floor (floor.kind); two objects of one id in a
+     scene; an object of an unknown module, a param its module does not have or does not allow.
   6. Joins the modules of objects, the folders src/objects/<name> with a manifest module.json, scripts, shaders and assets, into
      one constant by the names of the folders:
          const OBJECT_MODULES = { name: { title, tip, needs, params: { name: default }, shaders: { name: text },
@@ -39,7 +39,17 @@ What the build does for each page (order and contents come from src/manifest.jso
      folder is a new module. Every module is checked, named or not: its manifest by module.schema.json, the descriptions of its
      params as the schema of the scenes, every default by its own description, that its files are there, that what a shader
      prepends is known and reads no constants of the core, that a texture is an image.
-  7. Strips comments from shaders, scripts and styles (// to the end of the line and /* ... */
+  7. Joins the kinds of the sea floor, the folders src/floors/<name> with a file floor.json and, if it names them, the shader of its tile
+     and the map of its heights, into one constant by the names of the folders:
+         const FLOORS = { name: { look, tile: text of its shader, map: { side: [x, z], at: [x, z], low, high,
+           shader: text } }, … };
+     A map that is a picture has in place of shader: points: [w, h], data — its numbers row by row from the top, 16 bits each, the
+     lower byte first, in base64.
+     Only those that some scene names; without $schema, format and about. A new folder is a new floor. Every floor is checked, named or
+     not: its file by floor.schema.json, that the shaders are there, that what they prepend is known and reads no constants of the core,
+     that a map lies between low and high, low below high, that its picture is a grey PNG of 16 or 8 bits, not interlaced, at most
+     MAP_MAX points a side (grey_png), and that its shader has mapHeight.
+  8. Strips comments from shaders, scripts and styles (// to the end of the line and /* ... */
      in JS and shaders, /* ... */ in CSS). It leaves strings and regular expression literals
      alone. Line numbers are kept: a block comment is replaced by the same number of newlines.
      The build writes no comment markers of its own into the page.
@@ -48,6 +58,11 @@ The scripts of a page, ours and the third-party ones, are compressed: gzip in ba
 at the end unpacks them with DecompressionStream and runs them one by one in the order of the page, in the
 same global scope. The page opens from disk as well; its scripts start a moment later. unpack() gives the page
 with plain scripts back: for reading, and for a test copy with code put into it.
+
+The core is a generator, createOceanSteps(gl, host): it stops after every file of the list core and at each line that begins with
+"yield;" in them, createOceanSteps.count times in all. createOcean(gl, host) goes through all the steps at once. A page may hand the
+steps to the loader (window.loading.work, js/app/loading.js): it makes them one by one after the script that set them and lets the
+browser draw the progress between them. The entry "@wait" of the list scripts ends such a script: the next ones start when the steps are done.
 
 The page opens from disk (file://), so ES modules are not used: all scripts are concatenated
 into one <script> tag; the files of the core share the scope of createOcean, the rest the global one. The order of the files matters where code runs
@@ -59,7 +74,9 @@ import base64
 import gzip
 import json
 import re
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -314,6 +331,15 @@ def read_json(rel):
 def check_schema(schema, at, stop, absent=()):
     """Stops at everything in the schema that check_value does not carry out: such a limit would be ignored in silence.
     absent — the parts that may be absent, as may the fields of them: only there null has a meaning."""
+    if isinstance(schema, dict) and "anyOf" in schema:   # one of several descriptions, by the type of the value
+        for word in schema:
+            if word not in ("anyOf", "description"):
+                stop(at, f'рядом с anyOf сборка не умеет проверять ключевое слово схемы "{word}"')
+        for sub in schema["anyOf"]:
+            check_schema(sub, at, stop)
+        if len({type_of(sub)[0] for sub in schema["anyOf"]}) < len(schema["anyOf"]):
+            stop(at, "в схеме у описаний в anyOf должны быть разные type: по нему сборка выбирает одно из них")
+        return
     kind, null = type_of(schema) if isinstance(schema, dict) else (None, False)
     if kind not in list(TYPES):
         stop(at, f'в схеме здесь нужно описание с type, одним из: {", ".join(TYPES)}; или с парой [тип, "null"]')
@@ -342,6 +368,11 @@ def inside(at, name):
 def check_value(value, schema, at, stop):
     """Stops at the first thing in the value that the schema does not allow."""
     show = lambda v: json.dumps(v, ensure_ascii=False)
+    if "anyOf" in schema:
+        fit = [sub for sub in schema["anyOf"] if TYPES[type_of(sub)[0]][1](value)]
+        if not fit:
+            stop(at, f'стоит {show(value)}, а нужно: {" или ".join(TYPES[type_of(sub)[0]][0] for sub in schema["anyOf"])}')
+        return check_value(value, fit[0], at, stop)
     kind, null = type_of(schema)
     if null and value is None:
         return
@@ -378,6 +409,26 @@ def check_value(value, schema, at, stop):
                 check_value(v, sub, inside(at, name), stop)
 
 
+def file_of(folder, rel, at, wrong):
+    """Path of a file that stands next to the manifest of a folder, for read."""
+    if not (SRC / folder / rel).is_file():
+        wrong(at, f'в папке src/{folder} нет файла "{rel}"')
+    return f"{folder}/{rel}"
+
+
+def prepended(entry, known, at, wrong, where):
+    """Text that goes before a shader of a module or of a floor (prepend). known — texts by name, None for one that reads constants of the core;
+    where — for the message, in which places the names are looked for."""
+    text = ""
+    for i, part in enumerate(entry.get("prepend", [])):
+        if part not in known:
+            wrong(f"{at}.prepend[{i}]", f'нет куска "{part}": {where}')
+        if known[part] is None:
+            wrong(f"{at}.prepend[{i}]", f'кусок "{part}" здесь не подходит: он читает константы ядра ("template" в src/manifest.json)')
+        text += known[part]
+    return text
+
+
 MODULE_SCHEMA = "module.schema.json"
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}   # files a texture is made of
 
@@ -405,11 +456,7 @@ def read_modules(chunks):
         check_value(module, schema, "", wrong)
         module = {"needs": [], "params": {}, "shaders": {}, "assets": {}, **module}
 
-        def own(at, rel):   # path of a file of the module, for read
-            if not (folder / rel).is_file():
-                wrong(at, f'в папке модуля нет файла "{rel}"')
-            return f"objects/{name}/{rel}"
-
+        own = lambda at, rel: file_of(f"objects/{name}", rel, at, wrong)
         for param, sub in module["params"].items():
             check_schema({word: v for word, v in sub.items() if word != "default"}, f"params.{param}", wrong)
             check_value(sub["default"], sub, f"params.{param}.default", wrong)
@@ -422,13 +469,7 @@ def read_modules(chunks):
             at = f"shaders.{shader}"
             if not re.fullmatch("[A-Z][A-Z0-9_]*", shader):
                 wrong(at, "имя шейдера — прописные латинские буквы, цифры и _, как SIGN_FS")
-            text = ""
-            for i, part in enumerate(entry.get("prepend", [])):
-                if part not in known:
-                    wrong(f"{at}.prepend[{i}]", f'нет куска "{part}": ни среди шейдеров src/manifest.json, ни среди шейдеров модуля выше этого')
-                if known[part] is None:
-                    wrong(f"{at}.prepend[{i}]", f'кусок "{part}" модулю не подходит: он читает константы ядра ("template" в src/manifest.json)')
-                text += known[part]
+            text = prepended(entry, known, at, wrong, "ни среди шейдеров src/manifest.json, ни среди шейдеров модуля выше этого")
             known[shader] = module["shaders"][shader] = text + "\n" + shader_text(own(f"{at}.file", entry["file"]))
 
         for asset, entry in module["assets"].items():
@@ -465,8 +506,124 @@ def module_constant(modules, host):
     return "const OBJECT_MODULES = {\n" + ",\n".join(out) + "\n};\n", len(out), size
 
 
-def scene_constant(modules):
-    """The scenes of src/scenes, checked: text of the JavaScript constants SCENES and SCENE_NONE, the number of the scenes and the names of the modules they use."""
+FLOOR_SCHEMA = "floor.schema.json"
+MAP_MAX = 1024   # points of a map of heights a side
+PNG_COLOURS = {2: "цветная", 3: "с палитрой", 4: "с прозрачностью", 6: "цветная с прозрачностью"}   # all but 0, the grey one
+
+
+def grey_png(path, wrong):
+    """A grey picture as [w, h] and its points row by row from the top, 16 bits each, the lower byte first; 8 bits are stretched to 16.
+    wrong(what) — stops the build."""
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        wrong("это не PNG")
+    head, packed, at = None, [], 8
+    while True:
+        size, kind = struct.unpack(">I4s", data[at:at + 8]) if at + 8 <= len(data) else (0, b"")
+        body, check = data[at + 8:at + 8 + size], data[at + 8 + size:at + 12 + size]
+        if len(check) < 4 or zlib.crc32(kind + body) != int.from_bytes(check, "big"):
+            wrong("PNG оборван или испорчен")
+        if head is None:
+            if kind != b"IHDR" or size != 13:
+                wrong("PNG испорчен: в начале нет заголовка IHDR")
+            head = w, h, bits, colour, _, _, laced = struct.unpack(">IIBBBBB", body)
+            if colour != 0:
+                wrong(f"картинка {PNG_COLOURS.get(colour, 'неизвестного вида')}, а карте нужна серая, без прозрачности")
+            if bits not in (8, 16):
+                wrong(f"в картинке {bits} бит на точку, а нужно 16 (или 8)")
+            if laced:
+                wrong("картинка чересстрочная (interlaced), а нужна обычная")
+            if not 1 <= min(w, h) <= max(w, h) <= MAP_MAX:
+                wrong(f"в картинке {w} × {h} точек, а можно не больше {MAP_MAX} по каждой стороне")
+        elif kind == b"tRNS":
+            wrong("картинка с прозрачностью, а карте нужна серая, без прозрачности")
+        elif kind == b"IDAT":
+            packed.append(body)
+        elif kind == b"IEND":
+            break
+        at += 12 + size
+    try:
+        raw = zlib.decompress(b"".join(packed))
+    except zlib.error as e:
+        wrong(f"PNG испорчен: точки не распаковать ({e})")
+    n = bits // 8   # bytes of a point: a filter takes its left neighbour so many bytes before
+    line = w * n
+    if len(raw) != h * (line + 1):
+        wrong(f"PNG испорчен: точек в нём не столько, сколько нужно для {w} × {h}")
+    out, up = [], bytearray(line)
+    for y in range(h):
+        kind, row = raw[y * (line + 1)], bytearray(raw[y * (line + 1) + 1:(y + 1) * (line + 1)])
+        if kind == 1:     # the left neighbour
+            for i in range(n, line):
+                row[i] = (row[i] + row[i - n]) & 255
+        elif kind == 2:   # the upper one
+            row = bytearray((a + b) & 255 for a, b in zip(row, up))
+        elif kind == 3:   # the mean of both
+            for i in range(line):
+                row[i] = (row[i] + ((row[i - n] if i >= n else 0) + up[i] >> 1)) & 255
+        elif kind == 4:   # of the left, the upper and the upper left one that nearest to left + upper − upper left (Paeth)
+            for i in range(line):
+                a, b, c = (row[i - n], up[i], up[i - n]) if i >= n else (0, up[i], 0)
+                p, q, r = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                row[i] = (row[i] + (a if p <= q and p <= r else b if q <= r else c)) & 255
+        elif kind != 0:
+            wrong(f"PNG испорчен: в строке {y} неизвестный фильтр {kind}")
+        out.append(row)
+        up = row
+    points = b"".join(out)
+    twice = bytearray(2 * w * h)
+    twice[0::2], twice[1::2] = (points[1::2], points[0::2]) if bits == 16 else (points, points)   # a PNG has the higher byte first; v · 257 — 255 stays white
+    return [w, h], bytes(twice)
+
+
+def floor_map(name, entry, chunks, wrong):
+    """The map of heights of the floor name, as it stands in the page (FLOORS). entry — map of its floor.json."""
+    rel, side = entry["file"], entry["side"]
+    path = file_of(f"floors/{name}", rel, "map.file", wrong)
+    if entry["low"] >= entry["high"]:
+        wrong("map.low", f'стоит {entry["low"]}, а нужно меньше, чем map.high, где стоит {entry["high"]}')
+    out = {"side": side if isinstance(side, list) else [side, side], "at": entry.get("at", [0, 0]), "low": entry["low"], "high": entry["high"]}
+    kind = Path(rel).suffix.lower()
+    if kind == ".frag":
+        text = shader_text(path)
+        if not re.search(r"\bfloat\s+mapHeight\s*\(", text):
+            wrong("map.file", f'в "{rel}" нет функции float mapHeight(vec2 u)')
+        return {**out, "shader": prepended(entry, chunks, "map", wrong, "среди шейдеров src/manifest.json его нет") + "\n" + text}
+    if kind != ".png":
+        wrong("map.file", f'"{rel}" — не карта: нужен файл .png или .frag')
+    if "prepend" in entry:
+        wrong("map.prepend", "это поле бывает только у карты, которую рисует шейдер (.frag)")
+    points, data = grey_png(SRC / path, lambda what: wrong("map.file", f'"{rel}": {what}'))
+    return {**out, "points": points, "data": base64.b64encode(data).decode("ascii")}
+
+
+def read_floors(chunks):
+    """The floors of src/floors, checked: {name: {"look": …, "tile": text of its own shader, "map": of floor_map, if it has them}}. chunks — as for read_modules."""
+    def stop(name, at, what):
+        sys.exit(f'src/floors/{name}: {at or "весь файл"} — {what}')
+
+    schema = read_json(f"floors/{FLOOR_SCHEMA}")
+    check_schema(schema, "", lambda at, what: stop(FLOOR_SCHEMA, at, what))
+    floors = {}
+    for folder in sorted(path for path in (SRC / "floors").iterdir() if path.is_dir()):
+        name = folder.name
+        wrong = lambda at, what: stop(f"{name}/floor.json", at, what)
+        if not (folder / "floor.json").is_file():
+            wrong("", "нет файла: у папки дна должно быть описание")
+        floor = read_json(f"floors/{name}/floor.json")
+        check_value(floor, schema, "", wrong)
+        floors[name] = {"look": floor["look"]}
+        if "tile" in floor:
+            entry = floor["tile"]
+            floors[name]["tile"] = (prepended(entry, chunks, "tile", wrong, "среди шейдеров src/manifest.json его нет")
+                                    + "\n" + shader_text(file_of(f"floors/{name}", entry["file"], "tile.file", wrong)))
+        if "map" in floor:
+            floors[name]["map"] = floor_map(name, floor["map"], chunks, wrong)
+    return floors
+
+
+def scene_constant(modules, floors):
+    """The scenes of src/scenes, checked: text of the JavaScript constants SCENES and SCENE_NONE, the number of the scenes, the names of the modules and of the floors they use."""
     def stop(name, at, what):
         sys.exit(f'src/scenes/{name}: {at or "весь файл"} — {what}')
 
@@ -486,6 +643,9 @@ def scene_constant(modules):
         for key in scene.get("sources", {}):
             if key not in parts and key not in fields:
                 wrong(f'sources, ключ "{key}"', "в описании сцены нет такой части или такого поля")
+        kind = (scene.get("floor") or {}).get("kind")
+        if kind is not None and kind not in floors:
+            wrong("floor.kind", f'нет дна "{kind}", есть: {", ".join(floors)}')
         ids = [entry["id"] for entry in scene.get("objects", [])]
         for i, id_ in enumerate(ids):
             if id_ in ids[:i]:
@@ -513,7 +673,8 @@ def scene_constant(modules):
 
     page = {name: {key: v for key, v in scene.items() if key not in SCENE_NOTES} for name, scene in scenes.items()}
     used = {entry["use"] for scene in scenes.values() for entry in scene.get("objects", [])}
-    return f"const SCENES = {page_json(page)};\nconst SCENE_NONE = {page_json(none)};\n", len(page), used
+    named = {(scene.get("floor") or {}).get("kind") for scene in scenes.values()}
+    return f"const SCENES = {page_json(page)};\nconst SCENE_NONE = {page_json(none)};\n", len(page), used, named
 
 
 def bundle(name, lib):
@@ -553,23 +714,28 @@ def build():
         chunks[entry["name"]] = None if entry.get("template") or None in parts else "".join(parts) + body
     shaders = "".join(shader_chunks)
     modules = read_modules(chunks)
-    scenes, scene_count, used = scene_constant(modules)
+    floors = read_floors(chunks)
+    scenes, scene_count, used, named = scene_constant(modules, floors)
     modules = {name: module for name, module in modules.items() if name in used}   # one that no scene names is not in the pages
+    floors = {name: floor for name, floor in floors.items() if name in named}      # the same
 
-    def joined(where, names, texts):   # texts — what goes in place of the entries "@…"
+    def joined(where, names, texts, between="\n"):   # texts — what goes in place of the entries "@…"; between — what stands between two entries
         for mark in texts:
             if mark not in names:
                 sys.exit(f'В списке {where} нет записи "{mark}"')
-        return "\n".join(texts[rel] if rel in texts else strip_js(read(rel)) for rel in names)
+        return between.join(texts[rel] if rel in texts else strip_js(read(rel)) for rel in names)
 
-    core = "function createOcean(gl, host){\n" + joined("core", manifest["core"], {"@shaders": shaders, "@scenes": scenes}) + "\nreturn API;\n}\n"
+    core = joined("core", manifest["core"], {"@shaders": shaders, "@floors": f"const FLOORS = {page_json(floors)};\n", "@scenes": scenes}, "\nyield;\n")
+    steps = len(re.findall(r"^yield;", core, re.M)) + 1
+    core = ("function* createOceanSteps(gl, host){\n" + core + "\nreturn API;\n}\n" + f"createOceanSteps.count = {steps};\n"
+            + "function createOcean(gl, host){ const s = createOceanSteps(gl, host); for (;;){ const r = s.next(); if (r.done) return r.value; } }\n")
     pages = []
     for entry in manifest["pages"]:
         page = read(entry["template"])
         libs = "".join(f"<script data-lib>\n{bundle(name, manifest['libs'][name])}</script>\n" for name in entry["libs"])
         styles = "".join(strip_css(read(rel)) for rel in entry["styles"])
-        summary = f'{len(manifest["shaders"])} шейдеров, {scene_count} сцен'
-        texts = {"@core": core}
+        summary = f'{len(manifest["shaders"])} шейдеров, {scene_count} сцен, видов дна: {len(floors)}'
+        texts = {"@core": core, "@wait": "</script>\n<script>\n'use strict';\n"}
         if "host" in entry:
             texts["@objects"], module_count, size = module_constant(modules, entry["host"])
             summary += f", модулей предметов: {module_count}" + (f", ассетов: {size / 1024:.1f} КБ" if size else "")
@@ -589,17 +755,29 @@ SCRIPT = re.compile(r"<script( data-lib)?>\n(.*?)</script>\n", re.S)
 WAIT = '<script type="text/plain"'
 LOADER = """<script>
 (async () => {
+  const bar = document.getElementById('loadBar'), box = document.getElementById('err');
+  const paint = () => new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r); }); });
+  const all = [...document.querySelectorAll('script[type="text/plain"]')];
+  let made = false;
   try {
-    for (const e of document.querySelectorAll('script[type="text/plain"]')){
+    for (const [i, e] of all.entries()){
+      if (!window.loading) bar.style.transform = `scaleX(${0.1 * i / all.length})`;
+      await paint();
       const run = document.createElement('script');
       const bytes = Uint8Array.from(atob(e.textContent), c => c.charCodeAt(0));
       run.textContent = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
       e.replaceWith(run);
+      made = true;
+      const work = window.loading && window.loading.work;
+      for (let t = performance.now(); work && !work.done;){
+        work.step();
+        if (performance.now() - t > 40){ window.loading.show(0.1 + 0.8 * work.share); await paint(); t = performance.now(); }
+      }
     }
   } catch (x){
-    const box = document.getElementById('err');
+    if (box.textContent) throw x;
     box.style.display = 'flex';
-    box.textContent = 'The page could not be unpacked. \u0421\u0442\u0440\u0430\u043d\u0438\u0446\u0443 \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0440\u0430\u0441\u043f\u0430\u043a\u043e\u0432\u0430\u0442\u044c. ' + x;
+    box.textContent = made && window.loading && window.loading.work ? String(x) : 'The page could not be unpacked. \u0421\u0442\u0440\u0430\u043d\u0438\u0446\u0443 \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0440\u0430\u0441\u043f\u0430\u043a\u043e\u0432\u0430\u0442\u044c. ' + x;
   }
 })();
 </script>

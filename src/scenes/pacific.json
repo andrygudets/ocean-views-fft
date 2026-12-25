@@ -7,12 +7,29 @@
   "about": "The open South Pacific on a typical summer day.",
 
   "place": { "lat": -26, "doy": 20 },
-  "air": { "wind": 5.5, "dir": 176, "cloud": 0.35 },
-  "water": { "type": "I", "salt": 35.7, "temp": 25 },
-  "waves": { "fetch": 800, "swell": 1.9, "swellT": 12, "swellDir": -72, "chop": 1.2, "brk": 0.4 },
-  "foam": { "amount": 0.015, "decay": 0.7, "spray": 0.15 },
-  "life": { "glow": 0.05, "sparks": 0.8 },
+  "time": { "hour": 16.5, "day": 0 },
+  "air": { "wind": 5.5, "dir": 176, "cloud": 0.35, "mist": 0.2, "visibility": 23 },
+  "sky": {
+    "zenith": [0.05, 0.15, 0.45], "horizon": [0.45, 0.62, 0.85], "sunset": [0.95, 0.5, 0.3],
+    "night": 1,
+    "moon": "auto", "moonH": 30, "moonPh": 1
+  },
+  "water": {
+    "type": "I", "secchi": 0,
+    "salt": 35.7, "temp": 25,
+    "current": 0, "currentDir": 0,
+    "scat": 1, "rays": 0, "snow": 1
+  },
+  "waves": {
+    "fetch": 800,
+    "swell": 1.9, "swellT": 12, "swellDir": -72,
+    "chop": 1.2, "brk": 0.4, "rip": 1, "glint": 1,
+    "glow": 1, "glowFrom": 0.7
+  },
+  "foam": { "amount": 0.015, "texture": 0.6, "breakup": 0.5, "decay": 0.7, "spray": 0.15 },
+  "life": { "chl": 0.02, "patches": 1, "chalk": 0, "glow": 0.05, "sparks": 0.8 },
   "floor": null,
+  "objects": [],
 
   "sources": {
     "place.doy": "The middle of the local summer: January in the South Pacific.",
@@ -20,6 +37,7 @@
     "air.dir": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
     "air.cloud": "Taken lower than in the ERA5 reanalysis, which counts thin high clouds here.",
     "water.type": "The South Pacific gyre, the clearest natural water (Morel et al. 2007).",
+    "water.secchi": "No direct measurements found; the value is computed for the water type.",
     "water.salt": "An estimate.",
     "water.temp": "An estimate.",
     "water.current": "0: no measurements found for such a place, the centre of the gyre.",
@@ -30,6 +48,7 @@
     "waves.chop": "An estimate.",
     "waves.brk": "An estimate.",
     "foam": "An estimate.",
+    "life.chl": "South Pacific gyre, November–January: 0.020 mg/m³ (Morel et al. 2007, Limnology and Oceanography).",
     "life.glow": "An estimate: no measurements found.",
     "life.sparks": "An estimate: no measurements found.",
     "floor": "None: the open ocean is deep there, the floor is not seen."

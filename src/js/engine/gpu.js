@@ -62,8 +62,9 @@ function gpuTex(key, o){
   }
   return t;
 }
-/* Render target from textures of the same size w × h (several textures — several fragment shader outputs). */
-function gpuTarget(texs, w, h){ return { fb: makeFB(texs), tex: texs, w, h }; }
+/* Render target from textures of the same size w × h (several textures — several fragment shader outputs). In place of a texture may stand one layer of an array, gpuLayer(array, number); .tex then holds the array */
+function gpuTarget(texs, w, h){ return { fb: makeFB(texs), tex: texs.map(t => t.array || t), w, h }; }
+const gpuLayer = (array, layer) => ({ array, layer });
 /* Target with one colour texture tex and a depth texture (24 bits, read with texelFetch): .depth */
 function gpuTargetDepth(tex, w, h){
   const t = gpuTarget([tex], w, h);
@@ -94,10 +95,10 @@ function gpuMipsDraw(tex){
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
 }
-/* Array of layers n × n, RGB10_A2, repeat at the edges; mips — a full mip chain and the anisotropic filter for textureGrad, up to GPU_ANISO.
+/* Array of layers n × n, RGB10_A2, repeat at the edges; mips — a full mip chain, and with grazing the anisotropic filter for textureGrad, up to GPU_ANISO.
    In a shader — sampler2DArray. */
 const GPU_ANISO = aniso ? Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
-function gpuTexArray(n, layers, mips){
+function gpuTexArray(n, layers, mips, grazing = true){
   const t = gpuNew('Texture'), A = gl.TEXTURE_2D_ARRAY;
   t.layers = layers;   /* tells bindTex and gpuMips the kind of the texture */
   gl.bindTexture(A, t);
@@ -106,7 +107,7 @@ function gpuTexArray(n, layers, mips){
   gl.texParameteri(A, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(A, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(A, gl.TEXTURE_WRAP_T, gl.REPEAT);
-  if (mips && aniso) gl.texParameterf(A, aniso.TEXTURE_MAX_ANISOTROPY_EXT, GPU_ANISO);
+  if (mips && grazing && aniso) gl.texParameterf(A, aniso.TEXTURE_MAX_ANISOTROPY_EXT, GPU_ANISO);
   return t;
 }
 /* Target of all layers of an array at once: layer i — fragment shader output i (WebGL2 promises 4) */
@@ -129,6 +130,18 @@ function gpuData(w, h){ return gpuTex('rgba32f', { filter: 'nearest', size: [w, 
 function gpuDataSet(t, w, h, data){
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, data);
+}
+/* Texture of whole numbers from JavaScript, w × h texels of one number, 0…65535 (Uint16Array), read with texelFetch from a usampler2D */
+function gpuWords(w, h, data){
+  const t = gpuNew('Texture');
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16UI, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);   /* a row of an odd number of texels is no whole number of 4 bytes */
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED_INTEGER, gl.UNSIGNED_SHORT, data);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  return t;
 }
 /* Tile n × n (n is a power of two) with a full mip chain: format 'rgb10a2', 'rgba8' or 'r8' (all are renderable
    and filterable in the WebGL2 core), trilinear filter, repeat at the edges. Level 0 is drawn as a target (gpuTarget),

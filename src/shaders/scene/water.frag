@@ -46,7 +46,6 @@ uniform float uWire;   /* 1 — wire mode */
 uniform float uObjOn;
 uniform mat4 uVPa, uVPb;
 uniform vec3 uEyeB;
-const float SEE_MIN = 0.01;       /* a floor or an object less noticeable than this is not looked for (scene/nodes.frag) */
 uniform float uRipple;   /* ripple strength: slider × wind dependence; 0 — no ripples */
 uniform vec3 uCam;
 uniform float uRipR;     /* leftover slope variance by Cox–Munk beyond FFT waves: 0.003 + 0.00512·U − FFT */
@@ -1043,12 +1042,12 @@ void main(){
     vec3 I = -V;                                  /* from the camera to the surface */
     underInit();
     /* Blur by the water: particles turn the light by small angles, and what they have turned comes to the eye from another place of the surface. The
-       share sharp of the picture stays clear, the rest is seen as from a spot of size foot: waves shorter than it are not seen, their slopes go
-       into the roughness, as with the size of a pixel. About 0.4 of the scattered light turns by less than ~2° and spoils nothing (an estimate by
-       the forward peak of Petzold's functions); the rest spreads by ~0.07 rad, growing as a root of the number of scatterings */
+       share sharp of the picture stays clear, that of the waves a metre long (imageKeep); the rest is seen as from a spot of size foot: waves shorter than it are not
+       seen, their slopes go into the roughness, as with the size of a pixel. The spot is ~0.07 rad wide and grows as a root of the number of scatterings, of which 0.6 count: the others
+       turn the light by less than ~2° (an estimate by the forward peak of Petzold's functions) */
     /* Beyond nature, by eye: the square of the distance over 25 m softens the far surface in the clear seas too, near the camera it changes nothing */
-    vec3 tauB = 0.6 * beamB() * dist + dist * dist / 625.0, sharp = exp(-tauB);
-    float foot = max(dist * min(0.07 * sqrt(1.0 + tauB.g), 0.5), fpR);
+    float soft = dist * dist / 625.0, sharp = imageKeep(waterBp(0.5).g, dist, KEEP_PATTERN) * exp(-soft);
+    float foot = max(dist * min(0.07 * sqrt(1.0 + 0.6 * beamB().g * dist + soft), 0.5), fpR);
     vec3 lF = log2(max(foot / vec3(tC1, tC2, tC3), 1.0));
     vec2 sF = textureLod(uNrm1, uv1, lF.x).xy + textureLod(uNrm2, uv2, lF.y).xy + textureLod(uNrm3, uv3, lF.z).xy;
     float lf = clamp(log2(foot / 0.05), 0.0, 15.0);
@@ -1057,14 +1056,14 @@ void main(){
     /* Both parts in one: the mean slope and the variance of their mixture. The slopes the pixel does not show (varU) count too: with one facet per pixel it saw
        either the sky or the dark mirror, and the far surface was strewn with single white pixels */
     vec2 sN = -N.xz / max(N.y, 0.2), dF = sN - sF;
-    float sh = sharp.g, vM = mix(vF, varU, sh) + sh * (1.0 - sh) * dot(dF, dF);
+    float sh = sharp, vM = mix(vF, varU, sh) + sh * (1.0 - sh) * dot(dF, dF);
     vec3 nM = normalize(vec3(-mix(sF, sN, sh), 1.0).xzy), dR = reflect(I, -nM);
     dR.y = -max(abs(dR.y), 0.02);
     vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), underBody(normalize(dR), 0.0));
     vec2 lookU = uObjOn > 0.5 ? vLook.zw : vec2(1.0, 0.0), lookR = uObjOn > 0.5 ? vLook.xy : vec2(1.0, 0.0);
     if (uObjOn > 0.5 && (lookU.x < lookU.y || lookR.x < lookR.y)){
       vec3 atO;
-      /* Objects by the two rays of this side: refracted — in the air above, reflected — in the water. As sharp as the water between lets them be */
+      /* Objects by the two rays of this side: refracted — in the air above, reflected — in the water. They are solid: the blur of the surface (sharp) does not mix them with it */
       float ci = max(dot(nM, I), 0.0), c2 = 1.0 - 1.7689 * (1.0 - ci * ci), ct = sqrt(max(c2, 0.0)), sO, x5 = 1.0 - ct, open;
       x5 *= x5 * x5 * x5 * x5;
       open = c2 > 0.0 ? 0.98 - 0.98 * x5 : 0.0;
@@ -1074,14 +1073,14 @@ void main(){
 #if WATER_LAMPS
         if (ob.a > 0.0) ob.rgb *= lampsReal(vWorld + dU * sO, min(-dU.y * sO, -1e-3), uWhiteA, vec3(1.0));
 #endif
-        cU = mix(cU, ob.rgb * 1.7689 * open + cU * (1.0 - open), ob.a * sharp.g);
+        cU = mix(cU, ob.rgb * 1.7689 * open + cU * (1.0 - open), ob.a);
       }
       if (lookR.x < lookR.y){
         vec3 dD = normalize(dR);
         vec4 ob = objMeet(vWorld, dD, lookR, true, sO, atO);
         if (ob.a > 0.0){
           vec3 cO = objLit(ob.rgb, vWorld + dD * sO, -dD.y * sO, FLOOR_BLUR_K * sO);
-          cU += ob.a * sharp.g * (1.0 - open) * (cO * exp(-waterCt(0.5) * sO) + underIn(dD, 0.0, sO) - underBody(dD, 0.0));
+          cU += ob.a * (1.0 - open) * (cO * exp(-waterCt(0.5) * sO) + underIn(dD, 0.0, sO) - underBody(dD, 0.0));
         }
       }
     }
@@ -1100,7 +1099,7 @@ void main(){
       cU += uSunE * uScatK * uGlow.x * (hU - uGlow.y) * uOver.w * xS * xS * xS * exp(-waterMuD(0.5) * 3.0);
     }
     /* Foam and bubbles hide the sky and let diffuse light through: darker than the sky overhead, brighter than the dark mirror outside the cone */
-    vec2 fb = mix(textureLod(uFoamTex, rest / TILE1_M, max(log2(foot / tx1), 0.0)).rg, textureLod(uFoamTex, rest / TILE1_M, max(log2(fpx / tx1), 0.0)).rg, sharp.g);
+    vec2 fb = mix(textureLod(uFoamTex, rest / TILE1_M, max(log2(foot / tx1), 0.0)).rg, textureLod(uFoamTex, rest / TILE1_M, max(log2(fpx / tx1), 0.0)).rg, sharp);
     vec3 lit = uEdUp * 0.31831;
     cU = mix(cU, lit * vec3(0.75, 0.9, 0.93), (1.0 - exp(-14.0 * uBub.x * fb.g)) * uFoamK);
 #if WATER_LAMPS
@@ -1124,6 +1123,7 @@ void main(){
   vec3 T = refract(-V, N, 0.75);
   float depthHere = 1000.0;
   float massT = waterMass(rest - uDriftPos, fpx);
+  if (uBottom > 0.5 && uFloorMapH.w > 0.5) gSilt = siltPlace(max(uFloorDepth + uFloorDrop, 2.0 - vFloorY));   /* over a map of heights: the silt of the ground here, without the relief of the tile, 2 m high on the mean, and never as over a ground higher than the sea floor: so is that at the camera (floorHere, js/scene/floortex.js) */
   vec3 cT = waterCt(massT);
   /* Deep water body radiance — what is seen in water without floor and without crest see-through: r_rs of this water × irradiance
      of a horizontal plane (sun by S.y and sky). Not by the facet tilt N·S: light from the water body is scattered at depths
@@ -1141,19 +1141,34 @@ void main(){
   /* Floor above the surface (the floor is at -35 m and below, so practically never): the point is treated as water without
      a visible floor. No discard: a discard in the shader may make the driver test depth after the shader. */
   float hFloor = (uBottom > 0.5) ? vWorld.y - vFloorY : 0.0;
-  if (hFloor > 0.0 && vSee <= SEE_MIN) depthHere = hFloor;   /* the floor is not seen here through the water and the reflection */
+  if (hFloor > 0.0 && vSee <= 0.0) depthHere = hFloor;   /* the floor is not seen here through the water and the reflection */
   else if (hFloor > 0.0){
     depthHere = hFloor;
     float ty = max(-T.y, 0.1);
     float len = depthHere / ty;
-    float wFar = max(smoothstep(150.0, 400.0, dist), 1.0 - smoothstep(0.06, 0.15, vSee));   /* the pattern of a floor that is hardly seen is not counted */
+    float pat = clamp(vSee - 1.0, 0.0, 1.0), away = smoothstep(150.0, 400.0, dist), wFar = max(away, 1.0 - pat);   /* pat — how much of the pattern of the floor is seen; where only its even tone is left the pattern is not counted */
     /* The finest detail of the floor worth reading, m, by the first path estimate: a pixel on it; the blur by the scattering of the water; the blur by the ripples the pixel does not show
-       (a facet turns the refracted ray by a quarter of its slope seen from above, by nearly all of it at a low angle; the shown ones break the picture and do not blur it); all the coarser the less of the floor is left */
-    float fpF = max(max(fpx * (1.0 + len / dist), FLOOR_BLUR_K * len), (1.0 - 0.75 * clamp(dot(N, V), 0.0, 1.0) / ty) * sqrt(0.5 * varU) * len) / sqrt(clamp(3.0 * vSee, 0.1, 1.0));
+       (a facet turns the refracted ray by a quarter of its slope seen from above, by nearly all of it at a low angle; the shown ones break the picture and do not blur it); all the coarser the less of the pattern is left */
+    float fpF = max(max(fpx * (1.0 + len / dist), FLOOR_BLUR_K * len), (1.0 - 0.75 * clamp(dot(N, V), 0.0, 1.0) / ty) * sqrt(0.5 * varU) * len) / sqrt(clamp(pat, 0.1, 1.0));
     /* two search steps (beyond 400 m — one): the floor point shift against the exact one is centimetres, while waves shift
-       its image by decimetres; at relief edges up to 32 steps, p99 — 0 (numpy). Without the pattern the height comes from the nodes */
-    int nSteps = wFar >= 1.0 ? 0 : dist > 400.0 ? 1 : 2;
-    for (int i = 0; i < nSteps; i++){
+       its image by decimetres; at relief edges up to 32 steps, p99 — 0 (numpy). Without the pattern the height comes from the nodes, but not over a map of heights: on its slopes the ray meets the ground
+       far from the place under the pixel, and the even tone taken there would be up to 15 of 255 too light */
+    int nSteps = (uFloorMapH.w > 0.5 ? away : wFar) >= 1.0 ? 0 : dist > 400.0 ? 1 : 2;
+    if (uFloorMapH.w > 0.5){
+      /* On the slopes of a map, up to 45°, those steps do not converge: here the secant goes through the last two points of the ray, and where it leaves the gap between the last point over the floor (a) and
+         the last one under it (b), the middle of the gap is taken. Up to 5 steps, 2–3 on the mean: the way is within 2 % for 99.6 % of the rays on slopes, hills and pits of 45° (numpy).
+         g — height of the point over the floor. The bound of the loop the compiler does not know (FOUR) */
+      float a = 0.0, b = (vWorld.y + floorDeep() + 1.0) / ty, len0 = 0.0, g0 = depthHere;
+      for (int i = 0; i <= FOUR && nSteps > 0; i++){
+        vec3 q = vWorld + T * len;
+        float g = vWorld.y - ty * len - mix(floorHc(q.xz, fpF), vFloorY, away);
+        if (abs(g) < 0.003 * ty * len) break;
+        if (g > 0.0) a = len; else b = len;
+        float to = len + g * (len - len0) / (abs(g0 - g) > 1e-6 ? g0 - g : 1e-6);
+        len0 = len; g0 = g;
+        len = to >= a && to <= b ? to : 0.5 * (a + b);
+      }
+    } else for (int i = 0; i < nSteps; i++){
       vec3 q = vWorld + T * len;
       len = (vWorld.y - mix(floorHc(q.xz, fpF), vFloorY, wFar)) / ty;
     }
@@ -1174,7 +1189,7 @@ void main(){
        On the way out into air the radiance of the floor drops by n² = 1.7689, like that of the body (Linf already has it) */
     /* the light of the body fades with depth itself: on the way down it adds up with c + Kd */
     under = fc / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len));
-    under = mix(Linf, under, smoothstep(SEE_MIN, 3.0 * SEE_MIN, vSee));   /* it melts away before it is dropped */
+    under = mix(Linf, under, min(vSee, 1.0));   /* it melts away before it is dropped */
     lenF = min(lenF, len);
   }
   /* The refracted ray (k = 0) and the four reflected ones by one loop: the search for objects stands in the code once.

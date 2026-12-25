@@ -14,12 +14,14 @@
 <div id="fps"></div>
 <button id="pause" class="pause" type="button" aria-pressed="false" title="Pause" aria-label="Pause" data-i18n-title="pause" data-i18n-aria="pause"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path class="on-run" d="M2.5 1.5h2.5v9h-2.5zM7 1.5h2.5v9h-2.5z"/><path class="on-pause" d="M3 1.2l7 4.8-7 4.8z"/></svg></button>
 <div id="stick" class="stick" aria-hidden="true"><div></div></div>
+<div id="load" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="load-track"><div id="loadBar"></div><div class="load-run"></div></div><div id="loadText"></div></div>
 <div id="err"></div>
 <button id="panelFab" class="panel-fab" type="button" aria-controls="panel" aria-expanded="false" hidden data-i18n="settings">Settings</button>
-<div id="panel">
+<div id="panel" hidden>
   <div class="panel-head">
     <h1><span data-i18n="head">Ocean</span> <span class="title-sub" data-i18n="headSub">(FFT, JONSWAP spectrum)</span></h1>
-    <button id="panelToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="advanced">Settings</button>
+    <button id="panelToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="advanced">More</button>
+    <button id="panelHide" class="panel-toggle" type="button" aria-controls="panel" title="Hide the panel" aria-label="Hide the panel" data-i18n-title="hidePanel" data-i18n-aria="hidePanel">✕</button>
   </div>
   <div class="panel-scroll">
   <div class="panel-grid">
@@ -150,7 +152,7 @@
           <span class="val" id="vRays"></span>
         </div>
         <div class="row">
-          <label for="snow" title="Seen from under water" data-i18n-title="snowTip" data-i18n="snow">Particles</label>
+          <label for="snow" title="Particles besides plankton and silt: they make the water turbid and are seen from under it" data-i18n-title="snowTip" data-i18n="snow">Particles</label>
           <input type="range" id="snow" min="0" max="1" step="0.01">
           <span class="val" id="vSnow"></span>
         </div>

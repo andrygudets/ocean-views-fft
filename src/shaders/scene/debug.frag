@@ -1,7 +1,7 @@
 /* One working texture of the engine as a picture (js/scene/debug.js). A value that is not a number is magenta */
 uniform highp sampler2D uT;
 uniform highp sampler2DArray uTA;
-uniform int uMode;            /* 0 — values as colours; 1 — times above the threshold of the eye; 2 — metres of a ray with objects; 3 — what is seen through the water: the objects that are in the picture for the refracted rays (scene/objpack.frag), those with a number by its colour, the others white */
+uniform int uMode;            /* 0 — values as colours; 1 — what of the floor is seen from above, 0…2 (scene/nodes.frag); 2 — metres of a ray with objects; 3 — what is seen through the water: the objects that are in the picture for the refracted rays (scene/objpack.frag), those with a number by its colour, the others white */
 uniform float uArr;           /* 1 — layer 0 of uTA instead of uT */
 uniform vec4 uPart;           /* part of the texture: corner, size */
 uniform vec4 uOnly;           /* what of the texture belongs to this frame: its corners; the rest is left from the frames before */
@@ -20,9 +20,9 @@ void main(){
   vec4 t = uArr > 0.5 ? textureLod(uTA, vec3(uv, 0.0), lod) : textureLod(uT, uv, lod);
   if (any(isnan(t)) || any(isinf(t))){ frag = vec4(1.0, 0.0, 1.0, 1.0); return; }
   vec3 c = vec3(dot(t, uR), dot(t, uG), dot(t, uB)) + uAdd;
-  if (uMode == 1){   /* nothing there — dark; not seen — red; above the threshold up to 2, up to 5 times — orange, yellow; more — green */
+  if (uMode == 1){   /* its pattern — green; only its even tone — yellow; nothing — red; the node is seen from the water, no floor is looked for there — dark */
     float v = c.r;
-    c = v <= 0.0 ? vec3(0.08) : v < 1.0 ? vec3(0.35, 0.03, 0.03) : v < 2.0 ? vec3(0.75, 0.4, 0.05) : v < 5.0 ? vec3(0.8, 0.8, 0.1) : vec3(0.1, 0.4 + 0.6 * v / (v + 30.0), 0.2);
+    c = v < 0.0 ? vec3(0.08) : v <= 0.0 ? vec3(0.35, 0.03, 0.03) : v <= 1.0 ? vec3(0.8, 0.8, 0.1) : vec3(0.1, 0.7, 0.2);
   } else if (uMode == 3){
     bool buried = false;                 /* what goes on right under a marker is the part of the object in the sand: it is in the picture, but not seen */
     vec2 m = uPart.z < 1.0 ? texelFetch(uT, ivec2(vec2(uv.x + 3.0 * uPart.z, uv.y) * n), 0).rg : vec2(0.0);

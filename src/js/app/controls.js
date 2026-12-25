@@ -305,47 +305,36 @@ showGpuInfo();
 
 const panelEl = document.getElementById('panel');
 const panelFab = document.getElementById('panelFab');
-const panelToggle = document.getElementById('panelToggle');
+const panelToggle = document.getElementById('panelToggle'), panelHide = document.getElementById('panelHide');
 const advanced = document.getElementById('advanced');
 const panelFoot = document.getElementById('panelFoot');
-let desktopExpanded = false, phoneOpen = false;
-/* Phone: the whole panel collapses into one button in the corner. A short screen catches landscape,
-   a narrow one portrait; a large touch target is a tablet. */
+let desktopExpanded = false, panelShown = false;   /* the page starts with the panel hidden behind its button */
+/* The whole panel hides behind one button in the corner. On a phone it is either hidden or full; elsewhere it opens short, with the sea and the view, and the rest by its button.
+   Phone: a short screen catches landscape, a narrow one portrait; a large touch target is a tablet. */
 const phoneMQ = window.matchMedia('(max-width: 600px), (max-height: 500px), (pointer: coarse) and (max-width: 1024px)');
 function syncPanel(){
-  const phone = phoneMQ.matches;
+  const phone = phoneMQ.matches, full = panelShown && (phone || desktopExpanded);
   document.body.classList.toggle('phone', phone);
-  if (phone){
-    panelEl.hidden = !phoneOpen;
-    panelFab.hidden = phoneOpen;
-    advanced.hidden = !phoneOpen;
-    panelFoot.hidden = !phoneOpen;
-    panelEl.classList.remove('open');
-    panelToggle.textContent = L('Collapse', 'Свернуть');
-    panelToggle.setAttribute('aria-controls', 'panel');
-    panelToggle.setAttribute('aria-expanded', phoneOpen ? 'true' : 'false');
-    panelFab.setAttribute('aria-expanded', phoneOpen ? 'true' : 'false');
-  } else {
-    panelEl.hidden = false;
-    panelFab.hidden = true;
-    panelEl.classList.toggle('open', desktopExpanded);
-    advanced.hidden = !desktopExpanded;
-    panelFoot.hidden = !desktopExpanded;
-    panelToggle.textContent = desktopExpanded ? L('Collapse', 'Свернуть') : L('Settings', 'Настройки');
-    panelToggle.setAttribute('aria-controls', 'advanced');
-    panelToggle.setAttribute('aria-expanded', desktopExpanded ? 'true' : 'false');
-    panelFab.setAttribute('aria-expanded', 'false');
-  }
+  panelEl.hidden = !panelShown;
+  panelFab.hidden = panelShown;
+  panelFab.setAttribute('aria-expanded', panelShown ? 'true' : 'false');
+  panelHide.hidden = phone;   /* there the other button does it */
+  panelEl.classList.toggle('open', full && !phone);
+  advanced.hidden = panelFoot.hidden = !full;
+  panelToggle.textContent = phone ? L('Collapse', 'Свернуть') : full ? L('Less', 'Меньше') : L('More', 'Больше');
+  panelToggle.setAttribute('aria-controls', phone ? 'panel' : 'advanced');
+  panelToggle.setAttribute('aria-expanded', full ? 'true' : 'false');
 }
 panelToggle.addEventListener('click', () => {
-  if (phoneMQ.matches) phoneOpen = !phoneOpen;
+  if (phoneMQ.matches) panelShown = false;
   else desktopExpanded = !desktopExpanded;
   syncPanel();
 });
+panelHide.addEventListener('click', () => { panelShown = false; syncPanel(); });
 panelFab.addEventListener('click', () => {
-  phoneOpen = true;
-  panelEl.querySelector('.panel-scroll').scrollTop = 0;
+  panelShown = true;
   syncPanel();
+  panelEl.querySelector('.panel-scroll').scrollTop = 0;
 });
 if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', syncPanel);
 else phoneMQ.addListener(syncPanel);

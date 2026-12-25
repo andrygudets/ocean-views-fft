@@ -5,6 +5,6 @@ out vec3 vWorld;
 void main(){
   vec2 p = uPiece + aPos.xz;
   /* The smooth floor without its smallest hummocks (a pixel of 0.3 m): they are centimetres high and stay in the shading. The vertices stand still in the world */
-  vWorld = vec3(p.x, floorRelief(p + uOrg, 0.3).x - uFloorDepth - uFloorDrop + aPos.y, p.y);
+  vWorld = vec3(p.x, floorGround(p + uOrg, 0.3).x - uFloorDepth - uFloorDrop + aPos.y, p.y);
   gl_Position = uVP * vec4(vWorld, 1.0);
 }

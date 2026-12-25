@@ -1,12 +1,16 @@
 {
   "$schema": "scene.schema.json",
   "format": 1,
-  "about": "The root of all scenes: it names every part and every field, and a scene takes from here what neither it nor its parents name. Without a title: not in the list of the page.",
+  "about": "The root of all scenes: it names every part and every field, and a scene takes from here what neither it nor its parents name. So a scene may name only what differs; the seas of the page name everything. Without a title: not in the list of the page.",
 
   "place": { "lat": 0, "doy": 200 },
   "time": { "hour": 16.5, "day": 0 },
-  "air": { "wind": 20, "dir": 0, "cloud": 0, "mist": 0.2 },
-  "sky": { "moon": "auto", "moonH": 30, "moonPh": 1 },
+  "air": { "wind": 20, "dir": 0, "cloud": 0, "mist": 0.2, "visibility": 23 },
+  "sky": {
+    "zenith": [0.05, 0.15, 0.45], "horizon": [0.45, 0.62, 0.85], "sunset": [0.95, 0.5, 0.3],
+    "night": 1,
+    "moon": "auto", "moonH": 30, "moonPh": 1
+  },
   "water": {
     "type": "I", "secchi": 0,
     "salt": 35, "temp": 25,

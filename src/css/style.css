@@ -107,7 +107,7 @@ body.phone .pause { width: 34px; height: 34px; }
 @media (any-pointer: coarse) { .stick { display: block; } }
 
 #fps { position: fixed; right: 44px; top: 13px; color: #fff; opacity: .6; font-size: 12px; }
-#err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+#err { position: fixed; inset: 0; z-index: 6; display: none; align-items: center; justify-content: center;
        color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
 
 @media (max-width: 600px) {
@@ -119,3 +119,15 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
 #dbg { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #dbg span { position: absolute; padding: 2px 5px; font-size: 12px; line-height: 15px; color: #fff; background: rgba(0, 0, 0, .55); white-space: pre-wrap; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
 #dbg:not(:empty) ~ #fps { top: auto; bottom: 8px; right: auto; left: 12px; }   /* the frame rate makes room for them */
+
+/* The cover of the page while it starts (js/app/loading.js). The light that runs along the bar moves on the compositor: it goes on while a step keeps the script busy */
+#load {
+  position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  background: linear-gradient(#0b2233, #04121d); color: #cfe6f3; font-size: 13px; transition: opacity .5s;
+}
+#load.gone { opacity: 0; pointer-events: none; }
+.load-track { position: relative; width: min(280px, 60vw); height: 4px; overflow: hidden; border-radius: 2px; background: rgba(190, 225, 245, .18); }
+#loadBar { height: 100%; background: #4aa3df; transform: scaleX(0); transform-origin: left; transition: transform .15s linear; }
+.load-run { position: absolute; inset: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .45), transparent); animation: load-run 1.4s linear infinite; }
+@keyframes load-run { from { transform: translateX(-100%); } to { transform: translateX(390%); } }
+#loadText { min-height: 1.3em; opacity: .8; }

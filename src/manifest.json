@@ -13,6 +13,7 @@
     "js/ocean/targets.js",
     "js/ocean/spectrum.js",
     "js/ocean/seas.js",
+    "@floors",
     "@scenes",
     "js/ocean/scenes.js",
     "js/ocean/settings.js",
@@ -30,6 +31,7 @@
     "js/scene/celestial.js",
     "js/scene/env.js",
     "js/scene/lamps.js",
+    "js/scene/sight.js",
     "js/scene/ripples.js",
     "js/scene/plankton.js",
     "js/scene/underwater.js",
@@ -48,8 +50,11 @@
       "scripts": [
         "js/engine/math.js",
         "js/app/i18n.js",
+        "js/app/loading.js",
         "@core",
         "js/app/page.js",
+        "@wait",
+        "js/app/page-ready.js",
         "js/app/controls.js",
         "js/app/main.js"
       ]
@@ -63,7 +68,9 @@
       "scripts": [
         "js/engine/math.js",
         "js/app/i18n.js",
+        "js/app/loading.js",
         "@core",
+        "js/three/cube.js",
         "js/three/solids.js",
         "js/three/seaobject.js",
         "js/three/adapter.js",
@@ -71,6 +78,8 @@
         "@objects",
         "js/app/objectspanel.js",
         "js/app/page-three.js",
+        "@wait",
+        "js/app/page-three-ready.js",
         "js/app/controls.js",
         "js/app/main.js"
       ]
@@ -227,6 +236,11 @@
       "file": "shaders/common/tone.glsl"
     },
     {
+      "name": "NOTICED",
+      "file": "shaders/common/noticed.glsl",
+      "about": "The least difference that the eye notices, by luminance and as another tint; needs TONE."
+    },
+    {
       "name": "LIGHTING",
       "file": "shaders/common/lighting.glsl",
       "about": "Lighting: absorption in water, sky, air haze, sea spray haze, tone mapping, light on the floor from waves, floor colour."
@@ -334,7 +348,9 @@
         "FANREST",
         "WATERMAP",
         "PLUME_COMMON",
-        "SPRAY_COMMON"
+        "SPRAY_COMMON",
+        "TONE",
+        "NOTICED"
       ],
       "trailingNewline": false
     },
@@ -367,7 +383,9 @@
         "FAN",
         "WATERMAP",
         "PLUME_COMMON",
-        "SPRAY_COMMON"
+        "SPRAY_COMMON",
+        "TONE",
+        "NOTICED"
       ],
       "trailingNewline": false
     },
@@ -466,6 +484,19 @@
         "LIGHTING"
       ],
       "trailingNewline": false
+    },
+    {
+      "name": "MAPPOINTS",
+      "file": "shaders/common/mappoints.glsl",
+      "about": "Heights of the map of a floor by the points of a picture: a cubic B-spline.",
+      "prepend": [
+        "CUBIC"
+      ]
+    },
+    {
+      "name": "FLOORMAP_FS",
+      "file": "shaders/scene/floormap.frag",
+      "about": "Map of heights of a floor into its texture, drawn once when such a floor appears; the core puts the header and the heights before it (js/scene/floortex.js)."
     },
     {
       "name": "FLOORTEX_FS",
@@ -672,7 +703,7 @@
     {
       "name": "SHAFTCOMP_FS",
       "file": "shaders/scene/shaftcomp.frag",
-      "about": "Shafts of the lamps of a host under water over the frame, from half resolution.",
+      "about": "Glow of the water around the lamps of a host, over the frame, from half resolution.",
       "prepend": [
         "HDR",
         "NOISE",

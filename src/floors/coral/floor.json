@@ -1,0 +1,13 @@
+{
+  "$schema": "../floor.schema.json",
+  "format": 1,
+  "about": "Coral heads with sand between them, thinner than open sand: its ridges are lower. The albedo of the sand is measured (Maritorena, Morel, Gentili 1994, fig. 6; HydroLight/OSOAA data), the colours of the coral stand in src/shaders/common/lighting.glsl; the ridges, the speed and the amount of the silt are chosen by eye.",
+  "look": {
+    "ground": [0.518, 0.456, 0.339],
+    "dunes": 0.6,
+    "ripples": 1,
+    "meadows": 0,
+    "heads": true,
+    "silt": { "speed": 0.25, "amount": 0.12 }
+  }
+}

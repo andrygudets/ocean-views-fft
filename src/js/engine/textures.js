@@ -66,7 +66,8 @@ function makeFB(texs){
   const fb = gpuNew('Framebuffer');
   gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
   const bufs = texs.map((t, i) => {
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
+    if (t.array) gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, t.array, 0, t.layer);   /* gpuLayer */
+    else gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
     return gl.COLOR_ATTACHMENT0 + i;
   });
   gl.drawBuffers(bufs);

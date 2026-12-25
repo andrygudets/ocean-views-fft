@@ -1,0 +1,13 @@
+{
+  "$schema": "../floor.schema.json",
+  "format": 1,
+  "about": "White carbonate sand. The albedo is that of coral sand, measured (Maritorena, Morel, Gentili 1994, fig. 6; HydroLight/OSOAA data); the speed and the amount of the silt are chosen by eye.",
+  "look": {
+    "ground": [0.518, 0.456, 0.339],
+    "dunes": 1,
+    "ripples": 1,
+    "meadows": 0,
+    "heads": false,
+    "silt": { "speed": 0.25, "amount": 0.12 }
+  }
+}

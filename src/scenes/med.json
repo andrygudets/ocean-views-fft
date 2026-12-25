@@ -7,12 +7,29 @@
   "about": "The open east of the Mediterranean Sea on a typical summer day.",
 
   "place": { "lat": 35, "doy": 200 },
-  "air": { "wind": 4.5, "dir": 63, "cloud": 0.03 },
-  "water": { "type": "I", "secchi": 24, "salt": 38.5, "temp": 25 },
-  "waves": { "fetch": 200, "swell": 0.6, "swellT": 5.8, "swellDir": 64, "chop": 1.2, "brk": 0.35 },
-  "foam": { "amount": 0.014, "decay": 0.8, "spray": 0.1 },
-  "life": { "glow": 0.1, "sparks": 0.6 },
-  "floor": { "kind": "sand", "depth": 20 },
+  "time": { "hour": 16.5, "day": 0 },
+  "air": { "wind": 4.5, "dir": 63, "cloud": 0.03, "mist": 0.2, "visibility": 23 },
+  "sky": {
+    "zenith": [0.05, 0.15, 0.45], "horizon": [0.45, 0.62, 0.85], "sunset": [0.95, 0.5, 0.3],
+    "night": 1,
+    "moon": "auto", "moonH": 30, "moonPh": 1
+  },
+  "water": {
+    "type": "I", "secchi": 24,
+    "salt": 38.5, "temp": 25,
+    "current": 0, "currentDir": 0,
+    "scat": 1, "rays": 0, "snow": 1
+  },
+  "waves": {
+    "fetch": 200,
+    "swell": 0.6, "swellT": 5.8, "swellDir": 64,
+    "chop": 1.2, "brk": 0.35, "rip": 1, "glint": 1,
+    "glow": 1, "glowFrom": 0.7
+  },
+  "foam": { "amount": 0.014, "texture": 0.6, "breakup": 0.5, "decay": 0.8, "spray": 0.1 },
+  "life": { "chl": 0.11, "patches": 1, "chalk": 0, "glow": 0.1, "sparks": 0.6 },
+  "floor": { "on": false, "kind": "sand", "depth": 20, "silt": 1 },
+  "objects": [],
 
   "sources": {
     "place.doy": "The middle of the local summer: July in the northern seas.",
@@ -30,6 +47,7 @@
     "waves.chop": "An estimate.",
     "waves.brk": "An estimate.",
     "foam": "An estimate.",
+    "life.chl": "Eastern part in summer: 0.08–0.19 mg/m³ (Karageorgis et al. 2008); offshore about a third of the coastal 0.34 (Yücel 2018, Oceanologia).",
     "life.glow": "The central part of the sea has a tenth of the glow of the Black Sea (Tokarev et al. 1999)."
   }
 }

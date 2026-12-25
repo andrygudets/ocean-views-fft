@@ -4,23 +4,62 @@
   "from": "shallow",
   "title": { "en": "Caribbean Sea", "ru": "Карибский бассейн" },
   "order": 40,
-  "about": "Shallow water over white sand in the Caribbean Sea on a typical summer day.",
+  "about": "Shallow water over a bank of white sand in the Caribbean Sea, near its edge, on a typical summer day. The shape of the bank is made up.",
 
   "place": { "lat": 15, "doy": 200 },
-  "air": { "wind": 10, "dir": 174, "cloud": 0.35 },
-  "water": { "type": "IA", "salt": 36, "temp": 28, "current": 0.3, "currentDir": 180 },
-  "waves": { "fetch": 50, "swell": 0.9, "swellT": 8, "swellDir": -177, "chop": 1.2, "brk": 0.45 },
-  "foam": { "amount": 0.015, "decay": 0.7, "spray": 0.2 },
-  "life": { "glow": 0.2, "sparks": 0.8 },
-  "floor": { "kind": "carbonate", "depth": 8 },
+  "time": { "hour": 16.5, "day": 0 },
+  "air": { "wind": 10, "dir": 174, "cloud": 0.35, "mist": 0.2, "visibility": 23 },
+  "sky": {
+    "zenith": [0.05, 0.15, 0.45], "horizon": [0.45, 0.62, 0.85], "sunset": [0.95, 0.5, 0.3],
+    "night": 1,
+    "moon": "auto", "moonH": 30, "moonPh": 1
+  },
+  "water": {
+    "type": "IA", "secchi": 28,
+    "salt": 36, "temp": 28,
+    "current": 0.3, "currentDir": 180,
+    "scat": 1, "rays": 0, "snow": 1
+  },
+  "waves": {
+    "fetch": 50,
+    "swell": 0.9, "swellT": 8, "swellDir": -177,
+    "chop": 1.2, "brk": 0.45, "rip": 1, "glint": 1,
+    "glow": 1, "glowFrom": 0.7
+  },
+  "foam": { "amount": 0.015, "texture": 0.6, "breakup": 0.5, "decay": 0.7, "spray": 0.2 },
+  "life": { "chl": 0.11, "patches": 1, "chalk": 0, "glow": 0.2, "sparks": 0.8 },
+  "floor": { "on": true, "kind": "bank", "depth": 8, "silt": 1 },
   "objects": [
-    { "id": "buoy", "use": "buoy" },
-    { "id": "sunken", "use": "buoy", "title": { "en": "Sunken buoy", "ru": "Затонувший буй" }, "tip": { "en": "On the sea floor, 10 m from the anchor", "ru": "На дне, в 10 м от якоря" },
-      "params": { "sunk": true, "at": [26, 7], "paint": [0.03, 0.075, 0.04], "color": [0.05, 1, 0.25], "power": 40, "period": 5 } },
-    { "id": "rocks", "use": "rocks", "params": { "stones": [
-      { "at": [9, -7], "size": [3.2, 2.6, 2.4], "turn": 0.4, "shape": 0 },
-      { "at": [14.5, -10.5], "size": [1.7, 1.6, 1.5], "turn": 2.1, "shape": 1 }
-    ] } }
+    {
+      "id": "buoy", "use": "buoy",
+      "params": {
+        "at": [0, 0], "sunk": false, "turn": 0.6,
+        "paint": [0.57758, 0.021219, 0.011612],
+        "lantern": "flash", "reach": 1,
+        "color": [1, 0.06, 0.03], "power": 30, "period": 4, "flash": 1
+      }
+    },
+    {
+      "id": "sunken", "use": "buoy",
+      "title": { "en": "Sunken buoy", "ru": "Затонувший буй" },
+      "tip": { "en": "On the sea floor, 10 m from the anchor", "ru": "На дне, в 10 м от якоря" },
+      "params": {
+        "at": [26, 7], "sunk": true, "turn": 0.6,
+        "paint": [0.03, 0.075, 0.04],
+        "lantern": "flash", "reach": 1,
+        "color": [0.05, 1, 0.25], "power": 40, "period": 5, "flash": 1
+      }
+    },
+    {
+      "id": "rocks", "use": "rocks",
+      "params": {
+        "per": 14,
+        "stones": [
+          { "at": [9, -7], "size": [3.2, 2.6, 2.4], "turn": 0.4, "shape": 0 },
+          { "at": [14.5, -10.5], "size": [1.7, 1.6, 1.5], "turn": 2.1, "shape": 1 }
+        ]
+      }
+    }
   ],
 
   "sources": {
@@ -29,6 +68,7 @@
     "air.dir": "Mean of the ERA5 reanalysis for 2020–2024 at one point of the sea.",
     "air.cloud": "Taken lower than in the ERA5 reanalysis, which counts thin high clouds here.",
     "water.type": "Plankton-poor blue waters (Kd(490) from 0.03 m⁻¹, NOAA, Zhao et al. 2013); the turquoise comes from the shallow carbonate sand.",
+    "water.secchi": "28.7 m from that chlorophyll by Morel et al. 2007 (Remote Sensing of Environment 111); no direct measurements found. The water with this plankton alone gives 28.15 m by the formula of the page.",
     "water.salt": "An estimate.",
     "water.temp": "An estimate.",
     "water.current": "0.3 m/s in the Venezuela Basin (surface drifters, Centurioni and Niiler 2003).",
@@ -40,6 +80,8 @@
     "waves.chop": "An estimate.",
     "waves.brk": "An estimate.",
     "foam": "An estimate.",
+    "floor.kind": "The sand is that of coral reefs, measured; the shape of the bank, with its shoals, its channels and its slope, is made up, not surveyed (src/floors/bank).",
+    "life.chl": "Open Caribbean, July 2001: 0.109 ± 0.023 mg/m³ by satellite at the 31 stations of the cruise ECAC-3 (Aguirre 2014, Geofísica Internacional).",
     "life.glow": "As the open Sargasso Sea in summer, 600–1200 flashes per m³ (Van Keuren et al. 1990); a bay with Pyrodinium is about 160."
   }
 }

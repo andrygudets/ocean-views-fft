@@ -1,6 +1,6 @@
 /* Scenes: descriptions of a place in the world with its air, water, waves, floor and objects, in physical units. Each is a file of its own, src/scenes/<name>.json; what a
-   description consists of, with the unit, the meaning and the limits of every field, says src/scenes/scene.schema.json. A scene takes everything from its parent (from) and names
-   only what differs; the root, sea, names every part and every field. The build checks the files and puts them here as SCENES (the entry "@scenes" of the manifest). The core gets
+   description consists of, with the unit, the meaning and the limits of every field, says src/scenes/scene.schema.json. A scene takes from its parent (from) all that
+   it does not name itself; the root, sea, names every part and every field, and so do the seas of the page. The build checks the files and puts them here as SCENES (the entry "@scenes" of the manifest). The core gets
    a complete description (sceneOf) and knows no scene by its name.
    null in place of a part or a field: the scene has none of it. No pass has to know of null: in the complete description stand the numbers that switch the thing off (SCENE_NONE, from the
    keyword none of the schema), and lacks says what the scene has not. 0 is another thing: it is there and stands at zero now. */
@@ -29,22 +29,30 @@ function sceneJoin(d){
     if (D.lacks.includes(part)) D[part] = structuredClone(SCENES.sea[part]);
     D.lacks = D.lacks.filter(q => q !== part);
     for (const k in d[part]){
-      if (!Object.hasOwn(D[part], k)) fail(L('Unknown field of a scene: ', 'Неизвестное поле сцены: ') + part + '.' + k);
+      if (!Object.hasOwn(D[part], k) && part + '.' + k !== 'water.holds') fail(L('Unknown field of a scene: ', 'Неизвестное поле сцены: ') + part + '.' + k);
       if (d[part][k] === null){ sceneDrop(D, part + '.' + k); continue; }
-      D[part][k] = d[part][k];
+      D[part][k] = structuredClone(d[part][k]);   /* a colour is a list: the caller may edit his own */
       D.lacks = D.lacks.filter(q => q !== part + '.' + k);
     }
   }
   for (const at of d.lacks ?? []) sceneDrop(D, at);   /* d is a complete description itself: it has numbers in place of what it lacks */
   return D;
 }
+/* What src/floors/<kind>/floor.json says of the floor kind: { look, tile, map } (js/scene/floortex.js). In the page are the floors that its scenes name (FLOORS, the entry "@floors" of the manifest) */
+function floorOf(kind){
+  if (!Object.hasOwn(FLOORS, kind)) fail(L('Unknown floor: ', 'Неизвестное дно: ') + kind);
+  return FLOORS[kind];
+}
 /* Complete description of a scene, a new one that the caller may edit: the parts of its world, without title and order. d — name of a scene or a description of the host's own:
    { from: 'carib', air: { wind: 20 }, floor: null }, without from — on top of the root; it may be the whole content of a file as those of src/scenes. lacks — what the scene has not,
-   ['floor', 'waves.swell'], a part or a part.field; a scene that has everything is without lacks */
+   ['floor', 'waves.swell'], a part or a part.field; a scene that has everything is without lacks. water.holds — [chlorophyll, chalk], the plankton of the scene, in which its Secchi depth is
+   measured (clarityK, js/ocean/seas.js): whoever edits life of the description changes the water, the Secchi depth goes on meaning the former plankton. Neither is a field of a file */
 function sceneOf(d){
   const D = sceneJoin(typeof d === 'string' ? { from: d } : d);
   if (!D.lacks.length) delete D.lacks;
+  floorOf(D.floor.kind);   /* an unknown one stops here */
   if (!D.water.secchi) D.water.secchi = Math.round(secchiOf(D.water.type) * 2) / 2;
+  D.water.holds ??= [D.life.chl, D.life.chalk];   /* a description that has been here already keeps its own */
   return D;
 }
 /* Whether the complete description D lacks the field, by itself or with its whole part */

@@ -2,7 +2,8 @@
    of the world: { wire, debug, debugBig }, debugBig — the enlarged picture of the debug view (js/scene/debug.js). The spectrum recomputes itself when the wind, the fetch,
    the direction, the swell or the depth change (ocean/simulate.js). */
 function frameParams(D, view = {}){
-  const { place, time, air, sky, water, waves, foam, life, floor } = D;
+  const { place, time, air, sky, water, waves, foam, life, floor } = D, { look, map } = floorOf(floor.kind), sea = [air.wind, waves.fetch * 1000, waves.swell];
+  const depth = floor.on ? floorDepthAt(...sea, floor.depth) : 2000;
   return {
     U: air.wind,                              /* wind, m/s */
     F: waves.fetch * 1000,                    /* fetch, m */
@@ -16,21 +17,25 @@ function frameParams(D, view = {}){
     foamBreakup: foam.breakup,                /* foam breakup: 0 — solid until it decays, 0.5 — as before, 1 — clumps at once */
     sprayAmt: foam.spray,                     /* amount of spray; 0 — no plumes and no haze */
     brk: waves.brk,
-    depth: floor.on ? floorDepthAt(air.wind, waves.fetch * 1000, waves.swell, floor.depth) : 2000,
+    depth,
     ftex: foam.texture, rip: waves.rip, glint: waves.glint, scat: water.scat,
     /* crest glow: glowFrom of the scene is how far down the wave it goes, 0 — none, 1 — the whole wave with its troughs; the passes take the height it starts from,
        in halves of Hs: 1.5 at 0, −0.25 at 0.7, then faster down to −4 at 1. The first tenth fades it in, so that 0 is really off */
     glow: waves.glow * Math.min(waves.glowFrom / 0.1, 1), glowFrom: 1.5 - 2.5 * waves.glowFrom - 33.3 * Math.pow(Math.max(waves.glowFrom - 0.7, 0), 2),
     place: { lat: place.lat, doy: place.doy },   /* latitude and day of the year: sun, moon and stars */
-    type: water.type, clar: water.secchi,     /* Jerlov type; Secchi depth, m */
+    type: water.type, clar: water.secchi, held: water.holds,   /* Jerlov type; Secchi depth, m; the plankton it was measured with, [chlorophyll, chalk] (sceneOf) */
     rho: waterDensity(water.salt, water.temp),   /* density of the water, kg/m³ (medium.js) */
     current: [Math.cos, Math.sin].map(f => water.current * f(water.currentDir * Math.PI / 180)),   /* own current of the sea at the surface, [vx, vz], m/s, without the drift by the wind (medium.js) */
-    floor: { kind: FLOOR_KINDS.indexOf(floor.kind), depth: floor.depth }, silt: floor.silt,   /* kind — number of the type for the shaders; depth — of the sea itself, the one above is the depth the waves are computed for */
+    /* kind — name of the floor, look — what lies there (src/floors); depth — of the sea itself, the one above is the depth the waves are computed for; map — place of its map of heights, m, and top, the limit of the
+       ground under the waves, m over that depth of the waves; null — the floor has no map */
+    floor: { kind: floor.kind, look, depth: floor.depth, map: map ? { at: map.at, side: map.side, low: map.low, high: map.high, top: depth + floorTopAt(...sea) } : null }, silt: floor.silt,
     moon: { mode: sky.moon, h: sky.moonH, lit: sky.moonPh },
     hour: time.hour, day: time.day,           /* local solar time: sun, moon and stars (scene/celestial.js) */
     cloud: air.cloud, mist: air.mist,
+    haze: 3.91 / (1000 * air.visibility),     /* what clear air takes from the light, 1/m, by Koschmieder: at the visibility 2 % of a contrast is left, 3.91 ≈ ln 50 */
+    sky: { zenith: sky.zenith, horizon: sky.horizon, sunset: sky.sunset, night: sky.night },   /* colours of the clear sky, brightness of the night (skyState, scene/celestial.js) */
     rays: water.rays > 0 ? 1 + 2 * water.rays : 1 + water.rays,   /* shafts of light under water: −1 — none, 0 — by the light, 1 — three times stronger */
-    snow: water.snow,                         /* particles under water */
+    snow: water.snow,                         /* particles in the water: share of the scattering of its impurities (sceneEnv, js/scene/env.js) and of the points seen under water */
     plk: life.chl, plkVar: life.patches, cocco: life.chalk, bio: life.glow, sparks: life.sparks,   /* plankton: chlorophyll, patches, chalk bloom, night glow, cells/ml, share of its large sparks */
     objects: D.objects,                       /* objects of the host that stand in the scene, as it lists them: [{ id, use, params }] */
     bottom: floor.on, wire: !!view.wire, debug: !!view.debug, debugBig: view.debugBig || '',
