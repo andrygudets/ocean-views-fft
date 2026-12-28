@@ -194,7 +194,9 @@ function objectsPlan(F, items){
 
   /* where the waves of this frame may show the objects: marks for both rays at the nodes of the water */
   {
-    if (!mirrorFB) mirrorFB = gpuTarget([gpuTex(mipRGBAKey, { filter: 'nearest', size: [NODES_W, NODES_H], clamp: true })], NODES_W, NODES_H);
+    const { w, h } = nodeFB;
+    if (mirrorFB && (mirrorFB.w !== w || mirrorFB.h !== h)){ gpuFree(mirrorFB); mirrorFB = null; }
+    if (!mirrorFB) mirrorFB = gpuTarget([gpuTex(mipRGBAKey, { filter: 'nearest', size: [w, h], clamp: true })], w, h);
     gpuPass({ prog: progMirror, target: mirrorFB, viewport: [0, 0, F.fan.uGrid[0] + 1, F.fan.uGrid[1] + 1], tex: { uNodeP: nodeTex[0], uNodeS: nodeTex[3], uBoxes: boxTex, uSeen: seeFB.tex[0] },
       uni: { uCam: eye, uGrid: F.fan.uGrid, uFanG: F.fan.uFanG, uBoxN: GPU.i(items.length), uSide: F.under ? -1 : 1 } });
   }

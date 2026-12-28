@@ -169,10 +169,11 @@ copies of the pattern (section 2.5); the vertices, the rest-point solve, the wat
 
 ### 1.6. The water mesh
 
-The waves are computed over the whole field, and the mesh draws only the visible water. The mesh is laid by the screen:
-160 columns along the longer side of the window (`RAD_SIDE`) and always 180 rows (`RAD_ROWS`), from the lower edge of the frame to the upper one or to the horizon. A row is a turn around the axis across
+The waves are computed over the whole field, and the mesh draws only the visible water. The mesh is laid by the screen and
+follows the size of the window (`radGrid`, `js/scene/radial.js`): a column for every 18 pixels of the width (`RAD_CELL`) and a row for every 9 pixels of the height, from the lower edge of the frame to the upper one or to the horizon. At 2880×1620 this is
+160 × 180, at 1920×1080 108 × 120, at 3840×2160 212 × 240. A small window has at least 96 columns along its longer side and 110 rows (`RAD_LEAST`): with fewer the crests tremble. While a window is stretched, the mesh is rebuilt when a number has changed by 4 %. A row is a turn around the axis across
 the view, not around the vertical, so the rows are horizontal lines of the screen at any tilt of the camera, and the point under the camera is a place like any other (`common/fan.glsl`). The columns
-spread from the camera as a fan. In a landscape window this is 58–91 thousand triangles, one draw call. The mesh ends at 3500 m (`RAD_RMAX`). In wireframe mode the rows and the columns are visible.
+spread from the camera as a fan. At 2880×1620 this is 58–91 thousand triangles, at 1920×1080 26–41 thousand, one draw call. The mesh ends at 3500 m (`RAD_RMAX`). In wireframe mode the rows and the columns are visible.
 
 The places of the rows follow one of two laws, and between them the mesh changes over smoothly with the tilt, the far rows last (`fanTh`, `common/fan.glsl`):
 
@@ -181,13 +182,13 @@ The places of the rows follow one of two laws, and between them the mesh changes
   where the waves are smoothed, more. With rows even on the screen few of them would be left at 15–120 m, and the triangles would cut the running crests: the crests tremble. Up to a tilt of 14° the rows
   do not move at all.
 
-The number of the rows does not change with the camera: otherwise all of them would jump along the crests at every change.
+The number of the rows depends on the window alone and does not change with the camera: otherwise all of them would jump along the crests at every change.
 
 Each cell is cut into two triangles along the diagonal that lies higher, that is, along the crest (`common/meshcell.glsl`). With one diagonal for all, every cell would cut the crests that run across it into a tooth.
 
 Every frame the function `radFootprint` (`js/scene/radial.js`) fits the mesh to the view:
 
-- the waves move the water aside and lift it, so the mesh is wider than the frame: more columns of the same step at the sides, up to 254 in all (`RAD_MAX`), and a longer way for the rows. When the columns are not
+- the waves move the water aside and lift it, so the mesh is wider than the frame: more columns of the same step at the sides, up to 0.295 of those along the longer side of the window on each (`RAD_AROUND`; 254 in all at 2880×1620), and a longer way for the rows. When the columns are not
   enough, right at the water in a storm, the near rows become wider;
 - the nodes stand evenly and do not depend on the wave under each of them: an uneven mesh makes teeth on the crests;
 - the waves and the lean of a breaking crest move the water at the camera aside; this shift is taken back, one for all the nodes, and fades with
@@ -499,7 +500,7 @@ consists of two parts:
 6. Probe below the boat and above the camera (`boat/probe.frag`).
 7. Waterline on the lens (`scene/waterline.frag`): only when the lens can touch the water
    (section 4.7).
-8. Before the scene: the cloud field (`scene/clouds.frag`, 256² 8-bit, only under cloud cover, §4.5) and, once when the
+8. Before the scene: the cloud field (`scene/clouds.frag`, 8-bit, 256² or more, only under cloud cover, §4.5) and, once when the
    floor is switched on or becomes another one, the floor tile (`scene/floortex.frag`, §4.3) and, if it has one, its map of heights (`scene/floormap.frag`). Then the map of the water in the frame,
    its turbidity and foam (`scene/watermap.frag`), only when the floor, an object or a lamp needs it, and the nodes of the mesh (`scene/nodes.frag`, section 1.6). With the camera at or under the water:
    the focusing of the light by the waves (`scene/sunmap.frag`) and the shafts and plankton along the rays (`scene/undershaft.frag`), §4.7.
@@ -555,7 +556,7 @@ the drawn surface through the horizontal Jacobian `H'` of the map "rest point �
 variance as for the glint roughness, below) are also taken into account in the sky reflection following Bruneton, Neyret,
 Holzschuch [33]: `F` above is their fit of the mean Fresnel (equation 26), σ is the slope spread towards
 the viewer; the sky is the mean over four reflection directions from facets with slopes ±√2·σ (equation 22), read from a
-map of the sky without the discs, drawn once per frame (`scene/skymap.frag`, 256²);
+map of the sky without the discs, drawn once per frame (`scene/skymap.frag`, 256², in a window higher than 1620 pixels more);
 the water body is taken with the transmittance `1 − F` (equation 28). The fit matches the mean Fresnel over the visible
 facets within ~10 %. Where ripples are visible, σ is small; where they fade, their contribution to the mean brightness passes
 here without a jump. A ray reflected below the horizon meets the water again: sky by Fresnel, the rest is
@@ -790,7 +791,7 @@ ripples and sand work this way.
   the galactic equator. They turn around the celestial pole, dim in moonlight and at the horizon, and hide behind clouds. The
   constellations are not real, the position of the Milky Way is.
 - "Cloud cover" overcasts the sky and dims the sun; the direct beam (disc and glint) down to zero. The cloud field is a
-  256² 8-bit texture (`scene/clouds.frag`) computed once per frame around the wind shift; the sky and the reflection read it
+  8-bit texture (`scene/clouds.frag`), 256² or, in a window higher than 1620 pixels, more, computed once per frame around the wind shift; the sky and the reflection read it
   instead of computing the noise in every pixel.
 - The haze colour is taken as the sky colour at the horizon at the view azimuth. When looking straight down the azimuth
   is undefined, so near the point below the camera the colour smoothly turns into the horizon colour without the sun:
@@ -874,7 +875,7 @@ the breaking shift), the underwater view is switched on:
 When a wave cuts through the lens, part of the frame sees the water from above, part from below. The side is decided by the medium
 in which the view ray starts: it starts on the near plane of the lens (0.1 m from the eye).
 Once per frame a separate pass computes the height of the near-plane points above the drawn water on a
-64×64 grid (`scene/waterline.frag`; the water height uses the same formula as the vertices, with the breaking shift,
+grid (`scene/waterline.frag`; 64×64 at 2880×1620, it follows the window and has at least 48 cells a side; the water height uses the same formula as the vertices, with the breaking shift,
 `common/waterheight.glsl`). The water, sky, floor and spray fog take one value per pixel from it
 (`rayStartsUnder`, `common/waterline.glsl`), so the frame is split along one waterline in all
 passes. The bilinear sampling weights are computed in float: the hardware filter has a step of about 1/256 of a texel,

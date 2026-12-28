@@ -11,7 +11,10 @@ const TILE_M = TILES.map(t => L1 / Math.hypot(t[0], t[1]));
 const KCUT = [2 * Math.PI / 25, 2 * Math.PI / 7];      /* wave number boundaries: longer than 25 m, 25–7 m, shorter than 7 m */
 const KMAX3 = 2 * Math.PI / 0.82;                      /* the shortest wave: 0.82 m, the ripples go on from there */
 /* Water mesh: laid by the screen (js/scene/radial.js). */
-const RAD_SIDE = 160, RAD_ROWS = 180, RAD_MAX = 254;       /* cells of the water mesh (js/scene/radial.js): along the longer side of the frame; rows; at most, with the margin around it — below 256: a pixel keeps the number of its cell in a byte */
+/* A cell of the water mesh is RAD_CELL pixels of the frame wide, a row stands for every half of that: near the camera, in the view along the water, the cells come out as squares. So the mesh follows the window (radGrid,
+   js/scene/radial.js). RAD_LEAST — columns along the longer side and rows that a small window has at least: with fewer the crests tremble and turn angular. RAD_AROUND — the margin on each side, at most, a share of the columns along the longer side: the waves move the water as far
+   in a narrow window as in a wide one */
+const RAD_CELL = 18, RAD_LEAST = [96, 110], RAD_AROUND = 0.295;
 const RAD_RMAX = 3500;                     /* far radius of the mesh, m */
 
 /* Jacobian smoothing for foam, breaking and spray: mip level of the middle cascade.

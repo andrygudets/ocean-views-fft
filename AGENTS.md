@@ -93,7 +93,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   without it `RGBA16F` (`js/ocean/targets.js`).
 - Memory is shared with the system (integrated GPU). Pick the smallest texture format that holds
   the data: foam with bubbles is `RG16F` 1024² with mips, the spray field `R8`, the spray plume field `RG16F` 512², the spray fog
-  target `RGBA8` at half the canvas size, the breaking mask is the 4th channel of the smoothed Jacobian (`RGBA16F` with mips), the cloud field `R8` 256², the sky map `RGBA16F` 256², the ripples 2 × `RGB10_A2` 256² × 4 layers (2.4 MB), the nodes of the water mesh `RGBA32F` 255 × 255 (4 panels side by side for the water shader), the marks of the lamps at these nodes `R8` 255 × 255 (only for a host with an engine), the cells of the water at the pixels `RGBA8` + 24-bit depth at the canvas size, the floor
+  target `RGBA8` at half the canvas size, the breaking mask is the 4th channel of the smoothed Jacobian (`RGBA16F` with mips), the cloud field `R8` and the sky map `RGBA16F` 256² (larger in a window higher than 1620 pixels), the ripples 2 × `RGB10_A2` 256² × 4 layers (2.4 MB), the nodes of the water mesh `RGBA32F`, a texel per node of the mesh of this window, 255 × 181 at 2880×1620 (4 panels side by side for the water shader), the marks of the lamps at these nodes `R8` of the same size (only for a host with an engine), the map of the water in the frame 4 × `RGBA16F` 128 × 128 there, the cells of the water at the pixels `RG16UI` + 24-bit depth at the canvas size, the floor
   tile `RGB10_A2` + `RGBA8` 512² with mips (only while the floor is on), its map of heights one layer more of that `RGB10_A2` 512² (1.4 MB, only for a floor that has one; the points of its PNG, `R16UI`, are there for one pass), the foam noise tile `RGB10_A2` 512²
   with mips, the light under water `RGBA8` 256² with mips and `RG16F` at half the canvas size, for the glow of the water around the lamps one more map `RGBA8` 256² with mips and `RGBA16F` at half the canvas size
   (made when a lamp first gives them, freed when the host has no lamp), the scene target `RGBA8` + 24-bit depth at the canvas size. The FFT buffers: displacements 32-bit
@@ -263,7 +263,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   differ by more than that with the heat of the card. For a host with an engine each of the three has a second one with the light of the lamps (`waterLit`, section 5). By the triangles it stands in place of the usual one while the light of a lamp
   may be seen; over the screen both draw, each its own cells (the marks of the lamps, below). A change is looked at with a lamp shining too.
 - **From above each pixel of the water is counted once.** `waterOnScreen` (`render.js`): `scene/waternodes.frag` puts the nodes into one texture, `scene/waterplace.frag` draws the mesh and
-  writes column, row and triangle of the pixel, then `water.frag` goes over the screen (`fromMesh`). By triangles a card also counts the points of its quads of 2 × 2 outside each triangle. Over the screen the derivatives over the edge of a crest
+  writes column, row and triangle of the pixel, then `water.frag` goes over the screen (`fromMesh`). They are two whole numbers of 16 bits (`RG16UI`): the column takes 12 bits of the first, its other 4 are the flags, the row is the second. By triangles a card also counts the points of its quads of 2 × 2 outside each triangle. Over the screen the derivatives over the edge of a crest
   belong to another wave: the step of the rest point to the next pixel is computed in the triangle of the pixel (`gStep`), and `dFdx`, `dFdy` of the normal are replaced where the step does not agree (`gEx`, `gEy`). Do not take
   screen derivatives of anything else that changes from wave to wave.
 - **The glow of the plankton follows shear, not foam.** `bioL` (`water.frag`): the spilling crest (breaking mask), a flash that fades in ~0.5 s and a dim trail of ~1.5 s, blurred by depth, and
@@ -506,7 +506,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   sliding mesh it flickers.
 - **Which side of the water a ray starts on is decided per pixel near the surface.** A ray starts on
   the near plane (`CAM_NEAR` in `main.js`). `scene/waterline.frag` writes, once per frame, the height
-  of the near-plane points above the drawn water on a `WL_N`² = 64² grid (`wlTex`, foam format);
+  of the near-plane points above the drawn water on a grid that follows the window (`wlTex`, foam format; 64 × 64 at 2880×1620, at least `WL_LEAST` = 48 a side);
   `rayStartsUnder` (`common/waterline.glsl`) reads it with float bilinear weights in the water, sky,
   floor and spray fog passes, so a camera crossing the surface splits the frame along one waterline
   in all of them. Hardware filter weights (about 1/256 of a texel) make the line step. The water height
@@ -605,11 +605,14 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **The foam pattern reads its noise from a tile.** `scene/noisetile.frag` writes gradient noise and its gradient once at load:
   64 × 64 cells, 8 texels per cell, closed over the period. `fnoise` and `fnoiseD` (`scene/water.frag`) take the size of a pixel in cells
   and read the mip level by it; without mips the view from above is 2 ms slower. The ripples have tiles of their own.
-- **The water mesh is laid by the screen.** `RAD_SIDE` columns along the longer side of the window, always `RAD_ROWS` rows (`common/fan.glsl`, `radFootprint`; at most `RAD_MAX` of both, below 256: a pixel keeps its cell in
-  bytes). The rows are turns around the axis across the view: around the vertical all the lines gather under the camera in the view straight down. The margin for the waves is more columns of the same step and
-  a longer way for the rows: wide cells at the edges come into the frame and tear.
+- **The water mesh is laid by the screen.** A column is `RAD_CELL` = 18 pixels wide, a row stands for every 9 pixels of the height (`radGrid`, `js/scene/radial.js`; `common/fan.glsl`): 160 × 180 at 2880×1620. A small window keeps
+  at least `RAD_LEAST`: 96 columns along its longer side and 110 rows, or the crests tremble and turn angular. The rows are turns around the axis across the view: around the vertical all the lines gather under the camera in the view straight down. The margin for the waves is more columns of the same step and
+  a longer way for the rows: wide cells at the edges come into the frame and tear. The margin is at most `RAD_AROUND` on each side, a share of the columns along the longer side of the window.
+- **What goes by the window is made anew only with its mesh.** `radGrid` takes a new number of columns or rows when it is 4 % (`RAD_KEEP`) away from the one that stands. `radNow` is then another object, and by it the meshes of the old window are
+  freed (`radMeshOf`) and the textures of the nodes (`nodeSize`), the map of the water (`waterMapSize`), the waterline, the clouds and the sky (`frameMaps`, `render.js`) are made anew. The clouds and the sky show directions: they go by the height of the window
+  and are never smaller than 256². What is measured in metres of the sea (the cascades, foam, spray, ripples, the tile of the floor) does not follow the window, or the sea would be another one.
 - **The rows stand by the distance along the water and even on the screen looking down.** `fanTh` (`common/fan.glsl`) mixes the two laws by the tilt, the far rows last. Rows that move along the crests, and rows that are too sparse at
-  15–120 m, make the crests tremble; rows thinner than two pixels are wasted. The number of rows does not follow the view, or all of them jump; the near edge does not follow the tilt below `STEADY`, nor the wave
+  15–120 m, make the crests tremble; rows thinner than two pixels are wasted. The number of rows goes by the window and never by the view, or all of them jump; the near edge does not follow the tilt below `STEADY`, nor the wave
   under the camera. `FAN_K` stands twice, here and in `radial.js`. A new law is checked in numpy first: the wave stands, the camera moves, how far the drawn crest shifts in pixels.
 - **The nodes of the mesh stand evenly.** Their places never depend on the wave under each node: uneven nodes make teeth on the crests in a storm. `fanRest` (`common/fanrest.glsl`),
   the same for the nodes (`nodes.frag`) and the map of the water (`watermap.frag`), takes back the shift of the water at the camera, the lean of the crest included, or holes open over a breaking crest. The shift is one for the frame and the angle one for a row: `scene/fanrows.vert` counts them at the vertices

@@ -80,6 +80,15 @@ function gpuTargetDepth(tex, w, h){
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   return t;
 }
+/* Target w × h of two whole numbers a pixel, 0…65535 (RG16UI), with a depth texture; read with texelFetch from a usampler2D. A shader writes uvec2 to it, gpuClear takes whole numbers for it */
+function gpuTargetWords(w, h){
+  const t = gpuNew('Texture');
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG16UI, w, h);
+  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+  return Object.assign(gpuTargetDepth(t, w, h), { words: true });
+}
 function gpuFree(target){
   gpuDrop('Framebuffer', target.fb);
   if (target.depth) gpuDrop('Texture', target.depth);
@@ -161,6 +170,11 @@ function gpuTexTile(key, n){
 function gpuClear(target, rgba, depth){
   gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
   gl.disable(gl.SCISSOR_TEST);
+  if (target && target.words){
+    gl.clearBufferuiv(gl.COLOR, 0, new Uint32Array(rgba));
+    if (depth){ gl.depthMask(true); gl.clearBufferfv(gl.DEPTH, 0, [1]); }
+    return;
+  }
   gl.clearColor(rgba[0], rgba[1], rgba[2], rgba[3]);
   if (depth) gl.depthMask(true);
   gl.clear(gl.COLOR_BUFFER_BIT | (depth ? gl.DEPTH_BUFFER_BIT : 0));
@@ -193,10 +207,10 @@ function gpuDraw(o){
 
 /* Mesh: vertices with comps numbers per vertex in attribute 0, triangles tri and lines line (Uint32Array).
    draw(wire): triangles; in wire mode — first the triangles' depth only (far lines do not show through
-   near crests), then the lines. */
+   near crests), then the lines. free() — not needed any more; freed tells it to a host that keeps a copy of src. */
 function gpuMesh(verts, comps, tri, line){
   const prevVAO = gl.getParameter(gl.VERTEX_ARRAY_BINDING), prevBuf = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
-  const buf = gpuNew('Buffer');
+  const buf = gpuNew('Buffer'), made = [['Buffer', buf]];
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
   /* Bind the VAO BEFORE the index buffer: the element binding is VAO state */
@@ -206,7 +220,8 @@ function gpuMesh(verts, comps, tri, line){
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, comps, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gpuNew('Buffer'));
+    made.push(['VertexArray', a], ['Buffer', gpuNew('Buffer')]);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, made[made.length - 1][1]);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     return a;
   };
@@ -215,6 +230,8 @@ function gpuMesh(verts, comps, tri, line){
   gl.bindBuffer(gl.ARRAY_BUFFER, prevBuf);
   return {
     src: { verts, comps, tri, line },   /* for a host that draws the mesh itself */
+    freed: false,
+    free(){ for (const [kind, o] of made) gpuDrop(kind, o); this.freed = true; },
     draw(wire){
       gl.bindVertexArray(vTri);
       if (!wire){ gl.drawElements(gl.TRIANGLES, nTri, gl.UNSIGNED_INT, 0); return; }

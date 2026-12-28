@@ -9,11 +9,29 @@
    the margin is twice that. */
 const WL_MARGIN = h => 0.3 + 0.25 * h;
 
-/* Waterline on the near plane: height of near-plane points above water on a WL_N x WL_N grid (scene/waterline.frag),
-   foam format (R16F, 8 KiB), unfiltered: read with texelFetch with float weights (common/waterline.glsl). */
-const WL_N = 64;
-const wlTex = gpuTex(pickFmt(['r16f', 'rgba16f', 'rgba32f'], true, true), { filter: 'nearest', size: WL_N });
-const wlFB = gpuTarget([wlTex], WL_N, WL_N);
+/* Maps of the frame that go by the window: each is made anew when the window has another mesh of the water (radGrid, js/scene/radial.js), and no oftener.
+   Waterline on the near plane (scene/waterline.frag): height of near-plane points above water, a cell for 2.5 columns and 2.8 rows of the mesh, 64 × 64 at 2880×1620, WL_LEAST a side at least: the line has to bend smoothly in a small window too.
+   Foam format (R16F, 8 KiB), unfiltered: read with texelFetch with float weights (common/waterline.glsl).
+   Clouds (scene/clouds.frag): R8, fbm on the cloud plane around the wind shift, once per frame under cloud cover. Sky for the reflections in the water (scene/skymap.frag): RGBA16F, once per frame. Both show directions
+   and not places of the frame, so they go by the angle of a pixel, by the height of the window: SKY_LEAST a side up to 1620 pixels, 0.5 MB for the sky, and larger above that */
+const WL_LEAST = 48, SKY_LEAST = 256;
+let wlTex = null, wlFB = null, cloudTex = null, cloudFB = null, skyMapTex = null, skyMapFB = null, mapsOf = null;
+function frameMaps(){
+  if (mapsOf === radNow) return;
+  mapsOf = radNow;
+  waterMapSize(radNow);
+  const w = Math.max(Math.round(0.4 * radNow.cols), WL_LEAST), h = Math.max(Math.round(0.355 * radNow.rows), WL_LEAST);
+  if (!wlFB || wlFB.w !== w || wlFB.h !== h){
+    if (wlFB) gpuFree(wlFB);
+    wlTex = gpuTex(pickFmt(['r16f', 'rgba16f', 'rgba32f'], true, true), { filter: 'nearest', size: [w, h] }); wlFB = gpuTarget([wlTex], w, h);
+  }
+  const n = Math.max(32 * Math.round(SKY_LEAST / 180 * radNow.rows / 32), SKY_LEAST);
+  if (!skyMapFB || skyMapFB.w !== n){
+    if (skyMapFB){ gpuFree(skyMapFB); gpuFree(cloudFB); }
+    cloudTex = gpuTex('r8', { size: n, clamp: true }); cloudFB = gpuTarget([cloudTex], n, n);
+    skyMapTex = gpuTex(mipRGBAKey, { size: n, clamp: true }); skyMapFB = gpuTarget([skyMapTex], n, n);
+  }
+}
 
 /* Spray fog target: half the canvas size, RGBA8 with premultiplied alpha; recreated on resize.
    Memory: (W/2)*(H/2)*4 bytes. */
@@ -36,17 +54,7 @@ function frameTarget(W, H){
 
 let sceneFrameNo = 0;   /* frame number: step jitter in spray fog; 1 — the first frame, it has the warm-up */
 
-/* Cloud texture (scene/clouds.frag): R8 256², fbm on the cloud plane around the wind shift; once per frame under cloud cover */
-const CLOUD_N = 256;
-const progClouds = program('clouds', FS_VS, CLOUDS_FS);
-const cloudTex = gpuTex('r8', { size: CLOUD_N, clamp: true });
-const cloudFB = gpuTarget([cloudTex], CLOUD_N, CLOUD_N);
-
-/* Map of the sky for reflections in the water (scene/skymap.frag): RGBA16F 256², 0.5 MB; once per frame */
-const SKYMAP_N = 256;
-const progSkyMap = program('skymap', FS_VS, SKYMAP_FS);
-const skyMapTex = gpuTex(mipRGBAKey, { size: SKYMAP_N, clamp: true });
-const skyMapFB = gpuTarget([skyMapTex], SKYMAP_N, SKYMAP_N);
+const progClouds = program('clouds', FS_VS, CLOUDS_FS), progSkyMap = program('skymap', FS_VS, SKYMAP_FS);
 
 const GLINT_CELL_JS = 0.005, GLINT_HZ_JS = 6;   /* same as GLINT_CELL and GLINT_HZ in water.frag */
 
@@ -99,7 +107,9 @@ function scenePrepare(v, env, P, time, lamps = []){
   const nearY = near * (Math.abs(Fw[1]) + th * asp * Math.abs(Rt[1]) + th * Math.abs(Ut[1]));
   const nearSurf = Math.abs(eye[1] - camSurfY) < nearY + WL_MARGIN(hs) + 0.02 * Math.hypot(world.vx, world.vz);   /* a moving camera is over other water by then */
   const down = [Fw, Rt, Ut], up = down.map(mir);
-  const radFp = radFootprint(eye, nearSurf ? Math.abs(eye[1]) : under ? -eye[1] : eye[1], nearSurf ? (Fw[1] <= 0 ? [down, up] : [up, down]) : [under ? up : down], th, asp, hs, Math.abs(eye[1] - camSurfY));
+  const radFp = radFootprint(eye, nearSurf ? Math.abs(eye[1]) : under ? -eye[1] : eye[1], nearSurf ? (Fw[1] <= 0 ? [down, up] : [up, down]) : [under ? up : down], th, asp, [W, H], hs, Math.abs(eye[1] - camSurfY));
+  nodeSize(radFp.most, radFp.grid[1]);
+  frameMaps();
 
   /* Under water nothing is seen beyond the range of sight: the far plane stands there, and the water and the floor behind it are not drawn (the sky pass
      paints the body of the water in their place). Not while a wave may cross the lens: half of the frame looks through air. */
@@ -130,10 +140,10 @@ function scenePrepare(v, env, P, time, lamps = []){
 
   if (env.storm > 0){   /* cloud shift by wind: time × (0.01 + 0.02·cloud cover), for cloudA */
     const ct = time * (0.01 + 0.02 * env.storm);
-    gpuPass({ prog: progClouds, target: cloudFB, uni: { uCloudT: [ct, ct], uCloudN: CLOUD_N } });
+    gpuPass({ prog: progClouds, target: cloudFB, uni: { uCloudT: [ct, ct], uCloudN: cloudFB.w } });
   }
 
-  gpuPass({ prog: progSkyMap, target: skyMapFB, tex: { uCloudTex: cloudTex }, uni: Object.assign({}, sceneUni, { uSkyN: SKYMAP_N }) });
+  gpuPass({ prog: progSkyMap, target: skyMapFB, tex: { uCloudTex: cloudTex }, uni: Object.assign({}, sceneUni, { uSkyN: skyMapFB.w }) });
 
   /* The map of the water of the frame, if somebody reads it, then the map of the nodes: before everything that asks what is seen in the water. By the light of the lamps and through the flying spray too.
      spray — by the "Spray" slider; none for a camera under water */
@@ -146,7 +156,7 @@ function scenePrepare(v, env, P, time, lamps = []){
     if (this.on) return;
     this.on = true;
     gpuPass({ prog: progWaterMap, target: wmFB, mesh: wmRows, tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uJac: ocean.jac, uNoiseT: noiseTex, uFoamTex: ocean.foam, uCloudTex: cloudTex, uFloorA: ftA },
-      uni: Object.assign({}, sceneUni, fan, { uWmN: WM_N, uBreak: P.brk, uHs: hs, uHsW: ocean.hsWind, uFoamAmt: P.foam > 0 ? ocean.foamAmt : 0, uFoamN: ocean.foamN, uMassOn: massOn(env), uBub: bubbles(P), uLow: env.bottom ? Math.max(P.depth - 1, 2) : 20 }) });
+      uni: Object.assign({}, sceneUni, fan, { uWmN: [wmFB.w, wmFB.h], uBreak: P.brk, uHs: hs, uHsW: ocean.hsWind, uFoamAmt: P.foam > 0 ? ocean.foamAmt : 0, uFoamN: ocean.foamN, uMassOn: massOn(env), uBub: bubbles(P), uLow: env.bottom ? Math.max(P.depth - 1, 2) : 20 }) });
   } };
   /* Who reads it: the nodes, for the floor; the objects of a host (js/scene/objects.js), known here by the last frame, a new one asks for the map itself; the marks of the lamps (scene/lampmark.frag). In the first frame it builds the pipeline */
   if (sceneUni.uBottom || objectsLately() || shine.lamps.length || sceneFrameNo === 1) waterMap.draw();
@@ -160,7 +170,7 @@ function scenePrepare(v, env, P, time, lamps = []){
 
   if (P.rip > 0) rippleFrame(P.wind, world.drift, ocean.windTime);   /* ripples of the frame (js/scene/ripples.js) */
 
-  /* Warm-up: the first frame also draws the passes absent in the normal view — the whole waterline (64², cheap),
+  /* Warm-up: the first frame also draws the passes absent in the normal view — the whole waterline (small, cheap),
      the floor in a separate one-pixel pass. The driver builds their pipelines at start, not at the moment the camera
      first approaches the water or goes under it. */
   const warm = sceneFrameNo === 1;
@@ -169,7 +179,7 @@ function scenePrepare(v, env, P, time, lamps = []){
   if (nearSurf || warm){
     gpuPass({ prog: progWaterline, target: wlFB,
       tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac },
-      uni: Object.assign({ uCam: eye, uNear: near, uWd: [Math.cos(P.wind), Math.sin(P.wind)], uGridN: WL_N,
+      uni: Object.assign({ uCam: eye, uNear: near, uWd: [Math.cos(P.wind), Math.sin(P.wind)], uGridN: [wlFB.w, wlFB.h],
                            uL1: ocean.L1, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk }, camFrame) });
   }
 
@@ -331,9 +341,12 @@ function waterOnScreen(F, p, marks){
   const { W, H } = F.v, { uGrid } = p.uni, t = p.tex, nW = uGrid[0] + 1, nH = uGrid[1] + 1;   /* only as large as the mesh is now */
   if (!waterPlace || waterPlace.w !== W || waterPlace.h !== H){
     if (waterPlace) gpuFree(waterPlace);
-    waterPlace = gpuTargetDepth(gpuTex('rgba8', { filter: 'nearest', size: [W, H], clamp: true }), W, H);
+    waterPlace = gpuTargetWords(W, H);
   }
-  if (!waterNodes) waterNodes = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: [4 * NODES_W, NODES_H], clamp: true })], 4 * NODES_W, NODES_H);
+  if (!waterNodes || waterNodes.w !== 4 * nodeFB.w || waterNodes.h !== nodeFB.h){
+    if (waterNodes) gpuFree(waterNodes);
+    waterNodes = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: [4 * nodeFB.w, nodeFB.h], clamp: true })], 4 * nodeFB.w, nodeFB.h);
+  }
   gpuPass({ prog: progWaterNodes, target: waterNodes, viewport: [0, 0, 4 * nW, nH], tex: { uNodeP: t.uNodeP, uNodeR: t.uNodeR, uNodeT: t.uNodeT, uNodeO: t.uNodeO, uSkyMap: t.uSkyMap },
     uni: { uNodesW: nW, uGrid, uCam: p.uni.uCam, uObjOn: p.uni.uObjOn, uBottom: p.uni.uBottom, uSun: p.uni.uSun } });
   const u = p.uni, uMarks = lampFB ? { uMarks: marks ? 1 : 0 } : {};

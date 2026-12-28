@@ -51,7 +51,10 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
   }
   function geometryOf(mesh, lines, rects, o){
     const key = rects ? o : !mesh ? QUAD : mesh.src.points ? POINTS : mesh;
-    if (!geometries.has(key)) geometries.set(key, {});
+    if (!geometries.has(key)){
+      for (const [m, g] of geometries) if (m.freed){ for (const k in g) g[k].dispose(); geometries.delete(m); }   /* the core has let these meshes go: another window has another mesh of the water */
+      geometries.set(key, {});
+    }
     const g = geometries.get(key), k = lines ? 'line' : 'fill';
     if (!g[k]){
       g[k] = geometryNew(mesh ? mesh.src : quads(rects ? RECTS : 1), lines);

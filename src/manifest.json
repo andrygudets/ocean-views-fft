@@ -276,7 +276,7 @@
     {
       "name": "WATERLINE_FS",
       "file": "shaders/scene/waterline.frag",
-      "about": "Waterline at the lens once per frame: height of near-plane points above the water on a 64×64 grid.",
+      "about": "Waterline at the lens once per frame: height of near-plane points above the water on a grid that follows the window.",
       "prepend": [
         "HDR",
         "CUBIC",

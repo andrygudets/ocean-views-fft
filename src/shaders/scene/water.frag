@@ -707,7 +707,8 @@ vec4 objMeet(vec3 p, vec3 d, vec2 r, bool up, out float hit, out vec3 at){
 }
 
 #if WATER_SCREEN
-uniform highp sampler2D uPlace, uNodes;   /* cell and triangle of the mesh at the pixel; the nodes: panels of uNodesW — place, rest point, look for objects, haze and floor */
+uniform highp usampler2D uPlace;
+uniform highp sampler2D uNodes;   /* cell and triangle of the mesh at the pixel; the nodes: panels of uNodesW — place, rest point, look for objects, haze and floor */
 uniform mat4 uVP; uniform float uNodesW; uniform vec2 uPxS;
 vec4 nodeP(ivec2 a, int k){ return texelFetch(uNodes, ivec2(a.x + k * int(uNodesW), a.y), 0); }
 bool gEx, gEy; vec2 gX, gY;
@@ -719,22 +720,22 @@ vec2 gStep(vec3 d, vec3 dd){ float a = dot(gN, d), b = dot(gN, d + dd); return g
 /* 1 — the cells where the light of lamps may be seen are marked in this frame (scene/lampmark.frag): the program with lamps draws only them, the usual one all the others; 0 — the usual one draws all */
 uniform float uMarks;
 bool gMine = true;   /* the pixel belongs to this program */
-bool mineAt(vec4 g){ return g.a > 0.5 && (g.z > 3.5 / 255.0) == (WATER_LAMPS > 0); }
+bool mineAt(uint g){ return g >= 0x8000u && ((g & 0x4000u) != 0u) == (WATER_LAMPS > 0); }   /* scene/waterplace.frag */
 /* What the vertices give the pixel in the other variant. false — there is no water here, or another program draws it */
 bool fromMesh(){
   ivec2 at = ivec2(gl_FragCoord.xy);
-  vec4 g4 = texelFetch(uPlace, at, 0);
+  uvec2 g4 = texelFetch(uPlace, at, 0).rg;
   if (uMarks > 0.5){
     /* A pixel of the other program is counted on up to the last derivative if it stands in one quad of 2 × 2 with a pixel of this one: else the edge of the marks would show. Each pixel looks at itself and across the
        quad, so the two of a row know all four. No more fetches and no waiting for one after another: all the pixels of the screen come here twice */
-    vec4 h4 = texelFetch(uPlace, at ^ 1, 0);
-    gMine = mineAt(g4);
+    uint h4 = texelFetch(uPlace, at ^ 1, 0).r;
+    gMine = mineAt(g4.r);
     float quad = float(gMine) + float(mineAt(h4));
     if (quad + abs(dFdx(quad)) < 0.5) return false;
   }
-  if (g4.a < 0.5) return false;
-  ivec2 c0 = ivec2(g4.xy * 255.0 + 0.5);
-  int tri = int(g4.z * 255.0 + 0.5) & 3;   /* scene/waterplace.frag; the corners of all four go around the same way */
+  if (g4.r < 0x8000u) return false;
+  ivec2 c0 = ivec2(g4 & 0xFFFu);
+  int tri = int(g4.r >> 12) & 3;   /* scene/waterplace.frag; the corners of all four go around the same way */
   ivec2 ex = ivec2(1, 0), ey = ivec2(0, 1), A = c0, B = c0 + ex, C = c0 + ey;
   if (tri == 1){ A = c0 + 1; B = c0 + ey; C = c0 + ex; }
   else if (tri == 2){ A = c0 + ex; B = c0 + 1; C = c0; }
