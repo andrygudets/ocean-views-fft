@@ -603,7 +603,7 @@ the "Sea floor" checkbox, §4.3) and the default clarity (`src/scenes/`):
 | Mediterranean Sea | I | sand with algae, 20 m | "very clear" and type 1 in the north-east of the sea [26]; clarity 24 m, the average by satellite [38] |
 | Black Sea | III | dark mud, 15 m | type 5 (= III) in the western part, much dissolved organic matter [26]; clarity 16 m, measured in the deep western part in August 2011: 16 ± 2.1 m [60]; 7.4 m in the worst years, 20–22 m the record of 2016 [39] |
 | Caribbean Sea | IA | white carbonate sand, 8 m, on a bank whose edge goes down to ~40 m (§4.3) | plankton-poor blue waters, Kd(490) from 0.03 m⁻¹ [27]; clarity 33 m off the Cayman Islands in April, by the chlorophyll [64], [63] |
-| Surin (Andaman Sea) | IB | corals with sand, 10 m | the height of the season, February and March: clarity 21 m, ~20 m at the Surin and Similan Islands [28], 16–21 m by the light at two depths at Similan [65], ~21 m by satellite [64] |
+| Surin (Andaman Sea) | IB | corals with sand, 10 m | one of the clearest weeks at the end of February and the beginning of March: clarity 25 m, the most that the chlorophyll of such a week at Similan allows [64]; measured ~20 m at the Surin and Similan Islands [28], 16–21 m by the light at two depths at Similan [65] |
 
 The scene of a sea also sets a typical summer day, for the Caribbean and Surin a day of the best season, dry, calm and with the clearest water. Wind speed and direction are means of the ERA5 reanalysis for 2020–2024 at one point of
 each sea [40]. Clouds are taken lower than there where it counts thin high ones. The period and
@@ -860,7 +860,7 @@ the breaking shift), the underwater view is switched on:
   The picture of the waves blurs with distance by the turbidity. Sharp stays the light that is not scattered or turns by less than half the angle of a detail 1 m large (`imageKeep`, `common/lighting.glsl`, by the
   Henyey–Greenstein function with the mean cosine of the particles), times `exp(−(path/25 m)²)`: this factor is beyond nature, by eye, for a soft
   distance in the clear seas. The rest, turned by particles, shows only waves longer than a spot of
-  0.07 rad and more, with the slopes of the shorter ones as roughness. At 10 m that is ~25 % in the Pacific Ocean, ~45 % in the Mediterranean Sea, ~40 % in the Caribbean, ~60 % at Surin and ~80 % in the Black Sea.
+  0.07 rad and more, with the slopes of the shorter ones as roughness. At 10 m that is ~25 % in the Pacific Ocean, ~45 % in the Mediterranean Sea, ~40 % in the Caribbean, ~50 % at Surin and ~80 % in the Black Sea.
   Objects seen through the surface or mirrored in it are not blurred.
 - Particles: a cube of 6 m around the camera with fixed places in the water, 0.4–2.2 mm in radius. Their number (60,000 at the slider's default and maximum 1, ~280 per m³) is chosen by eye.
   The slider also scales the scattering of the impurities of the water: at 0 only the water itself, the plankton and the silt are left.
@@ -925,7 +925,7 @@ description of the controls (`#gpuinfo`).
 ### 4.9. Plankton
 
 The amount and the glow at night belong to the sea, the bloom is 0 by default. The usual chlorophyll of the season, mg/m³: 0.02 in the Pacific Ocean [25], 0.11 in the Mediterranean Sea [61], 0.07 in the Caribbean off the Cayman Islands [64] (0.11 in its open part in July [62]), 0.22 in the
-Black Sea [60], 0.22 at Surin [64]. The clarity of a sea is measured with this plankton in it (§4.2); more of it makes the water murkier than that.
+Black Sea [60], 0.15 at Surin, as in the clearest weeks [64]. The clarity of a sea is measured with this plankton in it (§4.2); more of it makes the water murkier than that.
 
 - "Chlorophyll" is the amount of plankton, up to 10 mg/m³ by the cube of the slider position: the colour changes most at the lowest values. Absorption `A·chl^E` (Bricaud et al. [45]) with 20 % of dissolved matter, scattering `0.416·chl^0.766` and its backward
   share after Morel et al. [46] (`planktonIOP`, `js/ocean/seas.js`). It adds to the properties of the sea, so the water turns green and murky from above, from
@@ -1208,7 +1208,7 @@ What is seen is drawn as it is: the water before a solid object hazes it as it h
 62. Aguirre, Geofísica Internacional, 2014. Chlorophyll of the open Caribbean by satellite, July 2001: 0.109 ± 0.023 mg/m³.
 63. Morel A. et al. Remote Sensing of Environment 111, 2007. The Secchi depth by the chlorophyll.
 64. NASA MODIS-Aqua by NOAA ERDDAP, monthly: attenuation at 490 nm, https://coastwatch.pfeg.noaa.gov/erddap/griddap/erdMH1kd490mday.html, and chlorophyll,
-    https://coastwatch.pfeg.noaa.gov/erddap/griddap/erdMH1chlamday.html. West of the Surin Islands in February and March 2010–2022: 0.045 1/m and 0.23–0.24 mg/m³; south of Grand Cayman in April: 0.024 1/m and 0.07 mg/m³.
+    https://coastwatch.pfeg.noaa.gov/erddap/griddap/erdMH1chlamday.html. The Similan Islands, 18 February – 5 March 2008–2021: 0.034–0.036 1/m and 0.13–0.16 mg/m³ in the clearest weeks, 0.042 1/m and 0.20 mg/m³ on the median; south of Grand Cayman in April: 0.024 1/m and 0.07 mg/m³.
 65. Jantzen C. et al. Benthic Reef Primary Production in Response to Large Amplitude Internal Waves at the Similan Islands. PLoS ONE 8, e81834, 2013.
     https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0081834. Light at 7 and 20 m, table 1.
 66. OSCAR, ocean surface currents by satellite, by NOAA ERDDAP, https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplOscar.html. April 2014–2018 south of Grand Cayman.

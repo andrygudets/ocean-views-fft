@@ -4,7 +4,7 @@
   "from": "shallow",
   "title": { "en": "Surin (Andaman Sea)", "ru": "Сурин (Андаманское море)" },
   "order": 50,
-  "about": "The coral reefs of the Surin Islands in the Andaman Sea at the height of the season, the end of February and the beginning of March, when the water is the clearest.",
+  "about": "The coral reefs of the Surin Islands in the Andaman Sea at the height of the season, the end of February and the beginning of March, in one of its clearest weeks.",
 
   "place": { "lat": 9.4, "doy": 60 },
   "time": { "hour": 16.5, "day": 0 },
@@ -15,7 +15,7 @@
     "moon": "auto", "moonH": 30, "moonPh": 1
   },
   "water": {
-    "type": "IB", "secchi": 21,
+    "type": "IB", "secchi": 25,
     "salt": 32.7, "temp": 29,
     "current": 0, "currentDir": 0,
     "scat": 1, "rays": 0, "snow": 1
@@ -27,7 +27,7 @@
     "glow": 1, "glowFrom": 0.7
   },
   "foam": { "amount": 0.012, "texture": 0.6, "breakup": 0.5, "decay": 0.8, "spray": 0.05 },
-  "life": { "chl": 0.22, "patches": 1, "chalk": 0, "glow": 1, "sparks": 0.6 },
+  "life": { "chl": 0.15, "patches": 1, "chalk": 0, "glow": 1, "sparks": 0.6 },
   "floor": { "on": true, "kind": "coral", "depth": 10, "silt": 1 },
   "objects": [],
 
@@ -36,8 +36,8 @@
     "air.wind": "Mean of the ERA5 reanalysis for 2020–2024 at 9.5° N, 97.75° E.",
     "air.dir": "Mean vector of the ERA5 reanalysis for 2020–2024 at the same point: from the north-east, the monsoon of the dry season.",
     "air.cloud": "Taken lower than the 0.47 of the ERA5 reanalysis: 0.43 of it are thin high clouds.",
-    "water.type": "By the attenuation at 490 nm, 0.045 1/m, between the types IB and II; at this clarity nearly all that is in the water is its plankton, so the type changes little.",
-    "water.secchi": "About 20 m at the Surin and Similan Islands (Phongsuwan et al. 2013, Deep-Sea Research II 96, 19–24); 16–21 m by the light at 7 and 20 m at Similan in February–March 2008 (Jantzen et al. 2013, PLoS ONE 8, e81834); ~21 m by the attenuation at 490 nm, 0.045 1/m, west of the islands in February and March 2010–2022 (MODIS-Aqua).",
+    "water.type": "By the attenuation at 490 nm in the clearest weeks, 0.034–0.036 1/m, near the type IB; at this clarity nearly all that is in the water is its plankton, so the type changes little.",
+    "water.secchi": "The clearest water that the chlorophyll of such a week allows. Measured: about 20 m at the Surin and Similan Islands (Phongsuwan et al. 2013, Deep-Sea Research II 96, 19–24), 16–21 m by the light at 7 and 20 m at Similan in February–March 2008 (Jantzen et al. 2013, PLoS ONE 8, e81834).",
     "water.salt": "32.6–32.8 g/kg in the south of the Andaman Sea (FAO survey of the Thai coast).",
     "water.temp": "29.2 °C on the mean by Open-Meteo Marine, 20 February – 10 March 2022–2025.",
     "water.current": "0: no measurements found for such a place, with tidal currents that turn.",
@@ -48,7 +48,7 @@
     "waves.chop": "An estimate.",
     "waves.brk": "An estimate.",
     "foam": "An estimate.",
-    "life.chl": "0.23–0.24 mg/m³ west of the islands, median of February and March 2010–2021 by satellite (MODIS-Aqua), 0.21–0.22 in the clear years.",
+    "life.chl": "The clearest weeks at the Similan Islands, 18 February – 5 March 2008–2021, by satellite (MODIS-Aqua): 0.13–0.16 mg/m³; the median of these weeks is 0.20.",
     "life.glow": "An estimate: no measurements found.",
     "life.sparks": "An estimate: no measurements found."
   }
