@@ -547,14 +547,16 @@ float glintOf(vec3 S, vec3 V, vec3 N, float alpha2, float varU, float aPx, vec2 
    the eye, both away from the surface, n — normal on the side of the light, ni, no — indices of the medium of the light and of the eye, v — variance of the slopes */
 float throughOf(vec3 i, vec3 o, vec3 n, float ni, float no, float v){
   float nO = -dot(n, o), nI = dot(n, i);
-  if (nI <= 0.0 || nO <= 0.0) return 0.0;
+  /* A wave turned away from the light does not go dark at once: of its facets, spread by v, some still face the light. With a hard limit at nI = 0 a low sun left dark ragged spots on the surface seen from below. By eye */
+  float wI = 0.05 + 1.5 * sqrt(clamp(v, 0.002, 0.5));
+  if (nI <= -wI || nO <= 0.0) return 0.0;
   vec3 h = normalize(-(ni * i + no * o));
   if (dot(h, n) < 0.0) h = -h;
   float cH = dot(h, n), oH = abs(dot(o, h)), iH = abs(dot(i, h)), aT = clamp(v, 0.002, 0.5);
   vec3 nh = cross(n, h);
   float s2 = dot(nh, nh), rT = aT / (aT * cH * cH + s2), den = no * oH - ni * iH;
   float bt = oH * iH * no * no * 0.97 * rT * rT / (3.14159265 * aT) / max(nO * den * den, 1e-4) * nO / (nO + 0.08);   /* nearly edge-on facets gave single white pixels */
-  return min(bt, 400.0);
+  return min(bt, 400.0) * smoothstep(-wI, wI, nI);
 }
 #if WATER_LAMPS
 /* The lamps at point p of the surface, by the same formulas whichever side of it the lamp and the eye are on. V — to the eye, N — normal turned to the eye, under — the eye is in the water; varU, aPx, x — as in
@@ -1057,7 +1059,11 @@ void main(){
        either the sky or the dark mirror, and the far surface was strewn with single white pixels */
     vec2 sN = -N.xz / max(N.y, 0.2), dF = sN - sF;
     float sh = sharp, vM = mix(vF, varU, sh) + sh * (1.0 - sh) * dot(dF, dF);
-    vec3 nM = normalize(vec3(-mix(sF, sN, sh), 1.0).xzy), dR = reflect(I, -nM);
+    vec3 nM = normalize(vec3(-mix(sF, sN, sh), 1.0).xzy);
+    /* Where the normal turns away from the eye it is bent back smoothly, as on the crests seen from above (nvL): with a hard limit such places lost all the light of the sky and the sun and stood as dark dashes */
+    float cE = dot(nM, I), cL = max(0.35 * abs(I.y), 0.02), cB = clamp(cE, 0.0, 2.0 * cL);
+    if (cE < 2.0 * cL) nM = normalize(nM + I * (cL + cB * cB / (4.0 * cL) - cE));
+    vec3 dR = reflect(I, -nM);
     dR.y = -max(abs(dR.y), 0.02);
     vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), underBody(normalize(dR), 0.0));
     vec2 lookU = uObjOn > 0.5 ? vLook.zw : vec2(1.0, 0.0), lookR = uObjOn > 0.5 ? vLook.xy : vec2(1.0, 0.0);

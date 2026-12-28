@@ -19,7 +19,7 @@ const I18N = {
   headSub:     ['(FFT, JONSWAP spectrum)', '(FFT, спектр JONSWAP)'],
   secSea:         ['Sea and wind', 'Море и ветер'],
   sea:            ['Sea', 'Море'],
-  seaTip:         ['Loads the settings of a typical summer day there', 'Загружает настройки обычного летнего дня'],
+  seaTip:         ['Loads the settings of a typical day there, in summer or in the best season', 'Загружает настройки обычного дня летом или в лучший сезон'],
   amp:            ['Wind speed, m/s', 'Скорость ветра, м/с'],
   wind:           ['Wind direction, °', 'Направление ветра, °'],
   windTip:        ['0 — to the east, 90 — to the south', '0 — на восток, 90 — на юг'],

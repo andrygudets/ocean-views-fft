@@ -23,7 +23,7 @@ switched off completely. The other groups: "Water surface" (crests, ripples, gli
 "Water body" (clarity, light, crest glow, shafts of light, particles), "Plankton" (§4.9), "Sea floor" (with the silt from waves), "Time and sky", "Moon".
 In `bin/ocean-three.html` the group "Sea floor" also holds the objects: a checkbox for each, and under a buoy the sliders "Lantern", with three positions (off, flashes, steady), and "Lantern light",
 the reach of its light from 0 to 1 (§4.11). Settings of what the chosen sea does not have are not shown: the Pacific Ocean has no floor and no group for it.
-Changing the sea loads its typical summer day: wind, waves, foam, clouds, clarity and floor (§4.2). The time of day, its
+Changing the sea loads its typical day of the summer or of the best season: wind, waves, foam, clouds, clarity and floor (§4.2). The time of day, its
 speed and the view toggles (camera on a boat, running time, wireframe) and the moon are kept, and the camera turns towards the sun, or the moon at
 night. The speed of time goes from real time to 24×, 8× by default (§4.5). The small button in the top right corner pauses the waves, foam, spray, clouds and the time of day; the camera and
 the settings keep working, and while nothing changes the page draws no new frames. The interface is in English or Russian: the flag buttons at the
@@ -100,8 +100,8 @@ The waves are also carried by the surface current `u`, the same one that carries
 drift modulo the tile, in fractions of the tile × 2²⁴ (`js/ocean/simulate.js`). Without it the foam and ripples, which travel with
 the current, would slide over the waves, and the water would seem to run backwards.
 
-**The own current** of a sea is one velocity for the whole of it and does not depend on the wind. Two seas have it: the Black Sea 0.4 m/s to the south, the Rim Current along the
-western shore (0.3–0.5 m/s), and the Caribbean 0.3 m/s to the west, by surface drifters in the Venezuela Basin [55]. For places like the other three no measurements were found, and it is 0 there.
+**The own current** of a sea is one velocity for the whole of it and does not depend on the wind. The Black Sea has it: 0.4 m/s to the south, the Rim Current along the
+western shore (0.3–0.5 m/s). Off the Cayman Islands the current is weak and turns with the eddies, 0.16 m/s on the mean [66], and it is taken as 0; in the open Caribbean, in the Venezuela Basin, it is 0.3 m/s to the west [55]. For places like the other three no measurements were found, and it is 0 there.
 Under the surface the two parts go apart. The drift by the wind falls to a tenth in the upper metres, `0.1 + 0.9·exp(−z/(1 + 0.5·Hs))` (by eye). The own current falls as
 `(1 − z/h)^(1/7)`, the profile measured in tidal currents [56]: nearly the same at all depths, less only near the floor. The floating buoy and its rope get both at their depth; the clouds of
 plankton (§4.9) are carried by the own current as a whole, and only the drift by the wind tears them.
@@ -599,10 +599,10 @@ the "Sea floor" checkbox, §4.3) and the default clarity (`src/scenes/`):
 | Pacific Ocean (open) | I | no floor | the South Pacific Gyre, the clearest natural water [25] |
 | Mediterranean Sea | I | sand with algae, 20 m | "very clear" and type 1 in the north-east of the sea [26]; clarity 24 m, the average by satellite [38] |
 | Black Sea | III | dark mud, 15 m | type 5 (= III) in the western part, much dissolved organic matter [26]; clarity 16 m, measured in the deep western part in August 2011: 16 ± 2.1 m [60]; 7.4 m in the worst years, 20–22 m the record of 2016 [39] |
-| Caribbean Sea | IA | white carbonate sand, 8 m, on a bank whose edge goes down to ~40 m (§4.3) | plankton-poor blue waters, Kd(490) from 0.03 m⁻¹ [27]; clarity 28 m, taken from the measured chlorophyll [62], [63] |
-| Surin (Andaman Sea) | II | corals with sand, 10 m | Secchi depth 8–15 m on the reefs of the south of the sea [28]; clarity 12 m, for Surin an estimate |
+| Caribbean Sea | IA | white carbonate sand, 8 m, on a bank whose edge goes down to ~40 m (§4.3) | plankton-poor blue waters, Kd(490) from 0.03 m⁻¹ [27]; clarity 33 m off the Cayman Islands in April, by the chlorophyll [64], [63] |
+| Surin (Andaman Sea) | IB | corals with sand, 10 m | the height of the season, February and March: clarity 21 m, ~20 m at the Surin and Similan Islands [28], 16–21 m by the light at two depths at Similan [65], ~21 m by satellite [64] |
 
-The scene of a sea also sets a typical summer day. Wind speed and direction are means of the ERA5 reanalysis for 2020–2024 at one point of
+The scene of a sea also sets a typical summer day, for the Caribbean and Surin a day of the best season, dry, calm and with the clearest water. Wind speed and direction are means of the ERA5 reanalysis for 2020–2024 at one point of
 each sea [40]. Clouds are taken lower than there where it counts thin high ones. The period and
 direction of the swell are means of a wave model for the same month of 2022–2025 [43], the peak period taken as 1.2 of the mean one; its height is chosen by the mean height of the waves
 there, in the Caribbean it is that of the swell itself. Fetch, crests and foam are an estimate:
@@ -612,12 +612,12 @@ there, in the Caribbean it is that of the swell itself. Fetch, crests and foam a
 | Pacific Ocean (open) | 26° S, January | 5.5 m/s, trade from the east | 800 km | 1.9 m, 12 s, from the south-south-west | 0.35 | none |
 | Mediterranean Sea | 35° N, July | 4.5 m/s from the north-north-west | 200 km | 0.6 m, 5.8 s, from the north-north-west | 0.03 | off |
 | Black Sea | 43.5° N, July | 5.5 m/s from the north | 150 km | 0.2 m, 5 s, from the north-north-west | 0.15 | off |
-| Caribbean Sea | 15° N, July | 10 m/s, trade from the east | 50 km | 0.9 m, 8 s, from the east | 0.35 | on |
-| Surin (Andaman Sea) | 9.4° N, April, before the monsoon | 3 m/s from the north-north-west | 60 km | 0.6 m, 13 s, from the south-west | 0.3 | on |
+| Caribbean Sea (Cayman Islands) | 19.5° N, April, the height of the season | 5.5 m/s, trade from the east | 50 km | 0.9 m, 6.8 s, from the east-south-east | 0.2 | on |
+| Surin (Andaman Sea) | 9.4° N, 1 March, the height of the season | 4.3 m/s from the north-east | 60 km | 0.4 m, 11.4 s, from the south-west | 0.2 | on |
 
 Crest sharpness, breaking, spray and foam follow the wind; foam of the less salty Black Sea decays faster.
 A scene also holds the own current of the sea (section 1.3) and the salinity and the temperature of the water. These two set only its density, for the floating buoy: 18.2 g/kg in the Black Sea [57],
-32.7 g/kg in the Andaman Sea [58]; the other salinities and all the temperatures are an estimate.
+32.7 g/kg in the Andaman Sea [58]; the other salinities and all the temperatures but those of Surin and the Caribbean are an estimate.
 
 **"Clarity"** is the slider of the Secchi disk visibility depth, m. The default comes from the measurements in
 the table, and for the Pacific Ocean it is the value computed for the water type after Lee et al. [24]: `ln(|0.14 − R_rs|/0.013) / (2.5·min Kd)` (I: 39 m, IA: 32, II: 16,
@@ -631,7 +631,7 @@ Water is never clearer than pure sea water (~67 m).
 **"Silt from waves"** (0–3, default 1, works only with the floor on). Waves move the water at the floor at the speed
 `u = Hs·ω/(2√2·sinh(k·h))` (linear waves, h is the depth of the ground at the place). Above the threshold, 0.25 m/s for sand and 0.12 m/s for mud (`silt` in the file of the floor, §4.3),
 particles rise and add scattering `(u/u_t)² − 1` with a limit (`siltAt`, `js/ocean/seas.js`): the water becomes turbid and lighter. At a fetch
-of 100 km the Secchi depth over the bank of the Caribbean Sea falls from 28 m in light wind to 18 m at 10 m/s, 9 m at 20 and 6 m at 40; over the deep floor beside it, ~40 m, no silt rises. The clarity slider
+of 100 km the Secchi depth over the bank of the Caribbean Sea falls from 33 m in light wind to 19 m at 10 m/s, 9 m at 20 and 6 m at 40; over the deep floor beside it, ~40 m, no silt rises. The clarity slider
 stays the clarity of calm water. The swell adds its own motion at the floor. The thresholds and the amount of silt are chosen by eye, not measured; at 0 there is no silt.
 
 **"Light in water"** (0–4, default 1) multiplies the sunlight that entered the water; 0 removes it.
@@ -858,7 +858,7 @@ the breaking shift), the underwater view is switched on:
   The picture of the waves blurs with distance by the turbidity. Sharp stays the light that is not scattered or turns by less than half the angle of a detail 1 m large (`imageKeep`, `common/lighting.glsl`, by the
   Henyey–Greenstein function with the mean cosine of the particles), times `exp(−(path/25 m)²)`: this factor is beyond nature, by eye, for a soft
   distance in the clear seas. The rest, turned by particles, shows only waves longer than a spot of
-  0.07 rad and more, with the slopes of the shorter ones as roughness. At 10 m that is ~25 % in the Pacific Ocean, ~45 % in the Mediterranean Sea and 80–90 % in the Black Sea, at Surin and, with its silt, in the Caribbean.
+  0.07 rad and more, with the slopes of the shorter ones as roughness. At 10 m that is ~25 % in the Pacific Ocean, ~45 % in the Mediterranean Sea, ~40 % in the Caribbean, ~60 % at Surin and ~80 % in the Black Sea.
   Objects seen through the surface or mirrored in it are not blurred.
 - Particles: a cube of 6 m around the camera with fixed places in the water, 0.4–2.2 mm in radius. Their number (60,000 at the slider's default and maximum 1, ~280 per m³) is chosen by eye.
   The slider also scales the scattering of the impurities of the water: at 0 only the water itself, the plankton and the silt are left.
@@ -922,8 +922,8 @@ description of the controls (`#gpuinfo`).
 
 ### 4.9. Plankton
 
-The amount and the glow at night belong to the sea, the bloom is 0 by default. The usual chlorophyll of the season, mg/m³: 0.02 in the Pacific Ocean [25], 0.11 in the Mediterranean Sea [61] and the Caribbean [62], 0.22 in the
-Black Sea [60], 0.37 off the coast near Surin [64]. The clarity of a sea is measured with this plankton in it (§4.2); more of it makes the water murkier than that.
+The amount and the glow at night belong to the sea, the bloom is 0 by default. The usual chlorophyll of the season, mg/m³: 0.02 in the Pacific Ocean [25], 0.11 in the Mediterranean Sea [61], 0.07 in the Caribbean off the Cayman Islands [64] (0.11 in its open part in July [62]), 0.22 in the
+Black Sea [60], 0.22 at Surin [64]. The clarity of a sea is measured with this plankton in it (§4.2); more of it makes the water murkier than that.
 
 - "Chlorophyll" is the amount of plankton, up to 10 mg/m³ by the cube of the slider position: the colour changes most at the lowest values. Absorption `A·chl^E` (Bricaud et al. [45]) with 20 % of dissolved matter, scattering `0.416·chl^0.766` and its backward
   share after Morel et al. [46] (`planktonIOP`, `js/ocean/seas.js`). It adds to the properties of the sea, so the water turns green and murky from above, from
@@ -1135,8 +1135,8 @@ What is seen is drawn as it is: the water before a solid object hazes it as it h
     tables 9–10). <https://open.metu.edu.tr/bitstream/handle/11511/17490/index.pdf>
 27. Zhao J. et al. Kd(490) of the waters of Florida and the Caribbean Sea (NOAA, 2013).
     <https://www.aoml.noaa.gov/phod/docs/Zhao_RSE2013_Kd_assessment.pdf>
-28. Reefs of the southern Andaman Sea: Secchi depth 8–15 m (SJST).
-    <https://sjst.psu.ac.th/index.php/article/1759/PaperPDF/download>
+28. Phongsuwan N. et al. Status and changing patterns on coral reefs in Thailand during the last two decades. Deep-Sea Research II 96, 19–24, 2013.
+    <https://www.sciencedirect.com/science/article/abs/pii/S0967064513000726> Secchi depth ~20 m at the Surin and Similan Islands.
 29. Mobley C. Ocean Optics Book: Cox–Munk sea surface slope statistics.
     <https://oceanopticsbook.info/view/surfaces/cox-munk-sea-surface-slope-statistics>
     Surface slope variance: `0.003 + 5.12·10⁻³·U`.
@@ -1204,4 +1204,8 @@ What is seen is drawn as it is: the water before a solid object hazes it as it h
 61. Karageorgis et al., 2008; Yücel, Oceanologia, 2018. Chlorophyll of the eastern Mediterranean Sea in summer, 0.08–0.19 mg/m³.
 62. Aguirre, Geofísica Internacional, 2014. Chlorophyll of the open Caribbean by satellite, July 2001: 0.109 ± 0.023 mg/m³.
 63. Morel A. et al. Remote Sensing of Environment 111, 2007. The Secchi depth by the chlorophyll.
-64. Laosuwan et al., 2024. Chlorophyll off the south-western coast of Thailand by satellite, the mean of April 2018–2022.
+64. NASA MODIS-Aqua by NOAA ERDDAP, monthly: attenuation at 490 nm, https://coastwatch.pfeg.noaa.gov/erddap/griddap/erdMH1kd490mday.html, and chlorophyll,
+    https://coastwatch.pfeg.noaa.gov/erddap/griddap/erdMH1chlamday.html. West of the Surin Islands in February and March 2010–2022: 0.045 1/m and 0.23–0.24 mg/m³; south of Grand Cayman in April: 0.024 1/m and 0.07 mg/m³.
+65. Jantzen C. et al. Benthic Reef Primary Production in Response to Large Amplitude Internal Waves at the Similan Islands. PLoS ONE 8, e81834, 2013.
+    https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0081834. Light at 7 and 20 m, table 1.
+66. OSCAR, ocean surface currents by satellite, by NOAA ERDDAP, https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplOscar.html. April 2014–2018 south of Grand Cayman.

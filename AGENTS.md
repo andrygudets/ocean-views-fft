@@ -409,7 +409,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `SCENE_NONE`), so no pass has to know of `null`, and the panel hides its lines, with them a group that is left empty, and does not read them (`sceneLacks`; `absent`,
   `showLines` in `js/app/controls.js`). 0: it is there and stands at zero, its slider can raise it. A child takes the absence from its parent; a part or a field that it names
   comes back, a part with the values of the root.
-- **The sea selector loads a scene.** Each sea is a typical summer day: the water type, the floor, the clarity, the chlorophyll, the night glow, the latitude and
+- **The sea selector loads a scene.** Each sea is a typical summer day, the Caribbean and Surin a day of their best season: the water type, the floor, the clarity, the chlorophyll, the night glow, the latitude and
   the day of the local summer, wind, fetch, swell, waves, foam, clouds, the own current (the floor is on for the Caribbean and
   Surin). `applySea` (`js/app/controls.js`) sets the panel by it, what the scene does not name comes from its parents, and turns the camera 25° aside
   from the sun, or from the moon at night. Kept are the time of day, its speed and the view toggles (boat camera, running time, wire), the moon. Wind speed and direction
