@@ -1,7 +1,7 @@
 /* For every node of the water mesh: 1 — the light of a lamp of the host (js/scene/lamps.js) may be seen on the water there or through it, 0 — it is not. The cells at the marked nodes are drawn by the program of the
    water with lamps, all others by the usual one (scene/waterplace.vert, fromMesh in scene/water.frag): so the light costs nothing where nobody sees it. For the camera in the air.
    Seen — the lamps change the colour on the screen by SEEN or more on top of the darkest that the place can be, the body of its water. What they add is an estimate from above by the formulas of lampsOn, glintOf,
-   throughOf, of the light on the floor and on the objects (scene/water.frag) and of lampRay (common/lamps.glsl): they change together. A node left out where the light is seen would show the edge of its cell */
+   throughOf, of the light on the floor and on the objects (scene/water.frag, scene/watersurface.glsl) and of lampRay (common/lamps.glsl): they change together. A node left out where the light is seen would show the edge of its cell */
 uniform highp sampler2D uNodeP, uNodeS, uNodeO;   /* the nodes: place and height of the floor, slopes (scene/nodes.frag); where objects may be met (scene/mirror.frag) */
 uniform vec3 uCam, uKdT, uEdUp, uFloorC;          /* attenuation of the light by depth, 1/m; irradiance that entered the water; mean colour of the floor */
 uniform vec2 uGrid;

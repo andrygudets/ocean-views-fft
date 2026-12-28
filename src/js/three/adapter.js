@@ -255,7 +255,7 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
     if (!plan.rect && !plan.water) return null;
     const w = Math.max(1, Math.ceil(0.6 * W)), h = Math.max(1, Math.ceil(0.6 * H));
     if (!rts) rts = { full: targetOf(true), a: targetOf(true), b: targetOf(true), packed: targetOf(false) };
-    if (rts.full.width !== W || rts.full.height !== H){ rts.full.setSize(W, H); rts.a.setSize(w, h); if (plan.reflected) rts.b.setSize(w, h); rts.packed.setSize(4 * w, h); }
+    if (rts.full.width !== W || rts.full.height !== H){ rts.full.setSize(W, H); rts.a.setSize(w, h); if (plan.reflected) rts.b.setSize(w, h); rts.packed.setSize(3 * w, h); }
     if (plan.rect){   /* only this part of the target is cleared and drawn */
       const [x0, y0, x1, y1] = plan.rect, x = Math.floor((x0 * 0.5 + 0.5) * W), y = Math.floor((y0 * 0.5 + 0.5) * H);
       rts.full.scissorTest = true;

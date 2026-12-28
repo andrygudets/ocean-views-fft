@@ -1,25 +1,26 @@
 /* Scene programs: water, floor, sky, waterline at the lens, spray fog and its compositing. */
-/* Water in three programs of one text. progWater, progWaterP — the usual view from above, without and with the plankton: over the screen, each pixel once. The mesh is drawn before them by a light pass
-   (progWaterPlace), which writes the cell and the triangle of the pixel: drawn by triangles, the long shader counted 1.3–1.4 times more points than are seen (numpy), for a card counts them by 2 × 2 and throws away
-   what is outside a triangle. progWaterF — by triangles, everything: a camera at or under the water, wire mode */
-const WATER_FULL = 'const bool WATER_FULL = true;';
-if (!WATER_FS.includes(WATER_FULL)) fail('water.frag: WATER_FULL');
-const WATER_SCREEN = '#define WATER_SCREEN 0';
-if (!WATER_FS.includes(WATER_SCREEN)) fail('water.frag: WATER_SCREEN');
-const WATER_SCREEN_FS = WATER_FS.replace(WATER_SCREEN, WATER_SCREEN.replace('0', '1'));
-const progWater = program('water', SKY_VS, WATER_SCREEN_FS.replace(WATER_FULL, WATER_FULL.replace('true', 'false')));
+/* The water by the side it is seen from, on one description of its surface (scene/watersurface.glsl). progWater, progWaterP — from the air, without and with the plankton: over the screen, each pixel once. The mesh is
+   drawn before them by a light pass (progWaterPlace), which writes the cell and the triangle of the pixel: drawn by triangles, the long shader counted 1.3–1.4 times more points than are seen (numpy), for a card counts
+   them by 2 × 2 and throws away what is outside a triangle. progWaterBelow — from the water, by triangles. With the lens in the surface both draw, each the pixels whose rays start on its side (pixelStartsUnder,
+   common/waterline.glsl); the light pass then leaves out the other side (progWaterPlaceNear). progWaterWire — the mesh in the wire mode */
+const WATER_PLANKTON = 'const bool WATER_PLANKTON = true;';
+if (!WATER_FS.includes(WATER_PLANKTON)) fail('water.frag: WATER_PLANKTON');
+const progWater = program('water', SKY_VS, WATER_FS.replace(WATER_PLANKTON, WATER_PLANKTON.replace('true', 'false')));
 yield;   /* a step of the start: here a page may show how far it is (createOceanSteps, build.py) */
-const progWaterP = program('water, plankton', SKY_VS, WATER_SCREEN_FS);
+const progWaterP = program('water, plankton', SKY_VS, WATER_FS);
 yield;
 const progWaterPlace = program('water: place', WATERPLACE_VS, WATERPLACE_FS), progWaterNodes = program('water: nodes', FS_VS, WATERNODES_FS);
-const progWaterF = program('water, full', WATER_VS, WATER_FS);
+const PLACE_NEAR = '#define PLACE_NEAR 0';
+if (!WATERPLACE_FS.includes(PLACE_NEAR)) fail('waterplace.frag: PLACE_NEAR');
+const progWaterPlaceNear = program('water: place, near', WATERPLACE_VS, WATERPLACE_FS.replace(PLACE_NEAR, PLACE_NEAR.replace('0', '1') + '\nuniform float uUnder;\n' + WATERLINE));
+const progWaterBelow = program('water, below', WATER_VS, WATERBELOW_FS), progWaterWire = program('water, wire', WATER_VS, WATERWIRE_FS);
 yield;
 /* The same three with the light of the lamps of a host (common/lamps.glsl), by the usual program, which knows nothing of lamps. Over the screen both draw while a lamp shines, each its own cells of the mesh: the heavier
    one those where the light may be seen, by the marks at the nodes (progLampMark). By the triangles it stands in place of the usual one. A page that draws alone has none.
    What stands in the water is in the same map: the floor and the objects of the host (below) and the particles (js/scene/underwater.js) */
 const WATER_LAMPS = '#define WATER_LAMPS 0';
-if (!WATER_FS.includes(WATER_LAMPS)) fail('water.frag: WATER_LAMPS');
-const waterLit = host.engine ? new Map([progWater, progWaterP, progWaterF].map(p =>
+if (!WATER_FS.includes(WATER_LAMPS)) fail('watersurface.glsl: WATER_LAMPS');
+const waterLit = host.engine ? new Map([progWater, progWaterP, progWaterBelow].map(p =>
   [p, program(p.label + ', lamps', p.src.vs, p.src.fs.replace(WATER_LAMPS, WATER_LAMPS.replace('0', '1') + LAMPS_COMMON))])) : null;
 
 yield;
@@ -51,7 +52,6 @@ yield;
 const OBJSEE_LAMPS = '#define OBJSEE_LAMPS';
 if (!OBJSEE_FS.includes(OBJSEE_LAMPS)) fail('objsee.frag: OBJSEE_LAMPS');
 const progObjSee = host.engine ? program('objsee', FS_VS, OBJSEE_FS.replace(OBJSEE_LAMPS, BEND + LAMPS_COMMON)) : null;
-const progMarker = host.engine ? program('marker', MARKER_VS, MARKER_FS) : null;
 const progMirror = host.engine ? program('mirror', FS_VS, MIRROR_FS) : null;
 const progObjPack = host.engine ? program('objpack', SKY_VS, OBJPACK_FS) : null, progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
 const OBJECT_LAMPS = '#define OBJECT_LAMPS 0';

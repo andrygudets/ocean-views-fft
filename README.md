@@ -216,15 +216,15 @@ the read is more exact:
 
 For breaking a node reads the direction and the strength, the breaking mask (section 1.5), from the ready texture `jacTex`.
 
-The water fragment shader (`scene/water.frag`) also reads the slopes and the Jacobian of all cascades with a cubic
-B-spline where a texel is larger than a pixel (`bspline4`). With bilinear filtering the slope breaks at texel
+The water fragment shaders (`scene/watersurface.glsl`) also read the slopes and the Jacobian of all cascades with a cubic
+B-spline where a texel is larger than a pixel (`bsplineAt`). With bilinear filtering the slope breaks at texel
 borders; the kinks stand still in the world, and the waves running through them make them visible as
 stationary lines across the wind, dozens on screen near the camera. Far away ordinary filtering remains.
 
 ### 1.7. Ripples
 
-The FFT does not compute waves shorter than 0.8 m. Ripples are added by the water fragment shader (`rippleG` in
-`scene/water.frag`): eight levels of gradient noise [8] with lengths from 40 to 1.5 cm (ratio 1.6). A level is two noise fields
+The FFT does not compute waves shorter than 0.8 m. Ripples are added by the water fragment shaders (`rippleG` in
+`scene/watersurface.glsl`): eight levels of gradient noise [8] with lengths from 40 to 1.5 cm (ratio 1.6). A level is two noise fields
 that run at ±35° to the wind, each compressed along its travel by a factor of 1.6 and with its own rotated lattice. Where they cross, the pattern changes all the time and does not
 slide as one film. The slope variance along the wind is ~1.35 times that across it (numpy), as Cox and Munk measured for the sea (1.1–1.4). The crests are
 sharper than the troughs: the height of a field is `n + 0.6·n²`. Each level travels with the surface current `u` (section 1.3), like the foam, and runs over it at
@@ -510,9 +510,10 @@ consists of two parts:
    From above the water is drawn in two steps. The mesh is drawn first by a light shader (`scene/waterplace.frag`), which
    writes the cell and the triangle of each pixel, 4 bytes; then the water shader goes over the screen once per pixel and finds the
    place on the triangle by the ray of the pixel. So it does not count the extra points at the edges of the triangles: a card
-   counts points by 2×2. The view from below, the camera at the surface and wireframe mode are drawn by triangles. The shader is compiled
-   in three variants (`js/scene/programs.js`): over the screen without the plankton, over the screen with it, and by triangles with everything.
-   For the lamps `bin/ocean-three.html` has a second one of each (below).
+   counts points by 2×2. The view from below has a shader of its own (`scene/waterbelow.frag`) and is drawn by triangles;
+   with the camera at the surface both shaders draw, each its side of the waterline. What the two sides share is in `scene/watersurface.glsl`. The shader of the view from above is compiled
+   in two variants (`js/scene/programs.js`): without the plankton and with it. Wireframe mode has a small shader of its own (`scene/waterwire.frag`).
+   For the lamps `bin/ocean-three.html` has a second one of each, except the wireframe (below).
 10. Edge smoothing (`scene/aa.frag`). The scene is drawn into its own `RGBA8` texture with a 24-bit depth, and this pass writes
     it to the canvas. It works only where the depth has an edge: a crest against the water behind it
     or the sky. A crest is nearly horizontal and rises by a pixel in 10–20, so the pass follows the step along the edge up to 16 pixels to each side and mixes the colours by the line between its ends:
@@ -525,7 +526,7 @@ While a lamp shines (§4.11; only `bin/ocean-three.html` has lamps), the frame c
   shader counts only the pixels where its light may be seen.
 - With the camera at or under the water the pass of the shafts (`scene/undershaft.frag`) also counts how the water glows in the light of the lamps, with the shafts that the waves make of it, by a second map of the
   focusing of the light. This light is added to the frame after the spray fog and the particles (`scene/shaftcomp.frag`), §4.7.
-- The water by triangles, the floor, the objects and the particles are drawn by programs with the light of the lamps if a lamp is near enough to be seen there.
+- The water from below, all the water with the camera at the surface, the floor, the objects and the particles are drawn by programs with the light of the lamps if a lamp is near enough to be seen there.
 
 Quantities common to the whole frame (light of the sun or the moon, colours of the sky, irradiance that entered the water, the body of average water)
 are computed once per frame in JavaScript (`js/scene/celestial.js`, `js/scene/env.js`) and passed to the shaders.
@@ -1023,6 +1024,7 @@ the reflection and the lamps there.
 **The objects.** Each has the mean colours of its six sides: it is drawn once onto six small pictures, as onto a cube (`js/three/cube.js`). Once per frame a pass with a pixel per object (`scene/objsee.frag`) compares the sides that the eye
 sees with what is behind them. A small object has to differ more, for the ripples blur it, and one smaller than a pixel is not drawn. What nobody could notice is dropped on the processor before
 that pass (`objectNear`, `js/scene/objects.js`): by the end of the picture, by the frame, by the size on the screen and by the depth, whole groups of rocks at once. The wireframe shows the same objects as the usual picture.
+A rock near the threshold is drawn smaller until it vanishes. Where in the waves an object is looked for goes by the same threshold (`scene/mirror.frag`): the brighter it is, the fewer rays that meet it are enough, from 1 % down to 0.1 %.
 
 What is seen is drawn as it is: the water before a solid object hazes it as it hazes all around it, and nothing behind the object shows through.
 

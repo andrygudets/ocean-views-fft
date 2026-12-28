@@ -93,7 +93,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   without it `RGBA16F` (`js/ocean/targets.js`).
 - Memory is shared with the system (integrated GPU). Pick the smallest texture format that holds
   the data: foam with bubbles is `RG16F` 1024² with mips, the spray field `R8`, the spray plume field `RG16F` 512², the spray fog
-  target `RGBA8` at half the canvas size, the breaking mask is the 4th channel of the smoothed Jacobian (`RGBA16F` with mips), the cloud field `R8` and the sky map `RGBA16F` 256² (larger in a window higher than 1620 pixels), the ripples 2 × `RGB10_A2` 256² × 4 layers (2.4 MB), the nodes of the water mesh `RGBA32F`, a texel per node of the mesh of this window, 255 × 181 at 2880×1620 (4 panels side by side for the water shader), the marks of the lamps at these nodes `R8` of the same size (only for a host with an engine), the map of the water in the frame 4 × `RGBA16F` 128 × 128 there, the cells of the water at the pixels `RG16UI` + 24-bit depth at the canvas size, the floor
+  target `RGBA8` at half the canvas size, the breaking mask is the 4th channel of the smoothed Jacobian (`RGBA16F` with mips), the cloud field `R8` and the sky map `RGBA16F` 256² (larger in a window higher than 1620 pixels), the ripples 2 × `RGB10_A2` 256² × 4 layers (2.4 MB), the nodes of the water mesh `RGBA32F`, a texel per node of the mesh of this window, 255 × 181 at 2880×1620 (5 panels side by side for the water shader), the marks of the lamps at these nodes `R8` of the same size (only for a host with an engine), the map of the water in the frame 4 × `RGBA16F` 128 × 128 there, the cells of the water at the pixels `RG16UI` + 24-bit depth at the canvas size, the floor
   tile `RGB10_A2` + `RGBA8` 512² with mips (only while the floor is on), its map of heights one layer more of that `RGB10_A2` 512² (1.4 MB, only for a floor that has one; the points of its PNG, `R16UI`, are there for one pass), the foam noise tile `RGB10_A2` 512²
   with mips, the light under water `RGBA8` 256² with mips and `RG16F` at half the canvas size, for the glow of the water around the lamps one more map `RGBA8` 256² with mips and `RGBA16F` at half the canvas size
   (made when a lamp first gives them, freed when the host has no lamp), the scene target `RGBA8` + 24-bit depth at the canvas size. The FFT buffers: displacements 32-bit
@@ -132,7 +132,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - A shader is assembled from shared chunks listed in its `prepend` entry, in that order. A chunk
   must stand above its user in the manifest.
 - Shared helpers live in their own chunks: `common/noise.glsl` (integer hashes, value noise, `fbm`,
-  gradient noise and its tile-periodic variant), `common/complex.glsl` (`cmul`, `imul`),
+  gradient noise and its tile-periodic variant; `fnoiseDL`, noise with its slope from the tile of `scene/noisetile.frag`), `common/complex.glsl` (`cmul`, `imul`),
   `common/random.glsl` (`pcg2d`), `common/cubic.glsl` (B-spline weights), `common/breakfield.glsl` (the breaking
   shift: mask, direction, profile `φ`, large-wave height; water, waterline and probe prepend it). Do not copy them into a
   shader file: a second definition does not compile. `common/scene.glsl` and
@@ -142,7 +142,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - The simulation is 7 passes over a 768×256 atlas holding the three cascades and a last pass per cascade: a radix-4 Stockham FFT
   (`common/fft.glsl`); the first X pass (`simulation/fft_first.frag`) also applies the time step,
   the middle passes are `simulation/fft.frag`, the last Z pass (`simulation/fft_last.frag`) also
-  combines displacement, slopes and Jacobian into 3 colour targets (WebGL2 promises only 4, one pass for all would need 9). The third, `aux` (`RG16F`), repeats λJxz and the height: `scene/water.frag` and the spray fog read it instead of the
+  combines displacement, slopes and Jacobian into 3 colour targets (WebGL2 promises only 4, one pass for all would need 9). The third, `aux` (`RG16F`), repeats λJxz and the height: the water shaders and the spray fog read it instead of the
   `RGBA32F` displacement, whose filtered fetch is dear. The X passes draw only the rows with waves (`simRows`, `targets.js`), and the target of the last X pass is cleared first: the Z passes read every row. `N` must be a power of 4
   (`simulate.js` checks it at load). `const int N` in `fft.frag`, `fft_last.frag` and
   `common/spectrum.glsl` is written by hand and must match `N` in `js/config.js`. A change to the FFT is checked in numpy against `numpy.fft.ifft2` first,
@@ -152,7 +152,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `uWindAng`, `uStorm`, `uBottom`, `uMist`, `uSun`, `uOrg`, `uFloorDrop`, `uFloorDepth`, `uFloorLook`, `uFloorMap`, `uFloorMapH`, `uFloorHere`,
   `uFloorA` (an array: layer 0 — the tile, layer 1 — the map of heights), `uFloorB`;
   `common/lighting.glsl` declares `uNrm1`, `uNrm2`, `uNrm3`, `uL1`, `uUnder`, `uCamDepth`, `uWaterA`,
-  `uWaterBp`, `uWaterBw`, `uEdSky`, `uKdT`, `uEdUp`, `uSunE`, `uDiscC`, `uDiscQ`, `uGlareC`, `uWarmC`, `uHaloC`, `uSkyHor`, `uSkyZen`, `uTwiC`, `uTwiD`, `uCloudC`, `uMistC`, `uCloudTex`, `uScatK`, `uHaze`, `uSurfLoss`, `uPlkA`, `uPlkBp`, `uPlkBb`, `uPlkCh`, `uSiltW`, `uSiltK`, `uFloorGround`, `uFloorMean` (and globals: `gFlN` and `gFlAlb`, normal and albedo of the floor by the last `floorColor`, for the light of the lamps; `gSilt`, the silt here less that at the camera); `common/plankton.glsl` declares `uNoiseT`, `uDriftPos`, `uPlkRow`, `uPlkQ`, `uPlkG`, `uPlkW`, `uPlkH`, `uPlkSway`, `uPlkSlow`; `common/underwater.glsl` declares
+  `uWaterBp`, `uWaterBw`, `uEdSky`, `uKdT`, `uEdUp`, `uSunE`, `uDiscC`, `uDiscQ`, `uGlareC`, `uWarmC`, `uHaloC`, `uSkyHor`, `uSkyZen`, `uTwiC`, `uTwiD`, `uCloudC`, `uMistC`, `uCloudTex`, `uScatK`, `uHaze`, `uSurfLoss`, `uPlkA`, `uPlkBp`, `uPlkBb`, `uPlkCh`, `uSiltW`, `uSiltK`, `uFloorGround`, `uFloorMean` (and globals: `gFlN` and `gFlAlb`, normal and albedo of the floor by the last `floorColor`, for the light of the lamps; `gSilt`, the silt here less that at the camera); `common/noise.glsl` declares `uNoiseT`; `common/plankton.glsl` declares `uDriftPos`, `uPlkRow`, `uPlkQ`, `uPlkG`, `uPlkW`, `uPlkH`, `uPlkSway`, `uPlkSlow`; `common/underwater.glsl` declares
   `uShaft`, `uShaftOn`, `uShaftK`, `uSunTr`, `uBeam`, `uShaftP`; `common/spectrum.glsl` declares
   `uDepth`; `common/waterheight.glsl` declares `uDisp1`, `uDisp2`, `uDisp3`, `uJac`, `uL1`, `uJT`,
   `uBreak`, `uHs`; `common/breakfield.glsl` declares `uHsW`; `common/waterline.glsl` declares `uWaterline`, `uCamF`, `uCamR`, `uCamU`,
@@ -161,14 +161,14 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - The light of the lamps is a variant of a program, not a uniform, and only for a host with an engine: a page that draws alone has none, there `waterLit` is `null`. While no lamp
   shines the usual programs draw. New light of lamps goes into such a variant, and the pipeline of a new variant is built in the first frame, as those of the others (`F.warm`).
   In the text stands a mark, a `#define` with a name of its own; `js/scene/programs.js` switches it on and puts the chunks `BEND` and `LAMPS_COMMON` there:
-  - `WATER_LAMPS` (`water.frag`, which prepends `BEND` itself), `FLOOR_LAMPS`, `OBJECT_LAMPS` and `SNOW_LAMPS` (`snow.vert`, `snow.frag`, switched on in `js/scene/underwater.js`)
+  - `WATER_LAMPS` (`watersurface.glsl`; the water shaders prepend `BEND` themselves), `FLOOR_LAMPS`, `OBJECT_LAMPS` and `SNOW_LAMPS` (`snow.vert`, `snow.frag`, switched on in `js/scene/underwater.js`)
     give a second program beside the usual one; the map `waterLit` leads from the usual one to it. `SHAFT_LAMPS` (`undershaft.frag`) gives `progShaftLit`.
   - `NODES_LAMPS` (`nodes.frag`), `OBJSEE_LAMPS` (`objsee.frag`) and `LAMPMARK_LAMPS` (`lampmark.frag`) give no second program: these passes count a pixel per node or per object,
     and the light stands in their only one.
 - Derivatives are undefined inside non-uniform control flow. Call `fwidth`, `dFdx`, `dFdy` and
   `texture()` without an explicit level only at the top level of `main`, or in a function called
   from there. Inside a branch, use `textureLod` and values computed earlier (`fpx` in
-  `scene/water.frag` is the pattern), or `textureGrad` with derivatives taken at the top level
+  `scene/watersurface.glsl` is the pattern), or `textureGrad` with derivatives taken at the top level
   (`jacLow` in `scene/water.frag`): it selects the same level as `texture()`.
 - Detail is switched by pixel footprint, not by distance: each noise octave fades when its feature
   is smaller than about three pixels. New procedural detail follows the same rule, or it shimmers
@@ -178,6 +178,10 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   weights and values; sky colour; the GGX lobe, rearranged as `s2 = |N×H|²`). Coordinates, hashes converted to float and
   phases stay `highp`. Some drivers ignore `mediump` (RADV: identical statistics); with radeonsi (Chrome, `--use-angle=gl`) it is 16 bits. Time is saved by
   leaving out whole computations, not by 16 bits, shorter code or fewer fetches of small textures.
+- A card reserves its registers for the fullest place of a shader, also for a branch that is never taken. The fewer it needs, the more pixels it holds at once. What needs many values of its own, as the count of the sparkles, does not
+  stand where the rest of the shader is at hand: the glints of the lamps are counted after the foam (`lampsOn`, `scene/water.frag`), and before it only what enters the water (`lampsIn`). At the start of the shader they needed 168 registers in
+  place of 128, and the water with lamps was 8–14 % slower. `RADV_DEBUG=shaderstats` prints the numbers.
+- Products of 32-bit integers are slow. The hashes of neighbour cells are found by sums (`glintCount`), and a noise that needs its slope comes from the tile (`floorDetail`, `common/lighting.glsl`), not from three hashed heights.
 - What can be integer is integer: hashes (`common/noise.glsl`, neighbour cells by adding the constants), the wave
   phase (frequency rounded to 2π/4096 rad/s, time in ticks of 1/4096 s modulo 2²⁴, drift modulo the tile as a fraction
   × 2²⁴, `fft_first.frag` and `simulate.js`), the ripple and glint lattices (integer parts computed in JavaScript in
@@ -221,7 +225,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   the body in place of what is cut, so `underBody` and `underFog` must agree there. The passes of `underwater.js` run only with the camera at or under the water.
 - **The surface from below blurs by the scattering of the water** plus a term by eye for the clear seas: `sharp = imageKeep(b_p, dist, KEEP_PATTERN)·exp(−(dist/25)²)` of the picture is the full normal with the
   slopes hidden in the pixel (`varU`; one facet per pixel gives white dots far away), the rest the large waves with the lost
-  slopes as roughness (`skyThrough`, `water.frag`). Sky and sun take one mean slope and one variance (`nM`, `vM`): with a sharp
+  slopes as roughness (`skyThrough`, `waterbelow.frag`). Sky and sun take one mean slope and one variance (`nM`, `vM`): with a sharp
   normal of its own the sun strews the horizon with white pixels. `imageKeep` (`common/lighting.glsl`) is the contrast that a pattern of the given size keeps behind scattering water. It is for these waves only: things and the
   floor are not blurred by it (below).
 - **Solid things are never transparent.** The floor, corals, rocks and buoys are drawn as they are and only hazed by the water before them, by the law of all that is around them (`underFog`, `waterCt`). Never mix into them what is
@@ -233,7 +237,9 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
     seen until `s = B / (c + K·|y|)` metres, straight down to `z`.
   - `scene/nodes.frag` carries the limits to its place: the water there, the reflection, the haze, the spray, the light of the lamps. `oDown.z` says what is left: 0 nothing, 1 the even tone, 2 the pattern too, −1 the node is seen from the
     water. `scene/water.frag` goes by it: at 0 the floor is not looked for, at 1 its pattern is not counted.
-  - `scene/objsee.frag` judges the things by the same rule, besides by their size in pixels.
+  - `scene/objsee.frag` judges the things by the same rule, besides by their size in pixels. A rock near the threshold is drawn smaller, down to 0.4 of its size, and then not at all (`fade`, `js/scene/objects.js`).
+  - `scene/mirror.frag` tells at the nodes where a ray may meet a thing, and the water shader looks for it only there. A place counts when the share of the rays that meet the thing is above `leastOf`: 1 / (how many times the thing is above
+    the threshold), from 0.1 to 1 %. One share for all cuts the edges of bright reflections: at 3 % a lit buoy at night loses up to 20 of 255. With 0.3 % in place of the 1 % the water shader is up to 8 % slower.
   - The limits follow the law by which the picture is drawn. By another law a thing vanishes while it is still seen, or is counted for nothing.
   - The path of the sun or the moon hides what is under it only where it is dense, where a pixel covers more than 5–40 cm of water (`pathDense`): nearer the eye sees between the sparkles.
 - **A thing is judged by the colours of its six sides, roughly on purpose.** `SideCubes` (`js/three/cube.js`) draws it once onto six pictures of 32² and keeps the mean colour of each and how much of its box it fills; rocks have one set per
@@ -257,16 +263,22 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   - `raysOf` (`js/scene/lamps.js`) keeps only the lamps whose glow is noticed: in the brightest ray of the frame 1 % of the luminance of the darkest water at this depth and 2/255 on the screen. So a weak lamp costs nothing. The power of a lamp
     fades to 0 at that threshold, or its glow would jump. The range of the lamp (below) does not count here: it is that of a matte surface. `glowAlong`, `GLOW_LENS`, `GLOW_AGAIN` and `GLOW_STEPS` there are copies of `lampGlow` and its
     constants: change them together.
-- **The water shader is compiled three times.** `WATER_FULL` and `WATER_SCREEN` (`water.frag`, `js/scene/programs.js`): `progWater` and `progWaterP`, the usual view from above without and with the
-  plankton, go over the screen; `progWaterF`, by the triangles of the mesh, has everything: under water, at the surface, in wire mode. A change is looked at in all three. All the seas of the page have plankton, so there `progWaterP` draws by day too. Behind
-  a uniform the plankton costs 1.0–1.5 ms at 2880×1620 while switched off. New optional code of that size goes behind the constant too. Measure variants in one page on the same frames: separate runs
-  differ by more than that with the heat of the card. For a host with an engine each of the three has a second one with the light of the lamps (`waterLit`, section 5). By the triangles it stands in place of the usual one while the light of a lamp
-  may be seen; over the screen both draw, each its own cells (the marks of the lamps, below). A change is looked at with a lamp shining too.
+- **The water has a shader for each side it is seen from.** `scene/water.frag` is the view from the air, `scene/waterbelow.frag` the view from the water. What both need stands in `scene/watersurface.glsl`, prepended to both: the rest point,
+  the normal and the roughness of a pixel (`restAt`, `wavesAt`, `roughAt`, called in this order), the glints, the lamps, the objects along a ray, the glow of the plankton. Do not put into it what one side alone counts. A change of it is looked at
+  from both sides and with the lens half in the water.
+  - With the lens in the surface (`nearSurf`) both draw, each the pixels whose rays start on its side. Both ask `pixelStartsUnder` (`common/waterline.glsl`): with a rule of its own in each a pixel of the line is drawn twice or not at all. The
+    light pass of the mesh then leaves out the pixels of the other side (`PLACE_NEAR`, `scene/waterplace.frag`).
+  - The view from the air goes over the screen in two programs, `progWater` and `progWaterP`, without and with the plankton (`WATER_PLANKTON`): behind a uniform the plankton costs 1.0–1.5 ms at 2880×1620 while switched off. New optional code
+    of that size goes behind the constant too. All the seas of the page have plankton, so there `progWaterP` draws by day too. The view from the water, `progWaterBelow`, goes by the triangles, one program for the day and the night: what is
+    not needed is skipped by the uniforms.
+  - `scene/waterwire.frag` colours the mesh in the wire mode.
+  - Measure variants in one page on the same frames, by turns: separate runs differ by 0.3–0.5 ms. For a host with an engine each of the three programs has a second one with the light of the lamps (`waterLit`, section 5). From the water and
+    with the lens in the surface it stands in place of the usual one while the light of a lamp may be seen; from the air both draw, each its own cells (the marks of the lamps, below). A change is looked at with a lamp shining too.
 - **From above each pixel of the water is counted once.** `waterOnScreen` (`render.js`): `scene/waternodes.frag` puts the nodes into one texture, `scene/waterplace.frag` draws the mesh and
   writes column, row and triangle of the pixel, then `water.frag` goes over the screen (`fromMesh`). They are two whole numbers of 16 bits (`RG16UI`): the column takes 12 bits of the first, its other 4 are the flags, the row is the second. By triangles a card also counts the points of its quads of 2 × 2 outside each triangle. Over the screen the derivatives over the edge of a crest
   belong to another wave: the step of the rest point to the next pixel is computed in the triangle of the pixel (`gStep`), and `dFdx`, `dFdy` of the normal are replaced where the step does not agree (`gEx`, `gEy`). Do not take
   screen derivatives of anything else that changes from wave to wave.
-- **The glow of the plankton follows shear, not foam.** `bioL` (`water.frag`): the spilling crest (breaking mask), a flash that fades in ~0.5 s and a dim trail of ~1.5 s, blurred by depth, and
+- **The glow of the plankton follows shear, not foam.** `bioGlow` (`watersurface.glsl`): the spilling crest (breaking mask), a flash that fades in ~0.5 s and a dim trail of ~1.5 s, blurred by depth, and
   sparks in the skin of the water by the wind stress (`bioSparks`, `uBioS`). Flash and trail are powers of the foam and bubble fields (`uBioT`, `render.js`) that cancel the foam decay: the cells spend their light at
   once, so the glow must not last as long as the foam. Do not tie it to the foam coverage; foam only hides half of it. The sparks have three layers, the rarer the brighter and the farther seen, and a faint shimmer beyond:
   one layer alone ends in a ring around the camera. Under water (`snow.vert`, `bioPoints`) the number of flashes follows the wind, their light falls with the distance; calm water is almost dark.
@@ -274,7 +286,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   logarithmic (`glowCells`, `glowPos`, `controls.js`). The number of large organisms sets how many sparks there are, not how bright one is. The brightness goes with the power 0.45, as the night of the page is compressed
   (`env.js`); the colour goes through the water of the sea (`bioC`, `bioD`).
 - **Plankton adds to the properties of the water, not to its colour.** `planktonIOP` (`seas.js`) gives a, b_p, b_b at the mean density, `gPlk` is the density here to the mean
-  (`plkField`, mean 1: `PLK_VAR` is the variance of the noise tile). The per-frame constants (`uKdT`, `uLsea`) are for the mean.
+  (`plkField`, mean 1: `PLK_VAR` is the variance of the noise tile). For the view from the air it is counted at the nodes (`scene/waternodes.frag`) and
+  interpolated: its clouds are far larger than a cell. The gusts (`gustK`) are not: from a height the difference is seen. The per-frame constants (`uKdT`, `uLsea`) are for the mean.
 - **Water optics come from measured inherent optical properties, one model for every view.** The scene
   picks a Jerlov type (`water.type`; `JERLOV`, `js/ocean/seas.js`): absorption a and scattering b at 600/550/450 nm from
   Solonenko and Mobley 2015 (tables 4–6); b of type I is the scattering of sea water itself (b_w), the
@@ -344,7 +357,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   flash at all. The targets of its glow are kept.
 - **The light of a lamp goes through flat water, broken at it.** `lampRay` (`common/lamps.glsl`) gives its direction and irradiance at a point in all four cases, the lamp and the
   point each in the air or in the water. On one side the way is straight, through the surface it is broken (`bendAir`; `bendAirJS` is its copy, change them together), less what
-  the surface mirrors. Whatever a lamp lights takes the light from there: no second formula. The surface of the sea answers to every light by one pair of formulas (`water.frag`):
+  the surface mirrors. Whatever a lamp lights takes the light from there: no second formula. The surface of the sea answers to every light by one pair of formulas (`watersurface.glsl`):
   a light on the side of the eye is mirrored (`glintOf`), one on the other side shines through (`throughOf`). The materials of three.js know nothing of the water: `lampsReal`
   corrects the colour they give to an object in it.
 - **Only the cells where a lamp is seen are drawn by the program with lamps.** The price of a lamp is the heavier program itself: a branch that skips the lamps in the pixel saves
@@ -480,7 +493,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   waves on the front fold single triangles. The constants were checked in numpy on profiles at 0.25 m (40 and
   100 m/s): no self-intersection, the shift changes along a crest by ≤ 0.17 m per metre. The shift moves the surface,
   not the foam on it: vertices within a cell shift unevenly, so the rest point `vRest` interpolated over a triangle is
-  piecewise linear on the water, and textures would stretch with the triangles and break at their edges. `water.frag`
+  piecewise linear on the water, and textures would stretch with the triangles and break at their edges. `restAt` (`watersurface.glsl`)
   solves the pixel's exact rest point `rest` from `lam = lam(qL − n·lam)` (`lipAtRest`, secants along `n` from the
   interpolated shift), and every rest-frame lookup takes `rest`. The nodes (`nodes.frag`), that solve, the waterline
   and the probe (`waterheight.glsl`) read the same fields.
@@ -518,8 +531,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   30 fps, a jump of 0.14·Hs on a breaking crest at 100 m/s). A moving camera adds 0.02 s of its speed. Outside it the lagging probe flag `uUnder`
   decides. In the per-pixel mode the mesh covers the union of the normal and the mirrored footprint,
   the floor is drawn as its own pass, and the spray fog runs.
-- **Slopes are read without bilinear kinks where magnified.** `water.frag` reads the slope maps and
-  the Jacobian terms of all cascades with a cubic B-spline (`bspline4`) where a texel is larger
+- **Slopes are read without bilinear kinks where magnified.** `watersurface.glsl` reads the slope maps and
+  the Jacobian terms of all cascades with a cubic B-spline (`bsplineAt`) where a texel is larger
   than a pixel. Bilinear kinks stand still in the world and moving waves make them visible as
   stationary lines across the wind.
 - **Foam is born on crests and dies behind them.** `simulation/foam.frag` adds foam where the

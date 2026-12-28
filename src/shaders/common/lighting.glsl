@@ -215,22 +215,32 @@ float waveCaustic(vec3 p, vec3 Tr, float blur){
   return clamp(1.05 / (abs(det) + 0.2), 0.0, 5.0);
 }
 
-/* Fine sand relief: ridges ~0.9 m with sharp crests and ripples ~0.24 m. fp — metres per pixel,
-   detail fades when it becomes finer than a pixel. */
-float floorDetail(vec2 p, float fp){
-  float w1 = 1.0 - smoothstep(0.25, 0.7, fp);
-  float w2 = 1.0 - smoothstep(0.06, 0.18, fp);
-  vec2 w = p + 2.0 * vec2(vnoise(p * 0.18), vnoise(p * 0.18 + 7.7));
-  float ang = 0.9 * (vnoise(p * 0.07 + 3.0) - 0.5);
-  vec2 dir = vec2(cos(ang), sin(ang));
-  float a = dot(w, dir);
-  float r1 = 1.0 - abs(sin(a * 3.5 + 2.2 * vnoise(w * 0.5)));
-  r1 *= r1;
-  r1 *= 0.45 + 0.55 * vnoise(w * 0.35 + 4.0);
-  float r2 = 0.0;
-  if (w2 > 0.0) r2 = 0.5 + 0.5 * sin(dot(w, vec2(cos(ang + 1.1), sin(ang + 1.1))) * 26.0   /* fine ripples — visible only */
-                                    + 4.0 * vnoise(p * 1.5) + 5.0 * r1);
-  return 0.07 * w1 * r1 + 0.008 * w2 * r2;
+/* Fine sand relief: ridges ~0.9 m with sharp crests and ripples ~0.24 m. x — height, yz — its slope over p. fp — metres per pixel,
+   detail fades when it becomes finer than a pixel. The slope goes through the formulas together with the height: by three heights 4 cm apart, each from six hashed noises, it took half the time of the floor */
+vec3 sandN(vec2 p){ return vec3(0.5, 0.0, 0.0) + 0.55 * fnoiseDL(p, 0.0); }
+vec3 floorDetail(vec2 p, float fp){
+  float w1 = 1.0 - smoothstep(0.25, 0.7, fp), w2 = 1.0 - smoothstep(0.06, 0.18, fp);
+  if (w1 <= 0.0) return vec3(0.0);
+  /* bent place w with its derivatives over p.x, p.y; ang — direction of the ridges, ga — its slope */
+  vec3 bx = sandN(p * 0.18), by = sandN(p * 0.18 + 7.7), n = sandN(p * 0.07 + 3.0);
+  vec2 w = p + 2.0 * vec2(bx.x, by.x), wx = vec2(1.0 + 0.36 * bx.y, 0.36 * by.y), wy = vec2(0.36 * bx.z, 1.0 + 0.36 * by.z);
+  float ang = 0.9 * (n.x - 0.5);
+  vec2 ga = 0.063 * n.yz, dir = vec2(cos(ang), sin(ang)), g = vec2(dot(wx, dir), dot(wy, dir)) + dot(w, vec2(-dir.y, dir.x)) * ga;
+  /* ridges: (1 − |sin|)² × 0.45…1 */
+  vec3 a = sandN(w * 0.5), b = sandN(w * 0.35 + 4.0);
+  float ph = dot(w, dir) * 3.5 + 2.2 * a.x, s = sin(ph), r = 1.0 - abs(s), q = 0.45 + 0.55 * b.x, r1 = r * r * q;
+  vec2 gp = 3.5 * g + 1.1 * vec2(dot(a.yz, wx), dot(a.yz, wy));
+  /* the crest is rounded over ~4 cm: it is seen as a thin line */
+  vec2 g1 = -2.0 * r * q * clamp(14.0 * s, -1.0, 1.0) * cos(ph) * gp + r * r * 0.1925 * vec2(dot(b.yz, wx), dot(b.yz, wy));
+  vec3 o = 0.07 * w1 * vec3(r1, g1);
+  if (w2 > 0.0){   /* fine ripples — visible only up close */
+    vec3 c = sandN(p * 1.5);
+    vec2 e = vec2(cos(ang + 1.1), sin(ang + 1.1));
+    float u = dot(w, e) * 26.0 + 4.0 * c.x + 5.0 * r1;
+    vec2 gu = 26.0 * (vec2(dot(wx, e), dot(wy, e)) + dot(w, vec2(-e.y, e.x)) * ga) + 6.0 * c.yz + 5.0 * g1;
+    o += 0.008 * w2 * vec3(0.5 + 0.5 * sin(u), 0.5 * cos(u) * gu);
+  }
+  return o;
 }
 
 /* Distant floor: its mean colour under the same light, without detail and caustics. Cheap and without a tone jump:
@@ -270,12 +280,9 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   if (lite){
     Nf = normalize(vec3(-gH.x, 1.0, -gH.y));
   } else {
-    float e2 = 0.04;
-    float kD = uFloorLook.y;
-    d0 = kD * floorDetail(q, fpEff);
-    float dx = kD * floorDetail(q + vec2(e2, 0.0), fpEff) - d0;
-    float dz = kD * floorDetail(q + vec2(0.0, e2), fpEff) - d0;
-    Nf = normalize(vec3(-gH.x - dx / e2, 1.0, -gH.y - dz / e2));
+    vec3 fine = uFloorLook.y * floorDetail(q, fpEff);
+    d0 = fine.x;
+    Nf = normalize(vec3(-gH.x - fine.y, 1.0, -gH.y - fine.z));
   }
 
   /* sand: large tone patches, light dune crests, grain */
@@ -286,7 +293,7 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   vec3 alb = uFloorGround * mix(0.85, 1.15, fbS);
   if (!lite){
     alb *= 0.92 + 0.16 * clamp(d0 / 0.07, 0.0, 1.0);
-    alb *= 1.0 + wGrain * 0.16 * (vnoise(q * 60.0) - 0.5) + wMid * 0.10 * (vnoise(q * 11.0) - 0.5);
+    if (wMid > 0.0) alb *= 1.0 + (wGrain > 0.0 ? wGrain * 0.16 * (vnoise(q * 60.0) - 0.5) : 0.0) + wMid * 0.10 * (vnoise(q * 11.0) - 0.5);
   }
 
   /* soft seagrass meadows: patches of two scales, leaf stripes only up close */

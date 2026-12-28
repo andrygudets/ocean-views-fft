@@ -80,7 +80,7 @@ vec3 unlike(Sides o, vec3 fade, vec3 lamp, float glow, vec3 behind){
 }
 /* Slope variance of all the waves shorter than l, m: those of the FFT and the ripples, 1.5–40 cm, equal per octave */
 float slopesBelow(float l){ return lostAt(0.5 * l / uLostK) + uRipR * clamp(log2(max(l, 1e-3) / 0.015) / 4.74, 0.0, 1.0); }
-/* Glint of the sun on water whose mean slope is m and whose finer slopes have the variance a: the same lobe as in water.frag. w — density of the slopes that shine, Gaussian, for the sparkles */
+/* Glint of the sun on water whose mean slope is m and whose finer slopes have the variance a: the same lobe as in watersurface.glsl. w — density of the slopes that shine, Gaussian, for the sparkles */
 vec4 glintAt(vec3 V, vec2 m, float a){
   if (uSun.y <= 0.0) return vec4(0.0);
   vec3 N = normalize(vec3(-m.x, 1.0, -m.y)), h = normalize(V + uSun), x = cross(N, h);
@@ -97,7 +97,7 @@ vec3 tilted(vec3 V, vec2 m, float a, vec3 below){
 /* Variegation of the water at E in the eye of one who looks for a spot of q pixels: how much the brightness of such a spot differs from that of the water around it, by colours; way — from the eye, m.
      waves — only those about as long as the spot: the shorter ones are averaged in it, over the longer ones it is seen as over a slope. They tilt the mirror of the sky and the path of the sun. Weights — of the
        difference of two Gaussians, the spot and twice as wide, squared, for the lengths 1.4, 2.8, 5.7 and 11 of its size;
-     sparkles — their number in the spot is random, as in glintCount of water.frag;
+     sparkles — their number in the spot is random, as in glintCount of watersurface.glsl;
      patches — foam, bubbles, particles and plankton of the map of the water: the place against the ring around it */
 vec3 variegation(vec3 V, vec3 E, float way, vec2 q, vec3 below, WaterHere here){
   float px = way * uPixAng / sqrt(max(V.y, 0.02)), D = px * sqrt(q.x * q.y), a = slopesBelow(D), all = a, v = 0.0;

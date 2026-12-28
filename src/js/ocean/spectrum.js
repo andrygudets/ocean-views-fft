@@ -59,11 +59,11 @@ function swellOf(H, T, dir, h){
   return sw;
 }
 /* Slope variance of FFT waves that a pixel of size fp does not show (averaged by mip levels):
-   waves with k > π/fp. Table over fp = LOST_FP0·2^m, m = 0..LOST_N−1; sun glint roughness (water.frag). */
+   waves with k > π/fp. Table over fp = LOST_FP0·2^m, m = 0..LOST_N−1; sun glint roughness (watersurface.glsl). */
 const LOST_N = 16, LOST_FP0 = 0.05;
 const lostVarTab = new Float32Array(LOST_N);
 let slopeVarFFT = 0;   /* total slope variance of all cascades */
-/* Slope variance of the same spectrum in the ripple band (water.frag, rippleG: lengths 40 cm … 1.5 cm, k from 2π/0.4
+/* Slope variance of the same spectrum in the ripple band (watersurface.glsl, rippleG: lengths 40 cm … 1.5 cm, k from 2π/0.4
    to 2π/0.0149 rad/m; the FFT waves end at ~0.8 m, the bands do not overlap). The lower bound of the ripple share: when
    the FFT waves alone exceed the Cox–Munk total (floor on, strongest wind: 0.13 against 0.075), the remainder was zero and
    the ripples vanished with their slider. JONSWAP in its gravity form (no capillary correction): ∫ k²·S(ω)·dω/dk dk,

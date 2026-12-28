@@ -355,25 +355,6 @@
       "trailingNewline": false
     },
     {
-      "name": "MARKER_VS",
-      "file": "shaders/scene/marker.vert",
-      "about": "Markers of the objects of the host: number and visibility.",
-      "prepend": [
-        "HDR",
-        "BEND"
-      ],
-      "trailingNewline": false
-    },
-    {
-      "name": "MARKER_FS",
-      "file": "shaders/scene/marker.frag",
-      "about": "Markers of the objects of the host: number and visibility.",
-      "prepend": [
-        "HDR"
-      ],
-      "trailingNewline": false
-    },
-    {
       "name": "OBJSEE_FS",
       "file": "shaders/scene/objsee.frag",
       "about": "Per object of the host: is it seen through the surface, in it, in the water.",
@@ -423,9 +404,14 @@
       "trailingNewline": false
     },
     {
+      "name": "WATERSURFACE",
+      "file": "shaders/scene/watersurface.glsl",
+      "about": "Surface of the water at a pixel for both sides of it: rest point, normal, roughness, glints, lamps, objects along a ray, glow of the plankton."
+    },
+    {
       "name": "WATER_FS",
       "file": "shaders/scene/water.frag",
-      "about": "Water: normal, Fresnel, sky reflection, water body and floor, foam, haze.",
+      "about": "Water seen from the air: sky reflection, water body and floor, foam, haze.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -439,7 +425,40 @@
         "CUBIC",
         "BREAKFIELD",
         "SKYAT",
-        "BEND"
+        "BEND",
+        "WATERSURFACE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERBELOW_FS",
+      "file": "shaders/scene/waterbelow.frag",
+      "about": "Water seen from under it: sky through the surface, total reflection, foam.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "WATERMASS",
+        "UNDERWATER",
+        "WATERLINE",
+        "CUBIC",
+        "BREAKFIELD",
+        "SKYAT",
+        "BEND",
+        "WATERSURFACE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERWIRE_FS",
+      "file": "shaders/scene/waterwire.frag",
+      "about": "Mesh of the water in the wire mode.",
+      "prepend": [
+        "HDR",
+        "TONE"
       ],
       "trailingNewline": false
     },
@@ -564,7 +583,7 @@
       "name": "WATERNODES_FS",
       "file": "shaders/scene/waternodes.frag",
       "about": "The nodes of the mesh in one texture for the water over the screen.",
-      "prepend": ["HDR", "NOISE", "SCENE", "SKYAT", "NODELOOK"],
+      "prepend": ["HDR", "NOISE", "SCENE", "SKYAT", "NODELOOK", "PLANKTON"],
       "trailingNewline": false
     },
     {

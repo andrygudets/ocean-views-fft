@@ -1,7 +1,7 @@
 /* One working texture of the engine as a picture (js/scene/debug.js). A value that is not a number is magenta */
 uniform highp sampler2D uT;
 uniform highp sampler2DArray uTA;
-uniform int uMode;            /* 0 — values as colours; 1 — what of the floor is seen from above, 0…2 (scene/nodes.frag); 2 — metres of a ray with objects; 3 — what is seen through the water: the objects that are in the picture for the refracted rays (scene/objpack.frag), those with a number by its colour, the others white */
+uniform int uMode;            /* 0 — values as colours; 1 — what of the floor is seen from above, 0…2 (scene/nodes.frag); 2 — metres of a ray with objects; 3 — what is seen through the water: the objects that are in the picture for the refracted rays (scene/objpack.frag) are white */
 uniform float uArr;           /* 1 — layer 0 of uTA instead of uT */
 uniform vec4 uPart;           /* part of the texture: corner, size */
 uniform vec4 uOnly;           /* what of the texture belongs to this frame: its corners; the rest is left from the frames before */
@@ -24,15 +24,7 @@ void main(){
     float v = c.r;
     c = v < 0.0 ? vec3(0.08) : v <= 0.0 ? vec3(0.35, 0.03, 0.03) : v <= 1.0 ? vec3(0.8, 0.8, 0.1) : vec3(0.1, 0.7, 0.2);
   } else if (uMode == 3){
-    bool buried = false;                 /* what goes on right under a marker is the part of the object in the sand: it is in the picture, but not seen */
-    vec2 m = uPart.z < 1.0 ? texelFetch(uT, ivec2(vec2(uv.x + 3.0 * uPart.z, uv.y) * n), 0).rg : vec2(0.0);
-    if (uPart.z < 1.0 && m.x < 0.5) for (int k = 1; k < 80; k++){
-      ivec2 p = ivec2(uv * n) + ivec2(0, k);
-      if (p.y >= int(n.y) || texelFetch(uT, p, 0).a <= 0.0) break;
-      if (texelFetch(uT, p + ivec2(int(3.0 * uPart.z * n.x), 0), 0).r > 0.5){ buried = true; break; }
-    }
-    c = uPart.z >= 1.0 || buried || texelFetch(uT, ivec2(uv * n), 0).a <= 0.0 ? vec3(0.08)
-      : m.x > 0.0 && m.y >= 1.0 ? 0.6 + 0.4 * cos(6.2832 * (floor(m.x + 0.5) * vec3(0.618034, 0.381966, 0.754878) + vec3(0.0, 0.33, 0.67))) : vec3(1.0);
+    c = uPart.z >= 1.0 || texelFetch(uT, ivec2(uv * n), 0).a <= 0.0 ? vec3(0.08) : vec3(1.0);
   } else if (uMode == 2){
     c = c.r < c.g ? vec3(0.15, 0.9, 1.0) * (0.25 + 0.75 * 8.0 / (8.0 + c.r)) : vec3(0.08);
   }

@@ -24,7 +24,7 @@ uniform vec2 uTintMean;                      /* as uSeeMean, for that colour */
 uniform vec2 uSeeMean;                       /* the mean water, by luminance: what a metre takes from the image, 1/m; the least brightness noticed over it, seen from above (sightMean) */
 uniform vec3 uFloorC, uSunB;                 /* mean colour of the floor; direct beam of the sun or the moon */
 uniform float uPixAng;                       /* angle of one pixel, rad */
-uniform float uRipR, uLostK, uLostVar[16];   /* slopes finer than the cell, as in water.frag */
+uniform float uRipR, uLostK, uLostVar[16];   /* slopes finer than the cell, as in watersurface.glsl */
 uniform float uSprayOn;                      /* 1 — there is spray in the air, 0 — none */
 uniform vec3 uKdT;                           /* attenuation of the light by depth, 1/m, for the lamps */
 uniform float uHaze;                         /* attenuation of the light in clear air, 1/m */
@@ -67,7 +67,7 @@ float seenTo(vec3 l, float q, float k, float y){ return max((l.x + q) / (l.y * k
 /* What of it is left at way metres: all up to 0.8 of the limit far, nothing from the limit on */
 float seenAt(float way, float far){ return smoothstep(0.0, 1.0, (far - way) / max(0.2 * far, 1e-3)); }
 float schlick(float c){ float f = 1.0 - clamp(c, 0.0, 1.0); return 0.02 + 0.98 * f * f * f * f * f; }
-/* Glint of the sun or the moon on the wave N, V — to the eye, all the finer slopes, of the variance a, as its roughness: the lobe of glintOf in water.frag, as glintAt of scene/objsee.frag */
+/* Glint of the sun or the moon on the wave N, V — to the eye, all the finer slopes, of the variance a, as its roughness: the lobe of glintOf in watersurface.glsl, as glintAt of scene/objsee.frag */
 vec3 glintHere(vec3 V, vec3 N, float a){
   float nl = dot(N, uSun), nv = max(dot(N, V), 1e-3);
   if (nl <= 0.0) return vec3(0.0);

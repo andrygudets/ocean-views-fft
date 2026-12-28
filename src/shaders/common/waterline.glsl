@@ -21,3 +21,5 @@ bool rayStartsUnder(vec3 rd){
   float t01 = texelFetch(uWaterline, ivec2(a.x, b.y), 0).r, t11 = texelFetch(uWaterline, b, 0).r;
   return mix(mix(t00, t10, fr.x), mix(t01, t11, fr.x), fr.y) < 0.0;
 }
+/* The same of the pixel itself. pxS — 2 / size of the frame in pixels. Two shaders that share the frame at the waterline ask in these very words: with a ray of their own each, a pixel of the line could be drawn twice or not at all */
+bool pixelStartsUnder(vec2 pxS){ vec2 q = gl_FragCoord.xy * pxS - 1.0; return rayStartsUnder(uCamF + uCamR * q.x + uCamU * q.y); }

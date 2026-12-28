@@ -1,9 +1,8 @@
-/* Pictures of the objects of the host for the water shader, which has no free sampler: four panels side by side in place of uShaft.
+/* Pictures of the objects of the host for the water shader, which has no free sampler: three panels side by side in place of uShaft.
    0 — for the refracted rays, by a camera at the place of the eye with a wider view; 1 — for the reflected rays, by the same camera mirrored in the plane of the sea,
    without what is on the other side of the real water;
-   2 — uShaft itself; 3 — the map of the markers. In 0 the way is that of the broken ray (common/bend.glsl). In 0 and 1: colour, 1 / distance to that camera; 0 — no object. The colours are premultiplied by the presence of an object: the filtered edge is soft */
+   2 — uShaft itself. In 0 the way is that of the broken ray (common/bend.glsl). In 0 and 1: colour, 1 / distance to that camera; 0 — no object. The colours are premultiplied by the presence of an object: the filtered edge is soft */
 uniform sampler2D uObjA, uObjB, uShaft;
-uniform highp sampler2D uMark;          /* map of the markers */
 uniform vec3 uF, uR, uU;                /* axes of the camera */
 uniform vec3 uCam;
 uniform highp sampler2D uNodeP;         /* the map of the nodes (scene/nodes.frag): places of the surface */
@@ -32,7 +31,6 @@ void main(){
   int k = p.x / w.x;
   p.x -= k * w.x;
   vec2 uv = (vec2(p) + 0.5) / uPanel;
-  if (k == 3){ frag = vec4(texelFetch(uMark, ivec2(uv * vec2(textureSize(uMark, 0))), 0).rgb, 0.0); return; }
   if (k == 2){ frag = vec4(textureLod(uShaft, uv, 0.0).rg, 0.0, 0.0); return; }
   float z = k == 0 ? texelFetch(uDepA, p, 0).r : texelFetch(uDepB, p, 0).r;
   vec3 c = k == 0 ? texelFetch(uObjA, p, 0).rgb : texelFetch(uObjB, p, 0).rgb;

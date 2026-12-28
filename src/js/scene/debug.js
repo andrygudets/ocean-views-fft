@@ -10,7 +10,7 @@ const dbgRgb = k => ({ rows: DBG_RGB.map(r => r.map(v => v * k)) });
 function debugList(F, objects){
   const { P, env } = F, hs = ocean.hs + 0.2, eng = !!host.engine, plan = objects && objects.plan, sees = !!(plan && plan.water), g = F.fan.uGrid;
   const floor = F.uni.uBottom > 0;   /* the passes of this frame look for the floor: not if there is none or it is too deep to be noticed (floorLost, js/scene/render.js) */
-  const net = [0, 0, (g[0] + 1) / nodeFB.w, (g[1] + 1) / nodeFB.h], panel = k => sees ? [0.25 * k, 0, 0.25, 1] : [0, 0, 1, 1], slopes = { rows: [[1.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, 0]], add: 0.5 };
+  const net = [0, 0, (g[0] + 1) / nodeFB.w, (g[1] + 1) / nodeFB.h], panel = k => sees ? [k / 3, 0, 1 / 3, 1] : [0, 0, 1, 1], slopes = { rows: [[1.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, 0]], add: 0.5 };
   const list = [
     { by: ['fft-first', 'fft', 'fft-last'], name: ['waves longer than 25 m: height', 'волны длиннее 25 м: высота'], tex: ocean.disp1, ...dbgBoth(1, 0.8 * hs) },
     { by: 0, name: ['waves 7–25 m: height', 'волны 7–25 м: высота'], tex: ocean.disp2, ...dbgBoth(1, 0.5 * hs) },
@@ -36,7 +36,7 @@ function debugList(F, objects){
     { by: ['sunmap', 'undershaft'], name: ['shafts of light in the water', 'лучи света в воде'], tex: F.shaftTex, on: F.shaftTex !== cloudTex && F.wet, ...dbgUp(0, 2) },
   ];
   if (eng) list.push(
-    { by: ['objsee', 'marker'], name: ['objects noticeable through the water', 'предметы, заметные сквозь воду'], tex: sees ? objects.packed : cloudTex, part: panel(0), mode: 3, on: !!plan, rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]],
+    { by: ['objsee'], name: ['objects noticeable through the water', 'предметы, заметные сквозь воду'], tex: sees ? objects.packed : cloudTex, part: panel(0), mode: 3, on: !!plan, rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]],
       note: plan ? plan.looks.filter(l => l.refracted > 0).length + L(' of ', ' из ') + plan.looks.length + (F.sieve ? L(', boxes dropped before: ', ', отсеяно заранее коробок: ') + F.sieve.dropped : '') : '' },   /* a box may hold a whole object or a group (objectNear, js/scene/objects.js) */
     { by: ['mirror'], name: ['where to look for objects in the water', 'где искать предметы в воде'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.refracted > 0), rows: [[0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0]] },
     { by: 0, name: ['where to look for reflections', 'где искать отражения предметов'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.reflected > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },

@@ -132,3 +132,9 @@ mediump float vnoise3(vec3 p){
   mediump float h = hashQ3(q.x, r.y, r.z), k = hashQ3(r.x, r.y, r.z);
   return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
 }
+/* Gradient noise with its gradient from a tile, one fetch in place of the hashes: xyz — value, −1…1, slope over p; l — mip level. It repeats after 64 cells */
+uniform sampler2D uNoiseT;   /* tile of gradient noise and its gradient (scene/noisetile.frag) */
+vec3 fnoiseDL(vec2 p, float l){
+  vec3 t = textureLod(uNoiseT, p / 64.0, max(l, 0.0)).rgb - 0.5;
+  return vec3(2.0 * t.x, 6.0 * t.yz);
+}

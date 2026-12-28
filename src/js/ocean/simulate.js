@@ -6,7 +6,7 @@ const SPRAY_FADE = 2.5;   /* decay of the spray field, 1/s */
    Wind and current may change, but the drift history stays continuous: the foam pattern and
    the ripples come from D and W, not from the current U·t. */
 let driftPosX = 0, driftPosZ = 0, ownPosX = 0, ownPosZ = 0, windTimeX = 0, windTimeZ = 0;
-/* Path of the gusts along the wind, m, modulo the period of their pattern (water.frag, gustK): gusts run over the water at 0.4 of the wind speed */
+/* Path of the gusts along the wind, m, modulo the period of their pattern (watersurface.glsl, gustK): gusts run over the water at 0.4 of the wind speed */
 const GUST_PER = 17280;
 let gustPos = 0;
 

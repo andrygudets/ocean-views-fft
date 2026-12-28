@@ -1,4 +1,3 @@
-uniform sampler2D uNoiseT;   /* tile of gradient noise and its gradient (scene/noisetile.frag) */
 uniform vec2 uDriftPos;      /* accumulated current drift D = ∫u dt minus the origin, m (js/scene/world.js): the surface water travels with it */
 uniform vec2 uPlkRow;        /* shift of the rows, m, along and across the wind: a turn of the wind turns them around the camera */
 uniform vec4 uPlkQ;          /* plankton patches: spread of ln(density), share of the wind rows, 1 — there is plankton, correction that keeps the mean at 1 */

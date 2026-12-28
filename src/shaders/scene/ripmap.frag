@@ -1,6 +1,6 @@
 /* Ripples of the frame: four layers of an array texture with mip levels, two bands of length (40–10 cm, 6–1.5 cm) × two directions of travel (±35° to the
    wind). A layer is the sum of the four levels of scene/ripfield.frag, each shifted by the drift and its own phase speed. The water reads the layers
-   with the anisotropic filter (rippleG, scene/water.frag) instead of 16 noise fields per pixel. RG — slope, frame of the travel; B — weighted height for
+   with the anisotropic filter (rippleG, scene/watersurface.glsl) instead of 16 noise fields per pixel. RG — slope, frame of the travel; B — weighted height for
    the rocking of foam. */
 uniform sampler2DArray uRipT;
 uniform vec2 uRipS[16];      /* shift of level j in layer l, in shares of the tile */
