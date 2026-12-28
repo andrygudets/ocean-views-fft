@@ -35,7 +35,6 @@ const I18N = {
   secWaves:       ['Water surface', 'Поверхность воды'],
   chop:           ['Crest sharpness', 'Острота гребней'],
   brk:            ['Crest breaking', 'Обрушение гребней'],
-  rip:            ['Ripples', 'Рябь'],
   glint:          ['Sun glitter', 'Искры на воде'],
   pause:          ['Pause', 'Пауза'],
   resume:         ['Resume', 'Продолжить'],

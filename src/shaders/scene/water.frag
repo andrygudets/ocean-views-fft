@@ -569,7 +569,7 @@ void main(){
   vec3 col = under * (1.0 - F) + refl * F;
 
   /* Sun glint. Irradiance of the direct beam — uSunB, one light that enters the water body (waterEd) and lights foam: one light unit for the whole shader */
-  col += uSunB * glintOf(S, V, N, alpha2, varU, aPx, qB - ripOff, S.y > -0.05, uStorm, false);
+  col += uSunB * glintOf(S, V, N, alpha2, varU, aPx, qB - ripOff, S.y > -0.05, uStorm, false, true);
 #if WATER_LAMPS
   /* Not before the floor, the objects and the foam: a card reserves its registers for the fullest place of a shader, and the count of the sparkles with all of that at hand made the whole water with lamps 8–14 % slower */
   col += lampsOn(vWorld, V, N, false, varU, aPx, qB - ripOff, lampF);

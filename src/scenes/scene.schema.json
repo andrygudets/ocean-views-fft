@@ -98,7 +98,6 @@
         "swellDir": { "type": "number", "minimum": -360, "maximum": 360, "description": "Direction of travel of the swell, degrees, as the wind: 0 — to the east, 90 — to the south." },
         "chop": { "type": "number", "minimum": 0.5, "maximum": 1.8, "description": "Sharpness of the crests." },
         "brk": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Breaking of the crests: 0 — none." },
-        "rip": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Ripples: 0 — none, 1 — as measured by Cox and Munk." },
         "glint": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Sparkles of the sun on the water: 0 — none." },
         "glow": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 4, "description": "Light through the crests: 0 — none." },
         "glowFrom": { "type": "number", "minimum": 0, "maximum": 1, "description": "How far down the wave that light goes: 0 — none, 1 — the whole wave." }

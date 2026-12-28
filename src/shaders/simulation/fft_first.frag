@@ -11,7 +11,7 @@ layout(location = 1) out vec4 o1;
 
 /* Spectrum shift in time and packing of 8 real fields into 4 complex ones — for its own input ij
    (index in the third of the atlas) and tile T. */
-void timePack(vec4 h0, ivec2 ij, vec2 T, uvec2 dq, bool mid, out vec4 A, out vec4 B){
+void timePack(vec4 h0, ivec2 ij, vec2 T, uvec2 dq, bool mid, bool last, out vec4 A, out vec4 B){
   vec2 K = kvecT(ij, T);
   float k = length(K);
   uint nw = uint(floor(omega(k) * (4096.0 / 6.283185307179586) + 0.5));   /* frequency in fractions of 2π/4096 s */
@@ -41,7 +41,8 @@ void timePack(vec4 h0, ivec2 ij, vec2 T, uvec2 dq, bool mid, out vec4 A, out vec
   vec2 jxz = h * (K.x * K.y * ik);
   /* A — displacements and λJxz (precision: displacements in mm near the camera), B — slopes and Jacobian (16 bits is enough) */
   A = vec4((h + imul(dx)) * g, dz * g + imul(jxz));
-  B = vec4(sx + imul(sz),  jxx + imul(jzz));
+  float lt = last ? sqrt(1.0 - smoothstep(1.9635, 3.1416, k)) : 1.0;   /* the light takes the shorter ones from the ripples (shortShare, js/ocean/spectrum.js) */
+  B = vec4((sx + imul(sz)) * lt,  jxx + imul(jzz));
 }
 
 /* First FFT pass along X (radix 4) with the time shift: each of the 4 butterfly inputs
@@ -58,7 +59,7 @@ void main(){
   vec4 A[4], B[4];
   for (int m = 0; m < 4; m++){
     ivec2 li = ivec2(base + m * (N / 4), ij.y);   /* its own input index in the third */
-    timePack(texelFetch(uH0, ivec2(c0 + li.x, li.y), 0), li, T, dq, c0 == N, A[m], B[m]);
+    timePack(texelFetch(uH0, ivec2(c0 + li.x, li.y), 0), li, T, dq, c0 == N, c0 == 2 * N, A[m], B[m]);
   }
   o0 = fftB(A[0], A[1], A[2], A[3], w1, w2, w3);
   o1 = fftB(B[0], B[1], B[2], B[3], w1, w2, w3);

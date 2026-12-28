@@ -145,12 +145,12 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','rip','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire','debug'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', rip:'vRip', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
+['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire','debug'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
 /* Which field of the description of a scene (js/ocean/scenes.js) a control of the panel shows; the time is in clock */
 const FIELDS = {
   amp: ['air', 'wind'], wind: ['air', 'dir'], cloud: ['air', 'cloud'], mist: ['air', 'mist'],
-  fetch: ['waves', 'fetch'], swell: ['waves', 'swell'], chop: ['waves', 'chop'], brk: ['waves', 'brk'], rip: ['waves', 'rip'], glint: ['waves', 'glint'], glow: ['waves', 'glow'], glowFrom: ['waves', 'glowFrom'],
+  fetch: ['waves', 'fetch'], swell: ['waves', 'swell'], chop: ['waves', 'chop'], brk: ['waves', 'brk'], glint: ['waves', 'glint'], glow: ['waves', 'glow'], glowFrom: ['waves', 'glowFrom'],
   foam: ['foam', 'amount'], ftex: ['foam', 'texture'], foamBreakup: ['foam', 'breakup'], foamDecay: ['foam', 'decay'], sprayAmt: ['foam', 'spray'],
   clar: ['water', 'secchi'], scat: ['water', 'scat'], rays: ['water', 'rays'], snow: ['water', 'snow'],
   plk: ['life', 'chl'], plkVar: ['life', 'patches'], cocco: ['life', 'chalk'], bio: ['life', 'glow'],

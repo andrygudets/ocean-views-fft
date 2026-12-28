@@ -149,7 +149,7 @@ function scenePrepare(v, env, P, time, lamps = []){
      spray — by the "Spray" slider; none for a camera under water */
   const spray = P.sprayAmt > 0 && (!under || nearSurf), shine = lampsOf(lamps, env, P, { v, range, under, nearSurf });   /* lamps, sources: js/scene/lamps.js */
   /* how far the floor is seen in the water by its mean light (js/scene/sight.js); null — there is no floor. For an eye in the air that cannot notice it anywhere the passes of this frame look for no floor, as if there were none */
-  const rip = rippleRest(P) * P.rip * P.rip, sight = sightFrame(env, P, { rip, lost: sightLost }, time);
+  const rip = rippleRest(P), sight = sightFrame(env, P, { rip, lost: sightLost }, time);
   if (sight && !under && !nearSurf && floorLost(env, sight.deep, shine.sources)) sceneUni.uBottom = 0;
   const fan = radUniforms(radFp);
   const waterMap = { on: false, draw(){
@@ -168,7 +168,7 @@ function scenePrepare(v, env, P, time, lamps = []){
       ...(sceneUni.uBottom ? { uSeePattern: sightUni(sight.mean.pattern), uSeeTone: sightUni(sight.mean.even), uSeeMean: sightMean(env, P), uSeeTint: sightUni(sight.mean.tint), uTintBy: sight.mean.tint.by, uTintMean: sightTone(env, P, sight.mean.tint.by) } : {}), uSunB: env.sky.sunB, uPixAng: 2 * th / H,
       uFloorC: env.floorMean, uRipR: rip, uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar) }) });
 
-  if (P.rip > 0) rippleFrame(P.wind, world.drift, ocean.windTime);   /* ripples of the frame (js/scene/ripples.js) */
+  rippleFrame(P.wind, world.drift, P.U, time, P.F);   /* ripples of the frame (js/scene/ripples.js) */
 
   /* Warm-up: the first frame also draws the passes absent in the normal view — the whole waterline (small, cheap),
      the floor in a separate one-pixel pass. The driver builds their pipelines at start, not at the moment the camera
@@ -242,8 +242,11 @@ function floorPart(F){
 }
 
 /* Water */
-/* Slope variance that the ripples carry beyond the waves of the FFT (waterParts, below); what a pixel or a cell does not show of the waves is asked at LOST_K of its long side */
-function rippleRest(P){ return Math.max(0.003 + 0.00512 * Math.min(P.U, 14) - ocean.slopeVar, ocean.rippleVar); }
+/* Slope variance beyond the waves of the FFT (waterParts, below); what a pixel or a cell does not show of the waves is asked at LOST_K of its long side */
+/* The sum of the slopes is measured (Cox and Munk 1954: 0.003 + 0.00512·U; the photographs of the ripples bear it out to 16 m/s, RIP_CM). What the FFT waves and the ripples have less than that belongs mostly
+   to waves of 1–5 m: it stays in the roughness, so the path of the sun has its width. With the FFT waves steep enough by themselves the ripples stay whole */
+const RIP_CM = 16;
+function rippleRest(P){ return Math.max(0.003 + 0.00512 * Math.min(P.U, RIP_CM) - ocean.slopeVar, ripSum(P.U, P.F) + ripFine(P.U)); }
 const LOST_K = gpu.formats[mipRGBAKey].aniso ? 0.5 : 1;
 /* Brightness of a white matte object in the light of the frame: just under the surface, and in the air turned to the sun or the moon */
 function whites(env){
@@ -262,15 +265,6 @@ function waterParts(F, objects){
      lace gap threshold x 2^(1.2(b-0.5)) (0.66 / 1 / 1.52): with larger b holes grow faster;
      gaps (lace and burst bubbles) x smoothstep(0, 0.5, b): at b = 0 there are none at all, from 0.5 — full. */
   const bu = P.foamBreakup;
-  /* The "Ripples" slider — share of the Cox–Munk slope variance residue (clear water, wind U) beyond the FFT waves:
-     1 — sea as by Cox–Munk, 0 — no ripple slopes anywhere (neither in the normal nor in roughness), water reflects the sky
-     like a mirror. The residue is carried by ripples, 8 levels equally (watersurface.glsl, rippleG); what is faded by pixel
-     size goes into roughness. Never above 1: more slopes than in nature widened the glint lobe and killed the path.
-     Wind — not above 14 m/s: the Cox–Munk (1954) data end at 14 m/s, extending the formula further gave
-     at 100 m/s a variance of 0.5 — faces up to ±45°. The residue is not below the spectrum's own slope variance in the
-     ripple band (ocean.rippleVar): with the floor on and the strongest wind the FFT waves alone exceed the total, and the
-     ripples vanished with their slider. */
-  const ripG = P.rip;
   const glD = world.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glDf = [glD[0] - glDi[0], glD[1] - glDi[1]];
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = rippleRest(P);
@@ -299,19 +293,17 @@ function waterParts(F, objects){
       uBio: env.bio, uBioC: env.bioC, uBioD: env.bioD, uBioS: [env.bioS, 2.5 * env.bioK, env.bioBig],
       /* The flash fades in ~0.5 s and the trail in ~1.5 s, whatever the life of the foam: powers of the fields of the foam and of the bubbles (uDecay, uBubK, ocean/simulate.js); 1 / foam of a fresh breaker */
       uBioT: [Math.min(Math.max(2 / P.foamDecay, 1), 8), Math.min(Math.max((1.5 + 2.5 * (1 - Math.exp(-hsW / 18))) / (1.5 * P.foamDecay), 1), 6), 1 / Math.max(1, P.brk * Math.pow(2, 2 - 2 * P.foamBreakup))],
-      uRipL: GPU.v4a(ripL),
+      uRipL: GPU.v4a(ripL), uRipB: GPU.v4a(ripB),
       uGlintDi: GPU.iv2(glDi), uGlintDf: glDf, uGlintTi: GPU.i(glTi), uGlintTf: glTf,
-      /* foam rocking on ripples — at the previous scale (0.6 — the previous slider default); in calm there are no ripples */
-      uRipple: 0.6 * P.rip * smooth(1, 10, P.U),
       uAniso: GPU_ANISO,
       /* a pixel seen at a grazing angle is long in depth. The anisotropic filter keeps the waves that run across the view: for a spectrum equal per octave and in
          direction that is exactly one octave more than its long side allows */
       uLostK: LOST_K,
-      uRipR: ripR * ripG * ripG,
+      uRipR: ripR,
       uPatPos: world.pat,
-      uGust: [...world.gust, 4.6 - 2.6 * smooth(4, 14, P.U)],   /* gusts: shift, m; contrast — strongest in light wind (watersurface.glsl, gustK) */
+      uGust: [...world.gust, 2.8 - 1.2 * smooth(4, 14, P.U)],   /* gusts: shift, m; contrast — strongest in light wind (watersurface.glsl, gustK) */
       uGlint: P.glint,   /* "Sun glitter" slider: share of glints, 0 — none at all */
-      uRipAmp: ripG * Math.sqrt(ripR / 8),
+      uRipAmp: Math.sqrt(ripSum(P.U, P.F) / 8), uShape: [rippleRide(P.U), 0.8 / Math.max(ocean.crest3, 1e-4)], uRipFar: [ripR - ripSum(P.U, P.F) - ripFine(P.U), ripFine(P.U)],
       uLostVar: GPU.fv(ocean.lostVar),
       uCam: eye, uPxS: [2 / v.W, 2 / v.H],
       uCamAbove: Math.max(eye[1] - camSurfY, 0),   /* camera height above the water under it (probe): near end of the haze layer */

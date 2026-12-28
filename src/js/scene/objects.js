@@ -80,7 +80,7 @@ function sieveOf(F){
   const { v, env, P } = F, wave = troughs(), px = 2 * v.th / v.H;
   const s = sightThings(env, P, F.time), dry = !F.under || F.nearSurf;
   if (dry){
-    const h = Math.max(v.eye[1] + wave, 0.2), sig = Math.sqrt(0.5 * (rippleRest(P) * P.rip * P.rip + sightLost(1e4))), by = [h, wave, sig, env.haze, s.tone.B, s.tone.c, s.tone.K, s.tint.B, s.tint.c, s.tint.K];
+    const h = Math.max(v.eye[1] + wave, 0.2), sig = Math.sqrt(0.5 * (rippleRest(P) + sightLost(1e4))), by = [h, wave, sig, env.haze, s.tone.B, s.tone.c, s.tone.K, s.tint.B, s.tint.c, s.tint.K];
     if (!sieve.by || sightMoved(by, sieve.by, SIEVE_MOVED)){ sieveDepths(s, h, wave, sig, env.haze); sieve.by = by; }
   }
   const w = restWas, [x, y, z] = v.eye, calm = F.time !== w.time && F.under === w.under && Math.abs(x - w.x) + Math.abs(y - w.y) + Math.abs(z - w.z) < 1;
@@ -165,7 +165,7 @@ function objectsPlan(F, items){
     boxData.set([...q.lo, q.glow || 0, ...q.hi, q.thin || 0, ...(q.form ? [...q.form.axis, ...q.form.half] : [1, 0, 0, 0]), ...was, q.level ?? 0, 0, ...sides], 4 * BOX_W * i);
   });
   if (items.length) gpuDataSet(boxTex, BOX_W, items.length, boxData);   /* the shaders read no row beyond uBoxN */
-  const uni = { ...F.fan, uCam: eye, uPixAng: 2 * th / H, uRipR: rippleRest(P) * P.rip * P.rip, uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar), uBoxN: GPU.i(items.length) };
+  const uni = { ...F.fan, uCam: eye, uPixAng: 2 * th / H, uRipR: rippleRest(P), uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar), uBoxN: GPU.i(items.length) };
   gpuPass({ prog: progObjSee, target: seeFB, tex: { uBoxes: boxTex, uNodeP: nodeTex[0], uSkyMap: skyMapTex, ...wmRead, uAux1: ocean.aux1, uAux2: ocean.aux2, uPlume: ocean.plume },
     uni: { ...uni, ...lampUni(F, F.sources), ...whites(env), uSideL: GPU.v4a(light.flatMap(e => [...e, 0])), ...meanWater(env, P), uKdT: env.kdT, uSun: env.sun, uSunB: env.sky.sunB, uSpark: P.glint * (1 - env.storm), uFloorC: env.floorMean, uTan: [th * v.asp, th], uBottom: F.uni.uBottom, uFloorY: 2 - env.floorDepth - env.floorDrop, uFloorMapH: F.uni.uFloorMapH, uMist: env.mist, uHaze: env.haze,
            uSprayOn: F.spray ? 1 : 0, uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: ocean.hs,

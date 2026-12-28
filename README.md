@@ -223,35 +223,37 @@ stationary lines across the wind, dozens on screen near the camera. Far away ord
 
 ### 1.7. Ripples
 
-The FFT does not compute waves shorter than 0.8 m. Ripples are added by the water fragment shaders (`rippleG` in
-`scene/watersurface.glsl`): eight levels of gradient noise [8] with lengths from 40 to 1.5 cm (ratio 1.6). A level is two noise fields
-that run at ±35° to the wind, each compressed along its travel by a factor of 1.6 and with its own rotated lattice. Where they cross, the pattern changes all the time and does not
-slide as one film. The slope variance along the wind is ~1.35 times that across it (numpy), as Cox and Munk measured for the sea (1.1–1.4). The crests are
-sharper than the troughs: the height of a field is `n + 0.6·n²`. Each level travels with the surface current `u` (section 1.3), like the foam, and runs over it at
-the speed of its own wave according to the law of capillary-gravity waves: `c = √(g/k + (σ/ρ)·k)`,
-`σ/ρ ≈ 7.4·10⁻⁵ m³/s²`. The shift and the phase are accumulated as integrals: `D = ∫ u dt` (m) and
-`W = ∫ wind dt` (s), and the shift of a field is `D + c·W`, with `W` turned to its direction; at constant wind and current this is
-`(u + c)·t`. So a change of wind speed or direction does not shift the ripples and the foam pattern
-abruptly. For centimetre ripples, surface tension keeps the speed from falling below
-~0.23 m/s.
+Ripples are the waves from 3.2 m to 1.9 cm. They change only the normal; the shape of the surface stays the same. The FFT of the sea has no waves shorter than 0.8 m at all.
+Those of 0.8–3.2 m it does have, and they stay in the shape of the surface, but the light takes their slopes from the ripples: between 3.2 and 2 m one set gives way to the other
+(`shortShare` in `js/ocean/spectrum.js`, the same in `simulation/fft_first.frag`).
 
-The ripples are not computed in the pixel. At load four levels of noise are drawn into tiles (`scene/ripfield.frag`); once per frame they are summed, each with its own shift,
-into four layers of a 256² array texture (`scene/ripmap.frag`, `js/scene/ripples.js`): two bands of length (40–10 cm and 6–1.5 cm) × two directions of travel. The water reads four layers instead of
-16 noise fields. The sides of the tiles are 3.2 and 3.63 m for the long band and 0.49 and 0.55 m for the short one. The shifts are computed in double precision modulo the tile, so the
-pattern does not lose precision over a long session. Ripples change only
-the normal; the shape of the surface stays the same. The ripple slope is computed analytically, together with
-the noise value (`gnoiseD`): one evaluation per level instead of three for finite differences.
+Ripples are random waves with an inverse FFT of their own, computed once per frame in three square tiles (`js/scene/ripples.js`, `scene/ripinit.frag`, `ripfirst.frag`, `ripfft.frag`); the water shaders add up the tiles (`rippleG` in `scene/watersurface.glsl`):
 
-Ripples carry the part of the sea's slopes that is missing from the FFT waves: the remainder of the slope variance of Cox and
-Munk `0.003 + 0.00512·U` [29] minus the slope variance of the FFT, in equal shares per level (for short
-waves the slope variance per octave is constant: the saturated Phillips spectrum). The wind in this formula is not
-above 14 m/s: the measurements of Cox and Munk end at 14 m/s [32]. The "Ripples" slider is the share of the remainder: 1 is
-the Cox–Munk sea, 0 means no ripple slopes in either the normal or the glint roughness, and the water reflects
-the sky like a mirror. The remainder is never below the slope variance of the same JONSWAP spectrum in the ripple band
-itself (40 to 1.5 cm, `rippleBandVar` in `js/ocean/spectrum.js`): with the floor on and the strongest wind the FFT waves alone
-exceed the Cox–Munk total (0.13 against 0.075), and without this bound the ripples and their slider would vanish. A pixel seen at a grazing angle covers a long strip of
+| Side of the tile | Waves |
+|---|---|
+| 60 m | 3.2–0.62 m |
+| 14 m | 62–14 cm |
+| 1.9 m | 14–1.9 cm |
+
+Each wave runs at its own speed by the law of capillary-gravity waves: `c = √(g/k + (σ/ρ)·k)`, `σ/ρ ≈ 7.4·10⁻⁵ m³/s²`; surface tension keeps it from falling below ~0.23 m/s. The pattern as a whole is carried by
+the surface current (section 1.3), like the foam. The tiles are turned at different angles to the wind, and the pattern is bent by a few metres over tens of metres, so the repeats do not line up.
+
+**Direction.** The waves run evenly to all sides of the half-plane downwind, the shortest a little more across the wind. At sea decimetre waves run almost equally in all directions [68]. The extra share across the wind
+is fitted to photographs from a platform in the Black Sea [70], not to a measured spectrum.
+
+**Crests.** The water is shifted towards the crests, as in the large waves (section 1.4), but more strongly: up to 5 times (`rippleSharp`). Where waves of different directions meet, the water rises in short pointed peaks. The rms compression is held at 0.32:
+beyond that the surface folds over itself and the crests flicker. The shifted picture is laid on a grid twice as fine as the FFT, 512², by a cubic spline (`scene/ripmap.frag`).
+
+**Capillaries.** Trains of waves 4–9 mm long run before the crests of steep waves of 3.5–9 cm (`capillaries`) [71]. They are seen only from a few metres.
+
+**Strength by the wind.** How the variance of the slopes is shared between the lengths comes from the spectrum of short waves of Bringer et al. [67] for 5–15 m/s. In light wind viscosity puts the short ripples out: a wave grows only when the wind gives it more energy
+than viscosity takes [69]. Waves of 1 cm appear from 3.5 m/s, of 2 cm from 2.8 m/s, of 5 cm from 2 m/s; below 1 m/s there are no ripples. Their sum below 5 m/s follows measurements at sea [32, 68]. Above 16 m/s the ripples do not grow.
+Waves shorter than 1.9 cm are not drawn and count only as roughness. Up to 8 m/s only 55 % of this variance is shown as waves, from 11 m/s all of it; the rest goes into the roughness. Compared with photographs from the platform [70] and from a ship, the full amount makes the ripples in light wind about 1.35 times too contrasty.
+
+The slopes of all waves together have the variance of Cox and Munk, `0.003 + 0.00512·U` [29], with `U` not above 16 m/s. What the FFT waves and the ripples do not show stays in the roughness of the glint and the reflection (§4.2). In a storm the FFT waves
+alone may exceed this sum; the ripples keep their own variance then (`rippleRest` in `js/scene/render.js`). A pixel seen at a grazing angle covers a long strip of
 water: at 46 m from the usual camera, 5 cm across and 18 cm in depth. The tiles are read with the anisotropic filter, which averages along the strip, so the waves running across the view stay visible much farther than
-the ones running along it. How much is left is a fit by the two sides of the strip (`ripKeep`, numpy). Fading ripples are amplified: a share `W` of the variance is shown as `W^0.6`, or the water would turn matte from
+the ones running along it. How much is left is a fit by the two sides of the strip (`ripKeep`, numpy). Fading ripples are amplified: a share `W` of the variance is shown as `W^0.8`, or the water would turn matte from
 30–50 m on (the exponent is chosen by eye). The variance that is not shown goes into the roughness of the glint and the reflection (§4.2), so
 that at any distance the total is the full Cox–Munk variance.
 
@@ -262,14 +264,14 @@ variance they show changes by the mean squared stretch of the inverse Jacobian.
 
 **Gusts.** The ripples are not the same everywhere: the variance of their slopes is multiplied by a field of patches from ~15 to 250 m stretched along the wind
 (`gustK`), so the water is darker and rougher in some places and smoother in others. The patches run downwind at 0.4 of the wind speed. The contrast is strongest in light wind and
-falls towards 14 m/s; the mean over the sea stays that of Cox and Munk. The shape, the speed and the contrast are chosen by eye.
+falls towards 14 m/s; the mean over the sea stays that of Cox and Munk. The shape, the speed and the contrast are chosen by eye. Large waves carry the ripples unevenly too: there are more of them on the crest and just before it, fewer in the trough.
+Under foam the variance of the ripples falls to a sixth.
 
-Ripples rock the foam like a Gerstner wave: the displacement of a level is its slope divided by the wavenumber,
+Ripples rock the foam like a Gerstner wave: the displacement is the slope of the ripples divided by the wavenumber,
 the surface compression is `1 + div` of the displacement, for a sinusoid `1 − k·h`. The foam pattern and the lookup of its density are
 shifted by this displacement (`ripOff`, centimetres, oscillating around zero), and the density is divided by the compression
 (`ripJ`, within 0.5–2). The foam rocks back and forth in time with the running ripples and is denser on their crests,
-but does not drift away. Far away the effect fades together with the ripple levels, at zero on the "Ripples" slider it is absent;
-in calm there is no rocking, it reaches full strength at 10 m/s.
+but does not drift away. The effect grows with the ripples, that is, with the wind, and fades with them far away.
 
 ## 2. Foam
 
@@ -383,8 +385,7 @@ the light. The choice fades where the fibres are finer than the pixel (0.4–1 m
 
 The texture pattern is static relative to the water: its coordinates travel with the same current as the foam
 (`pT = rest − D`, where `rest` is the pixel's rest point, section 1.5, and `D = ∫ u dt` is
-the accumulated drift of the current; the same integrals `D` and
-`W` drive the ripples, §1.7; the ripples also rock the pattern, see there), and the pattern itself does not change. Streaks and clumps go through one
+the accumulated drift of the current; the same `D` carries the ripples, §1.7; the ripples also rock the pattern, see there), and the pattern itself does not change. Streaks and clumps go through one
 coordinate warp (`foamWarp`), stretched along the wind by a factor of 1.15: at 1.5 the decaying patches
 tore into parallel teeth.
 
@@ -410,7 +411,7 @@ Sliders:
 
 The noise is gradient noise [8] with an integer hash, each level rotated. It is read from a ready tile together with its
 gradient (`scene/noisetile.frag`: 64 × 64 cells, 8 texels per cell, `RGB10_A2` 512² with mip levels, drawn once at load) and not
-computed in every pixel; the ripples, whose normals would show the kinks of the bilinear fetch, are still computed. Plain lattice noise gives
+computed in every pixel; the ripples have tiles of their own (§1.7). Plain lattice noise gives
 spots with an even spacing, and Voronoi cell borders give a net.
 
 When magnified, the foam texture is read with bicubic filtering [9], otherwise its texels show through.
@@ -638,13 +639,13 @@ stays the clarity of calm water. The swell adds its own motion at the floor. The
 
 **"Light in water"** (0–4, default 1) multiplies the sunlight that entered the water; 0 removes it.
 
-**The sun glint** is a GGX lobe with Smith visibility and Schlick Fresnel. The irradiance is the direct beam of
+**The sun glint** is a lobe of facets with a Gaussian distribution of slopes, as measured at sea [32], with Smith visibility and Schlick Fresnel; the glint of a lamp has a GGX lobe. The irradiance is the direct beam of
 the sun, or the moon at night (`uSunB`): clouds dim it the same way as the sun disc in the sky (under full cloud cover
 down to zero). The water body, foam and floor are lit by `uSunE`, the whole irradiance from the sun or the moon, including the part scattered by clouds.
 The roughness α² is the slope variance of the waves that the pixel does not see as facets:
 
 - FFT waves shorter than a pixel (from the spectrum, a table by pixel size in `spectrum.js`);
-- ripple levels faded by pixel size (§1.7);
+- ripples too fine for the pixel (§1.7);
 - the normal spread within the pixel `(|∂N/∂x|² + |∂N/∂y|²)/12` and a small floor value.
 
 Near the camera the pixel sees the facets of almost all waves: the lobe is narrow, the glint sparkles on the facets of waves and ripples. Far away
@@ -652,18 +653,17 @@ the slopes go into the roughness: the sun path is wide.
 
 **Glitter.** The sun path is made of glinting points, not of an even lobe: a smooth lobe
 assumes there are infinitely many facets in a pixel. The scheme is Deliot, Belcour [35] (after Zirr, Kaplanyan):
-the GGX lobe radiance is multiplied by `1 − s + s·count/λ`, the count is Poisson with mean λ, so
+the radiance of the lobe is multiplied by `1 − s + s·count/λ`, the count is Poisson with mean λ, so
 the mean brightness at each point of the lobe is the same as for the smooth glint. λ is the density of glinting points by
 the Kac–Rice formula: on an area A there are `A·p(ζ)·E|det H|` of them (H is the second derivatives of the height), for a narrow
 band of waves `E|det H| = 0.29·k²·σ²`. The brightness of a point is inversely proportional to `|det H|`, so the visible sparkles come from waves
-slightly smaller than a pixel: `λ = 2.4·p(ζ)·σ²` per pixel, p(ζ) is the Gaussian slope density (the GGX lobe has
-heavier tails, and sparkles would be scattered over the whole water). The share s is one octave of the saturated spectrum out of
-`log2(2.2·pixel/1.7 cm)` octaves of unseen waves, multiplied by the "Sun glitter" slider (0 means no sparkles,
+slightly smaller than a pixel: `λ = 2.4·p(ζ)·σ²` per pixel, p(ζ) is the Gaussian slope density. The share s is `1.8 / log2(2.2·pixel/1.7 cm)`, not above 1:
+the octaves of the spectrum that give sparkles out of all the unseen ones (1.8 is chosen by eye). It is multiplied by the "Sun glitter" slider (0 means no sparkles,
 a smooth lobe; default 1); clouds suppress the sparkles. The count runs only for λ from 10⁻³ to 50:
 below that a pixel almost never has a sparkle, and the smooth lobe with the same mean is drawn instead of scattered single
-sparkles far from the sun path. The count is computed on cells of
-~2×2 pixels in water coordinates with smooth interpolation between cells and a smooth change ~6 times per
-second: a sparkle is a soft spot of 3–4 pixels, as for a camera and the eye. The cell indices and the time step are integers
+sparkles far from the sun path. The count is computed on cells about
+a pixel wide in water coordinates with smooth interpolation between cells and a smooth change ~6 times per
+second: a sparkle is a soft spot of 1–2 pixels. The cell indices and the time step are integers
 computed in JavaScript from the accumulated drift, so the pattern does not lose precision over a long session.
 
 **Light from the water body at the crest.** The floor and the water body are mixed along the path to the floor as
@@ -679,8 +679,8 @@ the glow of the crests against the sun, after the scheme of "Atlas" [30]. It is 
 
 The colour is `exp(−μ·path)` with diffuse attenuation `μ = √(3a(a + b′))` and a path from 1.5 m at a thin edge to 6 m in the body of the
 wave. This part is a heuristic with fitted gains, not a scattering computation. The "Crest glow" slider (0–4, default 1) sets its
-strength, 0 switches it off. "Glow height" (0 to 1, default 0.7) sets how far down the wave it goes: 0 is off, 0.6 the mean level, 1 the whole wave with its troughs
-(it starts at −4 halves of Hs; at the default at −0.25).
+strength, 0 switches it off. "Glow height" (0 to 1, default 0.7) sets how far down the wave it goes: 0 is off, about 0.4 the mean level, 1 the whole wave with its troughs
+(it starts at −4 halves of Hs; at the default at −1.3).
 
 **Bubbles under the foam.** A breaking crest drives bubbles into the water. They are born together with the foam and are carried
 by the same current, but live 1.5–4 times longer, the longer the higher the waves (channel G of the foam texture, §2.1). They are
@@ -992,7 +992,7 @@ and up to 100 times at 3 m/s, so it has a longer range of its own by the same ru
 
 The lamp and the place it lights may each be in the air or in the water (`lampRay`, `common/lamps.glsl`). On one side of the surface the light goes straight. To the other side it goes through flat water and
 is broken at it: a part is mirrored by the exact Fresnel formulas, and the spreading of the broken bundle stands in place of `1/d²`. The eye may be on either side too. A lamp on its side is mirrored in the waves
-and ripples by the lobe of the sun glint, from above with its glitter (§4.2); a lamp on the other side shines through the rough surface, as the sun does for a camera under water [44].
+and ripples by a GGX lobe, from above with the glitter of the sun path (§4.2); a lamp on the other side shines through the rough surface, as the sun does for a camera under water [44].
 
 The light of a lamp falls on all that is there: the water with its glint, foam and body, the floor, the particles, the objects. The objects are lit by three.js, which counts a straight way and no water, so the colour of
 those in the water is corrected by the true light (`lampsReal`). For a camera under water the water itself glows in it (§4.7).
@@ -1031,7 +1031,7 @@ What is seen is drawn as it is: the water before a solid object hazes it as it h
 ## 5. Limitations of the model
 
 - A crest does not curl into a tube: breaking is an imitation on top of a height-field model.
-- The wave pattern repeats every 1000 m, the waves of 7–25 m every 447 m, the shorter ones every 80 m, each along its own direction; the ripples repeat every 12–14 m and every 2 m. The foam patches and the spray repeat with the waves every 1000 m.
+- The wave pattern repeats every 1000 m, the waves of 7–25 m every 447 m, the shorter ones every 80 m, each along its own direction; the ripples repeat every 60, 14 and 1.9 m. The foam patches and the spray repeat with the waves every 1000 m.
 - The clouds are infinitely far: they do not shift when the camera moves.
 - The formulas are applied beyond the data from which they were derived. The Pierson–Moskowitz spectrum
   is built from measurements at winds of 20–40 knots, that is, 10–21 m/s [3]. Monahan's formula relies on
@@ -1039,7 +1039,7 @@ What is seen is drawn as it is: the water before a solid object hazes it as it h
   the foam fraction are extrapolation.
 - The sun and the moon are placed with an accuracy of degrees: no equation of time, circular orbits. The swell comes from one
   side with one period, and repeats with the 1 km tile. The water does not reflect the stars.
-- Ripple slopes do not grow above 14 m/s: the Cox and Munk formula has no data beyond that.
+- Ripple slopes do not grow above 16 m/s: there are no measurements beyond that. The strength of the ripples in light wind is set by a few photographs, and the lens and the light of each of them add an error of their own.
 - The density of glinting points is an estimate for a narrow band of waves; the rate of sparkle change (~6 times per second) is
   an estimate, not a measurement.
 - The waves do not change over a bank or a slope of a map of heights: they are computed for one depth, that of the sea. There is no shore.
@@ -1212,3 +1212,8 @@ What is seen is drawn as it is: the water before a solid object hazes it as it h
 65. Jantzen C. et al. Benthic Reef Primary Production in Response to Large Amplitude Internal Waves at the Similan Islands. PLoS ONE 8, e81834, 2013.
     https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0081834. Light at 7 and 20 m, table 1.
 66. OSCAR, ocean surface currents by satellite, by NOAA ERDDAP, https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplOscar.html. April 2014–2018 south of Grand Cayman.
+67. Bringer A., Chapron B., Mouche A., Guérin C.-A. Revisiting the Short-Wave Spectrum of the Sea Surface in the Light of the Weighted Curvature Approximation. IEEE Transactions on Geoscience and Remote Sensing, 52(1), 679–689, 2014.
+68. Yurovskaya M. V., Dulov V. A., Chapron B., Kudryavtsev V. N. Directional short wind wave spectra derived from the sea surface photography. Journal of Geophysical Research: Oceans, 118, 4380–4394, 2013. <https://doi.org/10.1002/jgrc.20296>
+69. Plant W. J. A relationship between wind stress and wave slope. Journal of Geophysical Research, 87(C3), 1961–1967, 1982. <https://doi.org/10.1029/JC087iC03p01961>
+70. Guimarães P. V. et al. A data set of sea surface stereo images to resolve space-time wave fields. Scientific Data, 7, 145, 2020. <https://doi.org/10.1038/s41597-020-0492-9>. Photographs and wind of the platform at Katsiveli, Black Sea, 2011 and 2013.
+71. Fedorov A. V., Melville W. K., Rozenberg A. An experimental and numerical study of parasitic capillary waves. Physics of Fluids, 10, 1315–1323, 1998.

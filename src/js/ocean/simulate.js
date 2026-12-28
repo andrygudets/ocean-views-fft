@@ -5,7 +5,7 @@ const SPRAY_FADE = 2.5;   /* decay of the spray field, 1/s */
    C = ∫ P.current dt (m), the own current alone, W = ∫ wind dt (s).
    Wind and current may change, but the drift history stays continuous: the foam pattern and
    the ripples come from D and W, not from the current U·t. */
-let driftPosX = 0, driftPosZ = 0, ownPosX = 0, ownPosZ = 0, windTimeX = 0, windTimeZ = 0;
+let driftPosX = 0, driftPosZ = 0, ownPosX = 0, ownPosZ = 0;
 /* Path of the gusts along the wind, m, modulo the period of their pattern (watersurface.glsl, gustK): gusts run over the water at 0.4 of the wind speed */
 const GUST_PER = 17280;
 let gustPos = 0;
@@ -48,8 +48,6 @@ function simulate(time, dt, P){
   driftPosZ += drift[1] * dt;
   ownPosX += P.current[0] * dt;
   ownPosZ += P.current[1] * dt;
-  windTimeX += wdx * dt;
-  windTimeZ += wdz * dt;
   gustPos = (gustPos + 0.4 * P.U * dt) % GUST_PER;
 
   const key = P.U + '|' + P.F + '|' + P.wind + '|' + P.depth + '|' + P.swell + '|' + P.swellT + '|' + P.swellDir;

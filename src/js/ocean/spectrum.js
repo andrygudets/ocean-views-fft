@@ -5,6 +5,15 @@ function dwdkJS(k, h){
   return G * (t + Math.min(kh, 1e4) * (1 - t * t)) / (2 * Math.max(omegaJS(k, h), 1e-6));
 }
 function peakOmega(U, F){ return Math.max(22 * Math.cbrt(G * G / (U * F)), 0.877 * G / U); }
+/* Shape of the ripples (js/scene/ripples.js), set by photographs of the sea from a platform. The water is shifted toward the crests, so they are sharp and stand in peaks where waves from a wide fan meet: how many
+   times more than in a small wave. rms — slope of the tile l: the shift is held at a compression of 0.32 rms, or the water folds over itself, and the crests jump from texel to texel (research/models/ripple_grid.py). In calm air none */
+function rippleSharp(U, rms, l){ return 1 + Math.max(Math.min(l < 2 ? 5 : 3, 0.32 / Math.max(rms, 1e-3)) - 1, 0) * Math.min(Math.max((U - 1.5) / 2, 0), 1); }
+/* How much a crest one spread high adds to the finer ripples (ln): nothing below 2 m/s, most at 12, from 16 m/s on less */
+function rippleRide(U){ return 0.16 * Math.min(Math.max((U - 2) / 7, 0), 1.4) * Math.min(Math.max(1 - (U - 16) / 14, 0.43), 1); }
+/* The waves between 3.2 and 2 m pass from the FFT of the sea to that of the ripples (js/scene/ripples.js), for the light only: share of the variance that the ripples have; the same in simulation/fft_first.frag */
+function shortShare(k){ const t = Math.min(Math.max((k - 1.9635) / 1.1781, 0), 1); return t * t * (3 - 2 * t); }
+/* Slope variance of the wind waves per unit of ln k in the tail of the spectrum: the level, and the peak frequency that cuts it */
+function tailOf(U, F){ return [0.038 * Math.pow(U * U / (F * G), 0.22), peakOmega(U, F)]; }
 /* Depth the floor is drawn at and the waves are computed for, m: the depth of the sea, lowered at high waves so that troughs do
    not reach the sand (margin 9 m). One depth for both: with the waves computed for the 8 m of the Caribbean and Hs 16 m
    they were too short and steep, and the surface folded over itself. */
@@ -63,29 +72,10 @@ function swellOf(H, T, dir, h){
 const LOST_N = 16, LOST_FP0 = 0.05;
 const lostVarTab = new Float32Array(LOST_N);
 let slopeVarFFT = 0;   /* total slope variance of all cascades */
-/* Slope variance of the same spectrum in the ripple band (watersurface.glsl, rippleG: lengths 40 cm … 1.5 cm, k from 2π/0.4
-   to 2π/0.0149 rad/m; the FFT waves end at ~0.8 m, the bands do not overlap). The lower bound of the ripple share: when
-   the FFT waves alone exceed the Cox–Munk total (floor on, strongest wind: 0.13 against 0.075), the remainder was zero and
-   the ripples vanished with their slider. JONSWAP in its gravity form (no capillary correction): ∫ k²·S(ω)·dω/dk dk,
-   the directional spreading integrates to 1. */
-let slopeVarRip = 0;
-function rippleBandVar(U, F, depth){
-  const k1 = 2 * Math.PI / 0.4, k2 = 2 * Math.PI / 0.0149, n = 64, q = Math.pow(k2 / k1, 1 / n);
-  const wp = peakOmega(U, F), alpha = 0.076 * Math.pow(U * U / (F * G), 0.22);
-  let v = 0;
-  for (let i = 0; i < n; i++){
-    const k = k1 * Math.pow(q, i + 0.5), dk = k1 * Math.pow(q, i) * (q - 1);
-    const w = omegaJS(k, depth), sg = w <= wp ? 0.07 : 0.09;
-    const S = alpha * G * G / Math.pow(w, 5) * Math.exp(-1.25 * Math.pow(wp / w, 4))
-            * Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
-    v += k * k * S * dwdkJS(k, depth) * dk;
-  }
-  return v;
-}
 /* Height variance and Σk²S for each cascade (depends on the spectrum only) */
 function spectrumStats(U, F, wang, depth, sw){
   const hist = new Float64Array(LOST_N + 1);
-  slopeVarFFT = 0;
+  let sLight = 0;
   for (const c of cascades){
     const dk = 2 * Math.PI / c.L, [ta, tb] = c.tile, u = 2 * Math.PI / L1;
     let s0 = 0, s2 = 0, s2l = 0;
@@ -100,9 +90,10 @@ function spectrumStats(U, F, wang, depth, sw){
         if (S > 0){
           s0 += S; s2 += (kx * kx + kz * kz) * S;
           /* the wave is lost when fp_m > π/k: the first such m goes into the histogram bucket */
-          const k2 = kx * kx + kz * kz;
+          const k2 = kx * kx + kz * kz, lt = c === cascades[2] ? 1 - shortShare(Math.sqrt(k2)) : 1;
+          sLight += k2 * S * lt * dk * dk;
           const b = Math.max(0, Math.floor(Math.log2(Math.PI / (Math.sqrt(k2) * LOST_FP0))) + 1);
-          if (b <= LOST_N) hist[Math.min(b, LOST_N)] += k2 * S * dk * dk;
+          if (b <= LOST_N) hist[Math.min(b, LOST_N)] += k2 * S * lt * dk * dk;
           /* the same for the smoothed field: a box filter of width wLow along the tile axes */
           if (c.wLow === Infinity) continue;
           const ax = 0.5 * mi * dk * c.wLow, az = 0.5 * mj * dk * c.wLow;
@@ -114,11 +105,10 @@ function spectrumStats(U, F, wang, depth, sw){
     c.var = s0 * dk * dk;
     c.k2sum = Math.sqrt(s2) * dk;
     c.k2low = Math.sqrt(s2l) * dk;
-    slopeVarFFT += s2 * dk * dk;
   }
+  slopeVarFFT = sLight;
   let acc = 0;
   for (let m = 0; m < LOST_N; m++){ acc += hist[m]; lostVarTab[m] = acc; }
-  slopeVarRip = rippleBandVar(U, F, depth);
 }
 /* Inverse normal distribution function (Acklam) */
 function invNorm(p){

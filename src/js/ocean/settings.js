@@ -18,10 +18,10 @@ function frameParams(D, view = {}){
     sprayAmt: foam.spray,                     /* amount of spray; 0 — no plumes and no haze */
     brk: waves.brk,
     depth,
-    ftex: foam.texture, rip: waves.rip, glint: waves.glint, scat: water.scat,
+    ftex: foam.texture, glint: waves.glint, scat: water.scat,
     /* crest glow: glowFrom of the scene is how far down the wave it goes, 0 — none, 1 — the whole wave with its troughs; the passes take the height it starts from,
-       in halves of Hs: 1.5 at 0, −0.25 at 0.7, then faster down to −4 at 1. The first tenth fades it in, so that 0 is really off */
-    glow: waves.glow * Math.min(waves.glowFrom / 0.1, 1), glowFrom: 1.5 - 2.5 * waves.glowFrom - 33.3 * Math.pow(Math.max(waves.glowFrom - 0.7, 0), 2),
+       in halves of Hs: 1.5 at 0, −0.25 at 0.5, −1.3 at 0.7, −4 at 1. The first tenth fades it in, so that 0 is really off */
+    glow: waves.glow * Math.min(waves.glowFrom / 0.1, 1), glowFrom: 1.5 - 3.5 * waves.glowFrom - 8 * Math.pow(Math.max(waves.glowFrom - 0.5, 0), 2),
     place: { lat: place.lat, doy: place.doy },   /* latitude and day of the year: sun, moon and stars */
     type: water.type, clar: water.secchi, held: water.holds,   /* Jerlov type; Secchi depth, m; the plankton it was measured with, [chlorophyll, chalk] (sceneOf) */
     rho: waterDensity(water.salt, water.temp),   /* density of the water, kg/m³ (medium.js) */

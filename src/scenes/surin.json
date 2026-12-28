@@ -23,7 +23,7 @@
   "waves": {
     "fetch": 60,
     "swell": 0.4, "swellT": 11.4, "swellDir": -38,
-    "chop": 1.1, "brk": 0.25, "rip": 1, "glint": 1,
+    "chop": 1.1, "brk": 0.25, "glint": 1,
     "glow": 1, "glowFrom": 0.7
   },
   "foam": { "amount": 0.012, "texture": 0.6, "breakup": 0.5, "decay": 0.8, "spray": 0.05 },

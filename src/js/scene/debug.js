@@ -22,7 +22,7 @@ function debugList(F, objects){
     { by: 0, name: ['bubbles under the water', 'пузыри под водой'], tex: ocean.foam, ...dbgUp(1, 1) },
     { by: ['plume'], name: ['spray over the sea, from above', 'брызги над морем, сверху'], tex: ocean.plume, on: F.spray, ...dbgUp(0, 1) },
     { by: ['sprayfog', 'fogcomp'], name: ['spray in the frame', 'брызги в кадре'], tex: fogFB ? fogFB.tex[0] : cloudTex, on: !!(F.spray && fogFB), ...dbgRgb(1) },
-    { by: ['ripmap'], name: ['ripples: slope', 'мелкая рябь: наклон'], arr: ripTex, tex: cloudTex, on: P.rip > 0, ...dbgRgb(1) },
+    { by: ['ripmap'], name: ['ripples: slope', 'мелкая рябь: наклон'], arr: ripTex, tex: cloudTex, on: true, ...dbgRgb(1) },
     { by: ['clouds', 'skymap'], name: ['sky for the reflections', 'небо для отражений'], tex: skyMapTex, ...dbgRgb(0.7) },
     { by: ['floortex', 'floor'], name: ['floor: relief', 'дно: рельеф'], arr: F.floorTex[0], tex: cloudTex, on: floor, ...dbgUp(0, 1) },
     { by: 0, name: ['floor: pattern', 'дно: рисунок'], tex: F.floorTex[1], on: floor, ...dbgRgb(1) },

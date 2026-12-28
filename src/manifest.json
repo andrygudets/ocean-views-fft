@@ -472,16 +472,9 @@
       ],
       "trailingNewline": false
     },
-    {
-      "name": "RIPFIELD_FS",
-      "file": "shaders/scene/ripfield.frag",
-      "about": "Ripple fields of four levels closed over their tile, drawn once at load.",
-      "prepend": [
-        "HDR",
-        "NOISE"
-      ],
-      "trailingNewline": false
-    },
+    {"name": "RIPINIT_FS", "file": "shaders/scene/ripinit.frag", "about": "Initial spectrum of the ripples.", "prepend": ["HDR", "RANDOM"], "trailingNewline": false},
+    {"name": "RIPFIRST_FS", "file": "shaders/scene/ripfirst.frag", "about": "Ripples: first FFT pass with the shift in time.", "prepend": ["HDR", "COMPLEX", "FFT_COMMON"], "trailingNewline": false},
+    {"name": "RIPFFT_FS", "file": "shaders/scene/ripfft.frag", "about": "Ripples: middle FFT passes.", "prepend": ["HDR", "COMPLEX", "FFT_COMMON"], "trailingNewline": false},
     {
       "name": "RIPMAP_FS",
       "file": "shaders/scene/ripmap.frag",
