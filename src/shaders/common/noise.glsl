@@ -133,8 +133,18 @@ mediump float vnoise3(vec3 p){
   return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
 }
 /* Gradient noise with its gradient from a tile, one fetch in place of the hashes: xyz — value, −1…1, slope over p; l — mip level. It repeats after 64 cells */
-uniform sampler2D uNoiseT;   /* tile of gradient noise and its gradient (scene/noisetile.frag) */
+/* The tile of gradient noise and its gradient (scene/noisetile.frag). 1 — it is read from the layer over the ripples, where a copy of it lies: the water over the screen saves a sampler so (js/scene/programs.js) */
+#define NOISE_LAYER 0
+#if NOISE_LAYER
+uniform sampler2DArray uRipM;
+#define noiseAt(p, l) textureLod(uRipM, vec3(p, 4.0), l)
+#define NOISE_SIDE textureSize(uRipM, 0).x
+#else
+uniform sampler2D uNoiseT;
+#define noiseAt(p, l) textureLod(uNoiseT, p, l)
+#define NOISE_SIDE textureSize(uNoiseT, 0).x
+#endif
 vec3 fnoiseDL(vec2 p, float l){
-  vec3 t = textureLod(uNoiseT, p / 64.0, max(l, 0.0)).rgb - 0.5;
+  vec3 t = noiseAt(p / 64.0, max(l, 0.0)).rgb - 0.5;
   return vec3(2.0 * t.x, 6.0 * t.yz);
 }

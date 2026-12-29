@@ -2,12 +2,12 @@
 uniform sampler2D uPlume;               /* plumes: R — density, G — age, s */
 const float SIGMA = 0.6;                /* attenuation per unit density, 1/m */
 const float SPRAY_FAR = 130.0, SPRAY_FADE0 = 80.0;   /* ray limit and start of the density fade, m */
-const int SPRAY_STEPS = 16;             /* trace steps of the fog */
+const int SPRAY_STEPS = 10;             /* trace steps of the fog; with 16 the picture differs by 7 of 255 at most, on patches of ten pixels */
 
 /* Height of the water under the plumes: the coarse and middle cascades, h1 and h2 — textures with the height in G; step — of the ray, m */
-float waterH(sampler2D h1, sampler2D h2, vec2 xz, float step){
+float waterH(sampler2DArray heights, vec2 xz, float step){
   vec2 l = log2(max(step * 256.0 / vec2(TILE1_M, TILE2_M), 1.0));
-  return textureLod(h1, xz / TILE1_M, l.x).g + textureLod(h2, tile2(xz), l.y).g;
+  return textureLod(heights, vec3(xz / TILE1_M, 0.0), l.x).g + textureLod(heights, vec3(tile2(xz), 1.0), l.y).g;
 }
 /* Density at point p above water of height h, before the strands tear it */
 float plumeDens(vec3 p, float h){
@@ -37,7 +37,7 @@ vec2 sprayWay(float y, float dy, float hs){
 /* What the plumes leave of the light on the way from the eye to the point p on the water, for the question whether something is seen there at all. The density is taken low, SPRAY_LOW of it: the strands leave gaps,
    and an estimate from above would open holes in what is seen through them. h1, h2 — as in waterH, hs — Hs */
 const float SPRAY_LOW = 0.3;
-float sprayLeft(sampler2D h1, sampler2D h2, vec3 eye, vec3 p, float hs){
+float sprayLeft(sampler2DArray heights, vec3 eye, vec3 p, float hs){
   const int POINTS = 6;
   float far = max(distance(p, eye), 1e-3);
   vec3 d = (p - eye) / far;
@@ -47,7 +47,7 @@ float sprayLeft(sampler2D h1, sampler2D h2, vec3 eye, vec3 p, float hs){
   for (int i = 0; i < POINTS; i++){
     float t = way.x + (float(i) + 0.5) * dt;
     vec3 q = eye + d * t;
-    float h = waterH(h1, h2, q.xz, fine);
+    float h = waterH(heights, q.xz, fine);
     if (q.y < h) break;                                       /* the fog ends here too */
     sum += plumeDens(q, h) * sprayFade(t);
   }

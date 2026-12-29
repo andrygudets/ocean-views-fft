@@ -17,7 +17,7 @@ uniform float uPixAng, uBottom, uFloorY, uMist, uHaze, uSide;   /* uFloorY — m
 uniform vec4 uFloorMapH;
 uniform mat4 uVP;
 uniform float uRipR, uLostK, uLostVar[16];
-uniform sampler2D uAux1, uAux2;              /* G — height of the coarse and middle cascades, for the spray */
+uniform sampler2DArray uHeights;              /* heights of the waves, for the spray; common/lighting.glsl */
 uniform float uHs, uSprayOn;                 /* uSprayOn: 1 — there is spray in the air, 0 — none */
 uniform vec3 uKdT;                           /* attenuation of the light by depth, 1/m, for the lamps */
 /* The chunks common/bend.glsl and common/lamps.glsl stand right here (js/scene/programs.js): they need uKdT */
@@ -188,7 +188,7 @@ vec4 seen(int i, vec3 lo, vec3 hi, float glow, float thin, vec4 form, bool under
   float F;
   if (!under){
     float e = exp(-s0 * (uHaze + 0.005 * uMist * (1.0 - exp(-h / 4.0)) * 4.0 / h));
-    if (uSprayOn > 0.5) e *= sprayLeft(uAux1, uAux2, uCam, E, uHs);   /* the flying plumes before the water, as in scene/nodes.frag */
+    if (uSprayOn > 0.5) e *= sprayLeft(uHeights, uCam, E, uHs);   /* the flying plumes before the water, as in scene/nodes.frag */
     vec3 sky = skyAt(normalize(dir + vec3(0.0, ci + all, 0.0))).rgb;
     F = rough(ci, all);
     veil = skyAt(vec3(u.x, 0.0, u.y)).rgb * (1.0 - e);

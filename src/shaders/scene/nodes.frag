@@ -4,7 +4,7 @@
 uniform float uL1, uJT, uBreak, uHs;   /* uJT — threshold of foam birth by the Jacobian (by the wind); uWindAng, uBottom — in SCENE */
 uniform float uTexN;                         /* side of the FFT textures (N) */
 uniform sampler2D uDisp1, uDisp2, uDisp3;
-uniform sampler2D uNrm1, uNrm2, uNrm3;       /* slopes of the waves */
+uniform sampler2DArray uWaves, uHeights;    /* slopes and heights of the waves, common/lighting.glsl */
 uniform sampler2D uJac;                      /* components of the smoothed Jacobian (A, B, C) on a coarse cascade tile */
 uniform vec3 uCam;
 layout(location = 0) out vec4 oPlace;        /* xyz — place, local coordinates; w — height of the floor under it, m (if the floor is on) */
@@ -90,6 +90,23 @@ vec3 lampsAlong(vec3 P, vec3 T, vec2 way){
 #endif
 
 const float FAR_SOFT = 0.0077;               /* rad */
+uniform vec2 uFarWave;                       /* length of the main waves, m; how much of the height of the large waves is kept far away: 0 — in a low sea, 1 — in a storm */
+const float FAR_SEEN = 12000.0;              /* how far the last row looks for crests, m */
+const float FAR_DROP = 6.77e-8;              /* the sea falls away with the square of the distance: 1 / (2 · radius of the Earth, 1.16 of it for the refraction in the air), 1/m */
+/* A far row is deeper than a wave is long, and the crests between two rows were lost: the horizon came out flat. So the node is lifted to the highest crest inside its row as the camera sees it, by the angle. It stays at its place, and only
+   its height changes: the highest of heights that change smoothly changes smoothly too. at — its rest point, deep — the depth of the row along the ray, m */
+float farTop(vec2 at, float deep, float soft, bool last){
+  vec2 way = at - uEyeXZ;
+  float R = length(way), from = max(R - 0.5 * deep, 0.5 * R), to = last ? FAR_SEEN : R + 0.5 * deep, top = -1e9;
+  int n = clamp(int(ceil((to - from) * 10.0 / uFarWave.x)), 1, 192);
+  float l1 = log2(max(soft / (uL1 / 256.0), 1.0)), l2 = log2(max(soft / (TILE2_M / 256.0), 1.0));
+  for (int i = 0; i < n; i++){
+    float r = mix(from, to, (float(i) + 0.5) / float(n));
+    vec2 p = uEyeXZ + way * (r / R);
+    top = max(top, (textureLod(uDisp1, p / uL1, l1).y + textureLod(uDisp2, tile2(p), l2).y - uCam.y) / r - FAR_DROP * r);
+  }
+  return uCam.y + top * R;
+}
 void main(){
   vec2 aPos = floor(gl_FragCoord.xy) / uGrid;                       /* place in the mesh: across the frame, from the near edge to the far one */
   FanPlace fan = fanAt(aPos, vRow);
@@ -101,7 +118,8 @@ void main(){
   /* The displacement is smoothed far away more than the cells need: every small crest in its full height would stand before the next one and give a sharp edge of its own, 1–2 pixels high. A pixel covers R² / h of its angle
      along the water, R — the way to the camera, h — its height */
   vec2 away = p0 - uEyeXZ;
-  float sf = max(s, FAR_SOFT * (dot(away, away) + uFan.x * uFan.x) / uFan.x);
+  float sf = max(s, FAR_SOFT * (dot(away, away) + uFan.x * uFan.x) / uFan.x), keep = uFarWave.x / 16.0;
+  if (sf > keep) sf = max(mix(sf, keep, uFarWave.y), s);   /* the small crests are smoothed, the large waves are not */
   float sm1 = log2(max(sf / (uL1 / 256.0), 1.0)), sm2 = log2(max(sf / (TILE2_M / 256.0), 1.0)), sm3 = log2(max(sf / (TILE3_M / 256.0), 1.0));
   vec2 uv2 = tile2(p0), uv3 = tile3(p0);
   vec4 d1 = textureLod(uDisp1, p0 / uL1, sm1), d2 = textureLod(uDisp2, uv2, sm2), d3 = textureLod(uDisp3, uv3, sm3);
@@ -121,6 +139,8 @@ void main(){
   float lip = uBreak * (0.25 * uHsW + 0.2) * BRK_GAIN * mB * breakPhi(qB);
 
   vec3 P = vec3(p0.x + d.x + nB.x * lip, d.y - 0.25 * lip * qB, p0.y + d.z + nB.y * lip);
+  float along = dot(away, uFanF), deep = along > 0.0 ? fan.along / uGrid.y * length(away) / along : 0.0, lift = uFarWave.y * smoothstep(0.1, 0.3, deep / uFarWave.x) * smoothstep(0.5, 1.0, length(away) / uFarWave.x);
+  if (lift > 0.0) P.y = mix(P.y, farTop(p0, deep, keep, aPos.y > 1.0 - 0.5 / uGrid.y), lift);
   /* The floor height — at the nodes, not in every pixel: in the pixel it is only the initial estimate of the ray path to the floor
      (three steps over the exact height refine it) and the threshold of surf foam, and the floor of every sea lies deeper than 1 m under the water. */
   oPlace = vec4(P, uBottom > 0.5 ? floorHc(P.xz, 0.0) : 0.0);
@@ -132,7 +152,7 @@ void main(){
   if (uBottom < 0.5) return;
 #endif
   /* The slope of the waves that the cell of the mesh shows */
-  vec2 g = textureLod(uNrm1, p0 / uL1, lod1).xy + textureLod(uNrm2, uv2, lod2).xy + textureLod(uNrm3, uv3, lod3).xy;
+  vec2 g = textureLod(uWaves, vec3(p0 / uL1, 0.0), lod1).xy + textureLod(uWaves, vec3(uv2, 1.0), lod2).xy + textureLod(uWaves, vec3(uv3, 2.0), lod3).xy;
   vec3 I = normalize(P - uCam), N = normalize(vec3(-g.x, 1.0, -g.y));
   bool below = dot(I, N) > 0.0;                                     /* the back of the wave: seen from the water or, over the crest, not at all */
   float lm = clamp(log2(max(s * uLostK, 1e-4) / 0.05), 0.0, 15.0);
@@ -161,7 +181,7 @@ void main(){
   vec3 sky = min(skyAt(R).rgb, skyAt(normalize(vec3(R.x, abs(R.y) + sig, R.z))).rgb);
   /* the haze of the air and of the spray before the water (applyHaze, common/lighting.glsl) */
   float hC = max(uCam.y - P.y, 0.1), e = exp(-dist * (uHaze + 0.005 * uMist * (1.0 - exp(-hC / 4.0)) * 4.0 / hC));
-  if (uSprayOn > 0.5) e *= sprayLeft(uDisp1, uDisp2, uCam, P, uHs);   /* and its flying plumes */
+  if (uSprayOn > 0.5) e *= sprayLeft(uHeights, uCam, P, uHs);   /* and its flying plumes */
   vec3 all = Fd * sky + (1.0 - Fd) * w.body;
   float dense = pathDense(dist * uPixAng / sqrt(max(-I.y, 0.02)));
   if (dense > 0.0 && uSunB.g > 0.0) all += dense * glintHere(-I, N, 2.0 * sig * sig);

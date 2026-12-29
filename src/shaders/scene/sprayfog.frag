@@ -1,11 +1,12 @@
 uniform vec3 uF, uR, uU, uCam;
-uniform sampler2D uAux1, uAux2;         /* G — height of the coarse and middle cascades: the ray ends on the water (waves below 7 m do not matter for haze) */
+/* the ray ends on the water, by the heights of the coarse and the middle cascade (uHeights): waves below 7 m do not matter for haze */
 uniform float uHs, uJit, uWindSpd;      /* uJit — frame number for step jitter */
+uniform float uRare;                    /* 1 — plumes are rare: most rays meet none (js/scene/render.js) */
 in vec2 vUV;
 out vec4 frag;
 
 /* Spray fog: volumetric sea spray haze plumes, a ray from the camera at half resolution.
-   The layer (sprayWay, common/spray.glsl), 16 steps with jitter by pixel and frame.
+   The layer (sprayWay, common/spray.glsl), SPRAY_STEPS steps with jitter by pixel and frame.
    Output — premultiplied alpha (colour already after tone mapping, alpha = 1 - transmittance). */
 const float G_HG = 0.6;                 /* Henyey — Greenstein: strong glow towards the sun */
 
@@ -27,16 +28,23 @@ void main(){
   if (t1 <= t0){ frag = vec4(0.0); return; }
   float jit = hash21(gl_FragCoord.xy + vec2(mod(uJit, 64.0) * 37.0, mod(uJit, 64.0) * 11.0));
   float dt = (t1 - t0) / float(SPRAY_STEPS);
+  /* Where plumes are rare, they alone are looked for first: a step without one adds nothing, and the height of the water at it, two fetches of the three, is not asked. last — how many steps there are to the last plume */
+  int last = SPRAY_STEPS;
+  if (uRare > 0.5){
+    last = 0;
+    for (int i = 0; i < SPRAY_STEPS; i++) if (plumeSample(uPlume, (uCam + d * (t0 + (float(i) + jit) * dt)).xz / TILE1_M).r >= 1e-3) last = i + 1;
+    if (last == 0){ frag = vec4(0.0); return; }
+  }
   float cosT = dot(d, uSun);
   float phase = (1.0 - G_HG * G_HG) / pow(1.0 + G_HG * G_HG - 2.0 * G_HG * cosT, 1.5);   /* 1 — isotropic */
   vec3 sunC = uSunE;
   vec3 amb = skySun(vec3(0.0, 1.0, 0.0), uSun) * 0.6;       /* diffuse sky light from above */
   float T = 1.0;
   vec3 L = vec3(0.0);
-  for (int i = 0; i < SPRAY_STEPS; i++){
+  for (int i = 0; i < last; i++){
     float t = t0 + (float(i) + jit) * dt;
     vec3 p = uCam + d * t;
-    float h = waterH(uAux1, uAux2, p.xz, dt);
+    float h = waterH(uHeights, p.xz, dt);
     if (p.y < h) break;                                       /* the ray has reached the water */
     float fade = sprayFade(t);
     float rho = fogDens(p, h) * fade;

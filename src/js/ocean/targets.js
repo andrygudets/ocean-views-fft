@@ -19,6 +19,9 @@ gpu.usage = 'выбрано: дисп=' + dispKey + ', норм=' + mipRGBAKey +
             ', брызги=' + sprayKey + ', шлейф=' + plumeKey +
             (plumeManual ? '/ручн' : '/лин') + (plumeEnc ? '/8бит' : '');
 
+/* The cascades by layers, N x N with mip levels: slopes with λJxx, λJzz (RGBA16F, 2.1 MB) and λJxz with the height again (RG16F, 1 MB: the displacement is RGBA32F, and a filtered fetch of it is several times dearer).
+   Two arrays take two samplers of a shader in place of six. Not one array: its layers have one format, and a fetch of the heights would read twice as much */
+const waveTex = gpuTexLayers(mipRGBAKey, N, 3), heightTex = gpuTexLayers(foamKey, N, 3);
 const cascades = [
   /* wLow — smoothing width of the Jacobian for foam, m: 0 — in full, Infinity — takes no part; comp — see init.frag */
   { kmin: 0,       kmax: KCUT[0], seed: 11, wLow: 0, comp: 0 },
@@ -29,10 +32,6 @@ const cascades = [
   /* fine cascade: displacements ±(centimetres to a metre) — 16 bits give ≤ 0.5 mm; the other two keep
      the dispKey format */
   c.disp = gpuTex(k === 2 ? mipRGBAKey : dispKey, { mips: true });
-  c.nrm = gpuTex(mipRGBAKey, { mips: true });
-  /* λJxz and the height again, RG16F (0.7 MB with mips for all three): a filtered fetch of RGBA32F is several times dearer, and the water needs
-     only these two channels in every pixel */
-  c.aux = gpuTex(foamKey, { mips: true });
   c.k2sum = 0; c.k2low = 0; c.var = 0; c.sigma = 0;
   return c;
 });
@@ -62,9 +61,9 @@ const simRows = (() => {
   return gpuMesh(new Float32Array(v), 2, new Uint32Array(tri), new Uint32Array(0));
 })();
 const simFBAB = [gpuTarget([simA[0], simB[0]], 3 * N, N), gpuTarget([simA[1], simB[1]], 3 * N, N)];
-/* The last pass runs once per cascade and writes 3 targets of different formats (disp RGBA32F or RGBA16F, nrm RGBA16F, aux RG16F), N x N.
+/* The last pass runs once per cascade and writes 3 targets N x N: disp (RGBA32F or RGBA16F), a layer of waveTex and one of heightTex.
    Each target is checked for completeness (checkFramebufferStatus); if the driver does not accept it — a message in #err. */
-const simFBOut = cascades.map(c => gpuTarget([c.disp, c.nrm, c.aux], N, N));
+const simFBOut = cascades.map((c, k) => gpuTarget([c.disp, gpuLayer(waveTex, k), gpuLayer(heightTex, k)], N, N));
 
 /* Components of the smoothed Jacobian (A, B, C, 0) on the coarse cascade tile, N x N, with mip levels:
    read by foam (foam.frag), breaking (water.frag) and the lip (water.vert) — one sample instead of four. */

@@ -1,8 +1,7 @@
 /* The surface of the sea at a pixel, the same for both sides of it: scene/water.frag draws it for an eye in the air, scene/waterbelow.frag for an eye in the water. restAt, wavesAt and roughAt, called one after another, fill the
    values below; between them the shader itself gives the steps to the next pixels, dQx, dQy: over the screen and by the triangles they are found in different ways. Here also what both sides ask: the glints, the lamps, the
    objects of the host along a ray, the glow of the plankton */
-uniform sampler2D uAux1, uAux2, uAux3;   /* λJxz (R) and height (G) of the cascades */
-uniform sampler2D uFoamTex;   /* uNrm1…uNrm3, uL1 are declared in LIGHTING */
+uniform sampler2D uFoamTex;   /* uWaves, uHeights, uL1 are declared in LIGHTING */
 uniform sampler2D uJac;   /* components of the smoothed Jacobian (A, B, C) on the coarse cascade tile */
 /* Per-frame constants from JS (scene/celestial.js, scene/env.js): the direct beam of the light (with clouds); the sky at the horizon
    opposite the light; the body of average water seen straight down. uSunW — strength of the light, 0 where the sun gives way to the moon */
@@ -18,9 +17,13 @@ uniform vec3 uBioT;       /* powers that turn the foam into the flash and the bu
 uniform float uFoamK, uHs, uJT, uBreak, uTex;   /* uTex: the «Foam texture» slider; uJT — foam birth Jacobian threshold (downwind) */
 uniform float uFoamAmt;   /* the «Foam» slider: gain on the displayed density, 1 — default, 0 — no foam */
 /* Ripples of the frame (js/scene/ripples.js): layers — two bands of length × two directions of travel; uRipL — direction (x, z) and 1/side of the tile, 1/m */
-uniform sampler2DArray uRipM;   /* the fourth layer — phase of the waves that carry capillaries (scene/ripmap.frag) */
+uniform float uRipCap;   /* strength of the capillaries: less in strong wind; 0 — no water is near enough for them (js/scene/ripples.js) */
+#if !NOISE_LAYER   /* else common/noise.glsl has it */
+uniform sampler2DArray uRipM;
+#endif
+/* uRipM: the fourth layer — phase of the waves that carry capillaries (scene/ripmap.frag) */
 uniform vec4 uRipL[4];
-uniform vec4 uRipB[3];   /* the bands: weight; shares of the variance in the first and in the second pair of levels */
+uniform vec4 uRipB[3];   /* the bands: weight; shares of the variance in the first and in the second pair of levels; how much stronger they rock the foam */
 uniform float uAniso;    /* limit of the anisotropic filter, 1 — none */
 uniform float uLostK;    /* FFT waves: footprint for uLostVar in shares of its long side (render.js) */
 /* Glints: drift D in level-0 cells (D / GLINT_CELL) and time × GLINT_HZ — integer and fractional parts, from JS */
@@ -35,6 +38,8 @@ uniform vec2 uGlow;      /* crest glow: strength (0 — off); height it starts f
 uniform vec4 uBub;       /* bubbles: backscattering of a fresh cloud, 1/m; depth of the lower layer, m; stretch along the wind; unevenness */
 /* Objects of the host seen through the surface and in it. uShaft then holds their pictures (scene/objpack.frag): panel 0 — for the refracted ray, 1 — for the reflected one; their cameras */
 uniform float uObjOn;
+const float FOAM_SHADE = 2.5;      /* the largest shade of the foam in its pass (scene/waterfoam.frag) */
+const bool WATER_OBJECTS = true;   /* false on a page without a host: the search for objects is not in the program at all (js/scene/programs.js) */
 uniform mat4 uVPa, uVPb;
 uniform vec3 uEyeB;
 uniform vec3 uCam;
@@ -48,7 +53,6 @@ uniform vec2 uPatPos;    /* drift for the pattern of the foam: uDriftPos with a 
 uniform float uLostVar[16];   /* its part averaged by a pixel of size 0.05·2^m m (spectrum.js) */
 /* 1 — with the light of the lamps of a host; the chunk common/lamps.glsl then stands right here (js/scene/programs.js) */
 #define WATER_LAMPS 0
-out vec4 frag;
 /* The pixel. S — to the light, V — to the eye, dist — way to it, m; N — normal of the drawn surface */
 vec3 S, V, N;
 float dist;
@@ -62,6 +66,7 @@ vec4 n1;                           /* slopes and Jacobian terms of the first cas
 float sx, sz, h00, h01, h10, h11;  /* slopes of all the cascades; H', the map from the rest point to the drawn one */
 vec2 zc;                           /* added height slope (drop of the leaning top) */
 vec2 ripOff;                       /* foam shift by ripples, m */
+vec2 ripS;                         /* slope of the ripples */
 float lm, lostF;   /* size of the pixel on the water, log2 of it over 5 cm; slope variance of the FFT waves finer than it */
 float ripVar, inPix, ripJ, gust;   /* variance of the shown ripple slope; share of the normal spread between pixels that the filters have not counted yet; compression by ripples: below 1 — foam is denser; gusts (gustK) */
 float nvL, varU, alpha2;           /* where the normal at the top of a crest is bent back; slope variance hidden in the pixel; the same as roughness of the glint */
@@ -79,8 +84,10 @@ vec2 ripKeep(float m, float M){
   return vec2((1.0 + 1.8538 * m) * (1.0 + M * (2.4538 + 2.1895 * M)),
               (1.0 + m * (1.8538 + m * (0.4805 + m * (19.9283 + 14.3576 * m)))) * (1.0 + M * (2.4538 + M * (2.1185 + 5.8704 * M))));
 }
+/* The strength of the ripples goes by patches of a few metres that the current carries: RIP_CELL — cell of their noise, m; RIP_PATCH — contrast, ln of the variance per unit of the noise */
+const float RIP_CELL = 2.2, RIP_PATCH = 2.8;
 const float RIP_MOD = 2.5;   /* how much the large waves change the ripples (wavesAt) */
-const float RIP_GRAIN = 0.2;   /* fading ripples are amplified: the share W of the variance is shown as W^(1 − RIP_GRAIN), or the far water turns matte (by eye) */
+uniform float uRipGrain;   /* fading ripples are amplified: the share W of the variance is shown as W^(1 − uRipGrain), or the far water turns matte: 0.2 (by eye), in strong wind none, there the sea far away is grey and even */
 const float RIP_SIDE = 512.0;   /* side of a layer, texels (js/scene/ripples.js) */
 /* Layer l at tile point u: near the camera, where a texel is larger than a pixel (wB), — a cubic B-spline: bilinear kinks would show in the normals */
 vec3 ripLayer(int l, vec2 u, vec2 gx, vec2 gy, float wB){
@@ -119,7 +126,7 @@ vec2 rippleG(vec2 p, vec2 dx, vec2 dy, float gust, float crest, out vec3 orb, ou
   vec2 g = vec2(0.0);
   orb = vec3(0.0);
   /* The pattern is bent by metres over tens of metres: the repeats of the tiles do not stand in rows */
-  p += 5.0 * (textureLod(uNoiseT, (p + uOrg) / 1600.0, 0.0).rg - 0.5);
+  p += 5.0 * (noiseAt((p + uOrg) / 1600.0, 0.0).rg - 0.5);
   float cA = 0.0;   /* compression by the longer ripples here */
   vis = 0.0; far = 0.0;
   /* sides of the pixel footprint on the water, m; in noise cells they are s·1.26 times larger (the mean of the stretch 1.6 over directions) */
@@ -132,7 +139,7 @@ vec2 rippleG(vec2 p, vec2 dx, vec2 dy, float gust, float crest, out vec3 orb, ou
     float K = (uRipB[b].y * k1.x * k2.y + uRipB[b].z * k2.x * k1.y) / (k1.y * k2.y), wB0 = uRipB[b].x;
     float wT = smoothstep(0.01, 0.04, K);
     if (wT <= 0.0) break;                                        /* the finer band is even less visible */
-    float wA = wT * pow(K, -0.5 * RIP_GRAIN), wB = 0.0;
+    float wA = wT * pow(K, -0.5 * uRipGrain), wB = 0.0;
     {
       int l = b;
       vec4 L = uRipL[l];
@@ -146,8 +153,8 @@ vec2 rippleG(vec2 p, vec2 dx, vec2 dy, float gust, float crest, out vec3 orb, ou
       else wB0 *= crest;
       vec2 gl = wA * wB0 * (L.xy * t.x + vec2(-L.y, L.x) * t.y);
       g += gl;
-      if (b == 2 && M < 0.004) cap = capillaries(ripLayer(3, A * p, A * dx, A * dy, wB), gust, dx, dy);
-      orb += wT * vec3(gl / (8.0 * s), wB0 * t.z);        /* 8·s ≈ 2π·s·1.6: wave number of the second level */
+      if (b == 2 && uRipCap > 0.0 && M < 0.004) cap = uRipCap * capillaries(textureLod(uRipM, vec3(A * p, 3.0), 0.0).rgb * vec3(12.0, 12.0, 8.0) - vec3(6.0, 6.0, 4.0), gust, dx, dy);   /* a smooth phase: one fetch is enough */
+      orb += wT * uRipB[b].w * vec3(gl / (8.0 * s), wB0 * t.z);        /* 8·s ≈ 2π·s·1.6: wave number of the second level */
     }
     wB0 = uRipB[b].x;
     float v = K * wA * wA * wB0 * wB0;
@@ -189,19 +196,19 @@ void bsplineTaps(vec2 uv, out vec4 o, out vec2 w){
   o = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
   w = s.xz;   /* s.x + s.y = 1, s.z + s.w = 1 */
 }
-vec4 bsplineAt(sampler2D tex, vec4 o, vec2 w){
-  vec4 s0 = textureLod(tex, o.xz, 0.0), s1 = textureLod(tex, o.yz, 0.0);
-  vec4 s2 = textureLod(tex, o.xw, 0.0), s3 = textureLod(tex, o.yw, 0.0);
+vec4 bsplineAt(sampler2DArray tex, float layer, vec4 o, vec2 w){
+  vec4 s0 = textureLod(tex, vec3(o.xz, layer), 0.0), s1 = textureLod(tex, vec3(o.yz, layer), 0.0);
+  vec4 s2 = textureLod(tex, vec3(o.xw, layer), 0.0), s3 = textureLod(tex, vec3(o.yw, layer), 0.0);
   return mix(mix(s3, s2, w.x), mix(s1, s0, w.x), w.y);
 }
 
 /* Breaking shift length at rest point p (m, along the breaking direction n) — the same as in water.vert; textureLod
    fetches only at fixed levels: the function is called in a branch. */
 float lipAtRest(vec2 p){
-  return breakLam(uJac, p / TILE1_M, breakH(uAux1, uAux2, p, TILE1_M), uBreak, uHs);   /* the same shift as in water.vert (common/breakfield.glsl) */
+  return breakLam(uJac, p / TILE1_M, breakH(uHeights, p, TILE1_M), uBreak, uHs);   /* the same shift as in water.vert (common/breakfield.glsl) */
 }
 
-/* Distant glint sparkles: a finite number of specular points in a pixel. The smooth GGX lobe assumes there are
+/* Distant glint sparkles: a finite number of specular points in a pixel. The smooth lobe assumes there are
    infinitely many of them in a pixel, and the path in the distance is even milk. Counting follows Deliot, Belcour 2023 («Real-Time Rendering of
    Glinty Appearances using Distributed Binomial Laws on Anisotropic Grids», eq. 3–4; Zirr, Kaplanyan 2016): the lobe
    brightness is D·count/λ, count is random with mean λ, the mean the same as of the smooth lobe. The difference from the paper —
@@ -290,15 +297,14 @@ float glintOf(vec3 S, vec3 V, vec3 N, float alpha2, float varU, float aPx, vec2 
   vec3 Hs = normalize(S + V);
   float NoH = max(dot(N, Hs), 0.0), VoH = max(dot(V, Hs), 0.0);
   /* Rearrangements for FP16 (and more accurate in FP32): s2 = |N×H|² instead of 1 − NoH² (no subtracting close numbers),
-     D = r²/(π·α²) with r = α²/dg ≤ 1 (dg² at α² ~ 5·10⁻⁴ would go denormal, the reciprocal to Inf). */
+     the GGX lobe D = r²/(π·α²) with r = α²/dg ≤ 1 (dg² at α² ~ 5·10⁻⁴ would go denormal, the reciprocal to Inf). */
   vec3 nxh = cross(N, Hs);
   mediump float s2 = dot(nxh, nxh);
-  mediump float dg = alpha2 * (1.0 - s2) + s2;
-  mediump float rD = alpha2 / dg;
-  float Dg = rD * rD / (3.14159265 * alpha2);
   float pG = exp(-s2 / (max(1.0 - s2, 1e-4) * alpha2)) / (3.14159265 * alpha2);   /* slope density p(ζ) */
-  /* The slopes of the sea are nearly Gaussian (Cox and Munk). GGX has long tails: ripples turned far from the sun still shone grey, and the water looked like crumpled foil */
+  /* The slopes of the sea are nearly Gaussian (Cox and Munk). The long tails of GGX make ripples turned far from the sun shine grey, like crumpled foil. A lamp keeps GGX */
+  float Dg;
   if (sun) Dg = pG / max((1.0 - s2) * (1.0 - s2), 1e-4);
+  else { mediump float rD = alpha2 / (alpha2 * (1.0 - s2) + s2); Dg = rD * rD / (3.14159265 * alpha2); }
   /* Sparkles: the lobe share of invisible waves (varU) at the band slightly finer than a pixel is replaced by point counting; where
      the lobe is set only by the sun disc size (floor 0.0005), the waves are drawn by ripples and there is no count. */
   /* Sparkles — reflection of a direct beam: clouds hide the sun, and sparkles fade with it; slider 0,
@@ -309,14 +315,13 @@ float glintOf(vec3 S, vec3 V, vec3 N, float alpha2, float varU, float aPx, vec2 
     float sigC = varU / nOct;
     float sG = min(uGlint * varU / (varU + 0.0005) * min(1.8 / nOct, 1.0), 1.0) * (1.0 - even);
     /* Sparkle probability — by the Gaussian slope distribution of the same variance (sea slopes by Cox–Munk are
-       nearly Gaussian), not by GGX: GGX has heavy tails, and rare sparkles fell all over the water outside the path. */
+       nearly Gaussian), for a lamp too: by the long tails of GGX rare sparkles would fall all over the water outside the path. */
     float lamG = 2.4 * pG * sigC;
-    /* The count is only a multiplier of the GGX lobe: mean count/λ = 1, and the mean brightness at any lobe point is the same
-       as of the smooth glint. The former replacement of the lobe by a Gaussian (p(ζ)/cos⁴θh) cut off the outer part of the GGX lobe
-       by the sparkle share — dark spots and rings ran along wave slopes in the sun path. */
+    /* The count is only a multiplier of the lobe: mean count/λ = 1, and the mean brightness at any point of it is the same as of the smooth glint. The smooth part and the counted one take
+       the same lobe: where they differ, dark spots and rings run along the slopes of the waves in the path of the sun. */
     /* At λ < 10⁻³ — smooth lobe, no count: rare single sparkles far from the sun path read as noise
        across the full frame width (threshold 10⁻³ removes ~80 % of them, sparkles in the path stay), and at very small λ a count of 0
-       between sparkles made the path halo 3–5 levels darker than smooth GGX. Mean brightness is the same. */
+       between sparkles made the path halo 3–5 levels darker than the smooth lobe. Mean brightness is the same. */
     float cntR = (sG > 0.0 && lamG >= 1e-3 && lamG < 50.0) ? glintCount(x, sideP, lamG) / lamG : 1.0;
     Dg *= mix(1.0, cntR, sG);
   }
@@ -480,9 +485,12 @@ void restAt(vec2 rest0, vec2 lip0){
      steps from the interpolated shift. At a fold the solution nearest to it is taken. The found point
      rest replaces rest0 in all fetches below. Where there is no lip, rest = rest0. */
   qL = rest0 + lip0;
-  wdL = breakDir(uJac, qL / TILE1_M, uWindD);   /* direction of the breaking shift */
   rest = rest0;
-  lam = dot(lip0, wdL) / max(dot(wdL, wdL), 0.01);   /* wdL is not a unit vector (breakfield.glsl) */
+  wdL = vec2(0.0); lam = 0.0;
+  if (dot(lip0, lip0) > 1e-8){   /* a shorter shift gives lam below 1e-3, and nothing is done with it */
+    wdL = breakDir(uJac, qL / TILE1_M, uWindD);   /* direction of the breaking shift */
+    lam = dot(lip0, wdL) / max(dot(wdL, wdL), 0.01);   /* wdL is not a unit vector (breakfield.glsl) */
+  }
   if (uBreak > 0.0 && lam > 1e-3){
     float la = lam, ga = la - lipAtRest(qL - wdL * la);
     float lb = la - ga, gb = lb - lipAtRest(qL - wdL * lb);
@@ -498,8 +506,8 @@ void restAt(vec2 rest0, vec2 lip0){
   }
   qB = rest;   /* foam pattern and ripple point: the rest point (the stretch of the surface — in the pattern copies, foamCopies) */
 }
-/* The waves at it: normal, ripples, gusts. p — the drawn point */
-void wavesAt(vec3 p){
+/* The waves at it: normal, ripples, gusts. p — the drawn point; ripples — false for the foam (scene/waterfoam.frag), which is drawn without them: the water rocks it on its own */
+void wavesAt(vec3 p, bool ripples){
   fpx = length(abs(dQx) + abs(dQy));   /* metres per pixel (along the foam pattern); computed outside branches */
   /* Pixel size for ripples and glint: the major axis of the pixel footprint on the water. fwidth adds the moduli of the derivatives
      along the two screen axes and overstates the footprint 1.4–2 times: ripple levels faded earlier than ~3 pixels,
@@ -518,26 +526,26 @@ void wavesAt(vec3 p){
      visible as stationary lines across the wind. The implicit-level fetches stay here, outside branches. */
   tC1 = TILE1_M / TEX_N; tC2 = TILE2_M / TEX_N; tC3 = TILE3_M / TEX_N;
   float wB1 = 1.0 - smoothstep(0.5 * tC1, tC1, fpx), wB2 = 1.0 - smoothstep(0.5 * tC2, tC2, fpx), wB3 = 1.0 - smoothstep(0.5 * tC3, tC3, fpx);
-  if (wB1 < 1.0){ n1 = textureGrad(uNrm1, uv1, g1x, g1y); c1 = textureGrad(uAux1, uv1, g1x, g1y).x; }
-  if (wB2 < 1.0){ n2 = textureGrad(uNrm2, uv2, g2x, g2y); c2 = textureGrad(uAux2, uv2, g2x, g2y).x; }
-  if (wB3 < 1.0){ n3 = textureGrad(uNrm3, uv3, g3x, g3y); c3 = textureGrad(uAux3, uv3, g3x, g3y).x; }
+  if (wB1 < 1.0){ n1 = textureGrad(uWaves, vec3(uv1, 0.0), g1x, g1y); c1 = textureGrad(uHeights, vec3(uv1, 0.0), g1x, g1y).x; }
+  if (wB2 < 1.0){ n2 = textureGrad(uWaves, vec3(uv2, 1.0), g2x, g2y); c2 = textureGrad(uHeights, vec3(uv2, 1.0), g2x, g2y).x; }
+  if (wB3 < 1.0){ n3 = textureGrad(uWaves, vec3(uv3, 2.0), g3x, g3y); c3 = textureGrad(uHeights, vec3(uv3, 2.0), g3x, g3y).x; }
   if (wB1 > 0.0){
     vec4 o; vec2 w;
     bsplineTaps(uv1, o, w);   /* same taps and weights for slopes and for the Jacobian */
-    n1 = mix(n1, bsplineAt(uNrm1, o, w), wB1);
-    c1 = mix(c1, bsplineAt(uAux1, o, w).x, wB1);
+    n1 = mix(n1, bsplineAt(uWaves, 0.0, o, w), wB1);
+    c1 = mix(c1, bsplineAt(uHeights, 0.0, o, w).x, wB1);
   }
   if (wB2 > 0.0){
     vec4 o; vec2 w;
     bsplineTaps(uv2, o, w);
-    n2 = mix(n2, bsplineAt(uNrm2, o, w), wB2);
-    c2 = mix(c2, bsplineAt(uAux2, o, w).x, wB2);
+    n2 = mix(n2, bsplineAt(uWaves, 1.0, o, w), wB2);
+    c2 = mix(c2, bsplineAt(uHeights, 1.0, o, w).x, wB2);
   }
   if (wB3 > 0.0){
     vec4 o; vec2 w;
     bsplineTaps(uv3, o, w);
-    n3 = mix(n3, bsplineAt(uNrm3, o, w), wB3);
-    c3 = mix(c3, bsplineAt(uAux3, o, w).x, wB3);
+    n3 = mix(n3, bsplineAt(uWaves, 2.0, o, w), wB3);
+    c3 = mix(c3, bsplineAt(uHeights, 2.0, o, w).x, wB3);
   }
   float c  = c1 + c2 + c3;
   sx = n1.x + n2.x + n3.x; sz = n1.y + n2.y + n3.y;
@@ -557,56 +565,67 @@ void wavesAt(vec3 p){
   h00 = 1.0 - a; h01 = -c; h10 = -c; h11 = 1.0 - b;   /* H': rows x, z of the drawn point, columns x, z of rest */
   zc = vec2(0.0);
   if (uBreak > 0.0 && lam > 1e-3){
-    vec2 sB = textureLod(uNrm1, rest / TILE1_M, 0.0).xy + textureLod(uNrm2, uv2, LODJ).xy;   /* slope of the large wave */
-    float qR = max(breakH(uAux1, uAux2, rest, TILE1_M) * uOver.x, 0.0);
+    vec2 sB = textureLod(uWaves, vec3(rest / TILE1_M, 0.0), 0.0).xy + textureLod(uWaves, vec3(uv2, 1.0), LODJ).xy;   /* slope of the large wave */
+    float qR = max(breakH(uHeights, rest, TILE1_M) * uOver.x, 0.0);
     vec2 gq = qR > 0.0 ? sB * uOver.x : vec2(0.0);
     vec2 gL = uBreak * (0.25 * uHsW + 0.2) * BRK_GAIN * breakAmp(uJac, rest / TILE1_M) * breakPhiD(qR) * gq;   /* ∇lam */
     h00 += wdL.x * gL.x; h01 += wdL.x * gL.y; h10 += wdL.y * gL.x; h11 += wdL.y * gL.y;
     zc = -0.25 * (qR * gL + lam * gq);
   }
   float Jn = h00 * h11 - h01 * h10;
-  vec2 rS = vec2(0.0);   /* slope of the ripples (below): the normal is counted once, with them */
+  ripS = vec2(0.0);   /* the normal is counted once, with the ripples */
 
   V = uCam - p;
   dist = length(V);
   V /= dist;
 
-  /* Ripples: normal from the analytic gradient of the ripple height; no derivatives and no textures — the branch is safe */
+  /* Ripples: their slope from the tiles (rippleG), with the steps to the next pixel computed above, so the fetches may stand in a branch */
   ripOff = vec2(0.0);
   ripVar = 0.0;
   inPix = 1.0;
   ripJ = 1.0;
-  gust = uRipR > 0.0 ? gustK(rest, uWindD, fpx) : 1.0;   /* ripple variance here to the mean one */
-  /* The large waves carry the ripples unevenly: more of them on the crest and just before it, less in the trough. Their variance goes with the steepness of the large wave times RIP_MOD, 30° ahead of the crest:
-     2–4 in the field, 2–10 in a tank (Hara et al. 2003, Uz et al. 2003). The mean stays 1: for a Gaussian sea that of the exponent is half its variance */
-  float ahead = 0.87 * (a + b) - 0.5 * dot(vec2(sx, sz), uWindD);
-  /* Foam and the torn water under it calm the ripples: in and between its threads they have a sixth of their variance. Without this they ran through the foam as if it lay on another layer */
-  if (uFoamK > 0.0) gust *= 1.0 - 0.85 * smoothstep(0.08, 0.6, uFoamAmt * textureLod(uFoamTex, rest / TILE1_M, max(log2(fpx * uFoamN / TILE1_M), 0.0)).r);
-  gust *= min(exp(RIP_MOD * ahead - 0.455 * RIP_MOD * RIP_MOD * max(uLostVar[15] - lostF, 0.0)), 4.0);
-  {
-    vec3 orbR;
-    float visR, farR;
-    vec2 cap, gR = rippleG(qB, dQx, dQy, gust, uShape.y * (n3.z + n3.w), orbR, visR, farR, cap);
-    inPix = 1.0 - 0.75 * farR / max(visR, 1e-3);   /* what the mip levels have lost is already in uRipR − ripVar */   /* ripples, like the foam pattern, without lip stretch */
-    /* One normal for the glint and for the sky reflection: the same facets give both sun sparkles and sky play.
-       Normals with different ripples gave sparkles only in the sun path, and the rest of the water looked satin-matte. */
-    /* The ripple height lives in rest coordinates, so its slope reaches the drawn surface through the same Jacobian as
-       the FFT slopes (the adjugate of H in N above): where a wave stretches the surface (back slope, trough) ripples are
-       longer and flatter, where it compresses it (crest) — shorter and steeper. Added to the FFT slopes in rest
-       coordinates they stretched into streaks along the wind where the surface is stretched. The shown variance
-       changes by the mean squared stretch of H⁻¹. */
-    rS = gR * uRipAmp * sqrt(gust) + cap;
-    float Jr = max(J, 0.3);
-    ripVar = gust * uRipAmp * uRipAmp * visR * ((1.0 - a) * (1.0 - a) + (1.0 - b) * (1.0 - b) + 2.0 * c * c) / (2.0 * Jr * Jr);
-    /* Foam rocks on the ripples: Gerstner orbital displacement (orbit radius equals ripple height), surface
-       compression J = 1 + div displacement, within 0.5–2 (steep ripples at slider 1 would compress stronger).
-       The displacement oscillates around zero and is centimetres: foam does not drift away, it moves
-       back and forth in time with the running ripples and is denser on their crests. The levels fade with pixel size
-       (in rippleG): far away there are no ripples on the foam. */
-    ripOff = uRipAmp * orbR.xy;
-    ripJ = clamp(1.0 - uRipAmp * orbR.z, 0.5, 2.0);
+  gust = 1.0;
+  if (ripples){
+    gust = uRipR > 0.0 ? gustK(rest, uWindD, fpx) : 1.0;   /* ripple variance here to the mean one */
+    /* The large waves carry the ripples unevenly: more of them on the crest and just before it, less in the trough. Their variance goes with the steepness of the large wave times RIP_MOD, 30° ahead of the crest:
+       2–4 in the field, 2–10 in a tank (Hara et al. 2003, Uz et al. 2003). The mean stays 1: for a Gaussian sea that of the exponent is half its variance */
+    float ahead = 0.87 * (a + b) - 0.5 * dot(vec2(sx, sz), uWindD);
+    /* Foam and the torn water under it calm the ripples: in and between its threads they have a sixth of their variance. Without this they ran through the foam as if it lay on another layer */
+    if (uFoamK > 0.0){
+      float near8 = textureLod(uFoamTex, rest / TILE1_M, 3.0).r;
+      /* with none on the mean of 8 m no finer level holds enough for the threshold */
+      float lF = max(log2(fpx * uFoamN / TILE1_M), 0.0);
+      if (lF > 3.0 || near8 > 1e-4) gust *= 1.0 - 0.85 * smoothstep(0.08, 0.6, uFoamAmt * textureLod(uFoamTex, rest / TILE1_M, lF).r);
+    }
+    gust *= min(exp(RIP_MOD * ahead - 0.455 * RIP_MOD * RIP_MOD * max(uLostVar[15] - lostF, 0.0)), 4.0);
+    /* patches; 0.031 — variance of the noise, the mean stays 1; they fade where a pixel holds a cell */
+    float bW = RIP_PATCH * (1.0 - smoothstep(0.15, 0.4, fpx / RIP_CELL));
+    gust *= exp(bW * fnoiseDL((qB - uDriftPos) / RIP_CELL, noiseLod(fpx) - log2(RIP_CELL)).x - 0.5 * 0.031 * bW * bW);
+    {
+      vec3 orbR;
+      float visR, farR;
+      vec2 cap, gR = rippleG(qB, dQx, dQy, gust, uShape.y * (n3.z + n3.w), orbR, visR, farR, cap);
+      inPix = 1.0 - 0.75 * farR / max(visR, 1e-3);   /* what the mip levels have lost is already in uRipR − ripVar */   /* ripples, like the foam pattern, without lip stretch */
+      /* One normal for the glint and for the sky reflection: the same facets give both sun sparkles and sky play.
+         Normals with different ripples gave sparkles only in the sun path, and the rest of the water looked satin-matte. */
+      /* The ripple height lives in rest coordinates, so its slope reaches the drawn surface through the same Jacobian as
+         the FFT slopes (the adjugate of H in N above): where a wave stretches the surface (back slope, trough) ripples are
+         longer and flatter, where it compresses it (crest) — shorter and steeper. Added to the FFT slopes in rest
+         coordinates they stretched into streaks along the wind where the surface is stretched. The shown variance
+         changes by the mean squared stretch of H⁻¹. */
+      ripS = gR * uRipAmp * sqrt(gust) + cap;
+      float Jr = max(J, 0.3);
+      ripVar = gust * uRipAmp * uRipAmp * visR * ((1.0 - a) * (1.0 - a) + (1.0 - b) * (1.0 - b) + 2.0 * c * c) / (2.0 * Jr * Jr);
+      /* Foam rocks on the ripples: Gerstner orbital displacement (orbit radius equals ripple height), surface
+         compression J = 1 + div displacement, within 0.5–2 (steep ripples would compress stronger).
+         The displacement oscillates around zero and is centimetres: foam does not drift away, it moves
+         back and forth in time with the running ripples and is denser on their crests. The levels fade with pixel size
+         (in rippleG): far away there are no ripples on the foam. */
+      ripOff = uRipAmp * orbR.xy;
+      ripJ = clamp(1.0 - uRipAmp * orbR.z, 0.5, 2.0);
+    }
   }
-  vec2 sR = vec2(sx, sz) + rS + zc;
+  vec2 sR = vec2(sx, sz) + ripS + zc;
   N = normalize(vec3(-(h11 * sR.x - h10 * sR.y), max(Jn, 0.15), -(h00 * sR.y - h01 * sR.x)));
 }
 /* What of the slopes the pixel does not show; dNx, dNy — change of N.xz to the next pixels */
@@ -631,7 +650,7 @@ void roughAt(vec2 dNx, vec2 dNy){
 }
 /* Is it the front slope of the large wave, where it breaks, 0…1 */
 float frontAt(){
-  vec2 sW = n1.xy + textureLod(uNrm2, uv2, LODJ).xy;
+  vec2 sW = n1.xy + textureLod(uWaves, vec3(uv2, 1.0), LODJ).xy;
   return smoothstep(0.0, 0.25, dot(-sW, uWindD) * inversesqrt(1.0 + dot(sW, sW)));
 }
 /* Glow of the plankton: a cell flashes where the shear of the water is above its threshold, 0.02–0.3 Pa by species. In the open water the shear is ten times below it, in a breaker
@@ -668,4 +687,13 @@ vec3 bioGlow(vec2 sh, float front, float tx1){
   float pS = uBioS.x * gust * gPlk;
   return c + uBioC * uBioS.y * (bioSparks(pT, fpR, J, ar, pS, 0.3, 5.0, 1.0) + bioSparks(pT + 3.1, fpR, J, ar, pS, 1.2, 3.0, 4.0) + bioSparks(pT + 11.7, fpR, J, ar, pS, 5.0, 3.0, 16.0)
                              + 0.006 * min(pS, 1.0) * smoothstep(0.85, 2.65, fpR));
+}
+/* The normal at the top of a crest, turned back to the eye: after wavesAt (and roughAt, which looks at it as it is) */
+void towardEye(){
+  nvL = max(0.35 * abs(V.y), 0.02);
+  float nv = dot(N, V);
+  /* On the top of a crest the triangles stand out over the real wave, and its normal there turns away from the camera. It is bent back smoothly, over a range that follows the angle of the view: with a hard
+     limit at the horizontal a bright line of the sky at the horizon ran along the crests, torn by the triangles */
+  float nvB = clamp(nv, 0.0, 2.0 * nvL);
+  if (nv < 2.0 * nvL) N = normalize(N + V * (nvL + nvB * nvB / (4.0 * nvL) - nv));
 }

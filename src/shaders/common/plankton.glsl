@@ -10,10 +10,10 @@ uniform float uPlkH;
 uniform vec2 uPlkSway, uPlkSlow;
 /* Gradient noise from the tile instead of computing it in the pixel (the foam takes up to ~70 values): p — lattice
    coordinates, f — cells per pixel: where a texel is finer than a pixel, a mip level is read. The pattern repeats after 64 cells. */
-float fnoise(vec2 p, float f){ return 2.0 * textureLod(uNoiseT, p / 64.0, log2(max(8.0 * f, 1.0))).r - 1.0; }
+float fnoise(vec2 p, float f){ return 2.0 * noiseAt(p / 64.0, log2(max(8.0 * f, 1.0))).r - 1.0; }
 /* The same by the level itself: several sizes of noise at one pixel share one logarithm, l = noiseLod(metres per pixel) − log2(size of a cell, m) */
 float noiseLod(float fp){ return log2(max(8.0 * fp, 1e-9)); }
-float fnoiseL(vec2 p, float l){ return 2.0 * textureLod(uNoiseT, p / 64.0, max(l, 0.0)).r - 1.0; }
+float fnoiseL(vec2 p, float l){ return 2.0 * noiseAt(p / 64.0, max(l, 0.0)).r - 1.0; }
 /* Share of the drift by the wind at depth z: driftShare (js/ocean/medium.js) */
 float plkCarry(float z){ return 0.1 + 0.9 * exp(-z / uPlkH); }
 /* Noise of size number o, L metres, at point x: both generations, each carried by the drift at this depth, c */

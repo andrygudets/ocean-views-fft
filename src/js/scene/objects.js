@@ -166,7 +166,7 @@ function objectsPlan(F, items){
   });
   if (items.length) gpuDataSet(boxTex, BOX_W, items.length, boxData);   /* the shaders read no row beyond uBoxN */
   const uni = { ...F.fan, uCam: eye, uPixAng: 2 * th / H, uRipR: rippleRest(P), uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar), uBoxN: GPU.i(items.length) };
-  gpuPass({ prog: progObjSee, target: seeFB, tex: { uBoxes: boxTex, uNodeP: nodeTex[0], uSkyMap: skyMapTex, ...wmRead, uAux1: ocean.aux1, uAux2: ocean.aux2, uPlume: ocean.plume },
+  gpuPass({ prog: progObjSee, target: seeFB, tex: { uBoxes: boxTex, uNodeP: nodeTex[0], uSkyMap: skyMapTex, ...wmRead, uHeights: ocean.heights, uPlume: ocean.plume },
     uni: { ...uni, ...lampUni(F, F.sources), ...whites(env), uSideL: GPU.v4a(light.flatMap(e => [...e, 0])), ...meanWater(env, P), uKdT: env.kdT, uSun: env.sun, uSunB: env.sky.sunB, uSpark: P.glint * (1 - env.storm), uFloorC: env.floorMean, uTan: [th * v.asp, th], uBottom: F.uni.uBottom, uFloorY: 2 - env.floorDepth - env.floorDrop, uFloorMapH: F.uni.uFloorMapH, uMist: env.mist, uHaze: env.haze,
            uSprayOn: F.spray ? 1 : 0, uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: ocean.hs,
            uSide: F.nearSurf ? 2 : F.under ? 1 : 0, uVP: GPU.m4(VP) } });
@@ -225,9 +225,10 @@ function objectsPlan(F, items){
 function objectsUni(F){ const p = F.v.projection; return { ...F.uni, uF: F.v.Fw, uR: F.camR, uU: F.camU, uCam: F.v.eye, uObjQ: [p[10], p[14]] }; }
 function objectsPack(F, o){
   return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel, ...F.fan, uSide: F.under ? -1 : 1 },
+    rects: [[-1, -1, F.under || F.nearSurf ? 1 : 1 / 3, 1]],   /* the third panel is the light under water: from the air nobody reads it */
     tex: { uNodeP: nodeTex[0], uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex } };
 }
 function objectsPart(F, o){   /* rects: the part of the frame it covers */
   return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rects: [o.plan.rect],
-    tex: { uObjC: o.color, uObjD: o.depth, uShaft: F.shaftTex, uWaterline: wlTex, uCloudTex: cloudTex, uNrm1: ocean.nrm1, uNrm2: ocean.nrm2, uNrm3: ocean.nrm3 } };
+    tex: { uObjC: o.color, uObjD: o.depth, uShaft: F.shaftTex, uWaterline: wlTex, uCloudTex: cloudTex, uWaves: ocean.waves } };
 }

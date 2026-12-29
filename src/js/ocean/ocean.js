@@ -22,13 +22,9 @@ const ocean = {
   get disp1(){ return cascades[0].disp; },
   get disp2(){ return cascades[1].disp; },
   get disp3(){ return cascades[2].disp; },
-  get nrm1(){ return cascades[0].nrm; },
-  get nrm2(){ return cascades[1].nrm; },
-  get nrm3(){ return cascades[2].nrm; },
-  /* λJxz (R) and height (G) of the cascades in 16 bits, for the water and the spray fog */
-  get aux1(){ return cascades[0].aux; },
-  get aux2(){ return cascades[1].aux; },
-  get aux3(){ return cascades[2].aux; },
+  /* the cascades by layers (js/ocean/targets.js): slopes with λJxx, λJzz; λJxz (R) with the height (G) */
+  get waves(){ return waveTex; },
+  get heights(){ return heightTex; },
   get jac(){ return jacTex; },
   get foam(){ return foamTex[foamCur]; },
   get plume(){ return plumeTex[plumeCur]; },

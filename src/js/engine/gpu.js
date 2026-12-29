@@ -89,6 +89,15 @@ function gpuTargetWords(w, h){
   for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
   return Object.assign(gpuTargetDepth(t, w, h), { words: true });
 }
+/* Target w × h of one whole number a pixel, 32 bits (R32UI); the rest as with gpuTargetWords, but without a depth */
+function gpuTargetBits(w, h){
+  const t = gpuNew('Texture');
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32UI, w, h);
+  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+  return Object.assign(gpuTarget([t], w, h), { words: true });
+}
 function gpuFree(target){
   gpuDrop('Framebuffer', target.fb);
   if (target.depth) gpuDrop('Texture', target.depth);
@@ -100,6 +109,8 @@ function gpuMips(tex){   /* its time goes to the pass that wrote the texture */
   gpuClock.end();
 }
 function gpuMipsDraw(tex){
+  const info = texInfo.get(tex);
+  if (info && !info.mips) return;
   if (!tex.layers){ genMips(tex); return; }
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
@@ -117,6 +128,20 @@ function gpuTexArray(n, layers, mips, grazing = true){
   gl.texParameteri(A, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(A, gl.TEXTURE_WRAP_T, gl.REPEAT);
   if (mips && grazing && aniso) gl.texParameterf(A, aniso.TEXTURE_MAX_ANISOTROPY_EXT, GPU_ANISO);
+  return t;
+}
+/* Array of layers n × n of a format as for gpuTex, repeat at the edges, with mips or without, with the same replacements for what the card cannot do (makeTex) */
+function gpuTexLayers(key, n, layers, mips = true){
+  const t = gpuNew('Texture'), A = gl.TEXTURE_2D_ARRAY, { linear, aniso: grazing } = gpu.formats[key], mip = mips && gpu.formats[key].mip;
+  t.layers = layers;
+  gl.bindTexture(A, t);
+  gl.texStorage3D(A, mip ? Math.round(Math.log2(n)) + 1 : 1, GPU_FORMAT_DEFS[key].ifmt, n, n, layers);
+  gl.texParameteri(A, gl.TEXTURE_MIN_FILTER, mip ? (linear ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST_MIPMAP_NEAREST) : linear ? gl.LINEAR : gl.NEAREST);
+  gl.texParameteri(A, gl.TEXTURE_MAG_FILTER, linear ? gl.LINEAR : gl.NEAREST);
+  gl.texParameteri(A, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(A, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  if (mip && aniso && grazing) gl.texParameterf(A, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  texInfo.set(t, { mips: !!mip });
   return t;
 }
 /* Target of all layers of an array at once: layer i — fragment shader output i (WebGL2 promises 4) */

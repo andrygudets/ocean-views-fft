@@ -5,7 +5,7 @@ uniform vec4 uSunWin;        /* centre of the window, m; half of its side, m; 1/
 uniform sampler2D uFoamTex;
 uniform float uFoamAmt;
 out vec4 frag;
-vec2 slopeF(vec2 x, vec2 lod){ return textureLod(uNrm2, tile2(x), lod.x).xy + textureLod(uNrm3, tile3(x), lod.y).xy; }
+vec2 slopeF(vec2 x, vec2 lod){ return textureLod(uWaves, vec3(tile2(x), 1.0), lod.x).xy + textureLod(uWaves, vec3(tile3(x), 2.0), lod.y).xy; }
 float focusAt(vec2 x0, float D){
   float foot = max(0.05 * D, 0.35), kd = 0.25 * D;
   vec2 lod = max(log2(foot * 256.0 / vec2(TILE2_M, TILE3_M)), 0.0), x = x0 - kd * slopeF(x0, lod), e = vec2(foot, 0.0);

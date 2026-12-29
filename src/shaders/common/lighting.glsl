@@ -1,4 +1,5 @@
-uniform sampler2D uNrm1, uNrm2, uNrm3;   /* surface slopes of the FFT cascades */
+/* The waves of the three cascades of the FFT, a layer each — coarse, middle, fine: slopes (RG) with λJxx and λJzz (BA); λJxz (R) with the height (G) */
+uniform sampler2DArray uWaves, uHeights;
 uniform float uL1;
 uniform float uUnder, uCamDepth;   /* 1 — camera under water; camera depth below the surface, m */
 
@@ -95,7 +96,7 @@ float cloudA(vec3 d){
   return c * mix(0.6, 0.9, uStorm) * smoothstep(0.02, 0.2, d.y) * smoothstep(0.0, 0.15, uStorm);
 }
 /* Sky in direction d without the disc of the sun; S — the light source. The disc and the glow around it are addSun: the reflection in water
-   takes only skySun, the sun on the water is the GGX glint and must not be counted twice. The moon disc and the stars are only in sky.frag */
+   takes only skySun, the sun on the water is the glint and must not be counted twice. The moon disc and the stars are only in sky.frag */
 vec3 skySun(vec3 d, vec3 S){
   /* Colour — mediump (FP16 where the driver offers it: ≤ 2 steps, numpy); proximity to the sun — through
      om = |d − S|²/2 = 1 − d·S (unit vectors): in FP16 the difference 1 − d·S loses precision. */
@@ -156,10 +157,11 @@ vec3 waterRad(vec3 v, vec3 E, float t){
    the surface, 1/m (it falls e times over z metres), vy — vertical part of the view ray in water. A fit to the same Monte Carlo
    (bubble phase function with a mean cosine of 0.8, back fraction 0.03; bb 0.02–0.2 at z = 1.5, spread ~12 %). The water between the
    bubbles absorbs red: the cloud is turquoise. */
+const float BUBBLES_MOST = 0.296;   /* that of a dense cloud */
 vec3 waterBubbles(float bb, float z, float vy, float t){
   vec3 x = 4.65 * bb / (1.0 / z + 5.43 * waterA(t)) * (1.0 + 2.33 * (1.0 + min(vy, 0.0)));
   x = pow(x, vec3(1.325));
-  return 0.296 * x / (1.0 + x);
+  return BUBBLES_MOST * x / (1.0 + x);
 }
 /* The body seen from above along the refracted ray T (the view direction in water): the radiance in water is
    divided by n² = 1.7689 on the way out into air and by 1 − 1.7·r_rs — light reflected by the surface back into
@@ -190,7 +192,7 @@ vec3 applyMist(vec3 col, float ye, float yp, float d, vec3 S){
 
 /* Water surface slope (dh/dx, dh/dz) at point x, smoothed to the scale foot through mip levels */
 vec2 surfSlope(vec2 x, vec3 lod){
-  return textureLod(uNrm1, x / uL1, lod.x).xy + textureLod(uNrm2, tile2(x), lod.y).xy + textureLod(uNrm3, tile3(x), lod.z).xy;
+  return textureLod(uWaves, vec3(x / uL1, 0.0), lod.x).xy + textureLod(uWaves, vec3(tile2(x), 1.0), lod.y).xy + textureLod(uWaves, vec3(tile3(x), 2.0), lod.z).xy;
 }
 
 /* Light and shade on the floor from real waves. The sun ray Tr (already refracted, going down) enters the water

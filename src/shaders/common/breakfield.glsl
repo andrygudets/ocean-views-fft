@@ -31,6 +31,10 @@ vec2 breakDir(sampler2D jac, vec2 uv, vec2 wd){
 float breakH(sampler2D disp1, sampler2D disp2, vec2 p, float l1){
   return textureLod(disp1, p / l1, 0.0).y + textureLod(disp2, tile2(p), LODJ).y;
 }
+/* The same by uHeights (common/lighting.glsl) */
+float breakH(sampler2DArray heights, vec2 p, float l1){
+  return textureLod(heights, vec3(p / l1, 0.0), 0.0).y + textureLod(heights, vec3(tile2(p), 1.0), LODJ).y;
+}
 float breakPhi(float q){ q = max(q, 0.0); return q * q / (1.0 + q * q / 2.25); }
 float breakPhiD(float q){ q = max(q, 0.0); float d = 1.0 + q * q / 2.25; return 2.0 * q / (d * d); }   /* dφ/dq */
 /* lam — the length of the shift at rest point p with wave height h, m */

@@ -15,7 +15,7 @@ function debugList(F, objects){
     { by: ['fft-first', 'fft', 'fft-last'], name: ['waves longer than 25 m: height', 'волны длиннее 25 м: высота'], tex: ocean.disp1, ...dbgBoth(1, 0.8 * hs) },
     { by: 0, name: ['waves 7–25 m: height', 'волны 7–25 м: высота'], tex: ocean.disp2, ...dbgBoth(1, 0.5 * hs) },
     { by: 0, name: ['waves shorter than 7 m: height', 'волны короче 7 м: высота'], tex: ocean.disp3, ...dbgBoth(1, 0.15 * hs) },
-    { by: 0, name: ['waves 7–25 m: slope', 'волны 7–25 м: наклон'], tex: ocean.nrm2, ...slopes },
+    { by: 0, name: ['waves 7–25 m: slope', 'волны 7–25 м: наклон'], arr: ocean.waves, layer: 1, tex: cloudTex, ...slopes },
     { by: ['jac'], name: ['water squeezed by the waves', 'сжатие воды волнами'], tex: ocean.jac, ...dbgBoth(0, 0.6) },
     { by: 0, name: ['where the crests break', 'где рушатся гребни'], tex: ocean.jac, on: P.brk > 0, ...dbgUp(3, 1) },
     { by: ['foam'], name: ['foam on the water', 'пена на воде'], tex: ocean.foam, ...dbgUp(0, 1) },
@@ -78,7 +78,7 @@ function debugPart(F, objects){
     const { x, y, w, h } = places[i];
     names.push({ text: L(...q.name), time: q.time || '', x: x / W, y: y / H, w: w / W, h: h / H, id: q.name[0] });
     return { tex: { uT: q.tex, uTA: q.arr || ripTex },
-      uni: { uRect: [2 * (x + 0.5 * w) / W - 1, 1 - 2 * (y + 0.5 * h) / H, w / W, h / H], uPx: [w, h], uMode: GPU.i(q.mode || 0), uArr: q.arr ? 1 : 0, uPart: q.part || [0, 0, 1, 1], uOnly: q.only || [0, 0, 1, 1],
+      uni: { uRect: [2 * (x + 0.5 * w) / W - 1, 1 - 2 * (y + 0.5 * h) / H, w / W, h / H], uPx: [w, h], uMode: GPU.i(q.mode || 0), uArr: q.arr ? 1 + (q.layer || 0) : 0, uPart: q.part || [0, 0, 1, 1], uOnly: q.only || [0, 0, 1, 1],
              uR: q.rows[0], uG: q.rows[1], uB: q.rows[2], uAdd: [q.add || 0, q.add || 0, q.add || 0] } };
   });
   /* the limits of sight that the nodes take (js/scene/sight.js, scene/nodes.frag), one line above the total; while no floor is looked for there are none */

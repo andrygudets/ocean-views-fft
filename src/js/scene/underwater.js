@@ -44,7 +44,7 @@ function underLight(o, env, P){
   /* a window of the map around the point x, z, half of its side R, m: it moves by whole texels, so the pattern does not shimmer */
   const windowAt = (x, z, R) => { const cell = 2 * R / SUNMAP_N; return [Math.round(x / cell) * cell, Math.round(z / cell) * cell, R, 1 / SUNMAP_N]; };
   const map = (target, win) => {
-    gpuPass({ prog: progSunMap, target, tex: { uNrm2: ocean.nrm2, uNrm3: ocean.nrm3, uFoamTex: ocean.foam },
+    gpuPass({ prog: progSunMap, target, tex: { uWaves: ocean.waves, uFoamTex: ocean.foam },
       uni: Object.assign({}, o.uni, { uSunWin: win, uFoamAmt: ocean.foamAmt }) });
     gpuMips(target.tex[0]);
   };

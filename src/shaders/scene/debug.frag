@@ -2,7 +2,7 @@
 uniform highp sampler2D uT;
 uniform highp sampler2DArray uTA;
 uniform int uMode;            /* 0 — values as colours; 1 — what of the floor is seen from above, 0…2 (scene/nodes.frag); 2 — metres of a ray with objects; 3 — what is seen through the water: the objects that are in the picture for the refracted rays (scene/objpack.frag) are white */
-uniform float uArr;           /* 1 — layer 0 of uTA instead of uT */
+uniform float uArr;           /* not 0 — a layer of uTA instead of uT: 1 — the first */
 uniform vec4 uPart;           /* part of the texture: corner, size */
 uniform vec4 uOnly;           /* what of the texture belongs to this frame: its corners; the rest is left from the frames before */
 uniform vec2 uPx;             /* size of the rectangle, pixels */
@@ -17,7 +17,7 @@ void main(){
   vec2 uv = uPart.xy + uPart.zw * (0.5 + 0.5 * vUV), n = uArr > 0.5 ? vec2(textureSize(uTA, 0).xy) : vec2(textureSize(uT, 0));
   if (any(lessThan(uv, uOnly.xy)) || any(greaterThan(uv, uOnly.zw))){ frag = vec4(0.0, 0.0, 0.0, 1.0); return; }
   float lod = log2(max(max(n.x * uPart.z / uPx.x, n.y * uPart.w / uPx.y), 1.0));
-  vec4 t = uArr > 0.5 ? textureLod(uTA, vec3(uv, 0.0), lod) : textureLod(uT, uv, lod);
+  vec4 t = uArr > 0.5 ? textureLod(uTA, vec3(uv, uArr - 1.0), lod) : textureLod(uT, uv, lod);
   if (any(isnan(t)) || any(isinf(t))){ frag = vec4(1.0, 0.0, 1.0, 1.0); return; }
   vec3 c = vec3(dot(t, uR), dot(t, uG), dot(t, uB)) + uAdd;
   if (uMode == 1){   /* its pattern — green; only its even tone — yellow; nothing — red; the node is seen from the water, no floor is looked for there — dark */

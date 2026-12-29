@@ -1,26 +1,36 @@
 /* Scene programs: water, floor, sky, waterline at the lens, spray fog and its compositing. */
-/* The water by the side it is seen from, on one description of its surface (scene/watersurface.glsl). progWater, progWaterP — from the air, without and with the plankton: over the screen, each pixel once. The mesh is
+/* The water by the side it is seen from, on one description of its surface (scene/watersurface.glsl). progWater, progWaterGlow — from the air, without and with the night glow of the plankton: over the screen, each pixel once. The mesh is
    drawn before them by a light pass (progWaterPlace), which writes the cell and the triangle of the pixel: drawn by triangles, the long shader counted 1.3–1.4 times more points than are seen (numpy), for a card counts
    them by 2 × 2 and throws away what is outside a triangle. progWaterBelow — from the water, by triangles. With the lens in the surface both draw, each the pixels whose rays start on its side (pixelStartsUnder,
    common/waterline.glsl); the light pass then leaves out the other side (progWaterPlaceNear). progWaterWire — the mesh in the wire mode */
-const WATER_PLANKTON = 'const bool WATER_PLANKTON = true;';
-if (!WATER_FS.includes(WATER_PLANKTON)) fail('water.frag: WATER_PLANKTON');
-const progWater = program('water', SKY_VS, WATER_FS.replace(WATER_PLANKTON, WATER_PLANKTON.replace('true', 'false')));
+const WATER_GLOW = 'const bool WATER_GLOW = true;';
+if (!WATER_FS.includes(WATER_GLOW)) fail('water.frag: WATER_GLOW');
+/* A page without a host has no objects in the water: the search for them is left out of its programs. It takes the most registers of all, and a card reserves them for every pixel */
+const WATER_OBJECTS = 'const bool WATER_OBJECTS = true;';
+if (!WATER_FS.includes(WATER_OBJECTS)) fail('watersurface.glsl: WATER_OBJECTS');
+const NOISE_LAYER = '#define NOISE_LAYER 0';
+if (!WATER_FS.includes(NOISE_LAYER)) fail('noise.glsl: NOISE_LAYER');
+const waterText = fs => host.engine ? fs : fs.replace(WATER_OBJECTS, WATER_OBJECTS.replace('true', 'false'));
+const progWater = program('water', SKY_VS, waterText(WATER_FS).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')).replace(WATER_GLOW, WATER_GLOW.replace('true', 'false')));
 yield;   /* a step of the start: here a page may show how far it is (createOceanSteps, build.py) */
-const progWaterP = program('water, plankton', SKY_VS, WATER_FS);
+const progWaterGlow = program('water, glow', SKY_VS, waterText(WATER_FS).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')));
 yield;
 const progWaterPlace = program('water: place', WATERPLACE_VS, WATERPLACE_FS), progWaterNodes = program('water: nodes', FS_VS, WATERNODES_FS);
 const PLACE_NEAR = '#define PLACE_NEAR 0';
 if (!WATERPLACE_FS.includes(PLACE_NEAR)) fail('waterplace.frag: PLACE_NEAR');
 const progWaterPlaceNear = program('water: place, near', WATERPLACE_VS, WATERPLACE_FS.replace(PLACE_NEAR, PLACE_NEAR.replace('0', '1') + '\nuniform float uUnder;\n' + WATERLINE));
-const progWaterBelow = program('water, below', WATER_VS, WATERBELOW_FS), progWaterWire = program('water, wire', WATER_VS, WATERWIRE_FS);
+/* The foam, before the water. The water only mixes it in */
+const progWaterFoam = program('water: foam', FS_VS, waterText(WATERFOAM_FS));
+yield;
+const progWaterBubbles = program('water: bubbles', FS_VS, waterText(WATERBUBBLES_FS));   /* under it, a point for 4 × 4 pixels */
+const progWaterBelow = program('water, below', WATER_VS, waterText(WATERBELOW_FS)), progWaterWire = program('water, wire', WATER_VS, WATERWIRE_FS);
 yield;
 /* The same three with the light of the lamps of a host (common/lamps.glsl), by the usual program, which knows nothing of lamps. Over the screen both draw while a lamp shines, each its own cells of the mesh: the heavier
    one those where the light may be seen, by the marks at the nodes (progLampMark). By the triangles it stands in place of the usual one. A page that draws alone has none.
    What stands in the water is in the same map: the floor and the objects of the host (below) and the particles (js/scene/underwater.js) */
 const WATER_LAMPS = '#define WATER_LAMPS 0';
 if (!WATER_FS.includes(WATER_LAMPS)) fail('watersurface.glsl: WATER_LAMPS');
-const waterLit = host.engine ? new Map([progWater, progWaterP, progWaterBelow].map(p =>
+const waterLit = host.engine ? new Map([progWater, progWaterGlow, progWaterBelow].map(p =>
   [p, program(p.label + ', lamps', p.src.vs, p.src.fs.replace(WATER_LAMPS, WATER_LAMPS.replace('0', '1') + LAMPS_COMMON))])) : null;
 
 yield;
@@ -59,5 +69,6 @@ if (!OBJECTS_FS.includes(OBJECT_LAMPS)) fail('objects.frag: OBJECT_LAMPS');
 if (waterLit) waterLit.set(progObjects, program('objects, lamps', SKY_VS, OBJECTS_FS.replace(OBJECT_LAMPS, OBJECT_LAMPS.replace('0', '1') + '\n' + BEND + LAMPS_COMMON)));
 /* Noise tile of the foam pattern (scene/noisetile.frag): RGB10_A2 512² with mip levels, 1.4 MB, drawn once here */
 const noiseTex = gpuTexTile('rgb10a2', 512);
-gpuPass({ prog: program('noisetile', FS_VS, NOISETILE_FS), target: gpuTarget([noiseTex], 512, 512) });
+const progNoise = program('noisetile', FS_VS, NOISETILE_FS);
+gpuPass({ prog: progNoise, target: gpuTarget([noiseTex], 512, 512) });
 gpuMips(noiseTex);

@@ -409,6 +409,57 @@
       "about": "Surface of the water at a pixel for both sides of it: rest point, normal, roughness, glints, lamps, objects along a ray, glow of the plankton."
     },
     {
+      "name": "WATERMESH",
+      "file": "shaders/scene/watermesh.glsl",
+      "about": "The place of a pixel in the mesh of the water, for the water over the screen and its foam."
+    },
+    {
+      "name": "WATERFOAM_FS",
+      "file": "shaders/scene/waterfoam.frag",
+      "about": "Foam on the water seen from the air, before the water: weight, shade, tint, glint.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "WATERMASS",
+        "UNDERWATER",
+        "WATERLINE",
+        "CUBIC",
+        "BREAKFIELD",
+        "SKYAT",
+        "BEND",
+        "WATERSURFACE",
+        "WATERMESH"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERBUBBLES_FS",
+      "file": "shaders/scene/waterbubbles.frag",
+      "about": "Bubbles under the water seen from the air, a point for 4 x 4 pixels, before the water.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "WATERMASS",
+        "UNDERWATER",
+        "WATERLINE",
+        "CUBIC",
+        "BREAKFIELD",
+        "SKYAT",
+        "BEND",
+        "WATERSURFACE",
+        "WATERMESH"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "WATER_FS",
       "file": "shaders/scene/water.frag",
       "about": "Water seen from the air: sky reflection, water body and floor, foam, haze.",
@@ -426,7 +477,8 @@
         "BREAKFIELD",
         "SKYAT",
         "BEND",
-        "WATERSURFACE"
+        "WATERSURFACE",
+        "WATERMESH"
       ],
       "trailingNewline": false
     },

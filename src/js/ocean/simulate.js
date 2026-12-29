@@ -105,17 +105,17 @@ function simulate(time, dt, P){
   };
   for (let s = 16; s <= N; s *= 4) fftPass(1, s);
   for (let s = 4; s < N; s *= 4) fftPass(0, s);
-  /* 3. Z, step N, and assembly: N x N window per cascade, writes its disp, nrm and aux */
+  /* 3. Z, step N, and assembly: N x N window per cascade, writes its displacement and its layers of waveTex and heightTex */
   for (let k = 0; k < cascades.length; k++)
     gpuPass({ prog: progFFTLast, target: simFBOut[k], tex: { uIn0: simA[src], uIn1: simB[src] }, uni: { uChop: P.chop, uCas: GPU.i(k) } });
-  for (const c of cascades){
-    for (const t of [c.disp, c.nrm, c.aux]) gpuMips(t);
-  }
+  for (const c of cascades) gpuMips(c.disp);
+  gpuMips(waveTex);
+  gpuMips(heightTex);
 
   /* 4. components of the smoothed Jacobian on the tile of the coarse cascade (after mip: the fine cascade
      with LODJ) */
   gpuPass({ prog: progJac, target: jacFB,
-    tex: { uDisp1: cascades[0].disp, uNrm1: cascades[0].nrm, uDisp2: cascades[1].disp, uNrm2: cascades[1].nrm },
+    tex: { uDisp1: cascades[0].disp, uDisp2: cascades[1].disp, uWaves: waveTex },
     uni: { uJT: jFoam, uJacNrm: jacNrmU, uJacDisp: jacDispU } });
   gpuMips(jacTex);
   const jW = Math.max(0.8 * sigma, 1e-3);   /* width of the Jacobian threshold for foam */
@@ -127,7 +127,7 @@ function simulate(time, dt, P){
   if (P.foam > 0 || P.sprayAmt > 0){
     gpuPass({ prog: progFoam, target: foamFB[1 - foamCur],
       tex: { uJac: jacTex, uPrev: foamTex[foamCur], uPrevS: sprayTex[foamCur] },
-      uni: { uL1: L1, uDt: dt, uJT: jFoam, uJW: jW,
+      uni: { uL1: L1, uDt: dt, uJT: jFoam, uJW: jW, uJacMip: jacNrmU,
         uDecay: P.foamDecay,   /* «Foam decay» slider, 1/s (0.7 by default: a time constant of ~1.4 s) */
         /* bubbles outlive the foam: 1.5 times on small waves, 2 at Hs 4 m, up to 4 in a heavy storm (deeper clouds
            rise longer) */

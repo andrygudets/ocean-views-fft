@@ -1,4 +1,5 @@
-uniform sampler2D uDisp1, uNrm1, uDisp2, uNrm2;
+uniform sampler2D uDisp1, uDisp2;
+uniform sampler2DArray uWaves;   /* common/lighting.glsl */
 uniform float uJT;                  /* foam birth Jacobian threshold (simulate.js, jFoam) */
 uniform float uJacNrm, uJacDisp;   /* 1 — the middle cascade has working mip levels; 0 — take the coarse one only */
 out vec4 frag;
@@ -9,10 +10,10 @@ out vec4 frag;
    and the crest-top mask in foam.frag would tie foam birth to a regular lattice. */
 void main(){
   ivec2 ij = ivec2(gl_FragCoord.xy);
-  vec2 u2 = tile2(gl_FragCoord.xy / vec2(textureSize(uNrm1, 0)) * TILE1_M);
-  vec4 n1 = texelFetch(uNrm1, ij, 0), n2 = vec4(0.0);
+  vec2 u2 = tile2(gl_FragCoord.xy / vec2(textureSize(uWaves, 0).xy) * TILE1_M);
+  vec4 n1 = texelFetch(uWaves, ivec3(ij, 0), 0), n2 = vec4(0.0);
   float c2 = 0.0;
-  if (uJacNrm > 0.5) n2 = textureLod(uNrm2, u2, LODJ);
+  if (uJacNrm > 0.5) n2 = textureLod(uWaves, vec3(u2, 1.0), LODJ);
   if (uJacDisp > 0.5) c2 = textureLod(uDisp2, u2, LODJ).w;
   float c = texelFetch(uDisp1, ij, 0).w + c2;
   vec3 j = vec3(n1.z + n2.z, n1.w + n2.w, c);

@@ -1,4 +1,4 @@
-uniform sampler2D uNrm1, uNrm2;   /* uDisp1, uDisp2, uL1 — in WATERHEIGHT */
+uniform sampler2DArray uWaves;   /* uDisp1, uDisp2, uL1 — in WATERHEIGHT */
 uniform vec2 uWd;   /* wind direction: lip in the height above the camera */
 uniform vec2 uP;
 uniform vec2 uCamP;   /* camera in the xz plane: above it we look for the surface height */
@@ -10,7 +10,7 @@ void main(){
     /* the middle cascade from mip level LODJ (14 m), without the fine one: the hull averages the waves, the boat feels only waves longer than the hull */
     frag = vec4(textureLod(uDisp1, uv1, 0.0).xyz + textureLod(uDisp2, uv2, LODJ).xyz, 1.0);
   } else if (px == 1){
-    vec4 n1 = textureLod(uNrm1, uv1, 0.0), n2 = textureLod(uNrm2, uv2, LODJ);
+    vec4 n1 = textureLod(uWaves, vec3(uv1, 0.0), 0.0), n2 = textureLod(uWaves, vec3(uv2, 1.0), LODJ);
     frag = vec4(n1.xy + n2.xy, 0.0, 1.0);
   } else {
     /* height of the drawn water above the camera, with the lip (the same as the waterline at the lens,

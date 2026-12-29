@@ -201,6 +201,10 @@ refracted ray. The mesh (`scene/water.vert`) and the search for objects in the w
 
 The pass of the nodes reads the displacement from the FFT textures at a mip level matched to the
 cell size, and far away coarser than that, by the angle of the view to the water (`FAR_SOFT`): every small crest in its full height would stand before the next one and give a sharp edge of its own, 1–2 pixels high.
+In a high sea this smoothing stops at a sixteenth of the length of the main wave, so the large waves keep their height up to the horizon. Far away a row of the mesh is deeper than a wave is long, and the crests between two rows would be lost.
+So a node of a far row is lifted to the highest crest inside its row, as the camera sees it (`farTop`); the last row looks for crests up to 12 km, with the curvature of the Earth. The horizon in a storm is therefore bumpy. All this comes in
+gradually as `Hs` grows from 2.5 to 6 m (`farKeep` in `js/scene/render.js`, by eye).
+
 A millimetre of displacement from a distance of 1 m is about one pixel, so near the camera (level below 1)
 the read is more exact:
 
@@ -235,11 +239,12 @@ Ripples are random waves with an inverse FFT of their own, computed once per fra
 | 14 m | 62–14 cm |
 | 1.9 m | 14–1.9 cm |
 
-Each wave runs at its own speed by the law of capillary-gravity waves: `c = √(g/k + (σ/ρ)·k)`, `σ/ρ ≈ 7.4·10⁻⁵ m³/s²`; surface tension keeps it from falling below ~0.23 m/s. The pattern as a whole is carried by
+Each wave runs at its own speed by the law of capillary-gravity waves: `c = √(g/k + (σ/ρ)·k)`, `σ/ρ ≈ 7.4·10⁻⁵ m³/s²`; surface tension keeps it from falling below ~0.23 m/s. It is carried at this speed along the wind and not across its own crest: real waves run across
+their crests, but then those with the crest along the wind run in lines across it, and the eye catches on them. Each wave also falls out of step to a slow rhythm of its own, or one pattern would travel along whole (`scene/ripfirst.frag`). The pattern as a whole is carried by
 the surface current (section 1.3), like the foam. The tiles are turned at different angles to the wind, and the pattern is bent by a few metres over tens of metres, so the repeats do not line up.
 
-**Direction.** The waves run evenly to all sides of the half-plane downwind, the shortest a little more across the wind. At sea decimetre waves run almost equally in all directions [68]. The extra share across the wind
-is fitted to photographs from a platform in the Black Sea [70], not to a measured spectrum.
+**Direction.** The waves stand in a wide fan over the half-plane downwind, a little weaker towards its sides. At sea decimetre waves run almost equally in all directions [68]. Waves that cross at wide angles give short peaks,
+a narrow fan would give long even crests.
 
 **Crests.** The water is shifted towards the crests, as in the large waves (section 1.4), but more strongly: up to 5 times (`rippleSharp`). Where waves of different directions meet, the water rises in short pointed peaks. The rms compression is held at 0.32:
 beyond that the surface folds over itself and the crests flicker. The shifted picture is laid on a grid twice as fine as the FFT, 512², by a cubic spline (`scene/ripmap.frag`).
@@ -249,12 +254,13 @@ beyond that the surface folds over itself and the crests flicker. The shifted pi
 **Strength by the wind.** How the variance of the slopes is shared between the lengths comes from the spectrum of short waves of Bringer et al. [67] for 5–15 m/s. In light wind viscosity puts the short ripples out: a wave grows only when the wind gives it more energy
 than viscosity takes [69]. Waves of 1 cm appear from 3.5 m/s, of 2 cm from 2.8 m/s, of 5 cm from 2 m/s; below 1 m/s there are no ripples. Their sum below 5 m/s follows measurements at sea [32, 68]. Above 16 m/s the ripples do not grow.
 Waves shorter than 1.9 cm are not drawn and count only as roughness. Up to 8 m/s only 55 % of this variance is shown as waves, from 11 m/s all of it; the rest goes into the roughness. Compared with photographs from the platform [70] and from a ship, the full amount makes the ripples in light wind about 1.35 times too contrasty.
+In strong wind the ripples below 14 cm are shown weaker: their slope goes down from 0.14 at 11 m/s to 0.08 at 20 m/s (`ripStorm`, by eye, after photographs of a rough sea), and the rest goes into the roughness too.
 
 The slopes of all waves together have the variance of Cox and Munk, `0.003 + 0.00512·U` [29], with `U` not above 16 m/s. What the FFT waves and the ripples do not show stays in the roughness of the glint and the reflection (§4.2). In a storm the FFT waves
 alone may exceed this sum; the ripples keep their own variance then (`rippleRest` in `js/scene/render.js`). A pixel seen at a grazing angle covers a long strip of
 water: at 46 m from the usual camera, 5 cm across and 18 cm in depth. The tiles are read with the anisotropic filter, which averages along the strip, so the waves running across the view stay visible much farther than
 the ones running along it. How much is left is a fit by the two sides of the strip (`ripKeep`, numpy). Fading ripples are amplified: a share `W` of the variance is shown as `W^0.8`, or the water would turn matte from
-30–50 m on (the exponent is chosen by eye). The variance that is not shown goes into the roughness of the glint and the reflection (§4.2), so
+30–50 m on (the exponent is chosen by eye). From 11 to 20 m/s this fades out: in a storm the far water is grey and even. The variance that is not shown goes into the roughness of the glint and the reflection (§4.2), so
 that at any distance the total is the full Cox–Munk variance.
 
 The ripple height lives in rest coordinates, so its slope is added to the FFT slopes before the transform through the
@@ -265,12 +271,13 @@ variance they show changes by the mean squared stretch of the inverse Jacobian.
 **Gusts.** The ripples are not the same everywhere: the variance of their slopes is multiplied by a field of patches from ~15 to 250 m stretched along the wind
 (`gustK`), so the water is darker and rougher in some places and smoother in others. The patches run downwind at 0.4 of the wind speed. The contrast is strongest in light wind and
 falls towards 14 m/s; the mean over the sea stays that of Cox and Munk. The shape, the speed and the contrast are chosen by eye. Large waves carry the ripples unevenly too: there are more of them on the crest and just before it, fewer in the trough.
+The current also carries patches of a few metres where the ripples are stronger or weaker.
 Under foam the variance of the ripples falls to a sixth.
 
 Ripples rock the foam like a Gerstner wave: the displacement is the slope of the ripples divided by the wavenumber,
-the surface compression is `1 + div` of the displacement, for a sinusoid `1 − k·h`. The foam pattern and the lookup of its density are
-shifted by this displacement (`ripOff`, centimetres, oscillating around zero), and the density is divided by the compression
-(`ripJ`, within 0.5–2). The foam rocks back and forth in time with the running ripples and is denser on their crests,
+the surface compression is `1 + div` of the displacement, for a sinusoid `1 − k·h`. The foam is drawn without the ripples, by a pass of its own (§4.1), and the
+water shader takes it from the pixel that this displacement points to (`foamStep`; `ripOff`, centimetres, oscillating around zero). The density is divided by the compression
+(`ripJ`, within 0.5–2) before it is decided where the foam is white: the net of thin threads in melting foam comes from this. The foam rocks back and forth in time with the running ripples and is denser on their crests,
 but does not drift away. The effect grows with the ripples, that is, with the wind, and fades with them far away.
 
 ## 2. Foam
@@ -378,7 +385,7 @@ What is drawn depends on the pixel size on the water `fpS` (§4.4; the transitio
   gaps from 1 to 8 cm with a soft edge and a thin light wall (`bubbles`). A gap is the distance
   to a random point in the cell, not the border between cells, so there is no grid.
 
-Foam and water are mixed in the pixel by the opacity of the foam and by its whiteness (`fw1`, `scene/water.frag`): white threads weigh up to
+Foam and water are mixed in the pixel by the opacity of the foam and by its whiteness (`foamCover`, `scene/water.frag`): white threads weigh up to
 4 times more than the water under them and cover it, dark places up to 4 times less and let it through. In the last thin remnants the range
 grows to 8 times. Mixed by opacity alone, melting foam would turn into an even grey film that seems to sink into the water. The whiteness is that of the pattern, without
 the light. The choice fades where the fibres are finer than the pixel (0.4–1 m) and as the "Foam texture" slider goes from 0.6 to 0; there the opacity alone decides.
@@ -449,7 +456,7 @@ narrower than about 3 m: that is two cells of the field.
 ### 3.3. Volumetric fog
 
 A separate pass (`scene/sprayfog.frag`) at half resolution marches a ray through the layer above
-the water from `−0.6·Hs` to `1.6·Hs + 4 m`, no farther than 130 m, 16 steps with an offset for each pixel and
+the water from `−0.6·Hs` to `1.6·Hs + 4 m`, no farther than 130 m, 10 steps with an offset for each pixel and
 frame; towards 130 m the density fades smoothly, starting from 80 m. At each step:
 
 - the water height below the point is taken from the displacement textures; a ray that has gone under the water stops;
@@ -485,7 +492,7 @@ consists of two parts:
    - The first pass along X (`simulation/fft_first.frag`) itself advances the phases in time (`timePack`) and makes up in the displacement for the smoothing of the B-spline (section 1.6).
    - The middle passes are `simulation/fft.frag`, the shared butterfly code is `common/fft.glsl`.
    - The last pass along Z (`simulation/fft_last.frag`) directly assembles the displacement, slopes and Jacobian
-     into 3 textures, a run per cascade; the third repeats the height and the mixed derivative in 16 bits, which the water and the spray fog filter cheaply.
+     into 3 targets, a run per cascade. The slopes and the Jacobian of the three cascades are layers of one texture array, the height and the mixed derivative, repeated in 16 bits, layers of another: the water and the spray fog filter them cheaply, and two samplers serve all.
    - A cascade has no waves outside its band of lengths, so the passes along X compute only the rows that hold waves, about half of them (`simRows`, `js/ocean/targets.js`).
 
    Eight fields (height, two displacements, two slopes, three derivatives for the Jacobian) are packed into
@@ -509,11 +516,12 @@ consists of two parts:
    water surface and in wireframe mode; from above it is drawn by the water shader along the refracted ray. The sky is drawn after
    the water, at the far depth: the early depth test discards it where there is already water.
    From above the water is drawn in two steps. The mesh is drawn first by a light shader (`scene/waterplace.frag`), which
-   writes the cell and the triangle of each pixel, 4 bytes; then the water shader goes over the screen once per pixel and finds the
+   writes the cell and the triangle of each pixel, 4 bytes; at the end the water shader goes over the screen once per pixel and finds the
    place on the triangle by the ray of the pixel. So it does not count the extra points at the edges of the triangles: a card
    counts points by 2×2. The view from below has a shader of its own (`scene/waterbelow.frag`) and is drawn by triangles;
    with the camera at the surface both shaders draw, each its side of the waterline. What the two sides share is in `scene/watersurface.glsl`. The shader of the view from above is compiled
-   in two variants (`js/scene/programs.js`): without the plankton and with it. Wireframe mode has a small shader of its own (`scene/waterwire.frag`).
+   in two variants (`js/scene/programs.js`): without the night glow of the plankton and with it. Between the light shader and the water shader the foam is drawn, by a program of its own over the screen (`scene/waterfoam.frag`, 4 bytes per pixel): a pixel without foam leaves
+   before anything of the waves is counted. After it come the bubbles under the water, one point per 4×4 pixels (`scene/waterbubbles.frag`). The water shader only mixes them in, and under solid foam it looks for neither the reflection nor the floor and counts no sparkles. Wireframe mode has a small shader of its own (`scene/waterwire.frag`).
    For the lamps `bin/ocean-three.html` has a second one of each, except the wireframe (below).
 10. Edge smoothing (`scene/aa.frag`). The scene is drawn into its own `RGBA8` texture with a 24-bit depth, and this pass writes
     it to the canvas. It works only where the depth has an edge: a crest against the water behind it
@@ -787,7 +795,7 @@ ripples and sand work this way.
   day, yellow at 3° and orange at the water. Around it are a glare and, at sunset, a golden sky.
 - Droplets scatter all colours alike, so clouds and haze take the colour of the low sun. Clouds hide the disc and leave a bright patch in its
   place; under overcast there is none. The moon has a glow, and a corona in thin clouds.
-- The horizon is soft: in the last degree the water passes into the colour of the sky at the horizon.
+- The horizon is soft: in the last degree the water passes into the colour of the sky at the horizon; in a storm the strip is four times narrower, or it would hide the crests that stand on the horizon.
 - The stars are generated (`scene/sky.frag`): about 7 thousand bright ones by the counts of real stars, faint ones, and the Milky Way with dark dust along
   the galactic equator. They turn around the celestial pole, dim in moonlight and at the horizon, and hide behind clouds. The
   constellations are not real, the position of the Milky Way is.

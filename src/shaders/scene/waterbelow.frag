@@ -1,5 +1,6 @@
 /* The water seen from under it, by the triangles of the mesh. In the cone overhead the sky is seen through the surface, outside the cone — total internal reflection of the water body. Foam from below — dark spots.
    Instead of haze — the water body. Where the lens stands in the surface itself, scene/water.frag draws the rest of the frame: the pixels whose rays start in the air. The surface itself — scene/watersurface.glsl */
+out vec4 frag;
 in vec4 vLook;                   /* metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met, by the waves at the vertices (scene/mirror.frag); from > to — nowhere */
 in vec3 vWorld;
 in vec2 vRest;
@@ -33,11 +34,11 @@ void main(){
     own += abs(dFdx(own)); own += abs(dFdy(own));
     if (own < 0.5) discard;
   }
-  FOUR = textureSize(uNoiseT, 0).x >> 7;
+  FOUR = NOISE_SIDE >> 7;
   S = uSun;
   restAt(vRest, vLip);
   dQx = dFdx(qB); dQy = dFdy(qB);
-  wavesAt(vWorld);
+  wavesAt(vWorld, true);
   vec2 dNx = dFdx(N.xz), dNy = dFdy(N.xz);
   if (!mine) discard;   /* no derivatives below */
   roughAt(dNx, dNy);
@@ -60,7 +61,7 @@ void main(){
   float soft = dist * dist / 625.0, sharp = imageKeep(waterBp(0.5).g, dist, KEEP_PATTERN) * exp(-soft);
   float foot = max(dist * min(0.07 * sqrt(1.0 + 0.6 * beamB().g * dist + soft), 0.5), fpR);
   vec3 lF = log2(max(foot / vec3(tC1, tC2, tC3), 1.0));
-  vec2 sF = textureLod(uNrm1, uv1, lF.x).xy + textureLod(uNrm2, uv2, lF.y).xy + textureLod(uNrm3, uv3, lF.z).xy;
+  vec2 sF = textureLod(uWaves, vec3(uv1, 0.0), lF.x).xy + textureLod(uWaves, vec3(uv2, 1.0), lF.y).xy + textureLod(uWaves, vec3(uv3, 2.0), lF.z).xy;
   float lf = clamp(log2(foot / 0.05), 0.0, 15.0);
   int jf = int(floor(lf));
   float vF = mix(uLostVar[jf], uLostVar[min(jf + 1, 15)], lf - float(jf)) + gust * uRipR;
@@ -76,7 +77,7 @@ void main(){
   dR.y = -max(abs(dR.y), 0.02);
   vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), underBody(normalize(dR), 0.0));
   vec2 lookU = uObjOn > 0.5 ? vLook.zw : vec2(1.0, 0.0), lookR = uObjOn > 0.5 ? vLook.xy : vec2(1.0, 0.0);
-  if (uObjOn > 0.5 && (lookU.x < lookU.y || lookR.x < lookR.y)){
+  if (WATER_OBJECTS && uObjOn > 0.5 && (lookU.x < lookU.y || lookR.x < lookR.y)){
     /* Objects by the two rays of this side: refracted — in the air above, reflected — in the water. They are solid: the blur of the surface (sharp) does not mix them with it */
     float ci = max(dot(nM, I), 0.0), c2 = 1.0 - 1.7689 * (1.0 - ci * ci), ct = sqrt(max(c2, 0.0)), sO, x5 = 1.0 - ct, open;
     x5 *= x5 * x5 * x5 * x5;
