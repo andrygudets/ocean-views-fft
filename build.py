@@ -64,6 +64,11 @@ The core is a generator, createOceanSteps(gl, host): it stops after every file o
 steps to the loader (window.loading.work, js/app/loading.js): it makes them one by one after the script that set them and lets the
 browser draw the progress between them. The entry "@wait" of the list scripts ends such a script: the next ones start when the steps are done.
 
+A page on WebGPU has "backend": "webgpu". Its core is another one, the lists core and shaders of the part webgpu of the manifest: shaders in WGSL,
+in which block comments may stand one in another, and an asynchronous generator createOceanSteps(device, host), for the graphics card answers
+later; in its files await may stand at the top level. The loader of such a page waits for every step (LOADER_WAITS), and there is no createOcean
+that goes through them at once. So the page with plain scripts, as unpack() gives it, does not start by itself: a test copy is packed again, pack(page, waits=True).
+
 The page opens from disk (file://), so ES modules are not used: all scripts are concatenated
 into one <script> tag; the files of the core share the scope of createOcean, the rest the global one. The order of the files matters where code runs
 at load time: a constant must be declared above the place that needs it.
@@ -112,6 +117,31 @@ def strip_glsl(text):
             continue
         out.append(c)
         i += 1
+    return "".join(out)
+
+
+def strip_wgsl(text):
+    """Text without comments. WGSL has no strings either, but its /* ... */ may stand one in another."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            out.append(" ")
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j, depth = i + 2, 1
+            while depth:
+                a, b = text.find("/*", j), text.find("*/", j)
+                if b < 0:
+                    sys.exit(f"незакрытый комментарий /* на смещении {i}")
+                depth += 1 if 0 <= a < b else -1
+                j = (a if 0 <= a < b else b) + 2
+            out.append("\n" * text.count("\n", i, j) or " ")
+            i = j
+        else:
+            out.append(text[i])
+            i += 1
     return "".join(out)
 
 
@@ -264,7 +294,7 @@ def strip_js(text):
 
 def shader_text(rel):
     """Text of a shader file without comments, its last line ended."""
-    text = strip_glsl(read(rel))
+    text = (strip_wgsl if rel.endswith(".wgsl") else strip_glsl)(read(rel))
     return text if text.endswith("\n") else text + "\n"
 
 
@@ -706,21 +736,25 @@ def bundle(name, lib):
     return re.sub(r"\n{2,}", "\n", "".join(out))
 
 
-def build():
-    """Every page of the manifest: [(output path, text, summary), …]"""
-    manifest = json.loads(read("manifest.json"))
-
-    chunks = {}   # name of a shader → its text with all that it prepends, for the modules; None — it reads constants of the core
-    shader_chunks = []
-    for entry in manifest["shaders"]:
+def shader_constants(entries):
+    """The shaders of a list of the manifest: (text of their JavaScript constants, { name: its text with all that it prepends, for the modules; None — it reads constants of the core })."""
+    chunks, out = {}, []
+    for entry in entries:
         for part in entry.get("prepend", []):
             if part not in chunks:
                 sys.exit(f'{entry["file"]}: часть "{part}" должна стоять в манифесте выше')
         body = shader_body(entry)
-        shader_chunks.append(shader_constant(entry, body))
+        out.append(shader_constant(entry, body))
         parts = [chunks[part] for part in entry.get("prepend", [])]
         chunks[entry["name"]] = None if entry.get("template") or None in parts else "".join(parts) + body
-    shaders = "".join(shader_chunks)
+    return "".join(out), chunks
+
+
+def build():
+    """Every page of the manifest: [(output path, text, summary, its steps are waited for), …]"""
+    manifest = json.loads(read("manifest.json"))
+
+    shaders, chunks = shader_constants(manifest["shaders"])
     modules = read_modules(chunks)
     floors = read_floors(chunks)
     scenes, scene_count, used, named = scene_constant(modules, floors)
@@ -737,13 +771,19 @@ def build():
     steps = len(re.findall(r"^yield;", core, re.M)) + 1
     core = ("function* createOceanSteps(gl, host){\n" + core + "\nreturn API;\n}\n" + f"createOceanSteps.count = {steps};\n"
             + "function createOcean(gl, host){ const s = createOceanSteps(gl, host); for (;;){ const r = s.next(); if (r.done) return r.value; } }\n")
+    gpu = manifest["webgpu"]
+    gpu_core = joined("webgpu.core", gpu["core"], {"@shaders": shader_constants(gpu["shaders"])[0]}, "\nyield;\n")
+    steps = len(re.findall(r"^yield;", gpu_core, re.M)) + 1
+    gpu_core = "async function* createOceanSteps(device, host){\n" + gpu_core + "\nreturn API;\n}\n" + f"createOceanSteps.count = {steps};\n"
     pages = []
     for entry in manifest["pages"]:
         page = read(entry["template"])
         libs = "".join(f"<script data-lib>\n{bundle(name, manifest['libs'][name])}</script>\n" for name in entry["libs"])
         styles = "".join(strip_css(read(rel)) for rel in entry["styles"])
-        summary = f'{len(manifest["shaders"])} шейдеров, {scene_count} сцен, видов дна: {len(floors)}'
-        texts = {"@core": core, "@wait": "</script>\n<script>\n'use strict';\n"}
+        waits = entry.get("backend") == "webgpu"
+        part = gpu if waits else manifest
+        summary = f'{len(part["shaders"])} шейдеров' + ("" if waits else f", {scene_count} сцен, видов дна: {len(floors)}")
+        texts = {"@core": gpu_core if waits else core, "@wait": "</script>\n<script>\n'use strict';\n"}
         if "host" in entry:
             texts["@objects"], module_count, size = module_constant(modules, entry["host"])
             summary += f", модулей предметов: {module_count}" + (f", ассетов: {size / 1024:.1f} КБ" if size else "")
@@ -752,8 +792,8 @@ def build():
             if page.count(mark) != 1:
                 sys.exit(f'В шаблоне {entry["template"]} метка {mark.strip()} должна стоять один раз, на своей строке')
             page = page.replace(mark, text)
-        count = sum(not rel.startswith("@") for rel in set(manifest["core"] + entry["scripts"]))
-        pages.append(((SRC / entry["output"]).resolve(), page, f"{count} скриптов, {summary}"))
+        count = sum(not rel.startswith("@") for rel in set(part["core"] + entry["scripts"]))
+        pages.append(((SRC / entry["output"]).resolve(), page, f"{count} скриптов, {summary}", waits))
     return pages
 
 
@@ -794,16 +834,18 @@ LOADER = """<script>
 })();
 </script>
 """
+# The same for a page on WebGPU: its steps wait for the graphics card
+LOADER_WAITS = LOADER.replace("        work.step();\n", "        await work.step();\n")
 
 
-def pack(page):
+def pack(page, waits=False):
     """The page with its scripts compressed and the loader after the last one."""
     def one(m):
         data = base64.b64encode(gzip.compress(m.group(2).encode("utf-8"), 9, mtime=0)).decode("ascii")
         return f'{WAIT}{m.group(1) or ""} data-gzip>{data}</script>\n'
     page = SCRIPT.sub(one, page)
     end = page.rindex("</script>\n") + len("</script>\n")
-    return page[:end] + LOADER + page[end:]
+    return page[:end] + (LOADER_WAITS if waits else LOADER) + page[end:]
 
 
 def unpack(page):
@@ -811,15 +853,15 @@ def unpack(page):
     def one(m):
         text = gzip.decompress(base64.b64decode(m.group(2))).decode("utf-8")
         return f'<script{m.group(1) or ""}>\n{text}</script>\n'
-    page = page.replace(LOADER, "")
+    page = page.replace(LOADER, "").replace(LOADER_WAITS, "")
     return re.sub(re.escape(WAIT) + r"( data-lib)? data-gzip>([A-Za-z0-9+/=]*)</script>\n", one, page)
 
 
 def main():
     check = "--check" in sys.argv[1:]
     failed = False
-    for out, plain, summary in build():
-        page = pack(plain)
+    for out, plain, summary, waits in build():
+        page = pack(plain, waits)
         summary += f', {len(page.encode("utf-8"))} байт'
         if check:
             ok = out.is_file() and unpack(out.read_text(encoding="utf-8")) == plain and SCRIPT.findall(out.read_text(encoding="utf-8")) == SCRIPT.findall(page)

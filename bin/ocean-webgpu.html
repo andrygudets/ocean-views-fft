@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ocean — WebGL2 FFT demo</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+canvas:active { cursor: grabbing; }
+[hidden] { display: none !important; }
+
+#panel {
+  z-index: 3;
+  display: flex; flex-direction: column; position: fixed; top: 12px; left: 12px;
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+  padding: 12px 14px; overflow: hidden;
+  background: rgba(10, 20, 30, .72); color: #e8f2f8; border-radius: 10px;
+  backdrop-filter: blur(6px); font-size: 13px; user-select: none;
+}
+ 
+#panel.open { width: min(660px, calc(100vw - 112px)); }
+@media (max-height: 880px) and (min-width: 1000px) { #panel.open { width: min(970px, calc(100vw - 54px)); } }    
+body.phone #panel, body.phone #panel.open {
+  top: 8px; left: 8px; width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
+  padding: 10px 12px; border-radius: 8px;
+}
+.panel-fab {
+  position: fixed; top: 8px; left: 8px; z-index: 4; padding: 8px 12px;
+  border: 1px solid rgba(190, 225, 245, .35); border-radius: 8px;
+  background: rgba(10, 20, 30, .78); color: #e8f2f8; font: inherit; font-size: 13px;
+  line-height: 1.2; cursor: pointer; touch-action: manipulation;
+  backdrop-filter: blur(6px);
+}
+.panel-fab:hover { background: rgba(10, 20, 30, .9); }
+.panel-fab:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+.panel-head { flex: none; display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+body.phone .panel-head { padding-right: 32px; }    
+.panel-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#panel h1 { flex: 1; min-width: 0; font-size: 14px; line-height: 1.25; margin: 0; font-weight: 600; }
+.title-sub { font-weight: 400; opacity: .8; }
+.panel-toggle {
+  flex: none; padding: 4px 8px; border: 1px solid rgba(190, 225, 245, .35); border-radius: 6px;
+  background: rgba(255, 255, 255, .08); color: #e8f2f8; font: inherit; font-size: 12px;
+  line-height: 1.2; cursor: pointer;
+}
+.panel-toggle:hover { background: rgba(255, 255, 255, .16); }
+.panel-toggle:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+
+
+
+#panel { --line: 24px; }
+body.phone #panel { --line: 32px; }
+.panel-grid { columns: 3 280px; column-gap: 28px; }
+#advanced { display: contents; }
+#panel .group { break-inside: avoid; }
+#panel .section-title {
+  height: var(--line); padding-top: 9px; font-size: 11px; line-height: 14px;
+  letter-spacing: .04em; text-transform: uppercase; opacity: .55; white-space: nowrap;
+}
+body.phone #panel .section-title { padding-top: 14px; }
+#panel .row {
+  display: grid; grid-template-columns: 140px minmax(0, 1fr) 42px; column-gap: 8px;
+  align-items: center; height: var(--line);
+}
+#panel .row.named { grid-template-columns: 140px minmax(0, 1fr) 56px; }    
+#panel .row label { overflow: hidden; line-height: 1.25; white-space: nowrap; text-overflow: ellipsis; }
+#panel .val { overflow: hidden; color: #bfe3f5; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+#panel select { grid-column: 2 / -1; width: 100%; min-width: 0; height: 21px; font: inherit; }
+#panel input[type=range] { width: 100%; height: 16px; margin: 0; accent-color: #4aa3df; }
+#panel input[type=checkbox] { justify-self: start; margin: 0; accent-color: #4aa3df; }
+.panel-foot { margin-top: 9px; padding-top: 7px; border-top: 1px solid rgba(190, 225, 245, .16); }
+#gpuinfo {
+  margin-top: 6px; font-size: 11.5px; line-height: 1.4; color: #9db1be; white-space: pre-wrap;
+}
+#panel .hint { margin-top: 8px; opacity: .65; font-size: 11.5px; line-height: 1.35; }
+ 
+.lang { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.lang button {
+  padding: 2px; border: 1px solid rgba(190, 225, 245, .2); border-radius: 4px; background: none;
+  line-height: 0; cursor: pointer; opacity: .55;
+}
+.lang button:hover { opacity: .9; }
+.lang button[aria-pressed=true] { opacity: 1; border-color: #7cc4ff; }
+.lang button:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+.lang svg { display: block; }
+
+ 
+.pause {
+  position: fixed; top: 8px; right: 8px; z-index: 3; width: 26px; height: 26px; padding: 0;
+  display: grid; place-items: center; border: 1px solid rgba(190, 225, 245, .35); border-radius: 6px;
+  background: rgba(10, 20, 30, .5); cursor: pointer; opacity: .7; touch-action: manipulation;
+}
+.pause:hover, .pause[aria-pressed=true] { opacity: 1; }
+.pause:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+.pause svg { display: block; fill: #e8f2f8; }
+.pause .on-pause, .pause[aria-pressed=true] .on-run { display: none; }
+.pause[aria-pressed=true] .on-pause { display: inline; }
+body.phone .pause { width: 34px; height: 34px; }
+
+ 
+.stick {
+  display: none; position: fixed; left: 20px; bottom: 20px; width: 116px; height: 116px;
+  border: 1px solid rgba(190, 225, 245, .35); border-radius: 50%; background: rgba(10, 20, 30, .3);
+  opacity: .6; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.stick.on { opacity: 1; }
+.stick div {
+  position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border-radius: 50%; background: rgba(232, 242, 248, .55); pointer-events: none;
+}
+@media (any-pointer: coarse) { .stick { display: block; } }
+
+#fps { position: fixed; right: 44px; top: 13px; color: #fff; opacity: .6; font-size: 12px; }
+#err { position: fixed; inset: 0; z-index: 6; display: none; align-items: center; justify-content: center;
+       color: #fff; background: #111; padding: 24px; white-space: pre-wrap; font: 13px monospace; }
+
+@media (max-width: 600px) {
+  #fps { top: auto; bottom: 8px; right: 8px; }
+}
+body.phone #fps { top: auto; bottom: 8px; right: 8px; }
+
+ 
+#dbg { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#dbg span { position: absolute; padding: 2px 5px; font-size: 12px; line-height: 15px; color: #fff; background: rgba(0, 0, 0, .55); white-space: pre-wrap; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+#dbg:not(:empty) ~ #fps { top: auto; bottom: 8px; right: auto; left: 12px; }    
+
+ 
+#load {
+  position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  background: linear-gradient(#0b2233, #04121d); color: #cfe6f3; font-size: 13px;
+}
+#load.gone { opacity: 0; pointer-events: none; transition: opacity .5s; }
+#load[hidden] { display: none; }
+.load-track { position: relative; width: min(280px, 60vw); height: 4px; overflow: hidden; border-radius: 2px; background: rgba(190, 225, 245, .18); }
+#loadBar { height: 100%; background: #4aa3df; transform: scaleX(0); transform-origin: left; transition: transform .15s linear; }
+.load-run { position: absolute; inset: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .45), transparent); animation: load-run 1.4s linear infinite; }
+@keyframes load-run { from { transform: translateX(-100%); } to { transform: translateX(390%); } }
+#loadText { min-height: 1.3em; opacity: .8; }
+ 
+#marks { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #ffd83a; font-size: 13px; }
+#marks button, #marks i, #marks b { position: absolute; left: 0; top: 0; }
+#marks button {
+  height: 20px; padding: 0 7px; border: 0; border-radius: 5px; background: rgba(10, 20, 30, .55); color: inherit; font: inherit; font-weight: 600; line-height: 20px; white-space: nowrap;
+  cursor: pointer; pointer-events: auto; touch-action: manipulation;
+}
+#marks button:hover { background: rgba(10, 20, 30, .85); }
+#marks i { width: 2px; margin-left: -1px; background: currentColor; opacity: .8; }
+#marks b { width: 24px; height: 12px; margin: -6px 0 0 -24px; transform-origin: 24px 6px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%, 26% 50%); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="dbg"></div>
+<div id="marks" hidden></div>
+<div id="fps"></div>
+<button id="pause" class="pause" type="button" aria-pressed="false" title="Pause" aria-label="Pause" data-i18n-title="pause" data-i18n-aria="pause"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path class="on-run" d="M2.5 1.5h2.5v9h-2.5zM7 1.5h2.5v9h-2.5z"/><path class="on-pause" d="M3 1.2l7 4.8-7 4.8z"/></svg></button>
+<div id="stick" class="stick" aria-hidden="true"><div></div></div>
+<div id="load" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="load-track"><div id="loadBar"></div><div class="load-run"></div></div><div id="loadText"></div></div>
+<div id="err"></div>
+<button id="panelFab" class="panel-fab" type="button" aria-controls="panel" aria-expanded="false" hidden data-i18n="settings">Settings</button>
+<div id="panel" hidden>
+  <div class="panel-head">
+    <h1><span data-i18n="head">Ocean</span> <span class="title-sub" data-i18n="headSub">(FFT, JONSWAP spectrum)</span></h1>
+    <button id="panelToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="advanced">More</button>
+    <button id="panelHide" class="panel-toggle" type="button" aria-controls="panel" title="Hide the panel" aria-label="Hide the panel" data-i18n-title="hidePanel" data-i18n-aria="hidePanel">✕</button>
+  </div>
+  <div class="panel-scroll">
+  <div class="panel-grid">
+    <div class="group">
+      <div class="section-title" data-i18n="secSea">Sea and wind</div>
+      <div class="row">
+        <label for="sea" title="Loads the settings of a typical day there, in summer or in the best season" data-i18n-title="seaTip" data-i18n="sea">Sea</label>
+        <select id="sea"></select>
+      </div>
+      <div class="row">
+        <label for="amp" data-i18n="amp">Wind speed, m/s</label>
+        <input type="range" id="amp" min="3" max="100" step="0.5">
+        <span class="val" id="vAmp"></span>
+      </div>
+      <div class="row">
+        <label for="wind" title="0 — to the east, 90 — to the south" data-i18n-title="windTip" data-i18n="wind">Wind direction, °</label>
+        <input type="range" id="wind" min="-180" max="180" step="1">
+        <span class="val" id="vWind"></span>
+      </div>
+      <div class="row">
+        <label for="fetch" title="Distance over which the wind raises the waves" data-i18n-title="fetchTip" data-i18n="fetch">Fetch, km</label>
+        <input type="range" id="fetch" min="10" max="800" step="10">
+        <span class="val" id="vFetch"></span>
+      </div>
+      <div class="row">
+        <label for="swell" title="Height of the waves that came from afar" data-i18n-title="swellTip" data-i18n="swell">Swell, m</label>
+        <input type="range" id="swell" min="0" max="5" step="0.1">
+        <span class="val" id="vSwell"></span>
+      </div>
+    </div>
+    <div class="group">
+      <div class="section-title" data-i18n="secView">Camera and view</div>
+      <div class="row">
+        <label for="boat" data-i18n="boat">Camera on a boat</label>
+        <input type="checkbox" id="boat">
+      </div>
+      <div class="row">
+        <label for="hints" title="A yellow mark over every reef, with its name and the distance: where to fly" data-i18n-title="hintsTip" data-i18n="hints">Hints</label>
+        <input type="checkbox" id="hints">
+      </div>
+      <div class="row">
+        <label for="wire" data-i18n="wire">Wireframe</label>
+        <input type="checkbox" id="wire">
+      </div>
+      <div class="row">
+        <label for="debug" data-i18n="debug" data-i18n-title="debugT">Debug view</label>
+        <input type="checkbox" id="debug">
+      </div>
+    </div>
+    <div id="advanced" hidden>
+      <div class="group">
+        <div class="section-title" data-i18n="secWaves">Water surface</div>
+        <div class="row">
+          <label for="chop" data-i18n="chop">Crest sharpness</label>
+          <input type="range" id="chop" min="0.5" max="1.8" step="0.05">
+          <span class="val" id="vChop"></span>
+        </div>
+        <div class="row">
+          <label for="brk" data-i18n="brk">Crest breaking</label>
+          <input type="range" id="brk" min="0" max="1" step="0.01">
+          <span class="val" id="vBrk"></span>
+        </div>
+        <div class="row">
+          <label for="glint" data-i18n="glint">Sun glitter</label>
+          <input type="range" id="glint" min="0" max="1" step="0.01">
+          <span class="val" id="vGlint"></span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="section-title" data-i18n="secFoam">Foam and spray</div>
+        <div class="row">
+          <label for="foam" data-i18n="foam">Foam amount</label>
+          <input type="range" id="foam" min="0" max="0.03" step="0.0001">
+          <span class="val" id="vFoam"></span>
+        </div>
+        <div class="row">
+          <label for="ftex" data-i18n="ftex">Foam texture</label>
+          <input type="range" id="ftex" min="0" max="1" step="0.01">
+          <span class="val" id="vFtex"></span>
+        </div>
+        <div class="row">
+          <label for="foamBreakup" title="How fast the foam tears into shreds" data-i18n-title="foamBreakupTip" data-i18n="foamBreakup">Foam breakup</label>
+          <input type="range" id="foamBreakup" min="0" max="1" step="0.01">
+          <span class="val" id="vFoamBreakup"></span>
+        </div>
+        <div class="row">
+          <label for="foamDecay" data-i18n="foamDecay">Foam decay, 1/s</label>
+          <input type="range" id="foamDecay" min="0.2" max="2" step="0.01">
+          <span class="val" id="vFoamDecay"></span>
+        </div>
+        <div class="row">
+          <label for="sprayAmt" data-i18n="sprayAmt">Spray</label>
+          <input type="range" id="sprayAmt" min="0" max="1" step="0.01">
+          <span class="val" id="vSprayAmt"></span>
+        </div>
+        <div class="row">
+          <label for="mist" title="In wind from 12 m/s" data-i18n-title="mistTip" data-i18n="mist">Sea spray haze</label>
+          <input type="range" id="mist" min="0" max="1" step="0.01">
+          <span class="val" id="vMist"></span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="section-title" data-i18n="secWater">Water body</div>
+        <div class="row">
+          <label for="clar" title="Depth at which a white (Secchi) disc disappears" data-i18n-title="clarTip" data-i18n="clar">Clarity, m</label>
+          <input type="range" id="clar" min="1" max="60" step="0.5">
+          <span class="val" id="vClar"></span>
+        </div>
+        <div class="row">
+          <label for="scat" data-i18n="scat">Light in water</label>
+          <input type="range" id="scat" min="0" max="4" step="0.05">
+          <span class="val" id="vScat"></span>
+        </div>
+        <div class="row">
+          <label for="glow" data-i18n="glow">Crest glow</label>
+          <input type="range" id="glow" min="0" max="4" step="0.05">
+          <span class="val" id="vGlow"></span>
+        </div>
+        <div class="row">
+          <label for="glowFrom" title="How far down the wave the crests glow: 0 — off, 1 — the whole wave" data-i18n-title="glowFromTip" data-i18n="glowFrom">Glow height</label>
+          <input type="range" id="glowFrom" min="0" max="1" step="0.05">
+          <span class="val" id="vGlowFrom"></span>
+        </div>
+        <div class="row">
+          <label for="rays" title="Seen from under water; by themselves they follow the height of the sun or the moon and by clouds. −1 — none, 1 — stronger" data-i18n-title="raysTip" data-i18n="rays">Shafts of light</label>
+          <input type="range" id="rays" min="-1" max="1" step="0.05">
+          <span class="val" id="vRays"></span>
+        </div>
+        <div class="row">
+          <label for="snow" title="Particles besides plankton and silt: they make the water turbid and are seen from under it" data-i18n-title="snowTip" data-i18n="snow">Particles</label>
+          <input type="range" id="snow" min="0" max="1" step="0.01">
+          <span class="val" id="vSnow"></span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="section-title" data-i18n="secPlk">Plankton</div>
+        <div class="row">
+          <label for="plk" title="Amount of plankton: the water turns green and murky" data-i18n-title="plkTip" data-i18n="plk">Chlorophyll, mg/m³</label>
+          <input type="range" id="plk" min="0" max="1" step="0.01">
+          <span class="val" id="vPlk"></span>
+        </div>
+        <div class="row">
+          <label for="plkVar" title="0 — spread evenly, 1 — clouds and rows along the wind" data-i18n-title="plkVarTip" data-i18n="plkVar">Patches</label>
+          <input type="range" id="plkVar" min="0" max="1" step="0.05">
+          <span class="val" id="vPlkVar"></span>
+        </div>
+        <div class="row">
+          <label for="cocco" title="Coccolithophores, million cells per litre" data-i18n-title="coccoTip" data-i18n="cocco">Turquoise bloom</label>
+          <input type="range" id="cocco" min="0" max="10" step="0.25">
+          <span class="val" id="vCocco"></span>
+        </div>
+        <div class="row">
+          <label for="bio" title="Plankton that flashes where the water is shaken, cells/ml; set by the sea. A glowing bay — about 160" data-i18n-title="bioTip" data-i18n="bio">Glow at night</label>
+          <input type="range" id="bio" min="0" max="1" step="0.001">
+          <span class="val" id="vBio"></span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="section-title" data-i18n="secFloor">Sea floor</div>
+        <div class="row">
+          <label for="bottom" title="Type and depth by the sea" data-i18n-title="bottomTip" data-i18n="bottom">Sea floor</label>
+          <input type="checkbox" id="bottom">
+        </div>
+        <div class="row">
+          <label for="silt" title="Only with the floor on" data-i18n-title="siltTip" data-i18n="silt">Silt from waves</label>
+          <input type="range" id="silt" min="0" max="3" step="0.05">
+          <span class="val" id="vSilt"></span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="section-title" data-i18n="secSky">Time and sky</div>
+        <div class="row">
+          <label for="hour" title="Local solar time" data-i18n-title="hourTip" data-i18n="hour">Time of day</label>
+          <input type="range" id="hour" min="0" max="24" step="0.05">
+          <span class="val" id="vHour"></span>
+        </div>
+        <div class="row">
+          <label for="auto" title="Sun, moon and stars move" data-i18n-title="autoTip" data-i18n="auto">Time runs</label>
+          <input type="checkbox" id="auto">
+        </div>
+        <div class="row">
+          <label for="speed" data-i18n="speed">Speed of time</label>
+          <input type="range" id="speed" min="1" max="24" step="1">
+          <span class="val" id="vSpeed"></span>
+        </div>
+        <div class="row">
+          <label for="cloud" data-i18n="cloud">Cloud cover</label>
+          <input type="range" id="cloud" min="0" max="1" step="0.01">
+          <span class="val" id="vCloud"></span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="section-title" data-i18n="secMoon">Moon</div>
+        <div class="row">
+          <label for="moon" data-i18n="moon">Moon</label>
+          <select id="moon">
+            <option value="auto" data-i18n="moonAuto">By the calendar</option>
+            <option value="manual" data-i18n="moonManual">Manual</option>
+            <option value="off" data-i18n="moonOff">Hidden</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="moonH" data-i18n="moonH" title="Above the horizon; moving it switches the moon to manual" data-i18n-title="moonHTip">Height, °</label>
+          <input type="range" id="moonH" min="-20" max="90" step="1">
+          <span class="val" id="vMoonH"></span>
+        </div>
+        <div class="row">
+          <label for="moonPh" data-i18n="moonPh" title="0 — new moon, 1 — full; moving it switches the moon to manual" data-i18n-title="moonPhTip">Phase</label>
+          <input type="range" id="moonPh" min="0" max="1" step="0.01">
+          <span class="val" id="vMoonPh"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="panelFoot" class="panel-foot" hidden>
+    <div class="hint" data-i18n="hint">Keys: W S or the up and down arrows move the camera where it looks and back, A D or the left and right arrows aside, faster from higher up; Q E or Page Up and Page Down — up and down, Home and End — to the very top and to 10 m under the water; the space bar — pause. Mouse: drag to rotate the camera, wheel to zoom, up to twice. On the boat: the same keys move it over the water and set the eye height above it, the mouse looks around. Touch: the stick at the bottom left moves, one finger on the water rotates, two zoom. A short fetch gives a young, steep storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.</div>
+    <div id="gpuinfo"></div>
+  </div>
+  <div class="lang" role="group" aria-label="Language" data-i18n-aria="lang">
+    <button type="button" data-lang="en" title="English" aria-pressed="true"><svg viewBox="0 0 60 30" width="30" height="15" aria-hidden="true"><clipPath id="ukClip"><path d="M30,15 h30 v15 z v15 h-30 z h-30 v-15 z v-15 h30 z"/></clipPath><path d="M0,0 v30 h60 v-30 z" fill="#012169"/><path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" stroke-width="6"/><path d="M0,0 L60,30 M60,0 L0,30" clip-path="url(#ukClip)" stroke="#C8102E" stroke-width="4"/><path d="M30,0 v30 M0,15 h60" stroke="#fff" stroke-width="10"/><path d="M30,0 v30 M0,15 h60" stroke="#C8102E" stroke-width="6"/></svg></button>
+    <button type="button" data-lang="ru" title="Русский" aria-pressed="false"><svg viewBox="0 0 9 6" width="22.5" height="15" aria-hidden="true"><rect width="9" height="2" fill="#fff"/><rect y="2" width="9" height="2" fill="#0039A6"/><rect y="4" width="9" height="2" fill="#D52B1E"/></svg></button>
+  </div>
+  </div>
+</div>
+
+<script type="text/plain" data-gzip>H4sIAAAAAAAC/8V963IcR5befz5Fai1PV5GNIhqkFDMNkRyQBCXaoAgToLgbIJas7q7uLqO6qlVVjSaIQYRIrqSZoDwMyRu2w56Z9a7t2B/+YYoXkQIvitATAK+wT+LznZNZldXdpLS2JzwxAqvycvLkyXPPzOraKAtUlqdhO68tHjmijrSTOMtVNmqpU8rx66rlqlOn1Ya/Mb8516I/deVvNPDY4McFPC5sbi7qjp0kr3REv6Pop45xx6PoyM8LeF4oOrbTJMsmx2xImznd2gzJAOc06AUunJf6Od1nvsQoTtIBwfUBcldJWUQFl/y87/V3hknu+MW8BL67qNIgH6WxzPt4JJXy7wL9u7mo9haPdEdxOw+TWA2DNBsG9LwdON1km1plw7qK66rr7h5RekzQpaGOy7i5H6MlvS64dQX84mCsltLU33Ea77teN4wiZ57woP8RhAEIeIpAHAfoRXp/j9/x1OAqp0tEjV1q4MRqjgbmqgaq5hr8fBLPC+qo6tJ/sdWQ4OvZDhaP7JWzipJkayl3gp2grtp1NRpak7kNjImwDjGKbuHSRG6ZYl5NZ0RUuI3yHSqXotvUyB5y4xZov4M/t/FnnuqxDjv4cxt/uGQBJQsoWUDJEfXm/80RCzq36oQUDcwvO/bLbf3S2KxMdjCKhPPKOSaTqwK0u0mqnCggfqXa+UX65wN1kv45dswt61KpS6Uupbpdxhh1mdQVbbfkfUvabgFOpo4Rv25sHT1Ja5pu0nK1Ntr8srW5yIAS/Z5iTTOU7ZUkTTAxLcaDJMn7RqpAelsKciMFgzB2GnX97N9yiOTOLWIOn/mpxU9uKRQ5YYT/nBNUA47KXZYHVZIzD6N8PfmYWMGPHBKI2KJrVhW+mCU4psUXdp/+H/UMu8rJiESNYO591+CxvVjABBU3AIkQzuqKJjAHiHgj4FireKOxabXfLjhyq662iR+2OlQCBuF3m0O3oVzaoD4/ZXjCw1bnqNOYa1PfbSgd3aJhWjSqLRaKFgumxULZgplR/gemWFn6+ENCpxbEpJTzdIeWDBSIkrYfreVJ6vcCrxfkF/Ng4NSSduDHK37cq9HqnqJe6YieDAh6ocVRbT9v95Vzw1W7e/ZCrTgB6al05O6a+UpHDUedoTrVVEFMQI5orrrY+OXHBBormod5FDT1Om3ULgMV9U+f/a26FrQ+XFlQFy6sq04wSGp1VTv408H+wdODhwevJlscPKHylweva5uQ7CzI8zDuZU2BuaZfGcQfDx4e3jm8e/jZweuD7wncc+nSDzvBqh8HUZO7fESvKu8Haogy7vj3Bz8cfnb44PAuAbh7+JU6+AGI0LAvDr8SGFHidxh/gbGaBkM/pYEZENOYAf37g9cE5PXBI+r5e0UPek4lkLV2EAcCZIVeDYgs8BnAf6TWjwmXewffES4EgiZO83laAriQ+gMN4Hzqjw2AbpgS8buoZED/9eA50eIeQPxw8JRAPDq8f/C9IoQeHjw5/EzgtZMo8odZoIl5Tr9qmjzifq8IyF1Dhn7gd8yCmhWtrl7Zbm3Uaup2Dq1jXf2ryx+vXVtaVWwN09HARU+pOrwDLA/2sXimnWsWvL0W+MWgvOa+8uOOorl3ePA/CI3UwXPFSN8F4qa31dX0tjsVzdbDoT0IFifTSyMsppIu+Qn5zjAkOVMdfwe1KRm3MCaPaDAIUkVqm17QqRVAlwV+lsTT6woUFfHXBLeCX749vH/4JVW9Pnh88Bqs/+rwgTp4wZN6ffCSpkgvmCYV0sJ8efhbKvke9Ht68IxaaPr7g+HEtK8RsUD5oEMexfFML/E+E+E14/GVJh4VPKwT4x0/vCPAQOfmNLBOmAasJurqx4dG/iBI9PcRUKZpPMeqWFCpYQHSJvhGbZ7FPk+YekS3vK5+VSnLklHexzBSCvIBNOMOQSvac83h7w8ey1DdgHRb08b+AkpIpw+0oDwkyj0G7RgeYf7q8H4dkvLSgmBhS4IXZuSjtUnyt2nVx/2QtCdwxLRU6odZIKwz9reDzIxCiDKqhw+EMHU9h33RGcwHLy0GVkxJjRp1YqYxCN7TfDsOoqgyuTWU0BIL15HMf3v4FVbTal+ZykdB2Ovn4O0CYXryyYUhTUL6JBkov+unDO4bYs47jO3DAhOCjSV/Toz4lBQLsePh5+DSZ8S7D5kLSOMUkvxJGIytRT9HY6QizNtUw4P8Z+r2kjXPQy3Qzw+eCIBW4udVRtQAyFT5XDsNgUn8gnB9Ag1lDEKcZxWqfYQS7vx3aEqz3GfaWzaEGlQIt6R2iJbJWA38dEsYIaA/O2Qpg26dWIFcqzDPVAw6Yoagb0czTpOYhnQHeLsb7fDA/+HwaxJpWKAHitG/Cxx4AgdPRG9/R5jdJx5hev8N2AWaU5o8I0I9FMZiNcHcM8lyBy+bBImU0BOhinBaod3HJNGTgp4GpU35+wIrZ2wqtJbuBK1Rr0LS8ygpl/VP1PMFplLyA/dZt5XutSTdYoMW3CJvI8gMWwZxL4wDo1tT5ti+H3VNPWNSJzaIoJQTClrbySjOg450CTNpsYhYjOxvznoi6/u0AjYEclgGRUkv9Yck2BkJQtrx1JJqR2F7S1iNTADwI7wiP+0RniGpKx8MntBCJ4SquEuoKJTMt7QOX7JGBNVpGaB075FNuA89Dzb/Tlb8kSq06Gvo9i/FUEAYtPWGKmWtR/4J9AdDpKIvUUgsgXHASrAV9AbNrg7/nTEhBsjTRRno9eEXUNaEzX1RoE8YMrHhI7QCM4J9rNEL7fucnTO4OQ9pIoSEp0j8aNSDffgdr/HnBeOyj3nfg3bjAhDikbGETw+/rmMwowW/F+3yjMd/ePg7aVcokWtQUqUgXvNzkr1slHb9dlDIMDsvh5/DlJbWDaJ9X7s+/WQ4oUtSttnEFcM4yDLNtdpCi857zPT4ll3D77VOSrcmLK3AaaWBD17W3tG3sP2sI7VRnAGqF5GSqSrzUYzSnCbIcP4TFJNwjDF/WADpPvRHWVDpvooSTZGHRPxnRvIIw9EgsCXvCpdIW14D5gHiyOeleiDSX0j8gaW/8cq6LRtSFKxHeiq4Eb9g0vfZgmkt2rW7WxAGkFatu19r/njKPP9IeAjsqReuS8phBgytMhjIfyeG2RfhAibV7tT4LNZmNGxa3VtSVNpqDgGevLkz2wIyHGQAuj7CZSgRQcRPSe5jUu1ZPw06WWGT9hW7d5qjNGj4KnDOv6bSO5A57RO8gLY4/OrwQTny+aDt7zQrs+6gqK4a2qH7B1gPw2Eac9QaT46XaWmQl8KzVizc15OLNSBb1Zx0nQUEKd/bQupvWKYesDP7AOrkfhkzAUDVybsYi4vEbkVjoXBEwXLPS0eRkCeBQwPLC2XBJ0GYFPxW0tnRk4fW+l0hF4Wkk46ekHQqCfMd4yUJwz9jXfNlqTBKrwkQqhM5HwzJvJOXJL6fj3/zQDlrQbvdD13Y+Tb++MMh2EHHhuSxk8Q/B7FmOX/fa3UsrGeUI7lSWtMe3iMG4qCUI7kn0O0H+5o67UnXaIWtJNm/sW/Uh4R0d9ka3NXUemp0TzKepQ5RbvX98icUWDK+QEtbLtGHcJD67GJOeZD0YIE0jG5gGHobEUtVJxnHhZPKD22gmGncxflPuuR7NSRuQNN+EkkHWwpfsX+6LzL4unBlYaHuaP/7uRFHM03I0ldmFA6m9xHja/Rfm0GphrsZkDTNL8TkYTzDUCRC2YRo9f1uzv5OVBDrvyDAgydnkHpY9q6y41oQxCJUo7iDiARLvqhaHKIOsiASrz7YIT3CPito0694/hmZGgpf8ThI4OSQmFL/dpSMOpmn/um338gEY/JuzGSzPE3iHphrVsoVyuE5R7D3mYvnQGyoVC2di5gYPHWe4QsOH+4RRYk/n7EQF7zyWiJciXy+YOMiUTAESsBz7MwO5r7AtFDGyh7eNUgToOfsN4FxTfgfT3L/qp/mYTvS0ds37F7DIn1VdqguQdEBoX/YoX+HkR9v5ZqUWRiRfPISDPytQPMx9BdZrVbY4UbwR7OJpdQO5D8aH/DwC8x3X6JFUfMv2PHfZ0IZ0/sSWRsmixU1NvXrKwnSxHt4aBozPeozl0qZDryeZSquvRpt2V7Eqp6y9gQqiGknJZpyl/pRkibD/g6Hrb3jgx8fc/f/wSYQrtff8HK/gD4+eHz84OWPjwtYE0mbJXYkwNKG+M0qpckj76WgMMg9GKVbO2/zOiYI27RI9oyF+qkQjdV0hYzGWyUUP7GtD/gkb/cDY/YecIeHduNySiYpQiY38DuILim+MWwsgsnzSJMxPUSJzgSatJh0ZkZ5VFFRlqQw3j/w7GH17mOG4v3b2SCTLGy3k4p/uT5KPx0lIYVbrShJxJh+TWT87PD3nIwCtZ5CAeqchpgOC1oloD6HEnJ2yTHvJ6TZiRvCKEIauk2BdobYjZRjngbFku2zTpX4AmwCdoGdvM+s8gIJnf0id7Zf5AKg23V6sBUmE+zIFosMe1yo4SnL90q7Zr8vYEywoREDSaR0Iz+jFTcRf8GOFJVSsLGFDDtP8PggWkSyUattZA8RdsK6ISZukduF5fNbyShXjffnZwlZ3fIoxEt4BFeWNOnnVsDFoeFLavsY0YOR8ntivO5yJtxqXq9Q8Tgou8gqGpJQ+q06UX3wkkJA7WgQnN/BL5QG35J4fM6WX3OhLN5rnksRYBAjWS4ePM4uiniyf1vqnlaS58lgMiv8lqa2WK3vDCUl02E3rqS39iOfH/zAgvHY9tgEa/YXeKpm+UWzV2w5lYgKL/N/f5AselUflwCqtuQy8hicQOKoApNSWqn+gx303wEk7YYcfk1IvuL0kOjoIuUXtNe2dmxKrYc6I5Vp9feNLBwW6TlbS+QqdN4rGU04z+s6R9LxJzvzfgMzSdm3OrEVbFGpLCF/mnMtOhEvSveVaIs7xhnTefCnRRrCuIj+KE9m4JSO4mxqOsTXXxtljH4TftOIhK9wd7Ickdsg2TbZLuNwwCqyq6EVJhITXyPDaaVueH3vGBQ50V4N5VHCzpaZ93/jLKMIjcmU2/kWE3uQnm9WoxcqIf25rb36P4k6t0OXYuUvJUlszRevxrUs7c7AbvQT7ZYs2m/Uzork0KIGcUcnif8OErKvc7+vWEcUsgIIl/x45EdmZ0jezLKxw4sNJ6v95W63aSdqO50gNrsXUHKlX4zWH1XTuuziFvsTVvRRbkVwr2pmt5XoAIPsUHg7iRfBFNDBYa4ykksY8NJTpkB/UM7ij5I2eKyNEe/JSOJtEYmuO+y40j/CNnpzzeYv2a2jmEpYl4M1TRhxhFH5HfV9WeK/2q+Yn76flYmQZzZ5VvvT7gVOMaDO+AfdURT9M2ZcbLqIvZd58PZGo1CZLNBW3Z+JFH07f7ZR+9cBoqxras0ENqOhaH0Ekn7KbtPALHVbdhLESNOscb5F3KuW396qkyE+b8BEQTcXx4sDKA3Jh9df52QQGXdW/32qp+fRcFH9G7WM7jV1bCpUIpewF6irghs/nweCoJ2FcF19lGi1vUz/WRtjvOmQJ9KUyhrzygQPhbOxKBZu6LfJVyPli+6cL/TUpYTThp3U76F3muTUgZvPRFboVAehgggdbpPnh/M/jM44bBPIy3oPlLdreGAk17doOYTeRF7eLyl9IVa/gWTRgp0iNvVb0ryueQ/H0fTCpOTpdzy1noywuzcTVR45R9LezzVC8ARk/YBIVudcfTdEEKuS2EJIyEAN8rFMEa5YRvogl+1A1QsRU/tqh/Do1WmcIBjSXxwnI0cCuwHskAO+NJ2JYoec+igZkmXg1rw9R9F2Na+qJIukedOXtEexd595M8LvGmfhsYOAjbnnIgU6atYJSMQv+5J107lyvd3G2RGzEQDJfGxOReybjTXyFZFehXKvWxtKEn6SRMNBusu7VPAe9cY20mt3JRCBML0RG9gNDsD4rdgJ0ekVuCbY7GXnx+hz2OEytfoUCgYCN5PkelwjdOaxkLnZ9NDiRyVG+sxciSTa07Z6oY7kEM5YJZK+Z7ZcJJFnFKROzpPn/AeaxW+RaCr3PqZoL04+u+R3DF2eEQT2/PjQwCO42rOnL5vKNNIfKxujTd5CUqRNn4q7X/AOT4xTM7JTY+XMnugzF+ywkJvPuZtyUe6xB43hil1MThYiOpNpmoSM4Zen5vQNb2KZvCj6IqpAdvvLJub3HdS/5EMortPZo0eS+eXlorGnGRjuWV0x3mRu3sAdP4jncvjFxDx1cs9ak7qAf2gtAO9+vdb7RftyMuMz+3yBjpg4hNDEZw93n+3aXfGAf6tn/rIIoU1wxUO+4HjklUkCC0A9zCMObu+ji92QY7yHSBwThm/YoeH5Hj7go0u8lBy1zeahifixkiPFyn3Oc8NmgI4hAcvTZ5j8uGeHBPQ6IgFkf+V/ERnvS/iwx+eNi5NopAKjHbR1rLOCQ+j2UzjeVz22iCNoG1ub1pHEM2rFyfkcb77R2HRVU8Xs5eBcIpnX9mgQxLlnHpajgN+BKoHDmbdKOz7XRhUY36nxW608/yl4kHFEkGS6fDoiK70WREGbTMRSFDm1jY6f+3Nh45fxZs11d63jjww2iDw0IKPooY27qE85vnPqFOPu0ggeNr3OJXGOLW0c9eSDnv9nSMzxNH4OKuto+AZ8NGH+7zDx09D/OYgsUbvZeFCLpTxPw9YoD5wa4M1FfosP+2XuFG6tn4UamAFYqdYs8EOyyVmAvFurwFHY55QwELFgLU9HQY14r9b1o4xZZu+IxdiL+oxnyfXkVQyzy12nx0ki5DYt7h/jlCXhjeOEDLCutv1oRG9w/sipwVEvCuzm66oXyMZ24JQnOYuzvWMP570ZOvnsIM+kPwE0nGI5cH6ZEPJiYj5CWlH/Y8dkGVIP6FDLMT/gEDpNGU0YM3pP5QmHTqeGQZZzB+OM+yGxkfOOQHGpu2BQCPTYgmIdxh2XZ5sjfbZSDqKOE+zSgz3qctIjY7JgCxgIEploLqaBnCluJbeaJVMQAbVSOLtzsePUAL7m1uFL/0SrsxQWU8OcB3hry3VqQk2PyPjka44dXrM6PGd9RhxnWTwalAiyEwVenvpx1pUrDDczhOF/6by7y7323JuLVpfk1iyuZSrGvMPH7MBOtdOYn1dHhV9cV4BgcQkL9YtfCDxMpyKLLH+M55sacPWiVVtVXiuO53miuIOdTS2ke3JSg6QjcLBtwnEAbk4gujql5mk0oZaeJpaRpWKycZ33VbScEM9IcwpaNIdWKdXnJAPVcfPFsqId+Vm2Ema5lwYIIJxajxi05lr9ed1kyFpx3lda8GzGfpg7ejX1FRQgYbAvyf1OXBxlFzSsGg+zKarltRA2Q5FSWmMP9NACW1fLH58vzvbjPL/3KxIAj2l6TM178+9Zi/5OIdLl7Iq2DiDN6b4u8YyWbusyAGO0N7VCYn25ROSR7zlws9jDsjlTNKWxNEn5BLQhuj2QoTHmz2AdVima2jwds+6/+Y06dswe/wN1AoU0YXQpGL2oXTg57xqKW6gxC1nrM4NV/E6nyickEkhYJqPccfSVCxs3dwYjajrW1fvz84aXSPNhqycZe6Wy00/CBPpFyDfvNTT55NA2rI2f7cRtZazNUQSWFPRy/Rosj0PhKQX0ddVPMlieI+aM/woNhTJvhWkGFE8r4kjr1lPXDyNnkPVcmRy3RpmrikeuBhekyZizUMtpmqS6dA/uH2479Iaja9hmLulcjEFV0iXgJQ48ssLbpE7OB11/FOXCQ8A4IV0ZcMsaLhasXuWMgdKFHq1wRi4oNweyxZA0uXcszMvVt5AynFdOa8WMohg8jSVHyXBU+1vedSuQcGdisXdECA/WWcaEwEekRgh9mro/xEGnDnciyIYIWNCdMIg65mrbhasrKzc+WYNpIFL+ejtISeOqbqy2M+fXrVEY5WT8pfQG8VFwy1Uh+Q4nFlw1d1oVLYZJFoLartoO2ie7bE/NFRsUON0TC06ofqEaI6iAk948qYSGR+ZVKk6fnq6Zxx964rneNAhfuri6duNCgXCPrNHQmXcJFUKPGNlZurp+mdDwU0kMNc2hrxsLnQ9osNOLR35N8tqDWcU8u9Y8y1kgJ8WIyzRxawYVGKicIBgPkk0lC6Hj596tHUxhYVHXRTjyZao1FudJpuOMQGUOo0fqgqZr9LEm2by38B4uR+k+uGUgretqSHQBP8yogps2pCoZr4GGdcbBxeNkgPYzQID8Noi392lYLatLtra+dGX9563ZB6M4hKtyWlRzU7Ea/3+7ZLhJSIu1Q/4sD+Jl4e3A21mcZNlBeIs4v32iS2pxfgH82GCubLyP21i64gQXvcd/38dFzAYzsN/KnAUPHtKOsLPrVnjZCKHRlSSfl/xOoK8LrgWslrRiu9jRhq+4Wru+/JfrV68s37i6tsyOTOYPhrhDRepiXRboKpSEZ9qdvfjx+Ysff0i+Dg4i59MNr5DdXL5yY2l9fencR5eWP16vc5ZyBsi19ctXlj60QHb5KNdks3OXV//qxtqVczRk8oba82vr8MtlRmevXrhACJgJaS7gnmdH3W6QSserH1+8cPnKJcGOCqYaaPRw3UZunky1AN5Xls+tYwlTPiU60eCT5StEN4Ywo5a6UyW7Dsk0flPTnqqkWdc5hpmqvrS0euPK8tL5yrVgWv6rWeBQaNLJyMWPOcfPUapr2LmF+wPaMbLi1THiVe7nZcOI3Mma4miZnQhnjDN/DI4UENsjBkpiXBOrtwIrwg0U8ulsnJCXe14ccjJ7sfpiwSveXDSblGyzxmShGbvfnJKxNsabi/Y1U1TyrUVVmbHmFUGpjkkNfIo6ic9JUDH9nSDlKUP5DDNj8+uM6SlVE3HQzF5Te1Y4vDEmPwU3XvlGrhdmcjMXgF0KvvEvhd4bMhD+btJ4SL9jFB7sjPjEvN/u8GOU9BacwlHGAK6L6TcIUqO8Lwq7ekppmy1OlJnorpqYKkZuCrLFfMnNwOVyQmIFCJ1DKN7UyGHqLA6aX0aghqUlDM8QLRYrt8mJH4gTjx0TNVOfxMNGoF6MRTOp850NCpChri75Q0QM23xthyr17HCNp5xaxxi+ppnQGVVb6Mz5WADOdyx0sFYSq2t9yG5xbl+lzcEvVXbhcXKNnrAFjyCxX3lfN4Dil0bE5nVwObczDt07uceT8vp+hjiWFtGUkDOOkvpsetGkvQrhUFCQsFkGUbk3hqfDOIht7Vdq+9VaNtmaqt5suhZDY0osuIxmiyLqS5pRmgbiBOeQvaZg2hFSfaDmaT127VWyFmePlmeyriajsPysAIZe17ryiyIzEi+rYT6zkJq0PSGtK+taWMPLoxxbpXCdITenlSOkny9oXkukSc2iOtHIojtex2En7zOd8dbXW/0zWVUQnGAu0dBGFY37AE3SZfEV8hdAc2cYQOPiMBdffY5Hg1aQ4voz4ljV1J1bOzkHstztDP/joWwliHt5XzcrhbTF408qDo1VIVyiL5iT2gEpcxnkuDrJLvVM7VBaXKMciEOwh9hZys9hEF7od95hPPeKqAevZEUg9lfDOP+l6E/BEmt5iUFc4WSM67LgTLSVGXOHejn9y90uta1P0gOfDNDAR/HA5/TeXkmcN2swM4BQYkqntGxWbGkbVDDfGhsQtjGFfqsaZd2CVmCc+iZBRIOHMfZgzWsv9W9LyE0iAFz3pvTRBvqbjkWPTe/fJqFOb7BqspAq1ZOdHwILMiqkVdNgSOvHOrUdUa+5PJkLOrx70oUKFCSpoTxxQzwEGT7gApj2cD+l+7hOTC7SnDabllQimiP3fSnpBBTRYue7LPiECwZ+7wK59IDR5aCi8jaktbcL/FtLcZgleZoMd5oFnQsdY/kY9lRsXTMh5+cJkpMwSQ3BmVk6AflYAdXYgb2QPOxklr++kXhhR1RqIqqNKLxBr/pNkl6Z42564ONt6LRt6oJtpo1Nd3Nya2gI/42wWE0Tmt4gc+1K8A7OL3scSmUeTk2QuJkMrPH46jWSwGQQOGEHwxHCzDzHaFRqXPTWcxTKKEX4Q+eSv5FoOXWpCY7x7zjutPm9kAYBdkCYdhaOCTAEATQpN12LzloezeS8dkT8B+G2l8sU8i1QZitJqP5zsh17U6HW6tKVpUs31v9qdXmN1Uf3xAKtAFlDpL66NXKxQrskRMnILhmhBBFyl8ooLlww/ThqLstCUzYqy0zfE+h7og7dXPQ9EZZlpu+JUVk2kq1RDk6p9GS198mwLDO9T47KMh6ZLOPJW9y78X7RHZlupB8q+o0UWJtUN9+Y7YKAmaW6fHYd90RtQQg2Nk3OI4g7M4KRGOGGBaZwx+tsN4FYvAO3/PhfO9fHx1znTPP6hnO9c8y9vumeefe4F9wK2o4A2IiJk4g5NzZ1QETdrDXdAED9jRtVpnSlJfKQGAqZW4lI5jfVvyQzqYMgvoZNnpQHTyquREMAq+KEJo+7MTi3WcRET3gb+54+aiAHPfjxB528KxFftCcvUYYfhT0K6rYo3gQFdIzHO23YJEVEclRjjRBAgxA6lxYf78cFFmw+P0hLP6eBmdPhIlG7utnGw5BiGgXesVNSIyW8tt5wlPWdm0q9uxvvNekv43FG3WQn74N3d0EWYgSp2Dt9k7SZFF2Pb06q4l0l/FS4Qc2pCbDDAt4c9zKyLTcz5kOMTj331O71+N1dQYwNZK3m7u3RSJjFpF5a9aFZHIGgrRUIyu8e4FkcnSZJ5Qta2sHSjRlZF9/kEo0hYc+FKPHzEwvi1QAAtQil6mI8WTFqFj5TpQbpevgPU66mPTTEVzIiKk9kg2AIu4zkIlsV3h/gVZsUOqnXQmdm2y3pwNxByqIARa9aeERwulo0LLpV5CJOhL0LccDBlR/03XDm/ti1AXY9zdrkIzdcIulG12Pep3/9HIy6bZoH2IaTjMW2F4l/jB1EDUIjdvPdXQu3Pc9wqumyR8/Ak91x3LnFtR98laMLjPkS/B0+ZnXwiM9O8ZEi4ivqpgfaI062EGWPaJvUIuHrmn0r+avN1KejYBR44zQsPPVh4fFSAMMLz7JhOaHDqq2yM4PGSs7MDp4dhZHe19koPlins3NQqJJtve7MX3evZ0dNxvU6p1y5aJts7JnmB87GX5/ePOqeds9cz46xEqa6Jv1HFYubx9zF472p4Gg5ztMdw7DtBCdbRcJBJ1Ht9lEEvRci21lm7bg3axBevqaslsk9sYoiP0Kj3XxDIsqcrXvOl7H5TPWjwwfyaQ7o4D2tqG4WHjUD5jhNS1bNLdWUrBViXvRqlm3MUQID4S19jiPJd4N54Dj5U1muO5DbrZOX7Hej1Rw+STFXlFpjsNFhLLWDbWNZ+NwFml32kPE9AQOkMLOI1ZHTRMRcNbQfOB4vu7GyvGowNbxejpUwgh9b7F8Axo2Fzg02BO/qKWIUdzKxc/zGic5UgxMdqVrozOiLKmt0UAK1Hu5e5Nm1MO+TPda7OppsN2rVeGjD5AH8dpviDExZJm/7xnDEWXdmXp6GA8etbhfvmjSzztOB0gZshRZmFDTgFae14H95ZWsm4Vsuti66YRpzBb/Qym0YlMs1MMu591PU4LtKoEU5h7xEXjhmXZiFm9YmZmIGUsWiC08FHa18rgS95VtD56aGKr769evjo9evO9dJW2gxvn69ddOVdYVesKPtN2KkXfFiQGKFLkwsy8kolnK/FQVzUqzd8too5M9CsNdey/BCNDScXtJw5kz3qi6DKNqqRmsng+EoD5BSIE1r6bNYH0mAI0oBSRoWb7x30qmoa2XTNJfzDYBPIQ2bI6fYUHHg3xgVKupURLKw8fqwHJSveA4/Qw8bBq8zg+Z8XoAheFUe11v1qNCpJ3KV7XfP0klaYxUuKdNAXMbdUmUznbQxxiJkYSskEaS4XZOWVvrD1atrfQoS07VctkourV5dX1bNyYoLV5Y+xP6UIizNRM6o+emGsovjckAulNrTaAo6jCQ7geUxlln0cPVictbIaq+ZGWtVLGENNrVWr0wYu39i6y1FOmQ3Uq8XtzY8gwwQYvJKYn0YDgMMZM6eRf5OMsonci1nidwfou8K15a5QcOaVmq9CLsxqaGF2CDpjPhsZjWNw3S9xHUlXPCZbK4TaIPUZNdVjfokUq0qtjTfjaEnIDY1qSzfRlbLkZMozpQkDGTnlOXTkSkYfFw5J/SpHKAZeoaU1PxTPioT8KEUd/JAVMvv8CdPcRBLUwXZo3PEsGHEudGLcTdBhlMfyMg80U/OAAAHlpRIUsLloZQG6HeCMnjmc27aKl2PaxZDEhaajQp9Tr6RLIccG1F/MXVshL8f9D3OXPOHbX78n+yEm00C6v8Xzet8N+7HF3hAJcaBLWTcyScbeMDt49Fgr2leVpMMHvHAzHcPkRirqmyjaA5mZ5VLcZlWOORy6VCtnJqeSsAHrmuaGd84H30V4jEfXn+J8PpnzSkwmMJ61EQCtYG3Pe7q6SbDdLl9gJwCfhOgCTtOcGeR/5hwc2WtaXqDkKw1QXHoPxcfZo47jpiA07z4hZPDXXVYI88cFBSBwDmtLwl4Rdmz4lolKkP+agM/BAlOna4Ie7WH5KcnhQUIVcRXD2ikeAnEKoVYehUWEhbcALQwIjvryqllnX+7cvlDZGvOrsgRw10i8LDv4ztJWdqe4xcsZRIHc4MwHmVzlWJSWchkDdNgMIrQCWfmfrL5IMFniuzG+Gfg3+L0V8UJuBLgVlyVXLt6M9kYeLkSfkrr4zwZJlHSgzGuEdf7cY98lCjM4JW0R8w9tViG3AaE2jauIHf5sZtVN6jbBGnEOwilljORAO4FG8vLXr7l5RVbYCahY3JMafuCj0PqhHSWm8dkSJ4UJgy/uLIgG7nXwj1dkJjcSzle8nYYZsRpXIrNOAbZ5OsXEc66AXTdrDuPYxzcxUrmfibv6s3+n2ReWcif4F1zCGQW6zaxXMjPkCYL8WV2DrX0YsvSXmIjyIusT6pjA6Cb8WaqObP0JujdzJzIIfunH1gPCxOw14+d1z23BC2cx1u1eFojB6gdRk2L6lyuKc+6mAtOLBinmV+vIdZYjuFNd0wXjj8kwSIU5mKoAB/OujRqyysDjkjBzgWf4opviapIe5nKKM5nImFvDvVWt1iDHva6dq1Gk0po4Med5RjLn5Y73zX55iTcBbU3kZfoAF4lG5ONWrSIzoYeBFo4JKcCGy+T2Kmp3aGzfORdPshfbhIlng7BCzksShaLJnoHZTpRYKqqWSBPu5vYp4ldON+Jpw+gnFYNWnhz4CHhVFLiFYcp5nDeZN7l3SYF8HiYTouy14WptDgDMmtPcuiJBwtWjK2jx+jB2XeTuxnK2QOTtImTvM/XwTO+zRpzMlInbPizOfK54ldy8QwfJOF7iJIo3EPe7mZ5KFwP5oUdWg93cj+02Lsqz2oURcWG5Wz/uGSgoVdRBlLAasGOZ5oVejhx3UQ2rj6WoF8R0mcktm3ZaLdZpiAcyYbIh7XgGuu37E1eGcVlVjgY2jsxQ59/8cIwdQuiZIw2VZm5apfaSg6TM0y6VVCT8wMkwGRgygEUAwc1jQp10KVwobUzZxqV9J2vW3xWDGJfEuEDl0YwGEAnzIb45hG+7SoEuagP8NmNiyQql4l6wy9ccKL4DXBwY4SPd5n8CbcLoCHMB/OruwZENU3st1t9iNcwSfOiIGuHWZakxXsn9cdZxbjPWi1tpazFqmv7TZZyKc/9dh82ZMJC5Jr35CCLk3t5AmLkIv46mrw8bEqQDs8DxiOXLVU2H3zIf8hHBAL+KAf/+4ncDTMN5eBP0ZQvNMku+0+apBJ1gNB4ig0RXPnZ4Kt7zkJa250CcX5fmcRebJU1hYY5tVRpXs7AsldGq5gVdQum/kSXgIlMrZdFpFXA5Sfdkgs2Tm6qM2egkouS97ikUYDX/FFCX5OCK+BycKmuf6ukmn3BE5zM5c9Eg6Uadf1tfz7+xjdvWJyZB//c4iwXe0T+aLxCclE+KblcNlNyqaejNyaLmbGN44m9SXwnNvcH4XBit2TG4Z1L4TC7kKSO+EjlmQ+rM9sVXe/aUNm6GLe2jBZqfDYUW2KmzlysOGZuLFj6pGnS05vGW5pEz7HvcILqcvy0wALWwrjX1R+VKY4+LipztM/JPesMqasrKj83Y85ONhb14wc4WMh+hy6h5uZoECsrnrHsAhanH+0J7vIR6MnjmfpopqvVDbWb5zXG/4kYm1prcv+S2SDH+jLH1HnPObl4AKAQaske2e6nvudCEc6y6F59tqF2QX+yfFcfn6vxmQ7xJ5EN0vlvtJK9ZOmu95UZoGs23IDrWi4Bk8UVnKKnIbixhz1tIlfJGeZiRJVyckeo4I9FMxXJJ5QZCjP20upFfYMVGSyWIwFW2RDJE0FNH6w0TUSKrUkygxuSbOSJN0aA6/U3iwRq6bIvVjnCzHaSDWYsdmPWYjdLMpbrru+B2MtQLLMefVm0gb7X100D4RN9MEm+EqDdLaIVX/+duMNm9qTVr6xbFm0/3uYd/zdeyG3XikUI0vRscuttjalFzVZEuHBX3mXb1RD0nV34McTUnCGIglu1RVNdvQ9LPRGt4EZsca1+8id0Vq/+1E/o6BblT+gsHpn6ikFx81ZKXItOF5aXcM58jcfuyqGIuXK3BoNmnLKc6zbex5u5mzHHmn3OaHtU6a2hOYSZOB9IhJprtbkmJBc8x2lGvntfK/a6Vy5euri+pi/03jpXdZvO4vjEapCu6RsyJ3+JcGsi6ednW+c5VLCzfjHkxfyykQRB5YoVP3k042aivtZX0z9oZX4JDD8DwxRa5x8V6ukfBJobB61e5PXzQUSsgw9A4tuWo1yFuScfMJOva3IIha/aTvXiz+Z8Lh8sMZ9ZxFc2nsmHVCjk8mqbReAU+9thzyf3CsfyXJplcQ2RojY+3rRNwR3WrfhVhBa+XEUmnHU9z4O/kWH6mSNQ8ksF8kHx6k8JyFd98PEa/lKXDaixae0++B1/mDOVRNVVcPXSgBY+y5ekEamoYTImxzkNyK8I+NcyaviU1twwSFl5gqMs5+4dDV3mjEXQ89JfXqL1rvyYAxSmzNBTF2N1jlYZnzSM1UoYj27p753hvc01zePHu5Hfy47/i4CzKnPbo2jLjyeINvsLyF/b9CnjY/5kiyHy1K8oHN7z1ME3Bi/+VotgVn7tkT95+vTnI9iYOoTKR4hEwORwqSaiFyEjhrNC5ChIPce3RNqb65M/i6EJnCcJvszKP/aFWJ/+TEHjcyAFvD2SqqATdDx1s8J5N/U3o+3flHhofeWGvxl3+Fv5ljY+i4OP9bx+66j4sNzBd5yRsBGwR66wqqQWCk41IDWPam2Cr2h8OiJV17lA5gY/VdIslKXZLuryL1zq7l3dTLxPbNYaACuMa9Mouz37UGwEf4G3uXhE/JpUXZnNjz3r7rjUcYavpg/0Bp2aW9FrtenlIxWAIeocB+rfROvhI3PB2FPm47c4bcOf9Zn1gx/y1Xr+3hG+TfVAf9v+WfFzV880q+pvc2lth29DPZM8ET5x5MlxsuIGdPU+iRCjcpK/DTspO+1symUHj8ucGjTocIR9OZ0qPVXVN7i3UdE/1FmUDS3HOYZ3gTs6rtlhmvgkyzXijKDz//uzLGLrpj/Oor3JP9snWpp6o9Z0mfoEi/nwAD67wucRS5I5E98csO3ypOSVtltLJ2+n0r/dsCd368z3CYoTQdh2kMR9LRn6n44KO6HRY3/7LR862OUEaLOUm7paKdiIww8X2/aznUx4Tv8bDS5fpTJ3AAA=</script>
+<script type="text/plain" data-gzip>H4sIAAAAAAAC/41RwUoDMRS85yuep83KEuzBgyw9qCjrQRAReg7J225wN6nZpNvS9t99Sa2oh2IgkJ03MzvMK+KIMAZvVChqxoApZ8cATqG0MIfeSW3sUkzOvwuPUm95WbMTOnZu4lfipoIiQY9eDljQXDsVB7RBLDE89Jied9snzYuVpN8VpeiM1pj8g49YAx3WRquCcRba5MLLHQM4ZtErT8xnGToxGMsnY7WbhMa1UfhiNti/ShLCfg+zCmbiuqxg8S2QG54fbe+c50ratRyF6g1FWhgdOrhM/iSZ0W3+I2vQLLvwQ1dTUtPCiTVl24v5nFJQpi+0O6oS3JQ7+MUlZv2HR6waDmScFyG0lxOnNgJucqn30XuK8kaf0VNZOcNpK8cCU7MZ9vgRcQy31gypJ5u3xDOJ5gd2fv4JB4gn0CACAAA=</script>
+<script>
+(async () => {
+  const bar = document.getElementById('loadBar'), box = document.getElementById('err'), text = document.getElementById('loadText');
+  let ru = false;
+  try { ru = localStorage.getItem('oceanLang') === 'ru'; } catch (_) {}
+  text.dataset.i18n = 'loadOcean';
+  text.textContent = ru ? '\u0413\u043e\u0442\u043e\u0432\u043b\u044e \u043e\u043a\u0435\u0430\u043d' : 'Preparing the ocean';
+  const paint = () => new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r); }); });
+  const all = [...document.querySelectorAll('script[type="text/plain"]')];
+  let made = false;
+  try {
+    for (const [i, e] of all.entries()){
+      if (!window.loading) bar.style.transform = `scaleX(${0.1 * i / all.length})`;
+      await paint();
+      const run = document.createElement('script');
+      const bytes = Uint8Array.from(atob(e.textContent), c => c.charCodeAt(0));
+      run.textContent = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      e.replaceWith(run);
+      made = true;
+      const work = window.loading && window.loading.work;
+      for (let t = performance.now(); work && !work.done;){
+        await work.step();
+        if (performance.now() - t > 40){ window.loading.show(0.1 + 0.8 * work.share); await paint(); t = performance.now(); }
+      }
+    }
+  } catch (x){
+    if (box.textContent) throw x;
+    box.style.display = 'flex';
+    box.textContent = made && window.loading && window.loading.work ? String(x) : 'The page could not be unpacked. Страницу не удалось распаковать. ' + x;
+  }
+})();
+</script>
+</body>
+</html>

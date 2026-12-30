@@ -45,6 +45,35 @@
     "js/scene/debug.js",
     "js/api.js"
   ],
+  "webgpu": {
+    "core": [
+      "js/webgpu/context.js",
+      "@shaders",
+      "js/webgpu/resources.js",
+      "js/webgpu/params.js",
+      "js/webgpu/programs.js",
+      "js/webgpu/passes.js",
+      "js/webgpu/mips.js",
+      "js/webgpu/api.js"
+    ],
+    "shaders": [
+      {
+        "name": "FULL_VS",
+        "file": "wgsl/full.wgsl",
+        "about": "Vertex shader of a pass over the whole target."
+      },
+      {
+        "name": "MIPS_FS",
+        "file": "wgsl/mips.wgsl",
+        "about": "A level of a texture from the one above it."
+      },
+      {
+        "name": "START_FS",
+        "file": "wgsl/start.wgsl",
+        "about": "Background of the page while it has no sea yet."
+      }
+    ]
+  },
   "pages": [
     {
       "output": "../bin/ocean-webgl.html",
@@ -90,6 +119,22 @@
         "js/app/flight.js",
         "js/app/marks.js",
         "js/app/main.js"
+      ]
+    },
+    {
+      "output": "../bin/ocean-webgpu.html",
+      "backend": "webgpu",
+      "template": "index.html",
+      "styles": ["css/style.css"],
+      "libs": [],
+      "scripts": [
+        "js/engine/math.js",
+        "js/app/i18n.js",
+        "js/app/loading.js",
+        "@core",
+        "js/app/page-webgpu.js",
+        "@wait",
+        "js/app/page-webgpu-ready.js"
       ]
     }
   ],
