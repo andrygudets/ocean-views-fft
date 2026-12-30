@@ -62,6 +62,8 @@ fn bubblesHere() -> vec3f {
 }
 fn paint() {
   if (!fromMesh(pixel.xy)) { discard; }
+  let mine = !pixelStartsUnder(sea.pxS);   /* with the lens in the surface the other pixels are drawn by scene/waterbelow.wgsl */
+  if (cam.nearSurf > 0.5) { var own = f32(mine); own += abs(dpdx(own)); own += abs(dpdy(own)); if (own < 0.5) { discard; } }
   S = sea.sun;
   restAt(vRest, vLip);
   dQx = gX; dQy = gY;
@@ -86,7 +88,7 @@ fn paint() {
   let gR = dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12);
   if (gEx) { dNx = select(dNy * sqrt(min(1.0 / gR, 9.0)), vec2f(0.0), gEy); }
   if (gEy) { dNy = select(dNx * sqrt(min(gR, 9.0)), vec2f(0.0), gEx); }
-  if (!gMine) { discard; }   /* no derivatives below */
+  if (!gMine || !mine) { discard; }   /* no derivatives below */
   roughAt(dNx, dNy);
 
   let tx1 = TILE1_M / sea.foamN;

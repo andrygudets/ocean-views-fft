@@ -606,10 +606,16 @@ def grey_png(path, wrong):
     return [w, h], bytes(twice)
 
 
-def floor_map(name, entry, chunks, wrong):
+def shader_twin(folder, rel, at, wrong, gpu):
+    """Path of a shader of a floor. gpu — for the WebGPU page: the file of the same name with .wgsl beside it."""
+    path = file_of(folder, rel, at, wrong)
+    return file_of(folder, str(Path(rel).with_suffix(".wgsl")), at, wrong) if gpu else path
+
+
+def floor_map(name, entry, chunks, wrong, gpu):
     """The map of heights of the floor name, as it stands in the page (FLOORS). entry — map of its floor.json."""
     rel, side = entry["file"], entry["side"]
-    path = file_of(f"floors/{name}", rel, "map.file", wrong)
+    path = file_of(f"floors/{name}", rel, "map.file", wrong) if Path(rel).suffix.lower() != ".frag" else shader_twin(f"floors/{name}", rel, "map.file", wrong, gpu)
     if entry["low"] >= entry["high"]:
         wrong("map.low", f'стоит {entry["low"]}, а нужно меньше, чем map.high, где стоит {entry["high"]}')
     sides, more = side if isinstance(side, list) else [side, side], entry.get("more", [])
@@ -624,8 +630,8 @@ def floor_map(name, entry, chunks, wrong):
     kind = Path(rel).suffix.lower()
     if kind == ".frag":
         text = shader_text(path)
-        if not re.search(r"\bfloat\s+mapHeight\s*\(", text):
-            wrong("map.file", f'в "{rel}" нет функции float mapHeight(vec2 u)')
+        if not re.search(r"\bfn\s+mapHeight\s*\(" if gpu else r"\bfloat\s+mapHeight\s*\(", text):
+            wrong("map.file", f'в "{Path(path).name}" нет функции mapHeight')
         return {**out, "shader": prepended(entry, chunks, "map", wrong, "среди шейдеров src/manifest.json его нет") + "\n" + text}
     if kind != ".png":
         wrong("map.file", f'"{rel}" — не карта: нужен файл .png или .frag')
@@ -635,8 +641,8 @@ def floor_map(name, entry, chunks, wrong):
     return {**out, "points": points, "data": base64.b64encode(data).decode("ascii")}
 
 
-def read_floors(chunks):
-    """The floors of src/floors, checked: {name: {"look": …, "tile": text of its own shader, "map": of floor_map, if it has them}}. chunks — as for read_modules."""
+def read_floors(chunks, gpu=False):
+    """The floors of src/floors, checked: {name: {"look": …, "tile": text of its own shader, "map": of floor_map, if it has them}}. chunks — as for read_modules; gpu — with the shaders in WGSL."""
     def stop(name, at, what):
         sys.exit(f'src/floors/{name}: {at or "весь файл"} — {what}')
 
@@ -654,9 +660,9 @@ def read_floors(chunks):
         if "tile" in floor:
             entry = floor["tile"]
             floors[name]["tile"] = (prepended(entry, chunks, "tile", wrong, "среди шейдеров src/manifest.json его нет")
-                                    + "\n" + shader_text(file_of(f"floors/{name}", entry["file"], "tile.file", wrong)))
+                                    + "\n" + shader_text(shader_twin(f"floors/{name}", entry["file"], "tile.file", wrong, gpu)))
         if "map" in floor:
-            floors[name]["map"] = floor_map(name, floor["map"], chunks, wrong)
+            floors[name]["map"] = floor_map(name, floor["map"], chunks, wrong, gpu)
     return floors
 
 
@@ -772,7 +778,9 @@ def build():
     core = ("function* createOceanSteps(gl, host){\n" + core + "\nreturn API;\n}\n" + f"createOceanSteps.count = {steps};\n"
             + "function createOcean(gl, host){ const s = createOceanSteps(gl, host); for (;;){ const r = s.next(); if (r.done) return r.value; } }\n")
     gpu = manifest["webgpu"]
-    gpu_core = joined("webgpu.core", gpu["core"], {"@shaders": shader_constants(gpu["shaders"])[0], "@floors": f"const FLOORS = {page_json(floors)};\n", "@scenes": scenes}, "\nyield;\n")
+    gpu_floors = read_floors({entry["name"]: None if entry.get("template") else shader_text(entry["file"]) for entry in gpu["shaders"]}, True)
+    gpu_floors = {name: floor for name, floor in gpu_floors.items() if name in named}
+    gpu_core = joined("webgpu.core", gpu["core"], {"@shaders": shader_constants(gpu["shaders"])[0], "@floors": f"const FLOORS = {page_json(gpu_floors)};\n", "@scenes": scenes}, "\nyield;\n")
     steps = len(re.findall(r"^yield;", gpu_core, re.M)) + 1
     gpu_core = "async function* createOceanSteps(device, host){\n" + gpu_core + "\nreturn API;\n}\n" + f"createOceanSteps.count = {steps};\n"
     pages = []

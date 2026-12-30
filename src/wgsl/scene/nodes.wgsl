@@ -1,6 +1,6 @@
 /* The nodes of the water mesh (common/fan.wgsl), counted once per frame right after the camera is known; whoever needs the water of this frame reads them. Five for each node, a row of cam.nodesW after a row:
    0 — place in local coordinates and the height of the floor under it, m; 1 — rest point and the shift of the lip, m; 2 — metres of the reflected and of the refracted ray between which an object may be met, from > to — nowhere;
-   3 — colour of the haze before it and what of the floor is seen there; 4 — the logarithm of the density of the plankton. The ripples are not in them: they are finer than the cells */
+   3 — colour of the haze before it and what of the floor is seen there; 4 — the logarithm of the density of the plankton; the step to the next node, m. The ripples are not in them: they are finer than the cells */
 @group(0) @binding(AUTO) var<storage, read_write> nodesOut: array<vec4f>;
 
 /* Bilinear sample of level 0 with weights in float: 4 texelFetch, tile repeat — by mod (as with REPEAT textures).
@@ -95,5 +95,5 @@ fn farTop(at: vec2f, deep: f32, soft: f32, last: bool) -> f32 {
   /* The logarithm of the density of the plankton in the upper metres: its clouds are far larger than a cell */
   var life = 0.0; if (sea.plkQ.z > 0.5) { life = log(plkField(p0, 1.0, 0.25 * s)); }
   let o = 5u * (q.y * u32(cam.nodesW) + q.x);
-  nodesOut[o] = vec4f(P, ground); nodesOut[o + 1u] = vec4f(p0, nB * lip); nodesOut[o + 2u] = vec4f(1e4, 0.0, 1e4, 0.0); nodesOut[o + 3u] = vec4f(nodeHaze(P - cam.eye), 0.0); nodesOut[o + 4u] = vec4f(life, 0.0, 0.0, 0.0);
+  nodesOut[o] = vec4f(P, ground); nodesOut[o + 1u] = vec4f(p0, nB * lip); nodesOut[o + 2u] = vec4f(1e4, 0.0, 1e4, 0.0); nodesOut[o + 3u] = vec4f(nodeHaze(P - cam.eye), 0.0); nodesOut[o + 4u] = vec4f(life, s, 0.0, 0.0);
 }

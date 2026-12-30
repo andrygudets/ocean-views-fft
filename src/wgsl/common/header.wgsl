@@ -11,6 +11,8 @@ const TEX_N: f32 = ${N.toFixed(1)};         /* side of the textures of the waves
 const TONE_OUT: f32 = ${TONE_OUT.toFixed(1)};
 const FT_N: f32 = ${FT_N.toFixed(1)};
 const FT_T: f32 = ${FT_T.toFixed(1)};
+const SAND_N: f32 = ${SAND_N.toFixed(1)};     /* the tile of coral sand: side in texels and in metres */
+const SAND_SIDE: f32 = ${SAND_SIDE.toFixed(3)};
 /* The rest of a division that is never negative; % of WGSL takes the sign of a */
 fn mod1(a: f32, b: f32) -> f32 { return a - b * floor(a / b); }
 fn mod2(a: vec2f, b: vec2f) -> vec2f { return a - b * floor(a / b); }
@@ -20,6 +22,8 @@ var<private> pixel: vec4f;   /* middle of the pixel or of the texel that is coun
 
 @group(0) @binding(AUTO) var<uniform> sea: Sea;
 @group(0) @binding(AUTO) var<uniform> cam: Cam;
+/* The way along the axis of the view to what stands at the depth z of the frame, m */
+fn depthWay(z: f32) -> f32 { return cam.nearZ * cam.farZ / (cam.farZ - z * (cam.farZ - cam.nearZ)); }
 /* Single numbers in a uniform buffer stand by fours */
 fn lostVar(i: i32) -> f32 { return sea.lostVar[i >> 2][i & 3]; }
 fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
@@ -44,6 +48,7 @@ fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
 @group(0) @binding(AUTO) var skyMapT: texture_2d<f32>;
 @group(0) @binding(AUTO) var floorAT: texture_2d_array<f32>;
 @group(0) @binding(AUTO) var floorBT: texture_2d<f32>;
+@group(0) @binding(AUTO) var sandT: texture_2d_array<f32>;
 @group(0) @binding(AUTO) var waterlineT: texture_2d<f32>;
 @group(0) @binding(AUTO) var shaftT: texture_2d<f32>;
 @group(0) @binding(AUTO) var picAT: texture_2d<f32>;
@@ -52,6 +57,15 @@ fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
 @group(0) @binding(AUTO) var foamDrawnT: texture_2d<u32>;
 @group(0) @binding(AUTO) var frameT: texture_2d<f32>;
 @group(0) @binding(AUTO) var depthT: texture_2d<f32>;
+@group(0) @binding(AUTO) var sunT: texture_2d<f32>;       /* how the waves gather the light of the sun under them, at four depths (scene/sunmap.wgsl) */
+@group(0) @binding(AUTO) var fogT: texture_2d<f32>;       /* the flying spray of the frame */
+@group(0) @binding(AUTO) var shareT: texture_2d<f32>;     /* the light that the water has scattered (common/soft.wgsl): share of each pixel; its light; the same spread */
+@group(0) @binding(AUTO) var smallT: texture_2d<f32>;
+@group(0) @binding(AUTO) var wideT: texture_2d<f32>;
+@group(0) @binding(AUTO) var wmUT: texture_2d<f32>;       /* the water in the frame (scene/watermap.wgsl) */
+@group(0) @binding(AUTO) var wmDT: texture_2d<f32>;
+@group(0) @binding(AUTO) var wmKT: texture_2d<f32>;
+@group(0) @binding(AUTO) var wmLT: texture_2d<f32>;
 /* The nodes of the mesh, five for each (scene/nodes.wgsl), and what is known of its cells (scene/cells.wgsl) */
 @group(0) @binding(AUTO) var<storage, read> nodes: array<vec4f>;
 @group(0) @binding(AUTO) var<storage, read> cells: array<u32>;

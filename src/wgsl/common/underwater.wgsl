@@ -9,7 +9,7 @@ fn underInit() {
   if (sea.shaftOn < 0.5) { return; }
   var uv = pixel.xy * sea.shaftK;
   if (sea.shaftP > 0.0) { uv.x = (uv.x + 2.0) * sea.shaftP; }
-  let q = textureSampleLevel(shaftT, wrapS, uv, 0.0).rg;
+  let q = textureSampleLevel(shaftT, clampS, uv, 0.0).rg;
   gShaft = q.r; gPlk = q.g;
 }
 /* ∫ exp(−k·s) ds from 0 to t; k may be below zero */
@@ -48,7 +48,7 @@ fn underIn(d: vec3f, z: f32, t: f32) -> vec3f {
 }
 /* The whole ray d from depth z: to the surface, to the floor or to where nothing is seen */
 fn underBody(d: vec3f, z: f32) -> vec3f {
-  let D = sea.floorHere; var t = 1e4;
+  let D = cam.floorHere; var t = 1e4;
   if (d.y > 0.0) { t = min(z / max(d.y, 1e-4), t); } else if (sea.bottom > 0.5) { t = min(max(D - z, 0.0) / max(-d.y, 1e-3), t); }
   var L = underIn(d, z, t);
   if (sea.bottom > 0.5 && d.y < 0.0) { L += floorAlbMean() * sea.edUp * exp(-sea.kdT * D - waterCt(0.5) * t) * 0.31831; }

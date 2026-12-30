@@ -341,19 +341,19 @@ fn bioSparks(x0: vec2f, px: f32, J: mat2x2f, area: f32, p: f32, L: f32, T0: f32,
    (numpy) */
 var<private> path0: vec4f; var<private> path1: vec4f; var<private> path2: vec4f; var<private> path3: vec4f; var<private> path4: vec4f;
 var<private> pathK: vec2f;                                  /* where the parabola starts, m; 1 / its length */
-fn pathAt(v: vec3f, up: bool, p: vec3f) -> vec4f { let q = select(sea.vPa * vec4f(cam.eye + v, 1.0), sea.vPb * vec4f(p, 1.0), up); return vec4f(q.xyw, dot(v, v)); }
+fn pathAt(v: vec3f, up: bool, p: vec3f) -> vec4f { let q = select(cam.vPa * vec4f(cam.eye + v, 1.0), sea.vPb * vec4f(p, 1.0), up); return vec4f(q.xyw, dot(v, v)); }
 fn pathOf(p: vec3f, d: vec3f, r: vec2f, up: bool) {
   let v = select(p - cam.eye, p - sea.eyeB, up);
   path0 = pathAt(v, up, p);
-  let q = select(sea.vPa * vec4f(d, 0.0), sea.vPb * vec4f(d, 0.0), up);
+  let q = select(cam.vPa * vec4f(d, 0.0), sea.vPb * vec4f(d, 0.0), up);
   path1 = vec4f(q.xyw, 2.0 * dot(v, d));
   pathK = vec2f(1e9, 0.0);
   if (up) { return; }
-  let y = v.y + sea.bendH; var k = select(-y / d.y, 0.0, y * sea.bendH < 0.0);
+  let y = v.y + cam.bendH; var k = select(-y / d.y, 0.0, y * cam.bendH < 0.0);
   k = select(max(k, r.x), 1e9, k < 0.0);
   if (k >= r.y - 1e-3) { return; }
   let h = r.y - k;
-  let a = pathAt(oceanBend(v + d * k, sea.bendH), false, p); let b = pathAt(oceanBend(v + d * (k + 0.5 * h), sea.bendH), false, p); let c = pathAt(oceanBend(v + d * r.y, sea.bendH), false, p);
+  let a = pathAt(oceanBend(v + d * k, cam.bendH), false, p); let b = pathAt(oceanBend(v + d * (k + 0.5 * h), cam.bendH), false, p); let c = pathAt(oceanBend(v + d * r.y, cam.bendH), false, p);
   path2 = a; path3 = 4.0 * b - 3.0 * a - c; path4 = 2.0 * (a + c) - 4.0 * b;
   pathK = vec2f(k, 1.0 / h);
 }
@@ -381,19 +381,19 @@ fn objMeet(p: vec3f, d: vec3f, r: vec2f, first: f32, px: vec2f, soft: bool, up: 
   for (var i = 0; i < 2 * FOUR - 1 && !met; i++){
     if (i == FOUR - 1) { s = r.y; }
     let q = pathGo(s);
-    let at = vec2i(clamp(q.xy, vec2f(0.0), vec2f(0.9999)) * sea.objP.xy);
+    let at = vec2i(clamp(q.xy, vec2f(0.0), vec2f(0.9999)) * cam.objP.xy);
     if (up) { w = textureLoad(picBT, at, 0).a; } else { w = textureLoad(picAT, at, 0).a; }
     z = q.z;
     if (w <= 0.0){ if (i < FOUR - 1) { i = FOUR - 2; } else { gHit = 2; break; } continue; }   /* nothing here: from the end, or nothing at all */
     let g = z - 1.0 / w;                                                    /* so far behind the thing the ray is here, m */
-    gHit = select(1, 0, abs(g) < 0.1 + 2.0 * sea.objP.z * z);
+    gHit = select(1, 0, abs(g) < 0.1 + 2.0 * cam.objP.z * z);
     met = gHit == 0 || ((i == 2 * FOUR - 2 && s - g < r.y + 0.3));   /* the last time — also at a ledge, where the ray goes to and fro between two distances */
     (*hit) = clamp(s - g, r.x, r.y);
     if (!met) { s = (*hit); }
   }
   if (!met) { (*hit) = r.y; }
   let q = pathGo(s);
-  let t = z * sea.objP.z; let l = max(log2((px.x + px.y * s) / t), 0.0);           /* t — a texel there, m */
+  let t = z * cam.objP.z; let l = max(log2((px.x + px.y * s) / t), 0.0);           /* t — a texel there, m */
   var c: vec4f; if (met && l < 0.5) { c = select(textureSampleLevel(picAT, clampS, q.xy, 0.0), textureSampleLevel(picBT, clampS, q.xy, 0.0), up); } else { c = select(textureSampleLevel(picAT, clampS, q.xy, l), textureSampleLevel(picBT, clampS, q.xy, l), up); }
   if (soft){
     let b = softOf(s);
@@ -406,7 +406,7 @@ fn objMeet(p: vec3f, d: vec3f, r: vec2f, first: f32, px: vec2f, soft: bool, up: 
     w = 0.0;
     for (var i = 0; i < 2 * FOUR; i++){
       let e = o * (select(3.0, 1.0, i < FOUR)) * vec2f(select(-1.0, 1.0, (i & 1) == 0), select(-1.0, 1.0, (i & 2) == 0));
-      let at = vec2i(clamp(q.xy * sea.objP.xy + e, vec2f(0.0), sea.objP.xy - 1.0));
+      let at = vec2i(clamp(q.xy * cam.objP.xy + e, vec2f(0.0), cam.objP.xy - 1.0));
       w = max(w, select(textureLoad(picAT, at, 0).a, textureLoad(picBT, at, 0).a, up));
     }
     if (w <= 0.0) { w = 1.0 / z; }

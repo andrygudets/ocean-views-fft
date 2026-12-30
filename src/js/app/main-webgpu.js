@@ -1,4 +1,4 @@
-/* The frame loop of the WebGPU page: the clock, the way of the camera, the pause. Where the eye stands on the waves is counted on the card (wgsl/scene/camera.wgsl); here it is known without them, and nothing is read back */
+/* The frame loop of the WebGPU page: the clock, the way of the camera, the pause. Where the eye stands on the waves is counted on the card (wgsl/scene/camera.wgsl); here it is known without them. What the card tells of it comes some frames late (ocean.told): only the names over the picture and the lowest place go by it */
 let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
 let probeOff = [0, 0, 0];   /* the eye on the boat from the place of the boat, m, without the waves: the flight begins there */
@@ -17,7 +17,7 @@ function travel(dt){
   };
   if (onBoat){ w.x += w.vx * dt; w.z += w.vz * dt; boatCam.eyeH = rise(boatCam.eyeH, EYE_H); }
   else if (w.goal || w.vx !== 0 || w.vy !== 0 || w.vz !== 0){
-    const [x, y, z] = camEye(), to = rise(y, [CAM_AIR, camTop()]);   /* not under the water: there is no view from there yet */
+    const [x, y, z] = camEye(), ground = ocean.told.ground + 1, to = rise(y, [Math.min(Math.max(CAM_LOW, ground), y), camTop()]);   /* the card holds the eye 1 m over the ground; the height asked for does not go far under it */
     if (asked || w.goal) camTo([x + w.vx * dt, to, z + w.vz * dt]);
     else { w.x += w.vx * dt; w.z += w.vz * dt; cam.y += to - y; }
   }
@@ -62,10 +62,12 @@ function frame(now){
     still.view = still.world = ''; still.viewN = still.worldN = 0; frames = 0; fpsT = now;
   }
   const onBoat = ui.boat.checked, p = boatCam.pitch, view = { W, H, fov: 60 / cam.zoom * Math.PI / 180, near: 0.1, far: 4000, eye: camEye(),
-    look: onBoat ? [Math.cos(p) * Math.sin(boatCam.yaw), Math.sin(p), Math.cos(p) * Math.cos(boatCam.yaw)] : camGaze(), boat: onBoat ? { at: [trip.x, trip.z], mast: boatCam.eyeH, fresh: !boat.ready } : null };
-  boat.ready = onBoat;
+    look: onBoat ? [Math.cos(p) * Math.sin(boatCam.yaw), Math.sin(p), Math.cos(p) * Math.cos(boatCam.yaw)] : camGaze(), at: [trip.x, trip.z], boat: onBoat ? { mast: boatCam.eyeH } : null, fresh: !boat.ready || boat.on !== onBoat };
+  boat.ready = true; boat.on = onBoat;
   probeOff = [0, boatCam.eyeH, 0];
   ocean.draw(context.getCurrentTexture(), view, P, time, dt, dtCam, paused && still.worldN < 0);
+  const { eye, fwd, up } = ocean.told;
+  marks.update(ui.hints.checked ? ocean.places(seaNow) : [], { eye, Fw: fwd, Up: norm(up), tan: Math.tan(0.5 * view.fov) });
   frames++;
   if (!paused && now - fpsT > 500){
     fpsEl.textContent = Math.round(frames * 1000 / (now - fpsT)) + ' FPS';

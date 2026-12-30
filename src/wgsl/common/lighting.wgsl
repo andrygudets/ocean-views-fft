@@ -276,7 +276,9 @@ fn floorColor(f: FloorPt, q0: vec2f, S: vec3f, t: f32, fp: f32, blur: f32, lite:
   if (lite){
     Nf = normalize(vec3f(-gH.x, 1.0, -gH.y));
   } else {
-    let fine = sea.floorLook.y * floorDetail(q, fpEff);
+    var fine = sea.floorLook.y * floorDetail(q, fpEff);
+    /* the ripples end where pieces of corals lie: on the open clean sand they are whole */
+    if (sea.rubble > 0.0) { fine *= 1.0 - sea.rubble * 0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1)); }
     d0 = fine.x;
     Nf = normalize(vec3f(-gH.x - fine.y, 1.0, -gH.y - fine.z));
   }
@@ -290,6 +292,11 @@ fn floorColor(f: FloorPt, q0: vec2f, S: vec3f, t: f32, fp: f32, blur: f32, lite:
   if (!lite){
     alb *= 0.92 + 0.16 * clamp(d0 / 0.07, 0.0, 1.0);
     if (wMid > 0.0) { alb *= 1.0 + (select(0.0, wGrain * 0.16 * (vnoise(q * 60.0) - 0.5), wGrain > 0.0)) + wMid * 0.10 * (vnoise(q * 11.0) - 0.5); }
+    if (sea.rubble > 0.0) {   /* pieces of corals in the sand (common/sand.wgsl) */
+      var near = vec2f(0.0);
+      coralSand(p.xz, q, fpEff, &near, &alb);
+      Nf = normalize(Nf / Nf.y - vec3f(near.x, 0.0, near.y));
+    }
   }
 
   /* soft seagrass meadows: patches of two scales, leaf stripes only up close */

@@ -5,13 +5,13 @@ const SEA = gpuStruct('Sea', {
   time: 'f32', dt: 'f32', timeQ: 'u32', pxS: 'vec2f', pixAng: 'f32', org: 'vec2f',
   /* what is asked of the camera: place of the eye without the waves, the way it looks; tangent of half the angle of view, width to height, the ends of the depth; the boat: whether the camera is on it, where it stands, height of the mast, m,
      1 — it has just been put there, its step of time; the mesh of the water: columns of the frame, rows, most columns; the far end, m */
-  eye: 'vec3f', look: 'vec3f', th: 'f32', asp: 'f32', nearZ: 'f32', farZ: 'f32', onBoat: 'f32', boatAt: 'vec2f', mast: 'f32', boatNew: 'f32', dtBoat: 'f32', across: 'f32', lines: 'f32', most: 'f32', fanR: 'f32',
+  eye: 'vec3f', look: 'vec3f', th: 'f32', asp: 'f32', nearZ: 'f32', farZ: 'f32', onBoat: 'f32', boatAt: 'vec2f', mast: 'f32', boatNew: 'f32', dtBoat: 'f32', across: 'f32', lines: 'f32', most: 'f32', fanR: 'f32', lineN: 'vec2f',
   /* the waves: direction of the wind as an angle and as a vector, its speed, m/s, the fetch, m; depth, m; swell (swellOf, js/ocean/spectrum.js); the cascades: tile and the ends of the wave numbers; path of the current in shares of the tiles × 2^24 */
   windAng: 'f32', windD: 'vec2f', speed: 'f32', fetch: 'f32', depth: 'f32', swell: 'vec4f', tiles: 'vec4f[3]', driftQ: 'vec4u[3]', chop: 'f32', l1: 'f32', texN: 'f32',
   hs: 'f32', hsW: 'f32', brk: 'f32', lostVar: 'vec4f[4]', lostK: 'f32', farWave: 'vec2f',
   /* foam, bubbles, spray: thresholds of the Jacobian, decay, 1/s, the current, m/s; how they are drawn */
   jT: 'f32', jW: 'f32', jB: 'f32', decay: 'f32', bubK: 'f32', reserve: 'f32', crest: 'f32', drift: 'vec2f', foamN: 'f32', jacMip: 'f32', brkLow: 'f32',
-  sprayOn: 'f32', sprayFade: 'f32', sprayIn: 'f32', plumeWind: 'vec2f',
+  sprayOn: 'f32', sprayFade: 'f32', sprayIn: 'f32', plumeWind: 'vec2f', fogN: 'vec2f', jit: 'f32', rare: 'f32',
   foamK: 'f32', foamAmt: 'f32', tex: 'f32', ageK: 'f32', laceK: 'f32', holeOn: 'f32', patPos: 'vec2f', bub: 'vec4f',
   /* ripples (js/webgpu/scene/ripples.js) */
   ripT: 'vec3f', ripLo: 'vec3f', ripHi: 'vec3f', ripTurn: 'vec3f', ripStorm: 'f32', ripE: 'vec4f[3]', ripTail: 'vec2f', ripShape: 'vec4f[3]', ripW: 'vec2f', ripD: 'vec4f[3]', ripS: 'vec3f', ripC: 'vec3f',
@@ -25,17 +25,23 @@ const SEA = gpuStruct('Sea', {
   plkA: 'vec3f', plkBp: 'vec3f', plkBb: 'vec3f', plkCh: 'vec3f', plkQ: 'vec4f', plkRow: 'vec2f', plkG: 'vec4f[12]', plkW: 'vec4f[6]', plkH: 'f32', siltW: 'vec4f', siltK: 'vec3f',
   bio: 'f32', bioC: 'vec3f', bioD: 'vec3f', bioS: 'vec3f', bioT: 'vec3f',
   glow: 'vec2f', glint: 'f32', glintDi: 'vec2i', glintDf: 'vec2f', glintTi: 'i32', glintTf: 'f32', over: 'vec4f',
-  /* the floor, the shafts of light, the objects */
-  bottom: 'f32', floorDepth: 'f32', floorDrop: 'f32', floorHere: 'f32', floorLook: 'vec4f', floorMap: 'vec4f', floorMapH: 'vec4f', floorAt: 'vec4f[8]', floorPlaces: 'i32', floorGround: 'vec3f', floorMean: 'vec3f', ground: 'f32',
-  shaftOn: 'f32', shaftP: 'f32', shaftK: 'vec2f', objOn: 'f32', objP: 'vec3f', seen: 'vec4f[3]', bendH: 'f32', vPa: 'mat4x4f', vPb: 'mat4x4f', eyeB: 'vec3f', marks: 'f32',
+  /* the floor: what lies there and where (js/webgpu/scene/floor.js); how far it is seen in the mean water of the frame (js/scene/sight.js); the picture of it for the water, pixels; the map of the water in the frame, texels */
+  bottom: 'f32', floorDepth: 'f32', floorDrop: 'f32', floorLook: 'vec4f', floorMap: 'vec4f', floorMapH: 'vec4f', floorAt: 'vec4f[8]', floorPlaces: 'i32', floorGround: 'vec3f', floorMean: 'vec3f', ground: 'f32', rubble: 'f32', sandO: 'vec4f',
+  seePattern: 'vec3f', seeTone: 'vec3f', seeTint: 'vec3f', seeMean: 'vec2f', tintBy: 'vec3f', tintMean: 'vec2f', picN: 'vec2f', wmN: 'vec2f', low: 'f32',
+  /* in the water (js/webgpu/scene/under.js): how far one sees, m; the shafts and their picture; wave numbers of the long and of the short waves that carry all, 1/m; the particles; the soft outlines */
+  range: 'f32', rays: 'f32', shaftOn: 'f32', shaftP: 'f32', shaftK: 'vec2f', shaftN: 'vec2f', sunR: 'f32', orbK: 'vec2f', orbH: 'f32', plkSlow: 'vec2f', specks: 'u32', snowN: 'f32', bioH: 'f32', flash: 'f32', flashC: 'vec3f', texels: 'f32', softTop: 'f32',
+  /* the objects */
+  objOn: 'f32', seen: 'vec4f[3]', vPb: 'mat4x4f', eyeB: 'vec3f', marks: 'f32',
   /* the last pass */
   all: 'f32', hue: 'f32',
 });
 const CAM = gpuStruct('Cam', {
   eye: 'vec3f', above: 'f32', fwd: 'vec3f', isUnder: 'f32', right: 'vec3f', nearSurf: 'f32', up: 'vec3f', depth: 'f32', vp: 'mat4x4f',
-  eyeXZ: 'vec2f', fanF: 'vec2f', fan: 'vec4f', fanG: 'vec4f', fanS: 'vec3f', fanH: 'f32', fanW: 'f32', fanL: 'f32', grid: 'vec2f', shift: 'vec2f', nodesW: 'f32',
+  eyeXZ: 'vec2f', fanF: 'vec2f', fan: 'vec4f', fanG: 'vec4f', fanS: 'vec3f', fanH: 'f32', fanW: 'f32', fanL: 'f32', grid: 'vec2f', shift: 'vec2f', nodesW: 'f32', nearZ: 'f32', farZ: 'f32', floorHere: 'f32', ground: 'f32',
+  vPa: 'mat4x4f', objP: 'vec3f', bendH: 'f32', sway: 'vec3f', sunWin: 'vec4f', snowO: 'vec3f', bioO: 'vec3f', orb1: 'vec4f', orb2: 'vec4f',
 });
-const seaNumbers = gpuParams(SEA, 'sea'), camNumbers = gpuBuffer('camera', CAM.bytes, 'storage uniform');
+const seaNumbers = gpuParams(SEA, 'sea'), camNumbers = gpuBuffer('camera', CAM.bytes, 'storage uniform from');
 /* What stands before every shader that reads them */
 const NUMBERS = SEA.wgsl + CAM.wgsl + HEAD;
 Object.assign(gpuThings, { sea: seaNumbers, cam: camNumbers, wrapS: gpuSampler(), clampS: gpuSampler({ wrap: false }), grazeS: gpuSampler({ grazing: 8 }) });
+const FRAME_FORMAT = 'rgba8unorm', blank = gpuTexture('blank', 'rgba8unorm', { size: 1 });   /* of the frame before its last pass; in place of a texture that is not made yet */

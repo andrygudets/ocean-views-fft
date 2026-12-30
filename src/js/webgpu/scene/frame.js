@@ -1,45 +1,68 @@
 /* A frame: the numbers of the light, of the water and of the view, and the passes from the camera to the canvas. What a number means and where it comes from is written in js/scene/render.js, the frame of the WebGL page.
    All that depends on the height of the waves under the camera is counted on the card: the camera (camera.wgsl) comes after the waves of this frame, and the nodes of the mesh, the foam and the water after it.
-   The floor, the view from the water, the flying spray, lamps and objects are not in it yet: their numbers stand at "none" */
+   Lamps and objects are not in it yet: their numbers stand at "none".
+   Where the eye is, in the air, in the water or in the surface itself, is known only to the card: it writes the calls of the passes for one side and for the other (drawArgs) */
 const LOST_K = 0.5, GLINT_CELL_JS = 0.005, GLINT_HZ_JS = 6, RIP_CM = 16, SKY_LEAST = 256;
 const rippleRest = P => Math.max(0.003 + 0.00512 * Math.min(P.U, RIP_CM) - slopeVarFFT, ripSum(P.U, P.F) + ripFine(P.U));
-const floorHere = ({ floorDepth, floorDrop }) => floorDepth + floorDrop;   /* asked by js/scene/env.js: how deep the ground lies about the camera, m */
+/* What the card told of the camera some frames ago: only for what changes slowly. deep — how deep the eye is, m, for the eyes that get used to the light (js/scene/env.js); floorHere — how deep the ground lies about it, m, for the silt of the frame;
+   ground — its height there from the mean level, m, for the lowest place of the camera; eye — in the world, fwd, up — for the names over the picture */
+const told = { deep: -1, floorHere: 0, ground: -1e4, eye: [0, 0, 0], fwd: [0, 0, 1], up: [0, 1, 0] };
+const camTell = gpuTell(camNumbers, (room, { ox, oz }) => {
+  const f = new Float32Array(room), at = (n, k = 3) => [...f.subarray(CAM.at[n].at, CAM.at[n].at + k)], [x, y, z] = at('eye');
+  Object.assign(told, { deep: at('isUnder', 1)[0] > 0.5 ? at('depth', 1)[0] : -at('above', 1)[0], floorHere: at('floorHere', 1)[0], ground: at('ground', 1)[0], eye: [x + ox, y, z + oz], fwd: at('fwd'), up: at('up') });
+});
+const floorHere = ({ floor: { map }, floorDepth, floorDrop }) => map && told.floorHere > 0 ? told.floorHere : floorDepth + floorDrop;
+/* The floor lies so deep that nothing of it can be noticed: then it is not drawn at all */
+function floorLost(env, deep){
+  const level = floorSpan(env)[1], top = level + 2;
+  return -top - troughs() > deep && !(env.floor.map && siltAt(env.siltWaves, Math.max(env.floorDepth + env.floorDrop, 2 - level)) > 0);
+}
+const ocean = { lostVar: lostVarTab };   /* js/scene/sight.js and lamps.js read it by this name */
 const farKeep = () => smooth(2.5, 6, hs);
 const farWave = P => { const w = P.swell > hsWind ? 2 * Math.PI / P.swellT : peakOmega(P.U, P.F); return [2 * Math.PI * G / (w * w), farKeep()]; };
 const breakLow = () => { const a = 1 - smooth(0, 1, (1 - jFoam + 0.15) / 0.17); return Math.min(1.6 * a, 0.025); };
 
-const NOTHING = [...Array(12)].map((_, i) => i < 4 ? [1e4, 0, 1, 0][i] : 0);
-seaNumbers.set({ bottom: 0, floorLook: [0, 0, 0, 0], floorMap: [0, 0, 0, 0], floorMapH: [0, 0, 0, 0], floorAt: Array(32).fill(0), floorPlaces: 0, ground: 0, shaftOn: 0, shaftP: 0, objOn: 0, objP: [1, 1, 1], seen: NOTHING, bendH: 1,
-  vPa: Array(16).fill(0), vPb: Array(16).fill(0), eyeB: [0, 0, 0], marks: 0, all: 0, lostK: LOST_K, aniso: 8, fanR: RAD_RMAX });
-/* In place of the textures that are not made yet */
-const blank = gpuTexture('blank', 'rgba8unorm', { size: 1 });
-Object.assign(gpuThings, { floorAT: gpuTexture('blank, layers', 'rgba8unorm', { size: 1, layers: 2 }), floorBT: blank, shaftT: blank, picAT: blank, picBT: blank, waterlineT: blank });
+seaNumbers.set({ floorAt: Array(32).fill(0), shaftP: 0, objOn: 0, vPb: Array(16).fill(0), eyeB: [0, 0, 0], marks: 0, all: 0, lostK: LOST_K, aniso: 8, fanR: RAD_RMAX,
+  seePattern: [0, 1, 1], seeTone: [0, 1, 1], seeTint: [0, 1, 1], seeMean: [1, 1], tintBy: [0, 1, 0], tintMean: [1, 1] });
+Object.assign(gpuThings, { floorAT: ftNone[0], floorBT: ftNone[1], sandT: ftNone[0], shaftT: blank, picAT: blank, picBT: blank, waterlineT: blank });
 
 const noiseTex = gpuTexture('noise', 'rgb10a2unorm', { size: 512, mips: true });
 gpuThings.noiseT = noiseTex;
-const progNoise = gpuRender('noise', NUMBERS + NOISE + FULL_VS + NOISETILE_FS, { targets: [noiseTex.format] }), progHalf = gpuRender('mips, drawn', FULL_VS + MIPS_FS, { targets: [noiseTex.format] });
+const progNoise = gpuRender('noise', NUMBERS + NOISE + FULL_VS + NOISETILE_FS, { targets: [noiseTex.format] });
+gpuMipsDrawnFor(noiseTex.format);
 const progClouds = gpuRender('clouds', NUMBERS + NOISE + FULL_VS + CLOUDS_FS, { targets: ['r8unorm'] }), SKY = NUMBERS + NOISE + SCENE + TONE + LIGHTING;
 const progSkyMap = gpuRender('sky map', SKY + FULL_VS + SKYMAP_FS, { targets: ['rgba16float'] });
 yield;
-const progCamera = gpuCompute('camera', NUMBERS + SPECTRUM + CUBIC + BREAKFIELD + WATERHEIGHT + FAN + CAMERA_CS), progNodes = gpuCompute('nodes', NUMBERS + NOISE + SCENE + CUBIC + BREAKFIELD + SKYAT + NODELOOK + PLANKTON + FAN + FANREST + NODES_CS);
+const progCamera = gpuCompute('camera', NUMBERS + NOISE + SCENE + SPECTRUM + CUBIC + BREAKFIELD + WATERHEIGHT + FAN + CAMERA_CS), progLine = gpuCompute('waterline', NUMBERS + CUBIC + BREAKFIELD + WATERHEIGHT + WATERLINE_CS), progNodes = gpuCompute('nodes', NUMBERS + NOISE + SCENE + CUBIC + BREAKFIELD + SKYAT + NODELOOK + PLANKTON + FAN + FANREST + NODES_CS);
+const progWaterMap = gpuRender('water in the frame', SKY + PLANKTON + WATERMASS + BREAKFIELD + FAN + FANREST + FULL_VS + WATERMAP_FS, { targets: Array(4).fill('rgba16float') });
+const progSeen = gpuCompute('floor, seen', NUMBERS + NOISE + SCENE + TONE + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + NOTICED + FLOORSEEN_CS);
 const progCells = gpuCompute('cells', NUMBERS + CELLS_CS), progPlace = gpuRender('water, place', NUMBERS + PLACE, { targets: ['rg16uint'], depth: { compare: 'less' } });
-const WATER = SKY + PLANKTON + WATERMASS + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + SKYAT + BEND + WATERSURFACE + WATERMESH, FRAME_FORMAT = 'rgba8unorm';
+const WATER = SKY + PLANKTON + WATERMASS + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + SKYAT + BEND + WATERSURFACE + WATERMESH;
 yield;
 const progFoamDraw = gpuRender('water, foam', WATER + FULL_VS + WATERFOAM_FS, { targets: ['r32uint'] }), progBubbles = gpuRender('water, bubbles', WATER + FULL_VS + WATERBUBBLES_FS, { targets: ['r32uint'] });
 yield;
 const progWater = gpuRender('water', WATER + FARTHEST_VS + WATER_FS, { targets: [FRAME_FORMAT], depth: { write: false, compare: 'greater' } });   /* only where the place pass has left something nearer than the far end */
+const progBelow = gpuRender('water, from below', WATER + FARTHEST_VS + WATERBELOW_FS, { targets: [FRAME_FORMAT], depth: { write: false, compare: 'greater' } });
+yield;
 const progSky = gpuRender('sky', SKY + UNDERWATER + WATERLINE + FARTHEST_VS + SKY_FS, { targets: [FRAME_FORMAT], depth: { write: false, compare: 'equal' } });
+const progFog = gpuRender('spray', SKY + WATERLINE + PLUME_COMMON + SPRAY_COMMON + FULL_VS + SPRAYFOG_FS, { targets: ['rgba8unorm'] }), progFogComp = gpuRender('spray, laid', NUMBERS + TONE + FULL_VS + FOGCOMP_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] });
 const progEdges = gpuRender('edges', NUMBERS + TONE + FULL_VS + AA_FS, { targets: [host.format] });
 
-const boatState = gpuBuffer('boat', 64, 'storage'), drawArgs = gpuBuffer('args', 40, 'storage indirect');
+const camState = gpuBuffer('state of the camera', 128, 'storage'), drawArgs = gpuBuffer('args', 100, 'storage indirect');
+const CALL = Object.fromEntries(['mesh', 'air', 'water', 'specks'].map((n, i) => [n, { buffer: drawArgs, at: 16 * i }]).concat(['nodes', 'cells', 'line'].map((n, i) => [n, { buffer: drawArgs, at: 64 + 12 * i }])));   /* camera.wgsl */
+gpuMipsFor(PICTURE_FORMAT);
 /* What goes by the window */
-const room = { grid: null, w: 0, h: 0, n: 0 };
+const room = { grid: null, w: 0, h: 0, n: 0, pic: [1, 1], map: [1, 1], line: [1, 1], fog: [1, 1] };
+const WATER_MAP = ['wmUT', 'wmDT', 'wmKT', 'wmLT'], PIC_STEP = 128;
 function roomFor(W, H){
   const g = radGrid(W, H);
   if (room.grid !== g){
-    if (room.grid){ gpuDrop(gpuThings.nodes); gpuDrop(gpuThings.cells); }
+    if (room.grid) for (const n of ['nodes', 'cells', 'waterlineT', ...WATER_MAP]) gpuDrop(gpuThings[n]);
     room.grid = g;
     gpuThings.nodes = gpuBuffer('nodes', (g.most + 1) * (g.rows + 1) * 5 * 16, 'storage'); gpuThings.cells = gpuBuffer('cells', g.most * g.rows * 4, 'storage');
+    room.map = [Math.round((g.most + 1) / 2), Math.round(g.rows * 0.71)]; room.line = [Math.max(Math.round(0.4 * g.cols), 48), Math.max(Math.round(0.355 * g.rows), 48)];
+    for (const n of WATER_MAP) gpuThings[n] = gpuTexture('water in the frame', 'rgba16float', { size: room.map });
+    gpuThings.waterlineT = gpuTexture('waterline', 'r32float', { size: room.line, use: 'sample store' });
     const n = Math.max(32 * Math.round(SKY_LEAST / 180 * g.rows / 32), SKY_LEAST);
     if (n !== room.n){
       if (room.n){ gpuDrop(gpuThings.cloudT); gpuDrop(gpuThings.skyMapT); }
@@ -49,11 +72,24 @@ function roomFor(W, H){
   }
   if (room.w === W && room.h === H) return;
   if (room.w) for (const n of ['placeT', 'depthT', 'foamDrawnT', 'frameT']) gpuDrop(gpuThings[n]);
-  room.w = W; room.h = H;
+  pictureDrop(); fogDrop(); underDrop();
+  room.w = W; room.h = H; room.pic = pictureSize(W, H); room.fog = [Math.max(W >> 1, 1), Math.max(H >> 1, 1)];
   const bw = W + 3 >> 2, bh = H + 3 >> 2;   /* the bubbles, a point for 4 × 4 pixels, four rows of them side by side, over the foam of the frame */
   gpuThings.placeT = gpuTexture('water, place', 'rg16uint', { size: [W, H] }); gpuThings.depthT = gpuTexture('depth', 'depth32float', { size: [W, H] });
   gpuThings.foamDrawnT = gpuTexture('water, foam', 'r32uint', { size: [4 * bw, H + (bh + 3 >> 2)] }); gpuThings.frameT = gpuTexture('frame', FRAME_FORMAT, { size: [W, H] });
 }
+
+/* The picture of the floor that the water looks into (js/scene/ground.js): its sides are multiples of 128 pixels, 0.3 of the frame at a height of 1620 pixels and more, 0.5 at 800 and less; the waves tear the image more finely than a finer one would show */
+let picDepth = null;
+const pictureSize = (W, H) => { const k = 0.5 - 0.2 * Math.min(Math.max((H - 800) / 820, 0), 1); return [W, H].map(n => Math.max(Math.ceil(k * n / PIC_STEP), 1) * PIC_STEP); };
+function pictureRoom(){
+  if (picDepth) return;
+  picDepth = gpuTexture('floor for the water, depth', 'depth32float', { size: room.pic, use: 'target' });
+  gpuThings.picAT = gpuTexture('floor for the water', PICTURE_FORMAT, { size: room.pic, mips: true, use: 'sample target store' });
+}
+function pictureDrop(){ if (picDepth){ gpuDrop(picDepth); gpuDrop(gpuThings.picAT); picDepth = null; gpuThings.picAT = blank; } room.pic = pictureSize(room.w || 1, room.h || 1); }
+function fogRoom(){ if (!gpuThings.fogT) gpuThings.fogT = gpuTexture('spray', 'rgba8unorm', { size: room.fog }); }
+function fogDrop(){ if (gpuThings.fogT){ gpuDrop(gpuThings.fogT); gpuThings.fogT = null; } }
 
 function lightNumbers(env, P, time){
   const k = env.sky, ct = time * (0.01 + 0.02 * env.storm);
@@ -63,7 +99,7 @@ function lightNumbers(env, P, time){
 }
 function waterNumbers(env, P, time){
   const bu = P.foamBreakup, ripR = rippleRest(P), glD = world.drift.map(x => x / GLINT_CELL_JS), glDi = glD.map(Math.floor), glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), pairs = [...plk.W];
-  return { waterA: env.waterA, waterBp: env.waterBp, waterBw: env.waterBw, edSky: env.edSky, edUp: env.edUp, kdT: env.kdT, lsea: env.lsea, scatK: env.scatK, surfLoss: env.surfLoss, massOn: Math.max(...env.waterBp) > 0 ? 1 : 0, driftPos: world.drift,
+  return { waterA: env.waterA, waterBp: env.waterBp, waterBw: env.waterBw, edSky: env.edSky, edUp: env.edUp, kdT: env.kdT, lsea: env.lsea, scatK: env.scatK, surfLoss: env.surfLoss, massOn: Math.max(...env.waterBp) > 0 || (env.floor.map && siltAt(env.siltWaves, env.floorDepth + env.floorDrop) > 0) ? 1 : 0, driftPos: world.drift,
     plkA: env.plkA, plkBp: env.plkBp, plkBb: env.plkBb, plkCh: env.plkCh, plkQ: env.plkQ, plkRow: world.plkRow, plkG: plk.G, plkW: [0, 1, 2, 3, 4, 5].flatMap(i => [pairs[2 * i], pairs[2 * i + 1], 0, 0]), plkH: plk.H, siltW: env.siltWaves.waves, siltK: [env.siltWaves.speed, env.siltWaves.amount, env.silt],
     bio: env.bio, bioC: env.bioC, bioD: env.bioD, bioS: [env.bioS, 2.5 * env.bioK, env.bioBig],
     bioT: [Math.min(Math.max(2 / P.foamDecay, 1), 8), Math.min(Math.max((1.5 + 2.5 * (1 - Math.exp(-hsWind / 18))) / (1.5 * P.foamDecay), 1), 6), 1 / Math.max(1, P.brk * Math.pow(2, 2 - 2 * bu))],
@@ -71,41 +107,64 @@ function waterNumbers(env, P, time){
     bub: [0.15 * hsWind * hsWind / (hsWind * hsWind + 30) * Math.min(foamAmt, 1.5), Math.min(0.9 + 0.15 * hsWind, 3), 1 + 0.25 * Math.min(P.U / 60, 1), 0.6 + 0.8 * bu],
     glow: [3 * P.glow, P.glowFrom], glint: P.glint, glintDi: glDi, glintDf: glD.map((x, i) => x - glDi[i]), glintTi: glTi, glintTf: glT - glTi, over: [1 / (0.5 * hs + 0.3), 1 / (0.25 * hsWind + 0.2), 1 / (0.96 * RAD_RMAX), 1 / (2 - P.glowFrom)],
     ripR, ripAmp: Math.sqrt(ripSum(P.U, P.F) / 8), ripGrain: 0.2 * (1 - smooth(11, 20, P.U)), ripFar: [ripR - ripSum(P.U, P.F) - ripFine(P.U), ripFine(P.U)], shape: [rippleRide(P.U), 0.8 / Math.max(cascades[2].sigma, 1e-4)], gust: [...world.gust, 2.8 - 1.2 * smooth(4, 14, P.U)],
-    farWave: farWave(P), floorDepth: env.floorDepth, floorDrop: env.floorDrop, floorHere: floorHere(env), floorGround: env.floor.look.ground, floorMean: env.floorMean, hue: env.hue };
+    farWave: farWave(P), hue: env.hue };
 }
-/* view — { W, H, fov, near, far, eye: [x, y, z] in the world, without the waves, look: [x, y, z], boat: null or { at: [x, z], mast, fresh } }. dt — the step of the world, 0 — it stands; dtCam — of the camera */
-let noiseDone = false;
+/* How far the floor is noticed in the water of the frame (js/scene/sight.js), and what is needed to look into it: scene/floorseen.wgsl carries it to the nodes of the mesh */
+function sightNumbers(env, P, sight){
+  const { mean } = sight, by = mean.tint.by;
+  return { seePattern: sightUni(mean.pattern), seeTone: sightUni(mean.even), seeTint: sightUni(mean.tint), seeMean: sightMean(env, P), tintBy: by, tintMean: sightTone(env, P, by) };
+}
+/* view — { W, H, fov, near, far, eye: [x, y, z] in the world, without the waves, look: [x, y, z], at: [x, z] — where the waves are asked for, boat: null or { mast }, fresh — it has just come there }. dt — the step of the world, 0 — it stands; dtCam — of the camera */
+let noiseDone = false, frameNo = 0;
 function frameDraw(target, view, P, time, dt, dtCam, still){
-  const { W, H, boat } = view, th = Math.tan(0.5 * view.fov), { eye } = view, step = simulateNumbers(time, dt, P);
+  const { W, H, boat, eye } = view, th = Math.tan(0.5 * view.fov), step = simulateNumbers(time, dt, P);
+  frameNo++;
   worldShift(P.wind, [driftPosX, driftPosZ], [ownPosX, ownPosZ], gustPos);
-  planktonStep(time, [driftPosX - ownPosX, driftPosZ - ownPosZ], [ownPosX, ownPosZ], P.U, 0);
-  const env = sceneEnv(P, time, -1, dtCam);
+  planktonStep(time, [driftPosX - ownPosX, driftPosZ - ownPosZ], [ownPosX, ownPosZ], P.U, Math.max(told.deep, 0));
+  const env = sceneEnv(P, time, told.deep, dtCam);
   roomFor(W, H);
   foamLive = foamLive || step.foams;
-  const near = 2 * th / H * ((boat ? boat.mast : eye[1]) - 2 * hs) < 0.006, rip = rippleNumbers(P.wind, world.drift, P.U, time, P.F, near), { grid } = room;
-  seaNumbers.set({ time, pxS: [2 / W, 2 / H], pixAng: 2 * th / H, org: [world.ox, world.oz], shaftK: [1 / W, 1 / H], ...step.numbers, ...rip.numbers, ...lightNumbers(env, P, time), ...waterNumbers(env, P, time),
-    eye: [eye[0] - world.ox, eye[1], eye[2] - world.oz], look: view.look, th, asp: W / H, nearZ: view.near, farZ: view.far, onBoat: boat ? 1 : 0, boatAt: boat ? [boat.at[0] - world.ox, boat.at[1] - world.oz] : [0, 0], mast: boat ? boat.mast : 0,
-    boatNew: !boat || boat.fresh ? 1 : 0, dtBoat: dtCam, across: grid.cols, lines: grid.rows, most: grid.most });
-  const T = gpuThings, night = env.bio > 0;
+  /* on which sides of the surface the eye may be at all, whatever wave comes: only the passes for them are asked for */
+  const wave = 1.5 * hs + 1, mayWet = !boat && eye[1] < wave, mayDry = !!boat || eye[1] > -wave;
+  const sight = sightFrame(env, P, { rip: rippleRest(P), lost: sightLost }, time), bottom = env.bottom > 0 && (mayWet || !floorLost(env, sight.deep)), spray = P.sprayAmt > 0 && step.plumes && mayDry;
+  const near = 2 * th / H * (Math.abs(boat ? boat.mast : eye[1]) - 2 * hs) < 0.006, rip = rippleNumbers(P.wind, world.drift, P.U, time, P.F, near), { grid } = room;
+  seaNumbers.set({ time, pxS: [2 / W, 2 / H], pixAng: 2 * th / H, org: [world.ox, world.oz], ...step.numbers, ...rip.numbers, ...lightNumbers(env, P, time), ...waterNumbers(env, P, time), ...floorNumbers(env), ...underNumbers(env, P, W, H, th), ...(bottom ? sightNumbers(env, P, sight) : {}),
+    bottom: bottom ? 1 : 0, ground: bottom ? 1 : 0, picN: room.pic, wmN: room.map, low: bottom ? Math.max(P.depth - 1, 2) : 20, lineN: room.line, fogN: room.fog, jit: frameNo % 4096, rare: P.U < 15 ? 1 : 0, sprayOn: P.sprayAmt > 0 ? 1 : 0, shaftOn: mayWet ? 1 : 0,
+    seen: [0, 1, 1, 0, 0, 1, 1, 0, env.waterBp[1] + env.plkBp[1], sightDetail(P.floor.look), 0, 0],
+    eye: [eye[0] - world.ox, eye[1], eye[2] - world.oz], look: view.look, th, asp: W / H, nearZ: view.near, farZ: view.far, onBoat: boat ? 1 : 0, boatAt: [view.at[0] - world.ox, view.at[1] - world.oz], mast: boat ? boat.mast : 0,
+    boatNew: view.fresh ? 1 : 0, dtBoat: dtCam, across: grid.cols, lines: grid.rows, most: grid.most });
+  const T = gpuThings, none = [0, 0, 0, 0], whole = (label, to, prog, from) => gpuPass(label, { targets: [{ to, clear: none }], draws: [{ prog, from }] });
   gpuBegin();
-  if (!noiseDone){
-    gpuPass('noise', { targets: [{ to: gpuView(noiseTex, 0, 0), clear: [0, 0, 0, 0] }], draws: [{ prog: progNoise }] });
-    for (let l = 1; l < noiseTex.levels; l++) gpuPass('noise, level', { targets: [{ to: gpuView(noiseTex, l, 0), clear: [0, 0, 0, 0] }], draws: [{ prog: progHalf, bind: { above: gpuView(noiseTex, l - 1, 0) } }] });
-    noiseDone = true;
-  }
+  if (!noiseDone){ whole('noise', gpuView(noiseTex, 0, 0), progNoise); gpuMipsDrawn(noiseTex); noiseDone = true; }
+  floorTextures(env.bottom > 0, P.floor);
   if (!still || step.spectrum || simFresh) simulateRun(step);
-  if (env.storm > 0) gpuPass('clouds', { targets: [T.cloudT], draws: [{ prog: progClouds }] });
-  gpuPass('sky map', { targets: [T.skyMapT], draws: [{ prog: progSkyMap }] });
+  if (env.storm > 0) whole('clouds', T.cloudT, progClouds);
+  whole('sky map', T.skyMapT, progSkyMap);
   rippleRun(rip);
-  gpuRun('mesh of the water', [{ prog: progCamera, bind: { made: camNumbers, boat: boatState, args: drawArgs }, size: [1, 1, 1] },
-    { prog: progNodes, bind: { nodesOut: T.nodes }, size: { buffer: drawArgs, at: 16 } }, { prog: progCells, bind: { cellsOut: T.cells }, size: { buffer: drawArgs, at: 28 } }]);
-  gpuPass('water, place', { targets: [{ to: T.placeT, clear: [0, 0, 0, 0] }], depth: { to: T.depthT, clear: true }, draws: [{ prog: progPlace, from: { buffer: drawArgs } }] });
-  if (P.foam > 0 && foamLive){
-    const { h } = T.foamDrawnT, draws = [{ prog: progFoamDraw }];
-    gpuPass('water, foam', { targets: [T.foamDrawnT], viewport: [0, 0, W, H], draws });
-    if (hsWind > 0) gpuPass('water, bubbles', { targets: [T.foamDrawnT], viewport: [0, H, T.foamDrawnT.w, h - H], draws: [{ prog: progBubbles }] });
+  gpuRun('camera', [{ prog: progCamera, bind: { made: camNumbers, state: camState, args: drawArgs }, size: [1, 1, 1] }]);
+  camTell.ask({ ox: world.ox, oz: world.oz });
+  const looks_ = bottom && mayDry;   /* the water looks for the floor */
+  if (looks_) gpuPass('water in the frame', { targets: WATER_MAP.map(n => ({ to: T[n], clear: none })), draws: [{ prog: progWaterMap }] });
+  gpuRun('mesh of the water', [{ prog: progNodes, bind: { nodesOut: T.nodes }, size: CALL.nodes }, ...(looks_ ? [{ prog: progSeen, bind: { nodesOut: T.nodes }, size: CALL.nodes }] : []), { prog: progCells, bind: { cellsOut: T.cells }, size: CALL.cells },
+    ...(mayWet ? [{ prog: progLine, bind: { lineOut: T.waterlineT }, size: CALL.line }] : [])]);
+  if (looks_){
+    pictureRoom();
+    floorFind(env, 1, FL_RANGE);
+    gpuPass('floor for the water', { targets: [{ to: gpuView(T.picAT, 0, 0), clear: none }], depth: { to: picDepth, clear: true }, draws: floorDraws(env, 1, progGround) });
+    gpuMips(T.picAT);
   }
-  gpuPass('frame', { targets: [{ to: T.frameT, clear: [0, 0, 0, 1] }], depth: T.depthT, draws: [{ prog: progWater }, { prog: progSky }] });
+  if (bottom && mayWet) floorFind(env, 0, underRange(env));
+  if (mayWet){ underRoom(W, H); underLight(P, CALL.water); }
+  if (spray){ fogRoom(); whole('spray', T.fogT, progFog, CALL.air); }
+  gpuPass('water, place', { targets: [{ to: T.placeT, clear: none }], depth: { to: T.depthT, clear: true }, draws: [{ prog: progPlace, from: CALL.mesh }] });
+  if (P.foam > 0 && foamLive && mayDry){
+    gpuPass('water, foam', { targets: [T.foamDrawnT], viewport: [0, 0, W, H], draws: [{ prog: progFoamDraw, from: CALL.air }] });
+    if (hsWind > 0) gpuPass('water, bubbles', { targets: [T.foamDrawnT], viewport: [0, H, T.foamDrawnT.w, T.foamDrawnT.h - H], draws: [{ prog: progBubbles, from: CALL.air }] });
+  }
+  gpuPass('frame', { targets: [{ to: T.frameT, clear: [0, 0, 0, 1] }], depth: T.depthT, draws: [...(mayDry ? [{ prog: progWater, from: CALL.air }] : []), ...(mayWet ? [{ prog: progBelow, from: CALL.water }, ...(bottom ? floorDraws(env, 0, progFloor) : [])] : []), { prog: progSky }] });
+  if (mayWet) underSoft(CALL.water);
+  if (spray) gpuPass('spray, laid', { targets: [T.frameT], draws: [{ prog: progFogComp, from: CALL.air }] });
+  if (mayWet && (P.snow > 0 || env.bio > 0)) gpuPass('particles', { targets: [T.frameT], depth: T.depthT, draws: [{ prog: progSnow, from: CALL.specks }] });
   gpuPass('edges', { targets: [{ to: gpuOutside(target), clear: [0, 0, 0, 1] }], draws: [{ prog: progEdges }] });
   gpuEnd();
 }

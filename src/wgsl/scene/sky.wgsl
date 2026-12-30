@@ -43,7 +43,9 @@ fn starSky(d: vec3f) -> vec3f {
 
 fn paint() {
   let d = normalize(cam.fwd + cam.right * vUV.x + cam.up * vUV.y);
-  if (rayStartsUnder(d)){
+  /* With the lens in the surface the mesh of the water is cut by the near plane some millimetres beside the exact line of the water: a pixel right over the line may miss both, and the sky showed there as white dashes. It goes to the water too */
+  let gap = cam.nearSurf > 0.5 && rayStartsUnder(normalize(cam.fwd + cam.right * vUV.x + cam.up * (vUV.y - sea.pxS.y)));
+  if (gap || rayStartsUnder(d)){
     underInit();
     frag = vec4f(toneNoise(underBody(d, cam.depth), (hash21(pixel.xy) - 0.5) / 255.0), 1.0);
     return;
