@@ -60,6 +60,7 @@ fn smoothed() {
   let p = vec2i(pixel.xy); let m = vec2i(textureDimensions(frameT, 0)) - 1;
   let c = frameAt(p).rgb;
   frag = vec4f(c, 1.0);
+  if (sea.all > 1.5) { return; }   /* the wire mode: its lines are smooth already */
   let z = iz(p, m); let zl = iz(p - vec2i(1, 0), m); let zr = iz(p + vec2i(1, 0), m); let zd = iz(p - vec2i(0, 1), m); let zu = iz(p + vec2i(0, 1), m);
   let e = max(abs(zl + zr - 2.0 * z), abs(zd + zu - 2.0 * z)); let zm = max(z, max(max(zl, zr), max(zd, zu)));
   if (sea.all < 0.5){

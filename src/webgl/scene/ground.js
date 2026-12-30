@@ -19,7 +19,7 @@ function groundPieces(F){
   while (k < SIEVE_N - 1 && s.low - top <= sieve.deep[k + 1]) k++;
   let far = Math.hypot(k < SIEVE_N - 1 ? Math.sqrt(sieve.far[k]) : RAD_RMAX, up);
   for (const { at, range } of F.sources) if (at[1] - range < top) far = Math.max(far, Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) + range);
-  const list = floorPieces({ ...v, th: ty, asp: tx / ty }, env.floor.look, span, Math.min(far, FL_RANGE_DRY), F.views.refracted.bend);
+  const list = floorPieces({ ...v, th: ty, asp: tx / ty }, span, Math.min(far, FL_RANGE_DRY), F.views.refracted.bend);
   for (const q of list) q.uni.uDeep = s.low - deepAt(Math.sqrt(Math.max(q.d * q.d - up * up, 0)));
   return list;
 }
@@ -29,7 +29,7 @@ function groundPart(F){
   if (!on && !F.warm) return null;
   const sand = floorSand(F.uni.uBottom && env.floor.look);
   return { name: 'ground', prog: progGround, state: { depth: true }, scissor: on ? null : WARM,
-    draws: on ? groundPieces(F) : [{ mesh: floorKit({ heads: false })[0][0], uni: { uPiece: [eye[0], eye[2]], uDeep: -1e4 } }],
+    draws: on ? groundPieces(F) : [{ mesh: floorKit()[0], uni: { uPiece: [eye[0], eye[2]], uDeep: -1e4 } }],
     tex: { uWaves: ocean.waves, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, ...sand.tex },
     uni: { ...F.uni, ...sand.uni, uVP: GPU.m4(V.refracted.VP), uCam: eye, uBendH: V.refracted.bend, uCoarse: throughCoarse, uWire: 0 } };
 }

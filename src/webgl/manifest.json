@@ -1,6 +1,7 @@
 {
   "core": [
     "common/config.js",
+    "common/noticed.js",
     "common/host.js",
     "@shaders",
     "webgl/engine/context.js",
@@ -32,7 +33,7 @@
     "common/scene/radial.js",
     "common/scene/floor.js",
     "webgl/scene/floortex.js",
-    "common/scene/floormesh.js",
+    "webgl/scene/floormesh.js",
     "common/scene/celestial.js",
     "common/scene/env.js",
     "common/scene/lamps.js",
@@ -212,7 +213,8 @@
     {
       "name": "NOTICED",
       "file": "webgl/shaders/common/noticed.glsl",
-      "about": "The least difference that the eye notices, by luminance and as another tint; needs TONE."
+      "about": "The least difference that the eye notices, by luminance and as another tint; needs TONE.",
+      "template": true
     },
     {
       "name": "LIGHTING",

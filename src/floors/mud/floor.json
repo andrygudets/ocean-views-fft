@@ -7,7 +7,6 @@
     "dunes": 0.25,
     "ripples": 0.2,
     "meadows": 0,
-    "heads": false,
     "silt": { "speed": 0.12, "amount": 0.24 }
   }
 }

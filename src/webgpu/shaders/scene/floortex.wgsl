@@ -33,11 +33,9 @@ fn paint() {
                 floorTile(p + vec2f(0.0, e)) - floorTile(p - vec2f(0.0, e))) / (2.0 * e);
   oA = vec4f(clamp((h - FT_H0) / FT_HR, 0.0, 1.0), clamp(g / FT_SR * 0.5 + 0.5, vec2f(0.0), vec2f(1.0)), 1.0);
   /* albedo fields: sand tone (7 cells, was fbm(p·0.055)); meadow field up to the threshold (the threshold — when reading,
-     with the coarse scale); colony colour (42 cells, ~3 m); colony roughness — 53 cells: when read at a scale of ×1/8
-     this is fbm(p·3.3), as it was */
+     with the coarse scale) */
   let grass = fbmP(p * (7.0 / FT_T) + 2.0, 7.0) + 0.30 * (vnT(p, 20.0, vec2f(4.0)) - 0.5);
-  oB = vec4f(fbmP(p * (7.0 / FT_T), 7.0), clamp((grass + 0.2) / 1.3, 0.0, 1.0),
-            vnT(p, 42.0, vec2f(41.0)), fbmP(p * (53.0 / FT_T), 53.0));
+  oB = vec4f(fbmP(p * (7.0 / FT_T), 7.0), clamp((grass + 0.2) / 1.3, 0.0, 1.0), 0.0, 1.0);
 }
 struct Out { @location(0) oA: vec4f, @location(1) oB: vec4f }
 @fragment fn fs(@builtin(position) at: vec4f) -> Out { pixel = at; paint(); return Out(oA, oB); }

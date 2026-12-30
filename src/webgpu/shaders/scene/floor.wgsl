@@ -1,17 +1,20 @@
 /* The floor. Two entries of vertices: vs — as it is seen in the water, vsBent — bent as by flat water (common/bend.wgsl), for the picture that the water looks into from the air; two of pixels, fs and fsBent, for the same.
-   The ready pieces of the mesh lie in one buffer, vertices of (x, height above the smooth floor, z); pieces — which of them stand where (scene/pieces.wgsl) */
-@group(0) @binding(AUTO) var<storage, read> corners: array<f32>;
-@group(0) @binding(AUTO) var<storage, read> pieces: array<vec2f>;
-struct Mesh { list: u32 }   /* where the places of this mesh begin in pieces */
-@group(0) @binding(AUTO) var<uniform> mesh: Mesh;
+   The triangles are found by scene/floorsplit.wgsl for each of the two views; there stand the heights of their corners */
+@group(0) @binding(AUTO) var<storage, read> floorBits: array<Bit>;
+@group(0) @binding(AUTO) var<storage, read> floorSeen: array<u32>;   /* which of them stay */
 struct Ground { @invariant @builtin(position) at: vec4f, @location(0) world: vec3f, @location(1) bent: vec3f }
-fn groundAt(v: u32, i: u32) -> vec3f {
-  let p = pieces[mesh.list + i] + vec2f(corners[3u * v], corners[3u * v + 2u]);
-  return vec3f(p.x, floorGround(p + sea.org, 0.3).x - sea.floorDepth - sea.floorDrop + corners[3u * v + 1u], p.y);
+fn groundAt(v: u32) -> vec3f { let t = floorBits[floorSeen[v / 3u]]; var p = bitCorners(t.at); let q = p[v % 3u]; return vec3f(q.x, t.h[v % 3u], q.y); }
+@vertex fn vs(@builtin(vertex_index) v: u32) -> Ground { let w = groundAt(v); return Ground(cam.vp * vec4f(w, 1.0), w, vec3f(0.0)); }
+/* The wire mode (scene/wire.wgsl). The floor is drawn straight, by the triangles that this frame shows: those of the picture for the water for an eye in the air, else its own; the others fall out of the frame */
+override WIRE_BENT: bool = false;
+struct Wire { @builtin(position) at: vec4f, @location(0) q: vec3f, @location(1) world: vec3f }
+@vertex fn vsWire(@builtin(vertex_index) v: u32) -> Wire {
+  if (WIRE_BENT == (cam.isUnder > 0.5)) { return Wire(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0)); }
+  let w = groundAt(v); return Wire(cam.vp * vec4f(w, 1.0), CORNERS[v % 3u], w);
 }
-@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Ground { let w = groundAt(v, i); return Ground(cam.vp * vec4f(w, 1.0), w, vec3f(0.0)); }
-@vertex fn vsBent(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Ground {
-  let w = groundAt(v, i); let b = oceanBend(w - cam.eye, cam.bendH); let p = cam.vPa * vec4f(cam.eye + b, 1.0);
+@fragment fn fsWire(q: Wire) -> @location(0) vec4f { let c = vec3f(0.62, 0.52, 0.33); return vec4f(toneOf(mix(c * 0.32 * wireFacet(q.world), c, wireShare(q.q))), 1.0); }
+@vertex fn vsBent(@builtin(vertex_index) v: u32) -> Ground {
+  let w = groundAt(v); let b = oceanBend(w - cam.eye, cam.bendH); let p = cam.vPa * vec4f(cam.eye + b, 1.0);
   return Ground(vec4f(p.x, -p.y, p.zw), w, b);   /* the lowest row first, as in every frame */
 }
 var<private> vWorld: vec3f;
@@ -23,7 +26,7 @@ fn paint() {
   var col: vec3f; let dir = normalize(vWorld - cam.eye);
   let wet = rayStartsUnder(dir);
   if (wet) { underInit(dist); }   /* first of all the density of the plankton on the way: it takes part in the losses */
-  /* The pattern of the floor gives way to its mean colour only where the water has left 3 to 1 % of it, little by little: at a tenth, all at once, a dark coral head turned into sand at a line. Before that a reduced
+  /* The pattern of the floor gives way to its mean colour only where the water has left 3 to 1 % of it, little by little: at a tenth, all at once, a dark patch turned into sand at a line. Before that a reduced
      computation, from 5 %. By the way in the water alone: how dark it is at that depth changes nothing in the contrast. Seen from the air the floor is under the water, which draws it itself */
   let cW = waterCt(0.5);
   let lost = min(cW.r, min(cW.g, cW.b)) * dist; let even = select(1.0, max(smoothstep(3.5, 4.6, lost), smoothstep(130.0, 160.0, dist)), wet);

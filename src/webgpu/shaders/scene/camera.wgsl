@@ -4,8 +4,8 @@
 @group(0) @binding(AUTO) var<storage, read_write> made: Cam;
 /* 0, 1 — the boat: xyz, slope x; slope z; 2, 3 — their speeds; 4, 5 — shift of the water here by the long and by the short waves, xyz, m; 6, 7 — its speeds */
 @group(0) @binding(AUTO) var<storage, read_write> state: array<vec4f, 10>;   /* 8, 9 — the shift by the long and by the short waves as it was a quarter of their period ago, by two steps of smoothing, xy and zw, m: with it a wave runs over what sways (src/objects/corals) */
-/* Numbers of the indirect calls, by fours: the mesh of the water; the frame, for an eye in the air; the same in the water; the particles. From 16 on by threes, workgroups: nodes; cells; waterline */
-@group(0) @binding(AUTO) var<storage, read_write> args: array<u32, 25>;
+/* Numbers of the indirect calls, by fours: the frame, for an eye in the air; the same in the water; the particles. From 12 on by threes, workgroups: nodes; cells; waterline */
+@group(0) @binding(AUTO) var<storage, read_write> args: array<u32, 21>;
 const GROUND_CLEAR: f32 = 1.0;   /* m: the near plane and what stands over the drawn floor */
 const LIE: f32 = 1.0;            /* over how many metres above the ground the waves take hold of the camera: who lies there holds on */
 
@@ -151,5 +151,5 @@ fn viewOf(eye: vec3f, F: vec3f, R: vec3f, U: vec3f, t: vec2f, far: f32) -> mat4x
     if (i > 0u) { made.swell2 = v; } else { made.swell1 = v; }
   }
   let g = vec2u(made.grid); let air = select(0u, 3u, dry); let water = select(0u, 3u, wet);
-  args = array<u32, 25>(6u * g.x * g.y, 1u, 0u, 0u, air, 1u, 0u, 0u, water, 1u, 0u, 0u, 2u * water, sea.specks, 0u, 0u, (g.x + 8u) / 8u, (g.y + 8u) / 8u, 1u, (g.x + 7u) / 8u, (g.y + 7u) / 8u, 1u, select(0u, u32(sea.lineN.x + 7.0) / 8u, near), u32(sea.lineN.y + 7.0) / 8u, 1u);
+  args = array<u32, 21>(air, 1u, 0u, 0u, water, 1u, 0u, 0u, 2u * water, sea.specks, 0u, 0u, (g.x + 8u) / 8u, (g.y + 8u) / 8u, 1u, (g.x + 7u) / 8u, (g.y + 7u) / 8u, 1u, select(0u, u32(sea.lineN.x + 7.0) / 8u, near), u32(sea.lineN.y + 7.0) / 8u, 1u);
 }

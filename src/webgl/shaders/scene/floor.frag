@@ -38,7 +38,7 @@ void main(){
   vec3 col, dir = normalize(vWorld - uCam);
   bool wet = rayStartsUnder(dir);
   if (wet) underInit(dist);   /* first of all the density of the plankton on the way: it takes part in the losses */
-  /* The pattern of the floor gives way to its mean colour only where the water has left 3 to 1 % of it, little by little: at a tenth, all at once, a dark coral head turned into sand at a line. Before that a reduced
+  /* The pattern of the floor gives way to its mean colour only where the water has left 3 to 1 % of it, little by little: at a tenth, all at once, a dark patch turned into sand at a line. Before that a reduced
      computation, from 5 %. By the way in the water alone: how dark it is at that depth changes nothing in the contrast. Seen from the air the floor is under the water, which draws it itself */
   vec3 cW = waterCt(0.5);
   float lost = min(cW.r, min(cW.g, cW.b)) * dist, even = wet ? max(smoothstep(3.5, 4.6, lost), smoothstep(130.0, 160.0, dist)) : 1.0;

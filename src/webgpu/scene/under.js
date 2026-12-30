@@ -3,7 +3,7 @@
 const SUN_N = 256, SUN_R = 40, SHAFT_PART = 3;   /* the map of the light under the waves: its side, texels, half of its side, m; the shafts are counted on so many times fewer pixels each way */
 const sunTex = gpuTexture('light under the waves', 'rgba8unorm', { size: SUN_N, mips: true, use: 'sample target store' });
 gpuThings.sunT = sunTex;
-const WET = NUMBERS + NOISE + SCENE + TONE + LIGHTING, progSunMap = gpuRender('light under the waves', WET + FULL_VS + SUNMAP_FS, { targets: ['rgba8unorm'] }), shaftFormat = 'rgba16float';
+const WET = NUMBERS + NOISE + SCENE + TONE + KEEP + LIGHTING, progSunMap = gpuRender('light under the waves', WET + FULL_VS + SUNMAP_FS, { targets: ['rgba8unorm'] }), shaftFormat = 'rgba16float';
 const SHAFTS = WET + PLANKTON + UNDERWATER + WATERLINE + BEND + LAMPS_NOW + LAMPS_COMMON + FULL_VS + UNDERSHAFT_FS, progShaft = gpuRender('shafts', SHAFTS, { targets: [shaftFormat] });
 /* The glow of the water around the lamps, and the map of the waves for it, around the eye */
 const progGlow = gpuRender('glow of the lamps', SHAFTS, { targets: ['rgba16float'], fs: 'fsGlow' }), progGlowMap = gpuRender('light under the waves, lamps', (WET + FULL_VS + SUNMAP_FS).replaceAll('cam.sunWin', 'cam.lampWin'), { targets: ['rgba8unorm'] });

@@ -1,4 +1,4 @@
-/* One pixel: the highest point of the floor under the camera and up to 0.9 m around it, with ridges and coral heads, m above the depth of the sea
+/* One pixel: the highest point of the floor under the camera and up to 0.9 m around it, with its ridges, m above the depth of the sea
    (uFloorDepth and uFloorDrop are passed as 0). The camera is kept above it (floorUnder, webgl/scene/floortex.js). */
 uniform vec2 uCamP;
 out vec4 frag;

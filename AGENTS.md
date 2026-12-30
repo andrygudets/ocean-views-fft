@@ -16,15 +16,16 @@ src/webgl/manifest.json, src/webgpu/manifest.json   the ocean of each kind: its 
 src/scenes/            a scene per file: place, air, water, waves, floor, objects, in JSON by scene.schema.json
 src/floors/            a kind of the sea floor per folder: floor.json by floor.schema.json and, if it has them, the shader of its tile and the map of its heights
 src/objects/           a module of objects per folder: module.json by module.schema.json, scripts, shaders, assets
-src/common/            what the ocean of both kinds takes; no passes and no shaders (radial.js and floormesh.js hand their meshes to the gpuMesh of the kind)
+src/common/            what the ocean of both kinds takes; no passes and no shaders (radial.js hands its mesh to the gpuMesh of the kind)
   config.js, host.js   model constants; what the ocean gets from its host (fail, L)
+  noticed.js           what the eye notices: all the numbers of the rule, for JavaScript and for the shaders
   engine/math.js       vectors and matrices
   ocean/               the model: spectrum; the water of the seas: Jerlov types, clarity, silt, plankton, period of the swell (seas.js);
                        a scene from its JSON to a complete description (scenes.js) and to the parameters of a frame (settings.js);
                        the medium around a body: density, wind and current (medium.js), the water at a moving body between the answers of a probe (waterpoint.js);
                        a step of the sea without its passes: paths of the current, thresholds of the foam (simulate.js)
-  scene/               place of the camera in the world (world.js), water mesh (radial.js), floor mesh (floormesh.js), sun, moon and sky light (celestial.js), per-frame constants (env.js), plankton (plankton.js),
-                       lamps of a host, their ranges and the glow of the water in their light (lamps.js), how far the floor and things are noticed in the water (sight.js), what the ripples are (ripples.js),
+  scene/               place of the camera in the world (world.js), water mesh (radial.js), sun, moon and sky light (celestial.js), per-frame constants (env.js), plankton (plankton.js),
+                       lamps of a host, their ranges and the glow of the water in their light (lamps.js), the rule of the eye on the processor: how far the floor and things are noticed in the water, the range of sight, the floor that is lost (sight.js), what the ripples are (ripples.js),
                        the numbers of a floor for the shaders (floor.js), the look of the water, the light on things, sizes of the maps and pictures (frame.js)
   objects/             the objects of a scene (stage.js), a solid object with physics, simple or made of parts (seaobject.js)
 src/webgl/             the ocean on WebGL2
@@ -33,7 +34,7 @@ src/webgl/             the ocean on WebGL2
                        every pass goes through (gpuPass, gpuTex, gpuTarget, gpuReadback), the only place besides engine/* that touches gl.*
   ocean/               programs, render targets, simulation (FFT, Jacobian with the breaking mask, foam, spray plumes), boat probe, heights of the water and of the floor at any
                        points (heights.js); where the flying spray may be seen (sprayseek.js); ocean.js — the one interface the scene reads (textures, Hs, thresholds, drift, slope variances)
-  scene/               the frame passes: programs, nodes of the water mesh (nodes.js), objects of a host in the water (objects.js), debug pictures (debug.js), the contract of the sea floor, its tile and its map of heights (floortex.js),
+  scene/               the frame passes: programs, nodes of the water mesh (nodes.js), the mesh of the floor (floormesh.js), objects of a host in the water (objects.js), debug pictures (debug.js), the contract of the sea floor, its tile and its map of heights (floortex.js),
                        the picture of the floor and the things that the water looks into (ground.js), soft outlines of what is far in the water (soften.js), ripple tiles (ripples.js), light and particles under water (underwater.js),
                        render.js (clouds, waterline, floor, water, sky, spray fog, edge smoothing)
   three/               the ocean inside three.js (adapter.js), a set of many solids (solids.js), the colours of the six sides of a thing (cube.js)
@@ -241,13 +242,31 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
 
 ### 6.1. The page on WebGPU
 
+- **What is seen is decided in one place** (`common/noticed.wgsl`, its numbers in `common/noticed.js`; for the processor `common/scene/sight.js`). A shader or a script that draws brings what there is, its light and its way through the water, and takes the answer. No other file has a threshold, a weight or a limit of sight of its own,
+  and no copy of a formula of it.
+  - A thing is drawn when it differs from what is behind it by more than the eye needs and by more than the water differs by itself (`judge`, `motley`): contrast² of the water = `(SPOT_RIPPLE²·R + SPOT_GLINT²·G²) / √D + SPOT_FOAM²·h·(1 − h)`, `R` the share of the mirror in the brightness of the place, `G` that of the path of the sun or the moon, `D` the
+    size of the spot on the water in metres, `h` the share of the foam. The wind is not in it: it is in `R` and `G`. The numbers are fitted to frames without things, at winds of 3–100 m/s, by day, at night, over deep water and light sand: a change is compared with frames in the same way, never made by eye.
+  - `scene/objsee.wgsl` takes the light and the water at the middle of what is seen of a thing, not at its top, or the red promises a tint that nobody sees; without the foot in the sand; and with the blur of the picture that the water looks into (`objMeet`): it is alike across and up, so a far rock a few pixels high is lost in it.
+  - `thingSides` (`webgpu/objects/solidset.js`) counts what is seen of a form from each side, the nearest triangles alone: by the areas of all the triangles a rock with its colonies fills its whole box.
+  - The smallest detail is looked for only for what is drawn.
+- **The floor in the picture for the water is made only when somebody needs it**: a node that notices it (`scene/floorseen.wgsl`) or a thing drawn through the water (`mainAsked`, `scene/objsee.wgsl`) sets `floorAsked`, and `mainBase` of `scene/floorsplit.wgsl` makes no triangles without it, except with the lens in the surface. Both have to run before
+  `floorFind`. For an eye in the water the floor goes as far as it is noticed against the water (`sightGround`), or, while a lamp is near, to the end of the range of sight.
 - **What hangs on the height of the water is counted on the card, after the waves of the frame.** `scene/camera.wgsl` finds the eye, the boat, the side of the surface and the mesh. In JavaScript the eye is known only without the waves. `told` (`webgpu/scene/frame.js`) comes some frames late: only what
   changes slowly may go by it, never the place of anything that is drawn.
 - **Both sides of the surface are asked for, the card draws one.** `scene/camera.wgsl` writes the numbers of the indirect calls (`drawArgs`): 0 for the passes of the other side. JavaScript leaves out only what no wave could bring (`mayWet`, `mayDry`).
 - **First what is seen, then its light.** `fsPlace` of the floor and of the things writes the depth, the light comes later with the test `equal`. Both have to leave out the same pixels: `fsPlace` calls `ownLook` for its `discard`, or holes stay where the light was not drawn.
+- **The surface of the water is not the mesh of 6.2** (`scene/split.wgsl`, `splitRun` in `webgpu/scene/frame.js`): triangles with their corners on the lattice of the coarse cascade, halved every frame, level by level, in a list of `TRIS_MOST`. The nodes by the screen (`scene/nodes.wgsl`, `scene/cells.wgsl`) are left
+  for what changes slowly: the haze, the lamps, the floor and the things looked for in the water; a triangle knows its place among them (`more`).
+  - `worth` judges the middle of a side by its own place and length alone, never by the triangle that asks: both neighbours have to get the same answer. It has to fall with every halving: whatever is put into it is the most over the disc `SPLIT_DISC`, taken at the nearest point of it, or a hole opens beside a triangle that stopped a step earlier.
+  - The place of a corner in the waves (`surfaceAt`) depends on its rest point and the camera, not on the size of the triangle. `SPLIT_STEPS` is one more than the halvings from `SPLIT_BASE` to the smallest triangle, or the smallest are not drawn and a hole opens at the lens.
+  - `SPLIT_MISS` is an estimate from above, about ten times what is really missed. When the list is nearly full the mesh of the next frames gets less exact by itself (`count[4]`). A change is checked in numpy for holes and jumps on running waves, and in the wire mode.
+- **The floor has a mesh of the same kind** (`scene/floorsplit.wgsl`, `floorFind` in `webgpu/scene/floor.js`; what both have in common is `common/halving.wgsl`), on a lattice of the world of 1/32 m, one for each of its two views. How strongly the ground bends, `floorField`, is made with the textures of the floor: whoever changes the relief
+  or the way `floorGround` puts it together changes `mainField` and `worth` too, or the mesh misses what is new.
 - **Four by four only for what is smooth** (`scene/slow.wgsl`): slopes of the first two cascades, gusts, water masses. Never the place of the water or the edge of the foam. It gives way to the count of the pixel itself where the waves become short on the screen (`SLOW_LONG`, `SLOW_SHORT`).
-- **A cell of the water goes to the simplest program that shows all of it** (`WATER_KINDS`): each program does all that the ones before it do. The marks of `scene/cells.wgsl` are estimates from above: a cell marked too low shows its edge. The kind is written as a depth, and the programs draw with the test `equal`.
+- **A triangle of the water goes to the simplest program that shows all of it** (`WATER_KINDS`): each program does all that the ones before it do. The marks of `scene/cells.wgsl` are estimates from above, and a triangle takes those of all the cells under it: marked too low, it shows its edge. The kind is written as a depth, and the programs draw with the test `equal`.
 - **The frame holds linear brightness.** The tone curve stands only in the last pass (`scene/aa.wgsl`); nothing before it may write colours of the screen.
+- **The wire mode draws the triangles that this frame would show** (`wireDraw`, `webgpu/scene/frame.js`; `scene/wire.wgsl`): the same triangles, pieces and levels of detail, straight, without refraction; what lies in the water is taken for an eye in the air from the lists of the picture for the water. A material
+  that moves its vertices is drawn by the same `cornerAt`. Its programs are made when it is first switched on (`gpuLater`).
 - The host does not set `engine`: this ocean draws the objects itself. A thing that sways or has a skin brings `ownMove` and `ownLook` (`scene/objplain.wgsl`).
 - A body that floats has its physics in WGSL (`bodies.wgsl`, `src/objects/buoy/physics.wgsl`) and for the page of three.js in JavaScript (`buoyphysics.js`), where its constants stand. The two do not have to agree to the millimetre.
 
@@ -280,7 +299,7 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
 - **The underwater view is the same water seen from the other side.** `underFog` (`common/underwater.glsl`) uses the same
   attenuation (`waterCt`) and the same reflectance of the water (`waterRrs`) as the view of the floor from above
   (`scene/water.frag`), and in both the light of the body adds up with `c − Kd·d.y`; keep them equal, or the floor looks darker from below than from above.
-- **Under water nothing is drawn beyond the range of sight.** `underRange` (`common/scene/frame.js`) sets the far plane where a thousandth of the light is left; the sky pass paints
+- **Under water nothing is drawn beyond the range of sight.** `underRange` (`common/scene/sight.js`) sets the far plane where a thousandth of the light is left; the sky pass paints
   the body in place of what is cut, so `underBody` and `underFog` must agree there. The passes of `underwater.js` run only with the camera at or under the water.
 - **The surface from below blurs by the scattering of the water** plus a term by eye for the clear seas: `sharp = imageKeep(b_p, dist, KEEP_PATTERN)·exp(−(dist/25)²)` of the picture is the full normal with the
   slopes hidden in the pixel (`varU`; one facet per pixel gives white dots far away), the rest the large waves with the lost
@@ -294,12 +313,12 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
   by the way behind each pixel. Only what differs from the water itself is spread: so a far rock gets soft edges and stays solid, and a near one gives nothing to the far one beside it. What the water blurs is drawn coarser too, with fewer triangles (`softCoarse`)
   and from coarser textures (`soft.rate`, `webgl/api.js`). The surface from below has a blur of its own and takes no part.
 - **One rule of the eye decides what is seen in the water, in every sea, for the floor and for things alike.** A difference is noticed when it is 1 % of the luminance and changes the screen by 2/255, or when it is another tint:
-  8 % of one colour and 2/255 of it (`common/noticed.glsl`; `leastOver`, `stepOver` and `tintOver` of `common/scene/sight.js` are copies, change them together). Do not add a limit by depth, by the name of a sea or of a floor.
+  8 % of one colour and 2/255 of it (the numbers stand in `common/noticed.js` for all the pages; `leastOver`, `stepOver` and `tintOver` of `common/noticed.glsl`, `common/noticed.wgsl` and `common/scene/sight.js` are copies, change them together). Do not add a limit by depth, by the name of a sea or of a floor.
   - `common/scene/sight.js` counts by it on the processor how far the floor is seen in the mean water of the frame: its pattern, its even tone, its tint. A limit is `{ B, c, K, z }`: along a ray with the vertical part `y` it is
     seen until `s = B / (c + K·|y|)` metres, straight down to `z`.
   - `scene/nodes.frag` carries the limits to its place: the water there, the reflection, the haze, the spray, the light of the lamps. `oDown.z` says whether the floor is seen: 0 no, 1 yes, between them it fades away; −1 the node is seen from the
     water. `scene/water.frag` goes by it: at 0 the floor is not looked for.
-  - `scene/objsee.frag` judges the things by the same rule, besides by their size in pixels. It also finds the smallest detail of each that is noticed there (`detailOf`; for an eye in the air `detailAir`, with the angle at which the ray meets the water and the waves shorter
+  - `scene/objsee.frag` judges the things by the same rule, besides by their size in pixels. How motley the water is it counts by its waves (`variegation`, `maskAt`); on WebGPU that is `motley` (6.1). It also finds the smallest detail of each that is noticed there (`detailOf`; for an eye in the air `detailAir`, with the angle at which the ray meets the water and the waves shorter
     than the detail): by it the level of detail is chosen, and the finest one of all sets how coarse the textures are read (`throughCoarse`, `webgl/scene/objects.js`). Through the water the finest levels are not used at all. A rock near the threshold is drawn smaller, down to 0.4 of its size, and then not at all (`fade`, `webgl/scene/objects.js`).
   - `scene/mirror.frag` tells at the nodes where a ray may meet a thing, and the water shader looks for reflections only there; a refracted ray looks into the picture wherever the floor or a thing is noticed. A place counts when the share of the rays that meet the thing is above `leastOf`: 1 / (how many times the thing is above
     the threshold), from 0.1 to 1 %. One share for all cuts the edges of bright reflections: at 3 % a lit buoy at night loses up to 20 of 255. With 0.3 % in place of the 1 % the water shader is up to 8 % slower.
@@ -312,7 +331,7 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
   something in it has changed by 2 %. It is asked for every object in every frame: comparisons of squares only, no arrays, no roots but one.
   - The estimate is from above: the lightest thing in the clearest water at half the threshold (`SIGHT_SIEVE`), but `Kd` is that of the mean water, as in the picture. It must never drop what the card would find noticeable.
   - What the light of a lamp may reach stays. Of what glows and of the lens of a lamp (`keep`) only the camera is asked.
-  - The floor as a whole is dropped by `floorLost` (`common/scene/floor.js`): then the passes of the frame look for no floor, as if there were none.
+  - The floor as a whole is dropped by `floorLost` (`common/scene/sight.js`): then the passes of the frame look for no floor, as if there were none.
   - An object that the card has found below half the threshold is left out for 10–14 frames (`objectRests`), but not on pause and not when the camera jumps.
 - **While no water is in the frame, nothing is counted that only the water shows** (`waterSeen`, `webgl/scene/render.js`; `F.sees`): the ripples, the nodes, the mesh and the foam of the frame, the reflections, the picture of the floor and the things. What gathers with time or
   is read elsewhere goes on: the waves, the foam and the spray of the sea. A new pass for the water asks `F.sees`. What is only read back late is asked for before: `SEES_AHEAD`; and an answer given without water says nothing of what is seen through it (`seeWater`, `webgl/scene/objects.js`).
@@ -333,7 +352,7 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
     sea, and with the slider of the shafts at −1, the even glow stays.
   - Light that was scattered is scattered again, and the sum counts it anew: so it is divided by `1 + LAMP_AGAIN·b·way`, fitted to a Monte Carlo.
   - Before a solid thing only the glow of the water before it counts, and none where the lamp is behind the thing (`lampBefore`, `scene/shaftcomp.frag`): else the lamp shines through it.
-  - `raysOf` (`common/scene/lamps.js`) keeps only the lamps whose glow is noticed: in the brightest ray of the frame 1 % of the luminance of the darkest water at this depth and 2/255 on the screen. So a weak lamp costs nothing. The power of a lamp
+  - `raysOf` (`common/scene/lamps.js`) keeps only the lamps whose glow is noticed: in the brightest ray of the frame 1 % of the luminance of the darkest water at this depth and 2/255 on the screen (`addedTimes`, `common/scene/sight.js`). So a weak lamp costs nothing. The power of a lamp
     fades to 0 at that threshold, or its glow would jump. The range of the lamp (below) does not count here: it is that of a matte surface. `glowAlong`, `GLOW_LENS`, `GLOW_AGAIN` and `GLOW_STEPS` there are copies of `lampGlow` and its
     constants: change them together.
 - **The water has a shader for each side it is seen from.** `scene/water.frag` is the view from the air, `scene/waterbelow.frag` the view from the water. What both need stands in `scene/watersurface.glsl`, prepended to both: the rest point,
@@ -668,15 +687,15 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
 - **No camera goes under the floor.** `floorUnder` (`webgl/scene/floortex.js`) reads back the highest point of the drawn floor around the camera, and `page/main.js` applies it to every camera; on WebGPU `groundUnder` does it on the card (`scene/camera.wgsl`).
   The depth of the sea is not the height of the floor: the relief is ~2 m higher on the mean, and a map of heights adds its own.
 - **The core knows no floor by name or number.** A floor answers one question: height, slope and look of the ground at any point. Shaders ask by `floorHc`, `floorAt`, `floorColor`, `floorColorFar`,
-  `floorAlbMean`, JavaScript by `medium.floor` and `floorLimit`; how the answer is made is known only to `webgl/scene/floortex.js`, where the contract is written, `floormesh.js` and `common/scene.glsl`.
+  `floorAlbMean`, JavaScript by `medium.floor` and `floorLimit`; how the answer is made is known only to `webgl/scene/floortex.js`, where the contract is written, `floormesh.js` and `common/scene.glsl`; on WebGPU to `webgpu/scene/floor.js`, `scene/floorsplit.wgsl` and `common/scene.wgsl`.
   What is special about a floor goes into its `look` (`P.floor.look`; in shaders `uFloorLook`, `uFloorGround`), not into a condition on its name. The mean colour is counted only in JavaScript (`floorMean`,
-  `common/scene/env.js`); `ALB_GREEN` and `ALB_BROWN` there are copies of those of `common/lighting.glsl`: change them together.
+  `common/scene/env.js`); `ALB_GREEN` there is a copy of that of `common/lighting.glsl`: change them together.
 - **The floor is one periodic tile, drawn once.** `scene/floortex.frag`, or the shader of the floor's own, writes relief, slope (`RGB10_A2`) and albedo
   fields (`RGBA8`) for a 128 m period on 512² cells when the floor is switched on or becomes another one; with the floor
   off the tile is freed. A camera move costs the floor nothing: do not use a cache that follows the camera
   (refilling it on a fast move freezes the frame). Every noise lattice of the tile closes over the period (`vnoiseP`,
   `fbmP`), and ridge wave vectors lie on the period lattice. The tile is read at ×1, ×8 and ×1/8 with rotations
-  (`floorRelief`, `common/scene.glsl`). Coral heads are computed per pixel and repeat with the same 128 m (`CORAL_N`).
+  (`floorRelief`, `common/scene.glsl`).
 - **A map of heights is a second layer of the ground, laid once in the world.** `floorMapDraw` (`webgl/scene/floortex.js`) writes it into layer 1 of the texture of the tile, 512² cells over the whole map, with the slopes
   (up to 45°), when such a floor appears: from a shader of the floor or, through a cubic B-spline, from the points of a PNG. `floorGround` (`common/scene.glsl`) adds it to the tile, and `floorHc`, `floorAt` and
   `scene/floor.vert` take the ground only from there. All that a map needs stands behind one branch, `uFloorMapH.w`: a floor without one reads no texture more and has the numbers it had. The texture repeats and the
@@ -685,11 +704,10 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
 - **With a map the floor has no single height.** Where only an estimate is needed, the ground lies between two levels, by `low` and `high`: `floorSpan` (`common/scene/floor.js`) for the pieces of the mesh and the marks of the
   lamps, `floorDeep` (`common/scene.glsl`) for the longest way of a ray down. The end of the shafts, the body of the water and the mirror of the surface from below take the ground under the camera (`uFloorHere`,
   `floorHere`, `webgl/scene/floortex.js`): with the lowest place of the map the water over a bank turns dark. So does the silt of the frame (`common/scene/env.js`). What needs a mean, the light from below, keeps the depth of the sea.
-- **The floor mesh stands still in the world.** `common/scene/floormesh.js` draws ready pieces of 32 m with three levels of detail, only in the frame and within `underRange`, or, for the picture that the water looks into, as far as it is noticed. From 100 m on (`FL_WHOLE`) a piece holds a whole period, 128 m: as
+- **The floor mesh stands still in the world.** On the pages on WebGL `webgl/scene/floormesh.js` draws ready pieces of 32 m with three levels of detail, only in the frame and within `underRange`, or, for the picture that the water looks into, as far as it is noticed. From 100 m on (`FL_WHOLE`) a piece holds a whole period, 128 m: as
   hundreds of small ones they cost the processor several milliseconds. A mesh
-  that slides with the camera makes far coral heads jump up and down: do not use one for the floor. A vertex is (x, height above the smooth floor, z); `scene/floor.vert` adds the
-  relief of the tile at a fixed footprint of 0.3 m, the same at every level. `flHash` and `flHead` are copies of `hash22Q` and `coralHeads`: change them together. A piece may
-  hold any geometry, overhangs too: from the air the water takes the floor from its picture, which is drawn from the same pieces. The colour comes from `floorAt`; models of another look need one of their own.
+  that slides with the camera makes far ridges jump up and down: do not use one for the floor. A vertex is (x, height above the floor, z); `scene/floor.vert` adds the
+  relief of the tile at a fixed footprint of 0.3 m, the same at every level. From the air the water takes the floor from its picture, which is drawn from the same pieces.
 - **The waves and the drawn floor share one depth.** `floorDepthAt` (`spectrum.js`) is the depth of the sea, lowered at high waves to
   `1.3·Hs + 9` m so that troughs do not reach the sand; it goes both into the dispersion and into `uFloorDrop`. Waves computed for the
   8 m of the Caribbean at Hs 16 m are too short and steep, and the surface folds. The waves do not know a map of heights: under them its ground bends smoothly, over 2 m, to the limit `−(1.3·Hs + 2)` m

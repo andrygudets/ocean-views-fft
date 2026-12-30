@@ -13,7 +13,7 @@ fn paint() {
   let fp = min(r.step, 0.3 * distance(x, cam.eyeXZ) + 1.0); let t = waterMass(x - sea.driftPos, fp);
   let f = textureSampleLevel(foamT, wrapS, x / sea.l1, log2(max(fp * sea.foamN / sea.l1, 1.0))).rg;
   var g1: f32; if (sea.plkQ.z > 0.5) { g1 = plkField(x, 1.0, fp); } else { g1 = 1.0; } var g2: f32; if (sea.plkQ.z > 0.5) { g2 = plkField(x, sea.low, fp); } else { g2 = 1.0; }
-  /* over a map of heights the silt is that of the ground here; without the coral heads: a cell would hit one or miss it. The depth as in water.wgsl */
+  /* over a map of heights the silt is that of the ground here. The depth as in water.wgsl */
   if (sea.bottom > 0.5 && sea.floorMapH.w > 0.5) { gSilt = siltPlace(sea.floorDepth + sea.floorDrop + max(2.0 - floorGround(x + sea.org, fp).x, 0.0)); }
   gPlk = g2;
   oLower = vec4f(waterCt(t), 0.0);

@@ -68,6 +68,16 @@ function gpuProgram(label, source, reached, compute, build){
   })());
   return p;
 }
+/* Programs that a page may never need, made when they are first asked for: make() gives a list of them. Until they are built (gpuWaits) their pipelines are null, and nobody draws by them */
+const gpuLate = new Set();
+function gpuLater(make){
+  let all = null;
+  return () => {
+    if (!all){ all = make(); gpuBuilt(); for (const p of all) gpuLate.add(p); }
+    return all;
+  };
+}
+const gpuWaits = () => { for (const p of gpuLate) if (p.pipeline) gpuLate.delete(p); return gpuLate.size > 0; };
 async function gpuBuilt(){
   const all = gpuBuilding;
   gpuBuilding = [];

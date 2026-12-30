@@ -143,7 +143,7 @@ function scenePrepare(v, env, P, time, lamps = []){
   }, camFrame);
   /* floor tile: drawn once when the floor is enabled (webgl/scene/floortex.js); floor off — stubs */
   const [ftA, ftB] = env.bottom ? floorTexUpdate(env.floor) : floorTexDrop();
-  if (env.bottom) floorKit(env.floor.look);   /* its mesh is built now, not at the first dive */
+  if (env.bottom) floorKit();   /* its mesh is built now, not at the first dive */
 
   if (env.storm > 0){   /* cloud shift by wind: time × (0.01 + 0.02·cloud cover), for cloudA */
     const ct = time * (0.01 + 0.02 * env.storm);
@@ -253,14 +253,14 @@ function lampParts(F, p){
 }
 
 /* Floor: above water — mesh only in wire mode (in normal mode the water shader computes the floor colour), and only when the frame looks for the floor at all (floorLost);
-   underwater the floor is seen directly, drawn also in normal mode, from pieces that stand still in the world (common/scene/floormesh.js) */
+   underwater the floor is seen directly, drawn also in normal mode, from pieces that stand still in the world (webgl/scene/floormesh.js) */
 function floorPart(F){
   const { v, env, wire, warm, under, nearSurf } = F, eye = v.eye;
   const floorOn = F.uni.uBottom && (wire || under || nearSurf);
   const sand = floorSand(F.uni.uBottom && env.floor.look);   /* made with the floor, in the air too: at the first dive it would be a hitch */
   if (!floorOn && !warm) return null;
-  const draws = floorOn ? floorPieces(v, env.floor.look, floorSpan(env), under || nearSurf ? F.range : FL_RANGE_DRY)
-                        : [{ mesh: floorKit({ heads: false })[0][0], uni: { uPiece: [eye[0], eye[2]] } }];
+  const draws = floorOn ? floorPieces(v, floorSpan(env), under || nearSurf ? F.range : FL_RANGE_DRY)
+                        : [{ mesh: floorKit()[0], uni: { uPiece: [eye[0], eye[2]] } }];
   return { name: 'floor', prog: progFloor, state: { depth: true }, scissor: floorOn ? null : WARM, wire, draws,
     tex: { uWaves: ocean.waves, uWaterline: wlTex,   /* wave slopes: they are used to compute the light on the floor */
            uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uCloudTex: cloudTex, uShaft: F.shaftTex, uNoiseT: noiseTex, ...sand.tex },

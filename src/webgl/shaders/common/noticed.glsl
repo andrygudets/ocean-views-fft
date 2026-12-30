@@ -1,6 +1,6 @@
 /* What the eye notices, one rule for what of the floor is seen (scene/nodes.frag) and for the objects of a host (scene/objsee.frag): a difference of 1 % of the luminance that changes the screen by 2/255, or another tint — 8 % of
    one colour and 2/255 of it on the screen. leastOver, stepOver and tintOver of common/scene/sight.js are copies: change them together. Needs common/tone.glsl */
-const float SEE_MIN = 0.01, SEE_TINT = 0.08, SEE_STEP = 2.0 / 255.0;   /* shares of the luminance and of a colour; the colour of the screen (SIGHT_LEAST, SIGHT_TINT, LAMP_SEEN in js/scene) */
+const float SEE_MIN = ${SIGHT_LEAST}, SEE_TINT = ${SIGHT_TINT}, SEE_STEP = ${SIGHT_STEP};   /* shares of the luminance and of a colour; the colour of the screen (common/noticed.js) */
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 float stepOver(float L){ float d = SEE_MIN * max(L, 1e-7); return d * SEE_STEP / max(toneCurve(vec3(L + d)).r - toneCurve(vec3(L)).r, 1e-9); }   /* what changes the screen by 2/255 over the brightness L */
 float leastOver(float L){ return max(SEE_MIN * L, stepOver(L)); }    /* the least that is noticed over the luminance L */

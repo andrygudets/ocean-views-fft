@@ -34,10 +34,10 @@ function frame(now){
     const to = camEye(), at = body.at = sceneObjects.walk(body.at || to, to, BODY_R);
     if (Math.hypot(...sub(at, to)) > 1e-4) camTo(at);
   }
-  const P = ocean.params(readSettings());
+  const P = ocean.params(readSettings(), { wire: ui.wire.checked });
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
-    if (!stillStep(P, W, H) && !loading.up) return;
+    if (!stillStep(P, W, H) && !loading.up && !(P.wire && ocean.waits)) return;
   } else if (still.view !== ''){
     still.view = still.world = ''; still.viewN = still.worldN = 0; frames = 0; fpsT = now;
   }

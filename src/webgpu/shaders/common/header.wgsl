@@ -71,4 +71,14 @@ fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
 /* The nodes of the mesh, five for each (scene/nodes.wgsl), and what is known of its cells (scene/cells.wgsl) */
 @group(0) @binding(AUTO) var<storage, read> nodes: array<vec4f>;
 @group(0) @binding(AUTO) var<storage, read> cells: array<u32>;
+/* The surface of the water (scene/split.wgsl). A triangle: its three corners, m, with the shift of the lip there, two halves, c — across from the longest side; at — where c stands and the way from it to the middle of that side, both on the lattice of
+   the coarse cascade, 128 units a cell; more — the places of the corners in the even mesh of the screen, and what is known of its cells under the triangle */
+struct Tri { a: vec4f, b: vec4f, c: vec4f, at: vec4i, more: vec4u }
+const SPLIT_UNIT: f32 = TILE1_M / 32768.0;
+@group(0) @binding(AUTO) var<storage, read> waterTris: array<Tri>;
+@group(0) @binding(AUTO) var<storage, read> waterSeen: array<u32>;   /* which of them stay */
+fn restOf(p: vec2i) -> vec2f { return (vec2f(p) + 64.0) * SPLIT_UNIT; }   /* the values of the cascade stand in the middles of its cells */
+/* The rest points of the corners */
+fn restsOf(at: vec4i) -> array<vec2f, 3> { let m = at.xy + at.zw; let e = vec2i(-at.w, at.z); return array<vec2f, 3>(restOf(m + e), restOf(m - e), restOf(at.xy)); }
+fn triOf(g: vec2u) -> u32 { return (g.r & 0x7FFFu) | ((g.g & 0x3FFFu) << 15u); }   /* number of the triangle by placeT */
 @group(0) @binding(AUTO) var<storage, read> lampMarks: array<u32>;   /* at which nodes the light of lamps may be seen (scene/lampmark.wgsl) */

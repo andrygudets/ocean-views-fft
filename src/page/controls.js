@@ -1,9 +1,9 @@
 /* Camera, mouse, touch gestures, sliders and labels. */
-/* The camera circles the point (trip.x, cam.y, trip.z) at the distance dist, m; trip is in main.js, zoom — how many times narrower the angle of view is than the widest one. The mouse turns it around that point; whatever moves the eye
-   counts the point anew by camTo: it lies where the gaze meets the water. As the gaze rises from the tilt of the start to the horizon, the point comes to the eye, and above the horizon and in the water it is the eye itself, so the
-   camera turns on the spot: around a point far away it would be carried off, and around one before the eye the particles nearer than that point would go over the picture the wrong way */
+/* The camera turns on the spot, as a head does. Its place is kept by the point that it looks at, (trip.x, cam.y, trip.z) at the distance dist, m: the water along the gaze; trip is in main.js, zoom — how many times narrower the angle of view
+   is than the widest one. By that distance goes the speed (page/trip.js). Whatever moves or turns the eye counts the point anew by camTo. As the gaze rises from the tilt of the start to the horizon, the point comes to the eye, and above the horizon
+   and in the water it is the eye itself */
 const CAM_START = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45, y: 0, zoom: 1 }, cam = { ...CAM_START };
-const CAM_LOW = -10, CAM_FAR = 300, CAM_AIR = 0.5, ZOOM_MAX = 2;   /* the lowest place of the eye; how far along the gaze the water may be; how near to the water the mouse brings the eye, m */
+const CAM_LOW = -10, CAM_FAR = 300, ZOOM_MAX = 2;   /* the lowest place of the eye; how far along the gaze the water may be, m */
 /* The highest place of the eye, m: the water along its gaze is CAM_FAR away, 83 m up with the tilt of the start and with a flatter gaze, 300 m straight down. Higher up with a flat gaze the edge of the water mesh would be seen */
 const camTop = () => CAM_FAR * Math.sin(Math.max(cam.pitch, CAM_START.pitch));
 const camEye = () => [trip.x + cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw), cam.y + cam.dist * Math.sin(cam.pitch), trip.z + cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
@@ -17,16 +17,11 @@ function camTo([x, y, z]){
   cam.y = y - d * Math.sin(cam.pitch);
   trip.x = x - d * Math.cos(cam.pitch) * Math.sin(cam.yaw); trip.z = z - d * Math.cos(cam.pitch) * Math.cos(cam.yaw);
 }
-/* The mouse turns it. On its way, while a key holds it there, on the spot, or it would be carried aside; at rest around its point, and over the water the eye does not come nearer to it than CAM_AIR, or than it is already */
+/* The mouse turns it; from high up a gaze that rises to the horizon brings the eye down to camTop */
 function camTurn(yaw, pitch){
-  if (heldKeys.size || stick.id !== null || trip.goal){
-    const e = camEye();
-    cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-1.5, cam.pitch + pitch));
-    camTo([e[0], Math.min(e[1], camTop()), e[2]]);
-    return;
-  }
-  const low = cam.dist > 0 ? Math.asin(Math.min(1, Math.max(-1, (Math.min(CAM_AIR, camEye()[1]) - cam.y) / cam.dist))) : -1.5;
-  cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-1.5, low, cam.pitch + pitch));
+  const [x, y, z] = camEye();
+  cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-1.5, cam.pitch + pitch));
+  camTo([x, Math.min(y, camTop()), z]);
 }
 const BOAT_START = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 }, boatCam = { ...BOAT_START };   /* on the boat: we look downwind (+x) */
 const EYE_H = [2, 12];   /* the lowest and the highest eye on the boat, m over the water */

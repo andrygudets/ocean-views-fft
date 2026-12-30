@@ -1,6 +1,6 @@
-/* What is known of a cell of the water mesh before it is drawn, a word a cell. Bit 0 — cut along the other diagonal: always the higher one, it lies along the crest (common to all its four corners, so nothing is torn);
-   bit 3 — there may be foam or a breaking crest in it: only in such cells the foam pass counts anything (scene/waterfoam.wgsl). Bit 1 — the light of lamps may be
-   seen there, bit 2 — a reflected ray may meet a thing, bit 4 — the floor or a thing may be seen in the water: which program of the water draws the cell (scene/kinds.wgsl) */
+/* What is known of a cell of the even mesh of the screen before the water is drawn, a word a cell; a triangle of the water takes what is known of all the cells under it (scene/split.wgsl).
+   Bit 3 — there may be foam or a breaking crest in it: only in such cells the foam pass counts anything (scene/waterfoam.wgsl). Bit 1 — the light of lamps may be
+   seen there, bit 2 — a reflected ray may meet a thing, bit 4 — the floor or a thing may be seen in the water: which program of the water draws it (scene/kinds.wgsl) */
 @group(0) @binding(AUTO) var<storage, read_write> cellsOut: array<u32>;
 fn nodeAt(p: vec2u, k: u32) -> vec4f { return nodes[5u * (p.y * u32(cam.nodesW) + p.x) + k]; }
 /* The corners and the middle, by a level of the fields as coarse as the cell */
@@ -27,7 +27,7 @@ fn thingAt(p: vec2i) -> bool {
   let n = vec2u(cam.grid); let p = q.xy;
   if (any(p >= n)) { return; }
   let x = vec2u(1u, 0u); let y = vec2u(0u, 1u);
-  var w = select(0u, 1u, nodeAt(p, 0u).y + nodeAt(p + 1u, 0u).y > nodeAt(p + x, 0u).y + nodeAt(p + y, 0u).y);
+  var w = 0u;
   if (sea.foamK > 0.0 && foamAt(nodeAt(p, 1u).xy, nodeAt(p + x, 1u).xy, nodeAt(p + y, 1u).xy, nodeAt(p + 1u, 1u).xy)) { w |= 8u; }
   if (mod1(sea.marks, 2.0) > 0.5 && lampAt(vec2i(p))) { w |= 2u; }
   if (sea.marks > 1.5 && thingAt(vec2i(p))) { w |= 4u; }

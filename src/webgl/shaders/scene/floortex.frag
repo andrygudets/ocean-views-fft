@@ -33,9 +33,7 @@ void main(){
                 floorTile(p + vec2(0.0, e)) - floorTile(p - vec2(0.0, e))) / (2.0 * e);
   oA = vec4(clamp((h - FT_H0) / FT_HR, 0.0, 1.0), clamp(g / FT_SR * 0.5 + 0.5, 0.0, 1.0), 1.0);
   /* albedo fields: sand tone (7 cells, was fbm(p·0.055)); meadow field up to the threshold (the threshold — when reading,
-     with the coarse scale); colony colour (42 cells, ~3 m); colony roughness — 53 cells: when read at a scale of ×1/8
-     this is fbm(p·3.3), as it was */
+     with the coarse scale) */
   float grass = fbmP(p * (7.0 / FT_T) + 2.0, 7.0) + 0.30 * (vnT(p, 20.0, vec2(4.0)) - 0.5);
-  oB = vec4(fbmP(p * (7.0 / FT_T), 7.0), clamp((grass + 0.2) / 1.3, 0.0, 1.0),
-            vnT(p, 42.0, vec2(41.0)), fbmP(p * (53.0 / FT_T), 53.0));
+  oB = vec4(fbmP(p * (7.0 / FT_T), 7.0), clamp((grass + 0.2) / 1.3, 0.0, 1.0), 0.0, 1.0);
 }

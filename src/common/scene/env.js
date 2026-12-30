@@ -69,10 +69,10 @@ function lseaJS(a, bbp, bw, edUp){
   });
 }
 
-/* Mean albedo of a floor by its look (src/floors): the ground, with 0.3 of it under full meadows, 0.35 under coral heads. Counted only here, the shaders get it (uFloorMean, uFloorC).
-   ALB_GREEN, ALB_BROWN — copies of those of common/lighting.glsl */
-const ALB_GREEN = [0.215, 0.269, 0.055], ALB_BROWN = [0.094, 0.058, 0.024];
-function floorMean({ ground, meadows, heads }){ return mixJS(mixJS(ground, ALB_GREEN, 0.3 * meadows), ALB_BROWN, heads ? 0.35 : 0); }
+/* Mean albedo of a floor by its look (src/floors): the ground, with 0.3 of it under full meadows. Counted only here, the shaders get it (uFloorMean, uFloorC).
+   ALB_GREEN — a copy of that of common/lighting.glsl */
+const ALB_GREEN = [0.215, 0.269, 0.055];
+function floorMean({ ground, meadows }){ return mixJS(ground, ALB_GREEN, 0.3 * meadows); }
 const BIO_C = [0.005, 0.075, 0.2125];   /* colour of a flash of the plankton, ~475 nm */
 const PLK_VAR = 0.0316;   /* measured on the tile */
 /* The eyes get used to the light. Under water by day they see 2.5 times brighter than in the air: so it is on photographs from under the surface, against the frame of this page with the exposure of the air. They need time for it: whoever

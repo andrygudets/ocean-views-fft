@@ -1,4 +1,4 @@
-/* How far the floor and things are seen in the water, by its mean light, counted on the processor (scene layer): from the light that entered the water, its losses on the way down and on the way to the eye. Channel by channel, as the
+/* What the eye notices, the rule on the processor: its numbers stand in common/noticed.js, on the card it is common/noticed.wgsl. How far the floor and things are seen in the water, by its mean light: from the light that entered the water, its losses on the way down and on the way to the eye. Channel by channel, as the
    page draws the water: the numbers are those of the frame environment (env.js), nothing is taken from tables again. What stands in the water, the floor too, is drawn as it is and only hazed by the water, never mixed with what is
    behind it: so a limit follows the same law, or a thing would vanish while it is still seen.
    Straight down through s metres of water a thing of the brightness A lies on a ground of the brightness G. What reaches the surface, t = exp(−(Kd + c)·s), c = a + b_w + b_p·(1 − 0.924), as in waterCt (common/lighting.glsl):
@@ -9,17 +9,12 @@
    Three short numbers carry this to a slanted ray: it is seen until s = B / (c + K·|y|) metres in the water, y — the vertical part of its direction there; c — what a metre of the way takes from the image, K — what a metre of
    depth takes from the light, both at the limit, B = z·(c + K), z — the limit straight down, m. The depths are counted from the water over the place, not from the mean level.
    Who asks. The nodes of the water mesh, for the floor (scene/nodes.frag), by sightFrame: the limits of the mean water, which they carry to the water and the light of their place. And the sieve on the processor, which drops before
-   the graphics card what cannot be noticed at all: the floor as a whole (floorLost, common/scene/floor.js), by sightFrame too, and the things of a host (objectNear, webgl/scene/objects.js), by sightThings. It knows neither the place nor
+   the graphics card what cannot be noticed at all: the floor as a whole (floorLost), by sightFrame too, and the things of a host (objectNear, webgl/scene/objects.js), by sightThings. It knows neither the place nor
    the thing, so its limits are estimates from above: the clearest water that may be met, the lightest thing, SIGHT_SIEVE of the threshold. What it lets through is judged on the card by the same rule */
-const SIGHT_LEAST = 0.01, SIGHT_NEAR = 0.5, SIGHT_FAR = 400;   /* least contrast that the eye sees; the limits are looked for between these distances, m: nothing in the water is drawn farther (underRange, underwater.js) */
-const SIGHT_WHITE = 0.9;   /* albedo of the lightest thing */
-const SIGHT_THIN = 0.1;   /* density of the plankton between its clouds, a share of the mean: the same number as in underRange (underwater.js), change them together */
-const SIGHT_SPARSE = 0.6;   /* scattering of the other particles in the clearest of their patches, a share of the mean: that of waterBp in common/lighting.glsl, change them together */
-const SIGHT_SIEVE = 0.5;   /* share of the threshold for the sieve: a margin for what its estimates leave out */
-const SIGHT_LUMA = [0.2126, 0.7152, 0.0722], lumaOf = v => v.reduce((p, x, i) => p + x * SIGHT_LUMA[i], 0);
-const sightDetail = look => look.heads ? 3 : look.meadows > 0 ? 6 : 1;   /* size of the largest details of the pattern of a floor, m: coral heads, meadows, the ridges and patches of the sand */
+const lumaOf = v => v.reduce((p, x, i) => p + x * SIGHT_LUMA[i], 0);
+const sightDetail = look => look.meadows > 0 ? 6 : 1;   /* size of the largest details of the pattern of a floor, m: meadows, the ridges and patches of the sand */
 
-/* Variance of the slopes of the waves shorter than side metres, by the table of the ocean: a copy of lostAt of scene/objsee.frag, change them together */
+/* Variance of the slopes of the waves shorter than side metres, by the table of the ocean: a copy of lostAt of common/noticed.wgsl and scene/objsee.frag, change them together */
 function sightLost(side){
   const L = ocean.lostVar, m = Math.min(Math.max(Math.log2(side * LOST_K / LOST_FP0), 0), LOST_N - 1), i = Math.floor(m);
   return L[i] + (L[Math.min(i + 1, LOST_N - 1)] - L[i]) * (m - i);
@@ -56,24 +51,30 @@ function sightZenith({ edSky, sky, surfLoss }){ return edSky.map((v, i) => Math.
 const sightUni = ({ B, c, K }) => [B, c, K];   /* a limit for the shader */
 /* What the mean water takes from the image, 1/m, by luminance, and the least brightness that is noticed over it from above, with the sky in it (leastOver): to them the nodes compare the water and the light of their place */
 function sightMean(env, P){ const w = sightWater(env, P, false); return [lumaOf(w.loss), leastOver(lumaOf(w.body) + lumaOf(w.sky))]; }
-/* The least brightness that the eye notices over the luminance L: 1 % of it, and more where that would change the screen by less than 2/255. leastOver, stepOver and tintOver of common/noticed.glsl are copies: change them together */
+/* The least brightness that the eye notices over the luminance L: 1 % of it, and more where that would change the screen by less than 2/255. leastOver, stepOver and tintOver of common/noticed.wgsl and noticed.glsl are copies: change them together */
 function leastOver(L){ return Math.max(SIGHT_LEAST * L, stepOver(L)); }
 /* The change of brightness that changes the screen by 2/255 over the brightness L of one colour */
-function stepOver(L){ const d = SIGHT_LEAST * Math.max(L, 1e-7); return d * LAMP_SEEN / Math.max(toneJS(L + d) - toneJS(L), 1e-9); }
+function stepOver(L){ const d = SIGHT_LEAST * Math.max(L, 1e-7); return d * SIGHT_STEP / Math.max(toneJS(L + d) - toneJS(L), 1e-9); }
 /* The least change of one colour that is noticed as another tint, over its brightness L: SIGHT_TINT of it, and 2/255 on the screen */
-const SIGHT_TINT = 0.08;   /* the eye tells tints by contrasts several times larger than those of luminance (the size by eye, on frames of the night and of the day); SEE_TINT of common/noticed.glsl */
 function tintOver(L){ return Math.max(SIGHT_TINT * L, stepOver(L)); }
+/* How many times above the threshold the light L is, by colours, added to the brightness over */
+function addedTimes(L, over){ return Math.min(lumaOf(L) / Math.max(SIGHT_LEAST * lumaOf(over), 1e-12), Math.max(...L.map((x, i) => toneJS(over[i] + x) - toneJS(over[i]))) / SIGHT_STEP); }
+/* What a surface of the brightness L0 needs on top of it to change by SIGHT_STEP on the screen: per colour, linear; Infinity — it is too bright already. toneJS turned round, a square equation */
+const sightStep = L0 => L0.map(v => {
+  const t = toneJS(v) + SIGHT_STEP, y = Math.pow(t, 2.2), a = 2.51 - 2.43 * y, b = 0.03 - 0.59 * y;
+  return t < 1 ? (Math.sqrt(b * b + 0.56 * a * y) - b) / (2 * a) - v : Infinity;
+});
 /* The same two numbers as sightMean for the limit of the tint, by the colour that ends it (its by) */
 function sightTone(env, P, by){ const w = sightWater(env, P, false), of = v => v.reduce((p, x, i) => p + x * by[i], 0); return [of(w.loss), tintOver(of(w.body) + of(w.sky))]; }
 
-/* Share of the contrast of a detail of D metres that s metres of water leave: a copy of imageKeep of common/lighting.glsl, change them together; b — scattering of the particles, 1/m */
+/* Share of the contrast of a detail of D metres that s metres of water leave: a copy of imageKeep of common/keep.wgsl and common/lighting.glsl, change them together; b — scattering of the particles, 1/m */
 function imageKeepJS(b, s, D){ const t = Math.max(b * s, 1e-6), sharp = Math.exp(-t), th = Math.min(Math.atan2(0.5 * D, s) * Math.sqrt(3 / Math.max(t, 1)), Math.PI); return sharp + (1 - sharp) / (1 + Math.pow(0.06 / th, 0.9)); }
 /* The limit { B, c, K, z, by } — by: shares of the colours in c and K — for a thing against the ground it lies on, both as brightness over the surface, in the water w. part — share of the threshold that it has to reach. blur — what the surface blurs of a detail: 1 / (1 + blur·s²) of it is left, 1/m²; D — size of the detail, m, by which the scattering of the water blurs it, 0 — none, it is the whole floor. tint — not by luminance but by the colour that is seen the longest
    as another tint: on a dark sea the blue of the ground still shows where its luminance is nothing any more, and its colour would end with an edge */
 function sightLimit(w, thing, ground, { blur = 0, D = 0, tint = false, part = 1 } = {}){
   const keep = s => D > 0 ? imageKeepJS(w.bp[1], s, D) : 1;
   const lit = s => w.K.map((k, i) => Math.exp(-(k + w.loss[i]) * s)), left = s => lit(s).map((t, i) => (thing[i] - ground[i]) * t * keep(s) / (1 + blur * s * s));
-  const steps = s => { const t = lit(s), x = left(s); return w.body.map((v, i) => { const bg = v + w.sky[i] + (ground[i] - v) * t[i]; return [bg, (toneJS(bg + x[i]) - toneJS(bg)) / LAMP_SEEN, Math.abs(x[i]) / tintOver(bg)]; }); };
+  const steps = s => { const t = lit(s), x = left(s); return w.body.map((v, i) => { const bg = v + w.sky[i] + (ground[i] - v) * t[i]; return [bg, (toneJS(bg + x[i]) - toneJS(bg)) / SIGHT_STEP, Math.abs(x[i]) / tintOver(bg)]; }); };
   const most = q => Math.max(...q.map(v => v[2]));
   const z = sightEnd(s => {
     const q = steps(s);
@@ -91,7 +92,7 @@ function sightLimit(w, thing, ground, { blur = 0, D = 0, tint = false, part = 1 
 /* Brightness over the surface of a matte thing just under it, by its albedo; on the way out into air it falls by n² */
 const sightLit = (env, albedo) => env.edUp.map((v, i) => v / Math.PI / 1.7689 * albedo[i]);
 /* The limits in the water w, for an eye in the air.
-   Pattern — a dark spot of sightDetail on the ground, half as light as it. Even tone — the floor as a whole against open water, by its mean colour or by that of its ground alone, whichever is seen farther: between coral heads and
+   Pattern — a dark spot of sightDetail on the ground, half as light as it. Even tone — the floor as a whole against open water, by its mean colour or by that of its ground alone, whichever is seen farther: between
    meadows the sand is lighter than the mean. It is seen by its luminance (even) or as another tint (tint). All only with a floor. waves — { rip — variance of the slopes of the ripples, lost(side) — that of the waves
    shorter than side metres } */
 function sightPattern(w, env, P, waves){
@@ -116,7 +117,6 @@ function sightSide(w, white, part){
 function sightFloor(env, P, waves){ const w = sightWater(env, P, false); return { pattern: sightPattern(w, env, P, waves), even: sightEven(w, env, P, false), tint: sightEven(w, env, P, true) }; }
 
 /* How deep a dark thing of STAND_SIDE m that stands on the floor is noticed against its ground, m, by its luminance or as another tint: deeper nothing is made there */
-const STAND_SIDE = 5, STAND_ALBEDO = 0.1;
 function sightStand(env, P, waves){
   const w = sightWater(env, P, false), thing = sightLit(env, [0, 0, 0].fill(STAND_ALBEDO)), ground = sightLit(env, P.floor.look.ground), blur = 2 * Math.PI * 0.0625 * 0.5 * (waves.rip + waves.lost(STAND_SIDE)) / (STAND_SIDE * STAND_SIDE);
   return Math.max(...[false, true].map(tint => sightLimit(w, thing, ground, { D: STAND_SIDE, blur, tint }).z));
@@ -130,7 +130,6 @@ function sightDeep(env, P, mean){
 /* The limits of the frame, F.sight = { mean — sightFloor, deep — sightDeep, stand — sightStand, both of the last count }, null without a floor: only what the picture uses is counted. They are counted anew when something they depend on has moved by SIGHT_MOVED of itself or SIGHT_EVERY s
    have passed; between the counts they go to the new values at the rate SIGHT_RATE, 1/s: 95 % of the way in 0.3 s. While the time stands, on pause, the last ones stay, but after any change of what they depend on, that is of a
    setting, they are counted anew and taken at once: nothing would bring them there later. time — of the frame, s */
-const SIGHT_MOVED = 0.05, SIGHT_EVERY = 0.25, SIGHT_RATE = 10;
 /* Has one of the numbers by moved from was by more than the share of itself */
 const sightMoved = (by, was, share) => by.some((v, i) => !(Math.abs(v - was[i]) <= share * Math.max(Math.abs(v), Math.abs(was[i]))));
 /* What all the limits depend on: the light, the water and the floor */
@@ -164,4 +163,22 @@ function sightThings(env, P, time){
     w.by = by; w.at = time;
   }
   return w.now;
+}
+/* Range of sight under water, m: farther than this a thousandth of the light of any object is left in the clearest channel. Nothing is drawn there.
+   Between the clouds of plankton the water is far clearer than on the mean: counted by the mean, the edge of what is drawn was seen as a line */
+function underRange(env){ return Math.min(SIGHT_LEFT / Math.min(...underLoss(env)), SIGHT_FAR); }
+/* What a metre of the clearest water that a ray from the eye may meet takes from the image, by colours, 1/m: with the silt at the camera, for the picture hazes by it everywhere (underFog, common/underwater of both kinds) */
+function underLoss(env){ const thin = env.plkQ[0] > 0 ? SIGHT_THIN : 1; return env.waterA.map((a, i) => a + thin * env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + thin * env.plkBp[i]) * (1 - 0.924)); }
+/* How far an eye in the water notices the floor at all, m: by the same rule, its even tones against the water behind them, at SIGHT_SIEVE of the threshold. The estimate is from above: all the ground lies as high as the highest one, where the light is the
+   brightest, and the brightness of the place is that of the water seen straight down there, the darkest. The light of lamps is not in it */
+function sightGround(env){
+  const c = underLoss(env), z = Math.max(-floorSpan(env)[1] - 2, 0), lit = env.kdT.map(k => Math.exp(-k * z)), water = env.lsea.map((v, i) => 1.7689 * v * lit[i]), least = leastOver(lumaOf(water)), tint = water.map(tintOver);
+  const tones = [env.floorMean, env.floor.look.ground].map(a => a.map((v, i) => Math.abs(v * env.edUp[i] * 0.31831 * lit[i] - water[i])));
+  return sightEnd(s => Math.max(...tones.map(x => { const left = x.map((v, i) => v * Math.exp(-c[i] * s)); return Math.max(lumaOf(left) / least, ...left.map((v, i) => v / tint[i])); })) / SIGHT_SIEVE);
+}
+/* Is the floor as a whole lost for an eye in the air? Its highest places, the relief 2 m above the mean level, lie under the lowest troughs deeper than it is noticed at all (deep, m, sightFrame), and no lamp of sources reaches them.
+   Over a map of heights the silt that the waves raise follows the ground and is seen in the water: while there is any, the ground is needed */
+function floorLost(env, deep, sources = []){
+  const level = floorSpan(env)[1], top = level + 2;
+  return -top - troughs() > deep && !sources.some(q => q.at[1] - q.range < top) && !(env.floor.map && siltAt(env.siltWaves, Math.max(env.floorDepth + env.floorDrop, 2 - level)) > 0);
 }

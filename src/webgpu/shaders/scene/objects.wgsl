@@ -26,6 +26,20 @@ fn cornerAt(v: u32, i: u32) -> Corner {
   return c;
 }
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Corner { var c = cornerAt(v, i); c.at = cam.vp * vec4f(c.world, 1.0); return c; }
+/* In the wire mode (scene/wire.wgsl) the numbers of the corners are read by the shader. Straight, at the level of detail that this frame shows: of what lies in the water, for an eye in the air, that of the picture for the water; one that is seen straight as well is drawn once.
+   While one level gives way to another the new one is drawn */
+@group(0) @binding(AUTO) var<storage, read> tri: array<u32>;
+override WIRE_BENT: bool = false;
+struct Wire { @builtin(position) at: vec4f, @location(0) q: vec3f, @location(1) world: vec3f, @location(2) colour: vec3f }
+@vertex fn vsWire(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Wire {
+  let c = cornerAt(tri[v], i); let t = things[lists[list.first + i].x]; let twice = WIRE_BENT && (cam.isUnder > 0.5 || (t.pose == 0u && t.hi.y + bases.at[t.base].y > c.share.y - 0.25));
+  if (twice || c.share.x < 0.0) { return Wire(vec4f(0.0, 0.0, -1.0, 1.0), vec3f(0.0), vec3f(0.0), vec3f(0.0)); }
+  return Wire(cam.vp * vec4f(c.world, 1.0), CORNERS[v % 3u], c.world, c.colour.rgb + c.glow);
+}
+@fragment fn fsWire(q: Wire) -> @location(0) vec4f {
+  let m = max(q.colour.r, max(q.colour.g, max(q.colour.b, 0.02))); let c = mix(vec3f(0.85), pow(q.colour / m, vec3f(0.45)), 0.75);   /* its own tint, all as light as each other */
+  return vec4f(toneOf(mix(c * 0.4 * wireFacet(q.world), c * 0.9, wireShare(q.q))), 1.0);
+}
 /* For the pictures that the water looks into, the lowest row first: refracted, bent as by flat water, and reflected, by the mirrored camera */
 @vertex fn vsBent(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Corner {
   var c = cornerAt(v, i); c.bent = oceanBend(c.world - cam.eye, cam.bendH); let p = cam.vPa * vec4f(cam.eye + c.bent, 1.0); c.at = vec4f(p.x, -p.y, p.zw); return c;

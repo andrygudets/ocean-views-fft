@@ -3,13 +3,14 @@
    Three pictures: 0 — the frame itself, 1 — that for the refracted rays of the water, where the floor lies too, 2 — that for the reflected ones */
 const THING_WORDS = 32, SHAPE_WORDS = 36, LOOK_WORDS = 16, BASES = 16, PICTURES = 3;
 const BASE_AT = gpuStruct('Bases', { at: `vec4f[${BASES}]` }), SIEVE = gpuStruct('Sieve', { n: 'u32', meshes: 'u32', lists: 'u32', marks: 'u32', dt: 'f32', dot2: 'f32' }), LIST_AT = gpuStruct('ListAt', { first: 'u32' }), MARK = gpuStruct('Mark', { up: 'f32', first: 'u32' });
-const progObjSee = gpuCompute('things, seen', NUMBERS + BASE_AT.wgsl + NOISE + SCENE + TONE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + NOTICED + OBJSEE_CS);
+const OBJSEE = NUMBERS + BASE_AT.wgsl + NOISE + SCENE + TONE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + KEEP + NOTICED + OBJSEE_CS, progObjSee = gpuCompute('things, seen', OBJSEE), progObjAsk = gpuCompute('things, floor asked', OBJSEE, 'mainAsked');
 const MARKS = NUMBERS + BEND + OBJMARKS, progMark = gpuRender('things, marks', MARKS, { targets: [{ format: 'rgba16float', blend: 'most' }] }), progMarked = gpuCompute('things, marked', MARKS);
 /* A material: three programs, each with the light of the lamps and without, one that finds where its things are seen, before the light of the frame (place), and one that marks them in the finished frame (mask). own — what it reads besides (webgpu/objects/solidset.js) */
 function thingMaterial(label, code, own = ''){
-  const text = NUMBERS + BASE_AT.wgsl + own + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + code + OBJECTS_WGSL, side = { cull: 'front' };   /* front: the rows of a frame begin with the lowest one, so all turns are seen from behind */
+  const text = NUMBERS + BASE_AT.wgsl + own + NOISE + SCENE + TONE + KEEP + LIGHTING + UNDERWATER + WATERLINE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + code + OBJECTS_WGSL, side = { cull: 'front' };   /* front: the rows of a frame begin with the lowest one, so all turns are seen from behind */
   const of = (name, constants) => [gpuRender(label + name, text, { targets: [FRAME_FORMAT], depth: { write: false, compare: 'equal' }, constants, ...side }), ...[['vsBent', 'fsBent'], ['vsMirror', 'fsMirror']].map(([vs, fs]) => gpuRender(label + name + ', ' + vs, text, { targets: ['rgba16float'], depth: { compare: 'less' }, vs, fs, constants, ...side }))];
-  return { dark: of('', {}), lit: of(', lamps', { LAMPS: true }), place: [gpuRender(label + ', place', text, { targets: ['rg16uint'], depth: { compare: 'less' }, fs: 'fsPlace', ...side })], mask: [gpuRender(label + ', mask', text, { targets: ['r8unorm'], depth: { write: false, compare: 'equal' }, fs: 'fsMask', ...side })], bind: {} };
+  const wire = gpuLater(() => [0, 1].map(k => gpuRender(label + ', wire', NUMBERS + BASE_AT.wgsl + own + NOISE + SCENE + TONE + KEEP + LIGHTING + BEND + BODIES + WIRE_COMMON + code + OBJECTS_WGSL, { targets: [FRAME_FORMAT], depth: { compare: 'less' }, vs: 'vsWire', fs: 'fsWire', constants: { WIRE_BENT: k === 1 } })));   /* for the frame and for the picture 1 */
+  return { wire, dark: of('', {}), lit: of(', lamps', { LAMPS: true }), place: [gpuRender(label + ', place', text, { targets: ['rg16uint'], depth: { compare: 'less' }, fs: 'fsPlace', ...side })], mask: [gpuRender(label + ', mask', text, { targets: ['r8unorm'], depth: { write: false, compare: 'equal' }, fs: 'fsMask', ...side })], bind: {} };
 }
 lampWater.probe = { at(){}, read: () => null };   /* the water at the lamps is found on the card (scene/lampplace.wgsl): lampsOf takes the mean level, enough for what it chooses */
 const waterLit = true;   /* asked by common/scene/lamps.js: this page has programs for the light of the lamps */
@@ -19,7 +20,7 @@ const thingBox = { n: 0, free: [], born: 0, words: new ArrayBuffer(0), from: Inf
 const basesNumbers = gpuParams(BASE_AT, 'bases'), sieveNumbers = gpuParams(SIEVE, 'sieve'), markNumbers = [0, 1].map(k => gpuParams(MARK, 'marks ' + k));
 /* A form. levels — from the finest: [{ words — of the vertices, 9 each (scene/objects.wgsl), index }]; errors — of each level, m; sides — six [r, g, b, share of the box]; material */
 function thingShape({ levels, errors, sides, material = plainMaterial }){
-  const s = { errors, sides, material, count: 0, cap: 0, first: 0, list: 0, meshes: levels.map(({ words, index }) => ({ n: index.length, corners: gpuBuffer('things, corners', words, 'storage to'), index: gpuBuffer('things, index', index, 'index'), at: [0, 1, 2].map(() => gpuParams(LIST_AT, 'list')) })) };
+  const s = { errors, sides, material, count: 0, cap: 0, first: 0, list: 0, meshes: levels.map(({ words, index }) => ({ n: index.length, corners: gpuBuffer('things, corners', words, 'storage to'), index: gpuBuffer('things, index', index, 'index storage'), at: [0, 1, 2].map(() => gpuParams(LIST_AT, 'list')) })) };
   thingBox.shapes.add(s); thingBox.changed = true;
   return s;
 }
@@ -90,6 +91,12 @@ function thingDraws(v, lamps, only = ''){
   }
   return out;
 }
+/* The same in the wire mode, v — 0 or 1: as with the floor (floorWires) */
+function thingWires(v){
+  const box = thingBox, out = [];
+  for (const s of box.shapes) if (s.count) s.meshes.forEach((m, k) => out.push({ prog: s.material.wire()[v], from: { buffer: box.calls, at: 20 * (v * box.size.meshes + s.first + k) }, bind: { tri: m.index, list: m.at[v], bases: basesNumbers, corners: m.corners, things: box.things, lists: box.lists, ...s.material.bind } }));
+  return out;
+}
 /* Asks the card what is seen; the water map and the nodes of the water have to be there. dt — step of the world, s; dot2 — m that a pixel of the picture for the water takes a metre away */
 function thingFind(dt, dot2){
   const box = thingBox;
@@ -98,7 +105,7 @@ function thingFind(dt, dot2){
   sieveNumbers.set({ n: box.n, ...box.size, marks: box.places, dt, dot2 });
   markNumbers.forEach((p, k) => p.set({ up: k, first: k * box.places }));
   device.queue.writeBuffer(box.calls.buffer, 0, box.start);
-  gpuRun('things, seen', [{ prog: progObjSee, bind: { sieve: sieveNumbers, bases: basesNumbers, things: box.things, shapes: box.shapesAt, looksOut: box.looks, listsOut: box.lists, calls: box.calls, marksOut: box.marks }, size: [Math.ceil(box.n / 64), 1, 1] }]);
+  gpuRun('things, seen', [{ prog: progObjSee, bind: { sieve: sieveNumbers, bases: basesNumbers, things: box.things, shapes: box.shapesAt, looksOut: box.looks, listsOut: box.lists, calls: box.calls, marksOut: box.marks }, size: [Math.ceil(box.n / 64), 1, 1] }, { prog: progObjAsk, bind: { sieve: sieveNumbers, calls: box.calls }, size: [1, 1, 1] }]);
 }
 /* Where the water has to look for them: into its nodes */
 function thingMark(target){
@@ -115,7 +122,7 @@ function lightNow(){
 function thingNumbers(env, P, time){
   const light = lightNow(), { uWhiteW, uWhiteA } = whites(env), { a, bp, bbp, K, body, loss } = sightWater(env, P, false), s = sightThings(env, P, time), of = l => [Math.max(l.B, 0), l.c, l.K];
   return { litSky: light.sky, litWater: light.water, sideL: sideLight(light).flatMap(e => [...e, 0]), whiteA: uWhiteA, whiteW: uWhiteW, loss, ahead: body.map((v, i) => sightRay(a[i], bp[i], bbp[i], WATER_BW[i], K[i]) * env.edUp[i] / Math.max(1.7689 * v, 1e-9)),
-    lossLeast: Math.min(...env.waterA.map((v, i) => v + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924))), floorY: 2 - env.floorDepth - env.floorDrop, spark: P.glint * (1 - env.storm),
+    lossLeast: Math.min(...env.waterA.map((v, i) => v + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924))), floorY: 2 - env.floorDepth - env.floorDrop,
     seen: [...of(s.tone), s.side, ...of(s.tint), 0, env.waterBp[1] + env.plkBp[1], sightDetail(P.floor.look), 0, 0] };
 }
 /* The lamps of the frame: list — of the host, { at — in the world, m, color, power, peak, reach, of } (common/scene/lamps.js). The camera is that of the last answer of the card, and the view is taken wider: which lamps count changes slowly */

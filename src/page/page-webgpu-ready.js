@@ -19,4 +19,4 @@ ocean.step = (P, time) => {
   return sea.step();
 };
 document.getElementById('gpuinfo').remove();   /* the list of formats belongs to WebGL */
-for (const id of ['wire', 'debug']) document.getElementById(id).closest('.row').style.display = 'none';
+document.getElementById('debug').closest('.row').style.display = 'none';

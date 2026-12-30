@@ -1,9 +1,9 @@
 /* For every node of the water mesh: 1 — the light of a lamp of the host (common/scene/lamps.js) may be seen on the water there or through it, 0 — it is not. The cells at the marked nodes are drawn by the program of the water with lamps, all others
    by the usual one (scene/cells.wgsl, fromMesh in scene/watermesh.wgsl): so the light costs nothing where nobody sees it. For the eye in the air; with the lens in the surface all are marked.
-   Seen — the lamps change the colour on the screen by SEEN or more on top of the darkest that the place can be, the body of its water. What they add is an estimate from above by the formulas of lampsOn, glintOf, throughOf, of the light on the
+   Seen — the lamps change the colour on the screen by 2/255 or more (stepsOver, common/noticed.wgsl) on top of the darkest that the place can be, the body of its water. What they add is an estimate from above by the formulas of lampsOn, glintOf, throughOf, of the light on the
    floor and on the things (scene/water.wgsl, scene/watersurface.wgsl) and of lampRay (common/lamps.wgsl): they change together. A node left out where the light is seen would show the edge of its cell. The twin of webgl/shaders/scene/lampmark.frag */
 @group(0) @binding(AUTO) var<storage, read_write> lampMarksOut: array<u32>;
-const SEEN: f32 = 2.0 / 255.0; const WHITE: f32 = 0.92; const TILT: f32 = 3.5;   /* TILT — how far from the wave a facet may be tilted, in shares of the spread of the slopes */
+const TILT: f32 = 3.5;   /* TILT — how far from the wave a facet may be tilted, in shares of the spread of the slopes */
 fn nodeAt(p: vec2i, k: i32) -> vec4f { return nodes[5 * (p.y * i32(cam.nodesW) + p.x) + k]; }
 /* The slope between the unit directions n and h */
 fn slopeOf(n: vec3f, h: vec3f) -> f32 { let c = dot(n, h); return select(1e4, length(cross(n, h)) / max(c, 1e-4), c > 0.0); }
@@ -18,7 +18,7 @@ fn whiteBy(i: i32, p: vec3f, z: f32, off: f32, thing: bool) -> vec3f {
   let top = max(min(z, z - v.y), 0.0);
   var E = lampTo(i, p + v, select(min(z - v.y, -1e-3), max(z - v.y, 1e-3), deep), &l);
   if (thing) { let d = max(distance(lampP(i).xyz, p + v), 0.1); E = max(E, lampC(i).rgb * (lampWin(d, lampP(i).w) / (d * d)) * exp(-sea.kdT * top)); }
-  return WHITE * 0.31831 * E;
+  return LAMP_WHITE * 0.31831 * E;
 }
 /* The same for a thing that the ray from o along d may meet between the metres r: at the place nearest to the lamp. turn — metres of its shift by the waves per metre of the ray */
 fn thingBy(i: i32, o: vec3f, d: vec3f, r: vec2f, turn: f32, up: bool) -> vec3f {
@@ -49,7 +49,7 @@ fn lampsAdd(o: vec4f, I: vec3f, n: vec2f, sig: f32, look: vec4f, w: WaterHere, f
       let D = lobeMost(max(slopeOf(-N, h) - reach, 0.0), 0.002, max(v, 0.002)).x; let oH = abs(dot(V, h)); let iH = abs(dot(l, h)); let den = oH - 1.33 * iH;
       sum += G * (smoothstep(1.0 / 1.33, 1.0 / 1.33 + 0.08, -lV) * min(oH * iH * 0.97 * D / (max(den * den, 0.01) * (cn + 0.08)), 400.0));
     }
-    sum += E * (foam * WHITE * 0.55 * clamp((dot(N, l) + reach + 0.4) / 1.4, 0.0, 1.0));
+    sum += E * (foam * LAMP_WHITE * 0.55 * clamp((dot(N, l) + reach + 0.4) / 1.4, 0.0, 1.0));
     /* through the surface: the floor where the refracted ray meets it, in places twice as light as its mean colour, and the things in the water */
     if (sea.bottom > 0.5 && o.y > o.w){
       let ty = max(-T.y, 0.1); var len = (o.y - o.w) / ty; var z = max(-o.w, 1e-3); var way = len;
@@ -57,7 +57,7 @@ fn lampsAdd(o: vec4f, I: vec3f, n: vec2f, sig: f32, look: vec4f, w: WaterHere, f
         let to = max(vec2f(o.y + sea.floorDepth + sea.floorDrop - 2.0) - min(vec2f(sea.floorMapH.x + sea.floorMapH.y, sea.floorMapH.x), vec2f(sea.floorMapH.z)), vec2f(0.0)) / ty;
         len = clamp(dot(lampP(i).xyz - o.xyz, T), to.x, max(to.x, to.y)); z = max(ty * len - o.y, 1e-3); way = to.x;
       }
-      sum += min(2.0 / WHITE * sea.floorMean, vec3f(1.0)) * whiteBy(i, o.xyz + T * len, z, turn * len, false) * exp(-ct * way) / 1.7689;
+      sum += min(2.0 / LAMP_WHITE * sea.floorMean, vec3f(1.0)) * whiteBy(i, o.xyz + T * len, z, turn * len, false) * exp(-ct * way) / 1.7689;
     }
     if (look.z <= look.w) { sum += thingBy(i, o.xyz, T, look.zw, turn, false) * exp(-ct * look.z) / 1.7689; }
     if (look.x <= look.y) { sum += F * thingBy(i, o.xyz, R, look.xy, 2.0 * reach, true); }   /* and in it */
@@ -80,12 +80,10 @@ fn slopeAt(p: vec2i) -> vec2f {
   var hid = w.hidden;
   for (var k = 0; k < 4; k++) { hid = max(hid, waterAtFan(g + one * vec2f(select(1.0, -1.0, k < 2), select(1.0, -1.0, (k & 1) == 0))).hidden); }
   let foam = smoothstep(0.01, 0.05, hid);
-  let lm = clamp(log2(max(nodeAt(at, 4).y * sea.lostK, 1e-4) / 0.05), 0.0, 15.0); let li = i32(lm);
-  let sig = sqrt(0.5 * (sea.ripR + mix(lostVar(li), lostVar(min(li + 1, 15)), lm - f32(li))));   /* slope spread on each axis that the node does not show */
+  let sig = sqrt(0.5 * (sea.ripR + lostAt(nodeAt(at, 4).y)));   /* slope spread on each axis that the node does not show */
   /* by the wave at the node itself and by the larger one it stands on */
   var m = vec2f(0.0); var d = vec2f(0.0);
   for (var j = -2; j <= 2; j++) { for (var i = -2; i <= 2; i++) { let n = slopeAt(clamp(at + vec2i(i, j), vec2i(0), vec2i(cam.grid))); m += n / 25.0; d += n * n / 25.0; } }
-  let most = max(lampsAdd(o, I, slopeAt(at), sig, look, w, foam), lampsAdd(o, I, m, sqrt(sig * sig + 0.5 * max(d.x + d.y - dot(m, m), 0.0)), look, w, foam));
-  let more = toneCurve(w.body + most) - toneCurve(w.body);
-  lampMarksOut[to] = select(0u, 1u, max(more.r, max(more.g, more.b)) >= SEEN);
+  let add = max(lampsAdd(o, I, slopeAt(at), sig, look, w, foam), lampsAdd(o, I, m, sqrt(sig * sig + 0.5 * max(d.x + d.y - dot(m, m), 0.0)), look, w, foam));
+  lampMarksOut[to] = select(0u, 1u, stepsOver(add, w.body));
 }

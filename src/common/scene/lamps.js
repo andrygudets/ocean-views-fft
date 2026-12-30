@@ -8,7 +8,7 @@
    At d metres the irradiance is power/d²·(1 − (d/R)⁴)², R — the range, under water times exp(−Kd·d): the window brings the light to zero at R without an edge. It is the window of a PointLight of
    three.js with a distance, so that everything around a lamp is lit alike, whoever draws it */
 const LAMPS_MAX = 8;
-const LAMP_WHITE = 0.92, LAMP_SEEN = 2 / 255, LAMP_LEAST = 0.05;   /* albedo of the surface of the rule; what is seen on the screen; a shorter range is none, m */
+const LAMP_LEAST = 0.05;   /* a shorter range is none, m */
 /* One channel of toneCurve, a copy of common/tone.glsl: they change together */
 function toneJS(x){
   x = x >= 0 ? Math.min(x, 64) : 0;
@@ -17,12 +17,7 @@ function toneJS(x){
 /* How many times stronger than the surface of the rule the sea may answer: the largest value of the GGX lobe at a grazing view, a fit over the variance of the slopes, that of Cox and Munk, U — wind, m/s
    (numpy: 24 at 0.054, 246 at 0.01) */
 const seaAnswer = U => 0.4277 * Math.pow(0.003 + 0.00512 * Math.min(U, 14), -1.38);
-/* What a surface of the brightness L0 needs on top of it to change by LAMP_SEEN on the screen: per colour, linear; Infinity — it is too bright already. toneJS turned round, a square equation */
-const lampStep = L0 => L0.map(v => {
-  const t = toneJS(v) + LAMP_SEEN, y = Math.pow(t, 2.2), a = 2.51 - 2.43 * y, b = 0.03 - 0.59 * y;
-  return t < 1 ? (Math.sqrt(b * b + 0.56 * a * y) - b) / (2 * a) - v : Infinity;
-});
-/* The distance of the rule, m: kd — attenuation of the light on its way, 1/m, step — lampStep of the surface. Without water a root; in it d²·exp(kd·d) = C by the steps of Newton in ln d: from the root without water
+/* The distance of the rule, m: kd — attenuation of the light on its way, 1/m, step — sightStep of the surface. Without water a root; in it d²·exp(kd·d) = C by the steps of Newton in ln d: from the root without water
    they only go down to the answer */
 function lampRange(color, power, kd, step){
   return Math.min(Math.max(...color.map((c, i) => {
@@ -72,12 +67,12 @@ function lampsOf(list, env, P, { v, range: sight, under, nearSurf }){
   if (!w.probe) w.probe = waterProbe(2 * LAMPS_MAX);   /* the lists may hold different lamps */
   const a = w.probe.read();
   if (a && a !== w.answer){ w.answer = a; w.asked.get(a.points).forEach((of, i) => w.levels.set(of, a.y[i])); }
-  const { uWhiteA, uWhiteW } = whites(env), air = lampStep(uWhiteA.map(v => LAMP_WHITE * v)), answer = seaAnswer(P.U), deep = under && !nearSurf;
+  const { uWhiteA, uWhiteW } = whites(env), air = sightStep(uWhiteA.map(v => LAMP_WHITE * v)), answer = seaAnswer(P.U), deep = under && !nearSurf;
   const cam = { v, wide: wideView(v), far: deep ? sight : RAD_RMAX, deep, glow: (under || nearSurf) && P.scat > 0 ? glowWater(env, P, ocean.camSurfY - eye[1]) : null };
   const all = on.map(q => {
     const color = q.color.map((v, i) => v * eyes.hue[i]);   /* as the eye that has got used to the water sees it (common/scene/env.js) */
     const { at: [x, y, z], power, peak = 0, reach = 1, of = q } = q, at = [x - world.ox, y, z - world.oz], level = w.levels.get(of) ?? 0, wet = y < level;
-    const step = wet ? lampStep(uWhiteW.map((v, i) => LAMP_WHITE * v * Math.exp(-env.kdT[i] * (level - y)))) : air, kd = wet ? env.kdT : [0, 0, 0];
+    const step = wet ? sightStep(uWhiteW.map((v, i) => LAMP_WHITE * v * Math.exp(-env.kdT[i] * (level - y)))) : air, kd = wet ? env.kdT : [0, 0, 0];
     const by = power => { const [range, glint] = [power, answer * power].map(p => reach * lampRange(color, p, kd, step)); return { at, color, power, range, glint, wet, level, reach, of }; };
     const full = by(Math.max(power, peak));
     return { full, now: power === full.power ? full : power > 0 ? by(power) : null, bright: reach * reach * lampBright(color, env.kdT, y - level, eye[1] - level, Math.hypot(...sub(at, eye))) };
@@ -111,11 +106,11 @@ function bendAirJS(L, A, D){
 /* The glow of the water that a lamp lights (scene/undershaft.frag, SHAFT_LAMPS). GLOW_LENS, GLOW_AGAIN, GLOW_STEPS — LAMP_LENS, LAMP_AGAIN and LAMP_STEPS there: change them together */
 const GLOW_LENS = 0.15, GLOW_AGAIN = 0.4, GLOW_STEPS = 12;
 /* The water of the frame for this glow, the mean one, by colours: c, b — waterCt(0.5) and beamB() of the shaders, 1/m; kd — attenuation of the light by its way, 1/m; dark — the darkest that this water is for an eye at the depth z, m:
-   that seen straight down with no floor (waterRrs, common/lighting.glsl); step — lampStep of it; scat — the slider «Light in water» */
+   that seen straight down with no floor (waterRrs, common/lighting.glsl); step — sightStep of it; scat — the slider «Light in water» */
 function glowWater(env, P, z){
   const bp = env.waterBp.map((b, i) => b + env.plkBp[i]), a = env.waterA.map((v, i) => v + env.plkA[i]);
   const dark = a.map((v, i) => { const bb = 0.5 * WATER_BW[i] + 0.0183 * env.waterBp[i] + env.plkBb[i], u = bb / (v + bb); return (0.089 * u + 0.125 * u * u) * env.edUp[i] * Math.exp(-env.kdT[i] * Math.max(z, 0)); });
-  return { c: bp.map((b, i) => a[i] + WATER_BW[i] + b * (1 - 0.924)), b: bp.map(b => Math.max(b, 0.02)), kd: env.kdT, dark, step: lampStep(dark), scat: P.scat };
+  return { c: bp.map((b, i) => a[i] + WATER_BW[i] + b * (1 - 0.924)), b: bp.map(b => Math.max(b, 0.02)), kd: env.kdT, dark, step: sightStep(dark), scat: P.scat };
 }
 /* May the lamp q, as in F.lamps, d metres from the eye, light the water w (glowWater) before it so that it is seen at all: an estimate from above by the distance alone, for the sieve lampMay.
    A lamp in the water: its brightest ray passes GLOW_LENS from it, there beamPhase adds up over all the angles to 2.1, and at least d metres of water take from it. A lamp A metres over the water: at r metres from it its light is at most
@@ -147,12 +142,12 @@ function glowAlong({ color, power, wet }, { b, c, kd, scat }, Q, A, z, d, end){
   return L;
 }
 /* The lamps whose light makes the water glow for a camera in it (scene/undershaft.frag), as in F.lamps, on any side of the surface and of the eye, in the frame or not; their power fades to 0 at the threshold: a lamp comes and goes without a jump.
-   The rule: the brightest ray of this frame gets from the lamp at least SIGHT_LEAST of the luminance of the darkest water at this depth (glowWater), and LAMP_SEEN on the screen. So a weak lamp costs nothing, by day nearly every lamp drops
+   The rule: the brightest ray of this frame gets from the lamp what is noticed over the darkest water at this depth (glowWater; addedTimes, common/scene/sight.js). So a weak lamp costs nothing, by day nearly every lamp drops
    out, and a strong one is seen from afar. An empty list — no glow. F — the frame, of it are read v, env, P, wet, lamps, camSurfY */
 function raysOf({ v, env, P, wet, lamps, camSurfY }){
   if (!waterLit || !wet || !lamps.length || !(P.scat > 0)) return [];   /* waterLit — webgl/scene/programs.js: a page that draws alone has no lamps */
   const { eye, Fw, Ut, th, asp } = v, corner = Math.atan(th * Math.hypot(1, asp)), depth = camSurfY - eye[1], w = glowWater(env, P, depth);
-  const was = w.dark.map(toneJS), least = SIGHT_LEAST * lumaOf(w.dark), range = underRange(env), ground = env.bottom ? floorHere(env) : Infinity;
+  const range = underRange(env), ground = env.bottom ? floorHere(env) : Infinity;
   /* the ray of the frame nearest to the direction to; the frame is taken as the cone around it */
   const nearest = to => {
     const cos = dot(to, Fw);
@@ -169,7 +164,7 @@ function raysOf({ v, env, P, wet, lamps, camSurfY }){
     }
     const seen = Math.max(...to.map(p => {
       const d = nearest(p), end = Math.min(range, d[1] > 0 ? z / d[1] : ground < Infinity ? Math.max(ground - z, 0.1) / Math.max(-d[1], 1e-3) : Infinity), L = glowAlong(q, w, Q, A, z, d, end).map(x => x * q.reach * q.reach);
-      return Math.min(lumaOf(L) / Math.max(least, 1e-12), Math.max(...L.map((x, i) => toneJS(w.dark[i] + x) - was[i])) / LAMP_SEEN);
+      return addedTimes(L, w.dark);
     }));
     const part = smooth(1, 2, seen);
     return part > 0 ? [{ ...q, power: q.power * part * q.reach * q.reach }] : [];

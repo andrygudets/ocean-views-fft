@@ -26,18 +26,19 @@ const SEA = gpuStruct('Sea', {
   bio: 'f32', bioC: 'vec3f', bioD: 'vec3f', bioS: 'vec3f', bioT: 'vec3f',
   glow: 'vec2f', glint: 'f32', glintDi: 'vec2i', glintDf: 'vec2f', glintTi: 'i32', glintTf: 'f32', over: 'vec4f',
   /* the floor: what lies there and where (webgpu/scene/floor.js); how far it is seen in the mean water of the frame (common/scene/sight.js); the picture of it for the water, pixels; feet — two for each of the 24 places with dead coral around them (webgpu/scene/floor.js); the map of the water in the frame, texels */
-  bottom: 'f32', floorDepth: 'f32', floorDrop: 'f32', floorLook: 'vec4f', floorMap: 'vec4f', floorMapH: 'vec4f', floorAt: 'vec4f[8]', floorPlaces: 'i32', floorGround: 'vec3f', floorMean: 'vec3f', ground: 'f32', rubble: 'f32', sandO: 'vec4f', feetN: 'i32', feet: 'vec4f[48]',
+  bottom: 'f32', floorDepth: 'f32', floorDrop: 'f32', floorLook: 'vec3f', floorMap: 'vec4f', floorMapH: 'vec4f', floorAt: 'vec4f[8]', floorPlaces: 'i32', floorGround: 'vec3f', floorMean: 'vec3f', ground: 'f32', rubble: 'f32', sandO: 'vec4f', feetN: 'i32', feet: 'vec4f[48]',
   seePattern: 'vec3f', seeTone: 'vec3f', seeTint: 'vec3f', seeMean: 'vec2f', tintBy: 'vec3f', tintMean: 'vec2f', picN: 'vec2f', wmN: 'vec2f', low: 'f32',
   /* in the water (webgpu/scene/under.js): how far one sees, m; the shafts and their picture; wave numbers of the long and of the short waves that carry all, 1/m; the particles; the soft outlines */
   range: 'f32', rays: 'f32', shaftOn: 'f32', shaftP: 'f32', shaftK: 'vec2f', shaftN: 'vec2f', sunR: 'f32', orbK: 'vec2f', orbW: 'vec2f', orbH: 'f32', plkSlow: 'vec2f', specks: 'u32', snowN: 'f32', bioH: 'f32', flash: 'f32', flashC: 'vec3f', texels: 'f32', softTop: 'f32',
   /* the objects */
   objOn: 'f32', seen: 'vec4f[3]', marks: 'f32',   /* marks: 1 — the cells of the water where the light of lamps may be seen are marked in this frame, + 2 — those that may mirror a thing (scene/cells.wgsl) */
   /* the light on them: of the sky from above, of the water from below; on each of the six sides; a white matte surface in the air and under the water; what the water takes at least, by colours and in the colour that goes farthest, 1/m; its brightness ahead to that down; height of the floor without its map; the sparkles */
-  litSky: 'vec3f', litWater: 'vec3f', sideL: 'vec4f[6]', whiteA: 'vec3f', whiteW: 'vec3f', loss: 'vec3f', lossLeast: 'f32', ahead: 'vec3f', floorY: 'f32', spark: 'f32',
+  litSky: 'vec3f', litWater: 'vec3f', sideL: 'vec4f[6]', whiteA: 'vec3f', whiteW: 'vec3f', loss: 'vec3f', lossLeast: 'f32', ahead: 'vec3f', floorY: 'f32',
   /* the lamps (common/lamps.wgsl): how many shine now, how many flash at all, in whose light the water glows; the three lists, eight places each; lampQ — of a lamp on a body: its place in the axes of the pose and the number of that, from 1 on; 0 — it stands by itself */
   lampN: 'vec3i', lampP: 'vec4f[24]', lampC: 'vec4f[24]', lampG: 'vec4f[6]', lampQ: 'vec4f[24]',
-  /* the last pass */
+  /* the last pass: all — 1: every edge of contrast is smoothed, 2: none (the wire mode) */
   all: 'f32', hue: 'f32',
+  split: 'f32',   /* the surface of the water: how many pixels it may miss the waves by, from above (webgpu/shaders/scene/split.wgsl) */
 });
 const CAM = gpuStruct('Cam', {
   eye: 'vec3f', above: 'f32', fwd: 'vec3f', isUnder: 'f32', right: 'vec3f', nearSurf: 'f32', up: 'vec3f', depth: 'f32', vp: 'mat4x4f',

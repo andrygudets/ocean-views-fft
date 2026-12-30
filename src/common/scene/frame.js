@@ -16,12 +16,6 @@ const softEdge = () => 1 / (0.006 - 0.0045 * farKeep());   /* the strip at the h
 /* The water nowhere goes lower than so many metres under the mean level */
 const troughs = () => 0.75 * hs + 0.3;
 
-/* Range of sight under water, m: farther than this a thousandth of the light of any object is left in the clearest channel. Nothing is drawn there.
-   Between the clouds of plankton the water is far clearer than on the mean: counted by the mean, the edge of what is drawn was seen as a line */
-function underRange(env){
-  const thin = env.plkQ[0] > 0 ? 0.1 : 1, c = env.waterA.map((a, i) => a + thin * env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + thin * env.plkBp[i]) * (1 - 0.924));
-  return Math.min(6.9 / Math.min(...c), 400);
-}
 /* How many particles there are around a camera in the water: the specks, by the slider and the plankton */
 const snowNumber = P => Math.min(Math.round(60000 * P.snow * (1 + 0.1 * P.plk)), 100000);
 const BIO_BOX = 26;   /* the same in snow.vert and snowvert.wgsl */

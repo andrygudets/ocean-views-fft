@@ -43,15 +43,6 @@ fn waterBb(t: f32) -> vec3f { return 0.5 * sea.waterBw + WATER_BBP * (sea.waterB
    ~g) is not lost: it leaves the image of a small detail and comes to the eye from around it. So it does not take from the brightness, only
    from the contrast of a pattern (imageKeep), and their contribution here is b_p·(1 − g) */
 fn waterCt(t: f32) -> vec3f { return waterA(t) + sea.waterBw + waterBp(t) * (1.0 - WATER_GP); }
-/* Share of the contrast of a detail D metres large against what is around it that s metres of water leave; b — scattering of the particles, 1/m, that of green for all the colours, or details would take a tint.
-   For the waves seen from below and for the pattern of the floor seen from above; the edges of things are blurred by their pictures (objMeet, scene/watersurface.wgsl; webgl/scene/soften.js).
-   What is not scattered stays, and of the light scattered forward what turns by less than half the angular size of the detail: its share by the law of Fournier and Forand
-   with the backward share of Petzold's particles, fitted within 0.03. That of Henyey and Greenstein will not do here: it has 0.17 of the light within 3° in place of 0.45, and the waves came out woolly. Every further scattering widens the angle.
-   By the same law the limits of sight of the floor and of the things are counted (imageKeepJS, common/scene/sight.js; scene/objsee.frag): change them together */
-fn imageKeep(b: f32, s: f32, D: f32) -> f32 {
-  let t = max(b * s, 1e-6); let sharp = exp(-t); let th = min(atan2(0.5 * D, s) * sqrt(3.0 / max(t, 1.0)), 3.14159265);
-  return sharp + (1.0 - sharp) / (1.0 + pow(0.06 / th, 0.9));
-}
 /* The size for it, m: of the waves of the surface seen from below */
 const KEEP_PATTERN: f32 = 1.0;
 /* diffuse attenuation of irradiance with depth, 1/m, after Lee et al. 2005, 2013:
@@ -71,11 +62,8 @@ fn waterRrs(t: f32) -> vec3f { let bb = waterBb(t); let u = bb / (waterA(t) + bb
 
 fn floorAlbMean() -> vec3f { return sea.floorMean; }
 /* Measured albedo of what grows on the floor (Maritorena, Morel, Gentili 1994, fig. 6; HydroLight/OSOAA data), at 600/550/450 nm:
-   green algae (Boodlea), brown algae (Turbinaria and Sargassum), red coralline algae. For living coral no measurements were found: it is
-   taken like brown algae (their colour comes from symbiotic algae), an estimate. */
+   green algae (Boodlea) */
 const ALB_GREEN: vec3f = vec3f(0.215, 0.269, 0.055);
-const ALB_BROWN: vec3f = vec3f(0.094, 0.058, 0.024);
-const ALB_RED: vec3f = vec3f(0.179, 0.073, 0.073);
 
 /* Share of the sky the clouds cover in direction d (0 — clear): the clouds appear only with the slider */
 fn cloudA(d: vec3f) -> f32 {
@@ -261,7 +249,7 @@ var<private> gFlN: vec3f; var<private> gFlAlb: vec3f;
    fp — metres per pixel on the floor, blur — blur by the water body, m.
    lite — reduced computation for the top view and distance: without fine ripples, grain and leaf stripes,
    which are blurred by the water body there and not visible.
-   f — floor point (floorAt: height, slope, albedo parameters from the floor tile, coral head share), q — its xz. */
+   f — floor point (floorAt: height, slope, albedo parameters from the floor tile), q — its xz. */
 fn floorColor(f: FloorPt, q0: vec2f, S: vec3f, t: f32, fp: f32, blur: f32, lite: bool) -> vec3f {
   var q = q0;
   let p = vec3f(q.x, f.h, q.y);
@@ -269,7 +257,7 @@ fn floorColor(f: FloorPt, q0: vec2f, S: vec3f, t: f32, fp: f32, blur: f32, lite:
   let fpEff = max(fp, blur);   /* blur by water scattering adds to the pixel size */
 
   /* normal: coarse relief + fine sand ripples. Relief slope — from the floor tile at three scales (averaged over the
-     tile cell, floorRelief) plus coral head slopes (analytically, coralHeads). */
+     tile cell, floorRelief). */
   let gH = f.g;
   var d0 = 0.0;
   var Nf: vec3f;
@@ -314,19 +302,6 @@ fn floorColor(f: FloorPt, q0: vec2f, S: vec3f, t: f32, fp: f32, blur: f32, lite:
   }
   gm *= sea.floorLook.z;
   alb = mix(alb, ALB_GREEN * mix(0.6, 1.0, blades), gm * 0.95);
-  /* Corals: on heads — colony colour in patches of ~3 m, rough
-     surface darker in pits (fbm ~0.3 m, fades with pixel size) */
-  if (floorCoral()){
-    let m = f.m;
-    if (m > 0.0){
-      let k = f.b.b * 3.0;   /* colonies in patches (~3 m, from the floor tile): brown, red calcareous, green */
-      var cc = select((select(mix(ALB_GREEN, ALB_BROWN, k - 2.0), mix(ALB_RED, ALB_GREEN, k - 1.0), k < 2.0)), mix(ALB_BROWN, ALB_RED, k), k < 1.0);
-      let wR = 1.0 - smoothstep(0.08, 0.3, fpEff);
-      cc *= 0.75 + 0.5 * mix(0.5, f.b.a, wR);   /* colony roughness (~0.3 m, fine tile scale) */
-      alb = mix(alb, cc, m);
-    }
-  }
-
   gFlN = Nf; gFlAlb = alb;
   /* light: under water the sun shines along the refracted ray */
   let depth = select(max(-p.y, 0.0), 0.0, gPlain);

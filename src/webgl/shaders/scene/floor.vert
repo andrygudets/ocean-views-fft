@@ -1,4 +1,4 @@
-layout(location = 0) in vec3 aPos;          /* vertex of a piece of the floor (common/scene/floormesh.js), m: x, z — in the piece, y — above the smooth floor */
+layout(location = 0) in vec3 aPos;          /* vertex of a piece of the floor (webgl/scene/floormesh.js), m: x, z — in the piece, y — above the smooth floor */
 uniform mat4 uVP;
 uniform vec2 uPiece;                         /* corner of the piece, local coordinates */
 out vec3 vWorld;

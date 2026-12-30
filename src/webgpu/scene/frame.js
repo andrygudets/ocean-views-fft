@@ -22,13 +22,25 @@ const noiseTex = gpuTexture('noise', 'rgb10a2unorm', { size: 512, mips: true });
 gpuThings.noiseT = noiseTex;
 const progNoise = gpuRender('noise', NUMBERS + NOISE + FULL_VS + NOISETILE_FS, { targets: [noiseTex.format] });
 gpuMipsDrawnFor(noiseTex.format);
-const progClouds = gpuRender('clouds', NUMBERS + NOISE + FULL_VS + CLOUDS_FS, { targets: ['r8unorm'] }), SKY = NUMBERS + NOISE + SCENE + TONE + LIGHTING;
+const progClouds = gpuRender('clouds', NUMBERS + NOISE + FULL_VS + CLOUDS_FS, { targets: ['r8unorm'] }), SKY = NUMBERS + NOISE + SCENE + TONE + KEEP + LIGHTING;
 const progSkyMap = gpuRender('sky map', SKY + FULL_VS + SKYMAP_FS, { targets: ['rgba16float'] });
 yield;
 const progCamera = gpuCompute('camera', NUMBERS + NOISE + SCENE + SPECTRUM + CUBIC + BREAKFIELD + WATERHEIGHT + FAN + CAMERA_CS), progLine = gpuCompute('waterline', NUMBERS + CUBIC + BREAKFIELD + WATERHEIGHT + WATERLINE_CS), progNodes = gpuCompute('nodes', NUMBERS + NOISE + SCENE + CUBIC + BREAKFIELD + SKYAT + NODELOOK + PLANKTON + FAN + FANREST + NODES_CS);
 const progWaterMap = gpuRender('water in the frame', SKY + PLANKTON + WATERMASS + BREAKFIELD + FAN + FANREST + FULL_VS + WATERMAP_FS, { targets: Array(4).fill('rgba16float') });
-const progSeen = gpuCompute('floor, seen', NUMBERS + NOISE + SCENE + TONE + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + NOTICED + BEND + LAMPS_NOW + LAMPS_COMMON + FLOORSEEN_CS);
-const progLampMark = gpuCompute('lamps, marks', NUMBERS + TONE + BEND + LAMPS_NOW + LAMPS_COMMON + WATERMAP + LAMPMARK_CS);
+/* The surface of the water (scene/split.wgsl): room for so many triangles, all that come up while they divide; SPLIT_MISS — see sea.split. The estimate is from above: what is drawn misses by about a tenth of it. SPLIT_STEPS — 23 halvings from the first triangles to the smallest, and one step more in which those stay */
+const TRIS_MOST = 300000, SPLIT_MISS = 10, SPLIT_STEPS = 24, LEVEL = gpuStruct('Level', { l: 'u32' }), levels = [1, 2, 3, 4, 5, 6, 7, 8].map(l => { const p = gpuParams(LEVEL); p.set({ l }); return { l, p }; });
+const progSplit = Object.fromEntries(['Field', 'Most', 'Start', 'Base', 'Next', 'Split'].map(n => [n, gpuCompute('surface, ' + n, NUMBERS + LEVEL.wgsl + NOISE + SCENE + CUBIC + BREAKFIELD + FAN + FANREST + NODES_CS + HALVING + SPLIT_CS.replace(/struct Level [^}]*}/, ''), 'main' + n)]));
+const splitCount = gpuBuffer('surface, count', 20, 'storage from'), splitCall = gpuBuffer('surface, calls', 28, 'storage indirect'), splitField = gpuBuffer('surface, field', 3 * 87381 * 8, 'storage'), splitTold = { all: 0, seen: 0 };
+const splitTell = gpuTell(splitCount, got => { [splitTold.all, splitTold.seen] = new Uint32Array(got); });
+gpuThings.waterTris = gpuBuffer('surface, triangles', 80 * TRIS_MOST, 'storage'); gpuThings.waterSeen = gpuBuffer('surface, those that stay', 4 * TRIS_MOST, 'storage');
+function splitRun(){
+  const bind = { trisNow: gpuThings.waterTris, trisSeen: gpuThings.waterSeen, count: splitCount, splitCall, fieldOut: splitField, field: splitField }, of = (n, size, more) => ({ prog: progSplit[n], bind: { ...bind, ...more }, size });
+  const step = [of('Next', [1, 1, 1]), of('Split', { buffer: splitCall, at: 16 })];
+  gpuRun('surface', [of('Field', [32, 32, 3]), ...levels.map(({ l, p }) => of('Most', [Math.ceil((256 >> l) / 8), Math.ceil((256 >> l) / 8), 3], { level: p })), of('Start', [1, 1, 1]), of('Base', [11, 11, 1]), ...Array(SPLIT_STEPS).fill(step).flat(), step[0]]);
+  splitTell.ask();
+}
+const progSeen = gpuCompute('floor, seen', NUMBERS + NOISE + SCENE + TONE + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + KEEP + NOTICED + BEND + LAMPS_NOW + LAMPS_COMMON + FLOORSEEN_CS);
+const progLampMark = gpuCompute('lamps, marks', NUMBERS + TONE + NOTICED + BEND + LAMPS_NOW + LAMPS_COMMON + WATERMAP + LAMPMARK_CS);
 const progCells = gpuCompute('cells', NUMBERS + CELLS_CS), progPlace = gpuRender('water, place', NUMBERS + PLACE, { targets: ['rg16uint'], depth: { compare: 'less' } });
 const WATER = SKY + PLANKTON + WATERMASS + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + SKYAT + BEND + LAMPS_NOW + LAMPS_COMMON + WATERSURFACE + WATERMESH;
 yield;
@@ -53,8 +65,19 @@ const progSky = gpuRender('sky', SKY + UNDERWATER + WATERLINE + FARTHEST_VS + SK
 const progFog = gpuRender('spray', SKY + WATERLINE + PLUME_COMMON + SPRAY_COMMON + FULL_VS + SPRAYFOG_FS, { targets: ['rgba8unorm'] }), progFogComp = gpuRender('spray, laid', NUMBERS + TONE + FULL_VS + FOGCOMP_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] });
 const progEdges = [false, true].map(SPRAY_LAST => gpuRender('edges' + (SPRAY_LAST ? ', spray' : ''), NUMBERS + TONE + FULL_VS + AA_FS, { targets: [host.format], constants: { SPRAY_LAST } }));
 
-const camState = gpuBuffer('state of the camera', 160, 'storage'), drawArgs = gpuBuffer('args', 100, 'storage indirect');
-const CALL = Object.fromEntries(['mesh', 'air', 'water', 'specks'].map((n, i) => [n, { buffer: drawArgs, at: 16 * i }]).concat(['nodes', 'cells', 'line'].map((n, i) => [n, { buffer: drawArgs, at: 64 + 12 * i }])));   /* camera.wgsl */
+/* The wire mode (P.wire): the triangles of the water, of the floor and of the things that this frame would show, straight, without refraction. Everything is found as for the picture; only the light is not counted */
+const waterWire = gpuLater(() => [gpuRender('water, wire', NUMBERS + TONE + WIRE_COMMON + PLACE, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }], depth: { write: false, compare: 'equal' }, vs: 'vsWire', fs: 'fsWire' })]);
+const WIRE_BACK = [0.000803, 0.001821, 0.004694, 1];   /* behind the lines: 5, 8, 13 of 255 on the screen */
+/* First what is solid, with a depth of its own, for it is seen through the water; over it the water */
+function wireDraw(env, { things, floors, water }){
+  const T = gpuThings;
+  room.wire = room.wire || gpuTexture('wire, depth', 'depth32float', { size: [room.w, room.h], use: 'target' });
+  gpuPass('wire', { targets: [{ to: T.frameT, clear: WIRE_BACK }], depth: { to: room.wire, clear: true }, draws: [...floors.flatMap(k => floorWires(env, k)), ...(things ? [0, 1].flatMap(thingWires) : [])] });
+  gpuPass('wire, water', { targets: [T.frameT], depth: T.depthT, draws: [{ prog: water, from: { buffer: splitCall } }] });
+}
+
+const camState = gpuBuffer('state of the camera', 160, 'storage'), drawArgs = gpuBuffer('args', 84, 'storage indirect');
+const CALL = Object.fromEntries(['air', 'water', 'specks'].map((n, i) => [n, { buffer: drawArgs, at: 16 * i }]).concat(['nodes', 'cells', 'line'].map((n, i) => [n, { buffer: drawArgs, at: 48 + 12 * i }])));   /* camera.wgsl */
 gpuMipsFor(PICTURE_FORMAT);
 /* What goes by the window */
 const room = { grid: null, w: 0, h: 0, n: 0, pic: [1, 1], map: [1, 1], line: [1, 1], fog: [1, 1] };
@@ -76,7 +99,7 @@ function roomFor(W, H){
     }
   }
   if (room.w === W && room.h === H) return;
-  if (room.w) { for (const n of ['placeT', 'depthT', 'slowT', 'foamDrawnT', 'frameT']) gpuDrop(gpuThings[n]); if (room.kinds){ gpuDrop(room.kinds); room.kinds = null; } }
+  if (room.w) { for (const n of ['placeT', 'depthT', 'slowT', 'foamDrawnT', 'frameT']) gpuDrop(gpuThings[n]); for (const n of ['kinds', 'wire']) if (room[n]){ gpuDrop(room[n]); room[n] = null; } }
   pictureDrop(); fogDrop(); underDrop();
   room.w = W; room.h = H; room.pic = pictureSides(W, H); room.fog = [Math.max(W >> 1, 1), Math.max(H >> 1, 1)];
   const bw = W + 3 >> 2, bh = H + 3 >> 2;   /* the bubbles, a point for 4 × 4 pixels, four rows of them side by side, over the foam of the frame */
@@ -146,6 +169,9 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
     eye: [eye[0] - world.ox, eye[1], eye[2] - world.oz], look: view.look, th, asp: W / H, nearZ: view.near, farZ: view.far, onBoat: boat ? 1 : 0, boatAt: [view.at[0] - world.ox, view.at[1] - world.oz], mast: boat ? boat.mast : 0,
     boatNew: view.fresh ? 1 : 0, dtBoat: dtCam, across: grid.cols, lines: grid.rows, most: grid.most });
   const T = gpuThings, none = [0, 0, 0, 0], whole = (label, to, prog, from) => gpuPass(label, { targets: [{ to, clear: none }], draws: [{ prog, from }] });
+  /* the programs of the wire mode are asked for at its first frame; until they are built the usual picture stands */
+  const wire = P.wire && [waterWire, ...(bottom ? [floorWire] : []), ...(things ? [...new Set([...thingBox.shapes].filter(s => s.count).map(s => s.material.wire))] : [])].map(f => f()).flat().every(p => p.pipeline);
+  seaNumbers.set({ all: wire ? 2 : 0, split: SPLIT_MISS });
   gpuBegin();
   if (!noiseDone){ whole('noise', gpuView(noiseTex, 0, 0), progNoise); gpuMipsDrawn(noiseTex); noiseDone = true; }
   floorTextures(env.bottom > 0, P.floor);
@@ -158,26 +184,34 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
   camTell.ask({ ox: world.ox, oz: world.oz });
   probesAsk(P, time, ftKind);
   const looks_ = bottom && mayDry;   /* the water looks for the floor */
+  if (looks_) floorAsks();
   if (looks_ || things || (lit && mayDry)) gpuPass('water in the frame', { targets: WATER_MAP.map(n => ({ to: T[n], clear: none })), draws: [{ prog: progWaterMap }] });
   gpuRun('mesh of the water', [{ prog: progNodes, bind: { nodesOut: T.nodes }, size: CALL.nodes }, ...(looks_ ? [{ prog: progSeen, bind: { nodesOut: T.nodes }, size: CALL.nodes }] : []), ...(mayWet ? [{ prog: progLine, bind: { lineOut: T.waterlineT }, size: CALL.line }] : [])]);
   if (things) thingFind(dt, 2.4 * th / room.pic[1]);
   if (looks_ || things){   /* the things first: what they hide of the floor costs nothing */
     pictureRoom();
     if (looks_) floorFind(env, 1, FL_RANGE);
-    gpuPass('floor for the water', { targets: [{ to: gpuView(T.picAT, 0, 0), clear: none }], depth: { to: picDepth, clear: true }, draws: [...(things ? thingDraws(1, lit) : []), ...(looks_ ? floorDraws(env, 1, progGround[light]) : [])] });
-    gpuMips(T.picAT);
+    if (!wire) gpuPass('floor for the water', { targets: [{ to: gpuView(T.picAT, 0, 0), clear: none }], depth: { to: picDepth, clear: true }, draws: [...(things ? thingDraws(1, lit) : []), ...(looks_ ? floorDraws(env, 1, progGround[light]) : [])] });
+    if (!wire) gpuMips(T.picAT);
   }
-  if (things){
+  if (things && !wire){
     mirrorRoom();
     gpuPass('reflections', { targets: [{ to: gpuView(T.picBT, 0, 0), clear: none }], depth: { to: mirrorDepth, clear: true }, draws: thingDraws(2, lit) });
     gpuMips(T.picBT);
     thingMark(room.marks);
   }
   gpuRun('cells of the water', [...(lit && mayDry ? [{ prog: progLampMark, bind: { lampMarksOut: T.lampMarks }, size: CALL.nodes }] : []), { prog: progCells, bind: { cellsOut: T.cells }, size: CALL.cells }]);   /* after the things: they are marked in it */
-  if (bottom && mayWet) floorFind(env, 0, underRange(env));
-  if (mayWet){ underRoom(W, H); underLight(P, CALL.water); underGlow(rays, P, CALL.water); }
-  if (spray){ fogRoom(); whole('spray', T.fogT, progFog, CALL.air); }
-  gpuPass('water, place', { targets: [{ to: T.placeT, clear: none }], depth: { to: T.depthT, clear: true }, draws: [{ prog: progPlace, from: CALL.mesh }, ...(things ? thingDraws(0, false, 'place') : []), ...(bottom && mayWet ? floorDraws(env, 0, progFloorPlace) : [])] });
+  splitRun();
+  if (bottom && mayWet) floorFind(env, 0, lampNow.lampN[1] > 0 ? underRange(env) : Math.min(underRange(env), sightGround(env)));   /* what a lamp lights on the floor is seen farther */
+  if (mayWet && !wire){ underRoom(W, H); underLight(P, CALL.water); underGlow(rays, P, CALL.water); }
+  if (spray && !wire){ fogRoom(); whole('spray', T.fogT, progFog, CALL.air); }
+  gpuPass('water, place', { targets: [{ to: T.placeT, clear: none }], depth: { to: T.depthT, clear: true }, draws: [{ prog: progPlace, from: { buffer: splitCall } }, ...(things ? thingDraws(0, false, 'place') : []), ...(bottom && mayWet ? floorDraws(env, 0, progFloorPlace) : [])] });
+  const last = SPRAY => gpuPass('edges', { targets: [{ to: gpuOutside(target), clear: [0, 0, 0, 1] }], draws: [{ prog: progEdges[SPRAY], bind: { fogT: T.fogT || blank } }] });
+  if (wire){
+    wireDraw(env, { things, floors: [...(bottom && mayWet ? [0] : []), ...(looks_ ? [1] : [])], water: waterWire()[0] });
+    last(0); gpuEnd();
+    return;
+  }
   gpuPass('water, slow', { targets: [0, 1, 2, 3].map(k => ({ to: gpuView(T.slowT, 0, k), clear: k < 3 ? none : [-100, 0, 0, 0] })), draws: [{ prog: progSlow }] });
   if (P.foam > 0 && foamLive && mayDry){
     gpuPass('water, foam', { targets: [T.foamDrawnT], viewport: [0, 0, W, H], draws: [{ prog: progFoamDraw, from: CALL.air }] });
@@ -194,6 +228,6 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
   if (spray && mayWet) gpuPass('spray, laid', { targets: [T.frameT], draws: [{ prog: progFogComp, from: CALL.air }] });
   if (mayWet && (P.snow > 0 || env.bio > 0)) gpuPass('particles', { targets: [T.frameT], depth: T.depthT, draws: [{ prog: progSnow[light], from: CALL.specks }] });
   if (mayWet) underGlowLaid(rays, CALL.water, things ? thingDraws(0, false, 'mask') : []);
-  gpuPass('edges', { targets: [{ to: gpuOutside(target), clear: [0, 0, 0, 1] }], draws: [{ prog: progEdges[spray && !mayWet ? 1 : 0], bind: { fogT: T.fogT || blank } }] });
+  last(spray && !mayWet ? 1 : 0);
   gpuEnd();
 }

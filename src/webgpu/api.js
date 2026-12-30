@@ -1,7 +1,7 @@
 /* What createOceanSteps returns: the whole of the ocean for a host. Nothing else of the core is seen from outside. The parts that are the same as in the WebGL page are described in webgl/api.js */
 await gpuBuilt();
 const API = {
-  scene: sceneOf, lacks: sceneLacks, params: D => frameParams(D),
+  scene: sceneOf, lacks: sceneLacks, params: (D, view) => frameParams(D, view),   /* view — { wire }: the wire mode */
   scenes: sceneList(), places: placesOf,
   sky(D){
     const c = placeMoon(celestial(D.place.lat, D.place.doy, D.time.day, D.time.hour), { mode: D.sky.moon, h: D.sky.moonH, lit: D.sky.moonPh });
@@ -22,5 +22,7 @@ const API = {
   set feet(list){ floorFeet = list; },   /* places on the floor with dead coral around them, up to 24: [{ at — [x, z], axis — [cos, −sin] of the turn, half — [a, b], k — 0…1, how much of it }], world, m (common/objects/stage.js) */
   set step(f){ hostStep = f; },   /* f(P, time) — before every frame: the host moves its objects and returns its lamps, { at, color, power, peak, reach, of } each (common/scene/lamps.js) */
   draw: frameDraw,
+  get waits(){ return gpuWaits(); },   /* some program is still being built: what it draws comes in a later frame, on pause too */
+  get triangles(){ return { ...splitTold, floor: floorViews.map(v => v.told) }; },   /* some frames late. Of the surface of the water: all that came up, those that stay; floor — of the floor itself and of its picture for the water, as they last were */
   free: gpuFreeAll,
 };

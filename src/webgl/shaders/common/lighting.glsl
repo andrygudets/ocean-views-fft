@@ -82,11 +82,8 @@ vec3 waterRrs(float t){ vec3 bb = waterBb(t); vec3 u = bb / (waterA(t) + bb); re
 uniform vec3 uFloorGround, uFloorMean;
 vec3 floorAlbMean(){ return uFloorMean; }
 /* Measured albedo of what grows on the floor (Maritorena, Morel, Gentili 1994, fig. 6; HydroLight/OSOAA data), at 600/550/450 nm:
-   green algae (Boodlea), brown algae (Turbinaria and Sargassum), red coralline algae. For living coral no measurements were found: it is
-   taken like brown algae (their colour comes from symbiotic algae), an estimate. */
+   green algae (Boodlea) */
 const vec3 ALB_GREEN = vec3(0.215, 0.269, 0.055);
-const vec3 ALB_BROWN = vec3(0.094, 0.058, 0.024);
-const vec3 ALB_RED = vec3(0.179, 0.073, 0.073);
 
 /* Share of the sky the clouds cover in direction d (0 — clear): the clouds appear only with the slider */
 float cloudA(vec3 d){
@@ -270,14 +267,14 @@ vec3 gFlN, gFlAlb;
    fp — metres per pixel on the floor, blur — blur by the water body, m.
    lite — reduced computation for the top view and distance: without fine ripples, grain and leaf stripes,
    which are blurred by the water body there and not visible.
-   f — floor point (floorAt: height, slope, albedo parameters from the floor tile, coral head share), q — its xz. */
+   f — floor point (floorAt: height, slope, albedo parameters from the floor tile), q — its xz. */
 vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool lite){
   vec3 p = vec3(q.x, f.h, q.y);
   q += uOrg;   /* p — local, for the waves above; q — in the world, for the pattern of the floor */
   float fpEff = max(fp, blur);   /* blur by water scattering adds to the pixel size */
 
   /* normal: coarse relief + fine sand ripples. Relief slope — from the floor tile at three scales (averaged over the
-     tile cell, floorRelief) plus coral head slopes (analytically, coralHeads). */
+     tile cell, floorRelief). */
   vec2 gH = f.g;
   float d0 = 0.0;
   vec3 Nf;
@@ -324,19 +321,6 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   }
   gm *= uFloorLook.z;
   alb = mix(alb, ALB_GREEN * mix(0.6, 1.0, blades), gm * 0.95);
-  /* Corals: on heads — colony colour in patches of ~3 m, rough
-     surface darker in pits (fbm ~0.3 m, fades with pixel size) */
-  if (floorCoral()){
-    float m = f.m;
-    if (m > 0.0){
-      float k = f.b.b * 3.0;   /* colonies in patches (~3 m, from the floor tile): brown, red calcareous, green */
-      vec3 cc = k < 1.0 ? mix(ALB_BROWN, ALB_RED, k) : (k < 2.0 ? mix(ALB_RED, ALB_GREEN, k - 1.0) : mix(ALB_GREEN, ALB_BROWN, k - 2.0));
-      float wR = 1.0 - smoothstep(0.08, 0.3, fpEff);
-      cc *= 0.75 + 0.5 * mix(0.5, f.b.a, wR);   /* colony roughness (~0.3 m, fine tile scale) */
-      alb = mix(alb, cc, m);
-    }
-  }
-
   gFlN = Nf; gFlAlb = alb;
   /* light: under water the sun shines along the refracted ray */
   float depth = gPlain ? 0.0 : max(-p.y, 0.0);

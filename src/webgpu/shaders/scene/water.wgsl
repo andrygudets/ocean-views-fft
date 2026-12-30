@@ -18,8 +18,9 @@ fn foamStep(d: vec2f) -> vec2i {
   let at = vec2i(pixel.xy); let q = vec2i(floor(pixel.xy + px)) - at;
   if (all(q == vec2i(0))) { return q; }
   let g = textureLoad(placeT, at + q, 0).rg;
-  let c = abs(vec2i(g & vec2u(0xFFFu)) - gCell);
-  return select(q, vec2i(0), g.r < 0x8000u || max(c.x, c.y) > 3);
+  if (g.r < 0x8000u) { return vec2i(0); }
+  let t = waterTris[triOf(g)].at;   /* the water looked for has to be near that triangle, no farther than its longest side */
+  return select(q, vec2i(0), distance(restOf(t.xy), vRest + d) > 3.0 * length(vec2f(t.zw)) * SPLIT_UNIT + 0.5);
 }
 fn foamPx(b: u32) -> vec2i { return vec2i(pixel.xy) + vec2i(vec2u(b & 63u, (b >> 6) & 63u)) - 32; }   /* the pixel of the foam by the packed step (foamAt, below) */
 

@@ -18,15 +18,33 @@ function thingWords(THREE, g, { matrix = null, colour = [1, 1, 1], rough = 0.9, 
   }
   return out;
 }
-/* Roughly what the six sides of a form look like, from +x to −z: mean colour and how much of its box each fills, by the areas of its triangles; what hides behind other parts counts too. As SideCubes of the page of three.js (webgl/three/cube.js) */
+/* Roughly what the six sides of a form look like, from +x to −z: mean colour and how much of its box each fills, by what is seen of it from there: the form is laid on SIDE_CELLS² cells, in each the nearest triangle. As SideCubes of the page of
+   three.js (webgl/three/cube.js). By the areas of the triangles alone a rock with its colonies, which hide one another, would fill its whole box */
+const SIDE_CELLS = 32;
 function thingSides(words, index){
-  const f = new Float32Array(words.buffer, words.byteOffset, words.length), sides = Array.from({ length: 6 }, () => [0, 0, 0, 0]), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], P = i => [f[THING_CORNER * i], f[THING_CORNER * i + 1], f[THING_CORNER * i + 2]];
-  for (let t = 0; t < index.length; t += 3){
-    const a = P(index[t]), n = cross(sub(P(index[t + 1]), a), sub(P(index[t + 2]), a)), o = THING_CORNER * index[t], c = [words[o + 4] & 65535, words[o + 4] >>> 16, words[o + 5] & 65535];
-    for (let k = 0; k < 3; k++){ const s = sides[2 * k + (n[k] < 0 ? 1 : 0)], area = 0.5 * Math.abs(n[k]); s[3] += area; c.forEach((v, j) => { s[j] += area * v / 65535; }); }
-    for (const i of [0, 1, 2]) P(index[t + i]).forEach((v, j) => { lo[j] = Math.min(lo[j], v); hi[j] = Math.max(hi[j], v); });
+  const N = SIDE_CELLS, f = new Float32Array(words.buffer, words.byteOffset, words.length), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (const i of index) for (let k = 0; k < 3; k++){ const v = f[THING_CORNER * i + k]; lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v); }
+  const sides = [], deep = new Float32Array(N * N), who = new Int32Array(N * N);
+  for (let k = 0; k < 3; k++) for (const to of [1, -1]){
+    const u = (k + 1) % 3, w = (k + 2) % 3, ku = N / Math.max(hi[u] - lo[u], 1e-9), kw = N / Math.max(hi[w] - lo[w], 1e-9);
+    deep.fill(-Infinity); who.fill(-1);
+    for (let t = 0; t < index.length; t += 3){
+      const [a, b, c] = [0, 1, 2].map(i => THING_CORNER * index[t + i]), x0 = (f[a + u] - lo[u]) * ku, y0 = (f[a + w] - lo[w]) * kw, x1 = (f[b + u] - lo[u]) * ku - x0, y1 = (f[b + w] - lo[w]) * kw - y0, x2 = (f[c + u] - lo[u]) * ku - x0, y2 = (f[c + w] - lo[w]) * kw - y0;
+      const area = x1 * y2 - x2 * y1;
+      if (Math.abs(area) < 1e-9) continue;
+      const left = Math.max(Math.ceil(x0 + Math.min(0, x1, x2) - 0.5), 0), right = Math.min(Math.floor(x0 + Math.max(0, x1, x2) - 0.5), N - 1), low = Math.max(Math.ceil(y0 + Math.min(0, y1, y2) - 0.5), 0), top = Math.min(Math.floor(y0 + Math.max(0, y1, y2) - 0.5), N - 1);
+      for (let y = low; y <= top; y++) for (let x = left; x <= right; x++){
+        const dx = x + 0.5 - x0, dy = y + 0.5 - y0, p = (dx * y2 - x2 * dy) / area, q = (x1 * dy - dx * y1) / area;
+        if (p < 0 || q < 0 || p + q > 1) continue;
+        const d = to * (f[a + k] + p * (f[b + k] - f[a + k]) + q * (f[c + k] - f[a + k])), o = y * N + x;
+        if (d > deep[o]){ deep[o] = d; who[o] = a; }
+      }
+    }
+    const sum = [0, 0, 0, 0];
+    for (const a of who) if (a >= 0){ sum[0] += (words[a + 4] & 65535) / 65535; sum[1] += (words[a + 4] >>> 16) / 65535; sum[2] += (words[a + 5] & 65535) / 65535; sum[3]++; }
+    sides.push(sum[3] ? [sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3], sum[3] / (N * N)] : [1, 1, 1, 0]);
   }
-  return sides.map(([r, g, b, a], i) => { const k = i >> 1, box = (hi[(k + 1) % 3] - lo[(k + 1) % 3]) * (hi[(k + 2) % 3] - lo[(k + 2) % 3]); return a > 0 ? [r / a, g / a, b / a, Math.min(a / Math.max(box, 1e-9), 1)] : [1, 1, 1, 0]; });
+  return sides;
 }
 class SolidSet {
   static core = null;   /* the ocean; set by the page (page/page-webgpu-ready.js) */

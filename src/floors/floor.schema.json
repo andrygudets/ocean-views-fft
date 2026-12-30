@@ -12,14 +12,13 @@
     "look": {
       "type": "object",
       "description": "What lies there. The mean colour of the floor is counted from it (floorMean, src/common/scene/env.js).",
-      "required": ["ground", "dunes", "ripples", "meadows", "heads", "silt"],
+      "required": ["ground", "dunes", "ripples", "meadows", "silt"],
       "additionalProperties": false,
       "properties": {
         "ground": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3, "description": "Albedo of the ground, share of the light it reflects, at 600/550/450 nm; the floor has patches of it 15 % darker and lighter." },
         "dunes": { "type": "number", "minimum": 0, "maximum": 2, "description": "Strength of the ridges of the relief, 14 and 6 m from crest to crest: 0 — none, 1 — as on open sand. Read by the common shader of the tile (src/webgl/shaders/scene/floortex.frag); a tile of its own may read it too." },
         "ripples": { "type": "number", "minimum": 0, "maximum": 2, "description": "Strength of the fine ridges and ripples of the sand, 0.9 and 0.24 m from crest to crest, seen near the camera: 0 — none, 1 — as on open sand." },
         "meadows": { "type": "number", "minimum": 0, "maximum": 1, "description": "Seagrass: 0 — none, 1 — soft meadows; between them the same meadows, thinner. In the mean colour of the floor the full ones count as 0.3 of it." },
-        "heads": { "type": "boolean", "description": "Coral heads, 0.3–1.2 m high and 1.2–3.6 m wide. In the mean colour of the floor they count as 0.35 of it." },
         "rubble": { "type": "number", "minimum": 0, "maximum": 1, "description": "Pieces of dead corals and coarse grains in the sand, seen by an eye in the water from near by: 0 or not given — none, 1 — from clean sand in the open to a bed of rubble at the feet of the rocks. 11 MB of memory." },
         "silt": {
           "type": "object",

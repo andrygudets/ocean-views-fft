@@ -6,38 +6,10 @@
 
 const FT_PLACES: i32 = 8;                /* as in webgl/scene/floortex.js */
 
-const CORAL_N: i32 = i32(FT_T / 4.0);   /* the heads repeat after the period of the floor tile: the mesh of the floor is built of ready pieces (common/scene/floormesh.js,
-                                          which has a copy of this function) */
-/* Coral heads (sea.floorLook.w): in a 4 m cell, with probability 0.55 — a head at a random point, radius 0.6–1.8 m,
-   height 0.3–1.2 m, smooth dome H·(1 − r²)² (r — distance to the centre in fractions of the radius). Result: x — height, yz — its
-   gradient, w — head share (0 — sand between heads, 1 — coral): for the floor colour. */
-fn coralHeads(p: vec2f) -> vec4f {
-  let x = p / 4.0;
-  let i = floor(x); let f = x - i;
-  var r = vec4f(0.0);
-  for (var yy = -1; yy <= 1; yy++){
-    for (var xx = -1; xx <= 1; xx++){
-      let c = vec2f(f32(xx), f32(yy));
-      let qc = vec2u((vec2i(i) + vec2i(xx, yy)) & vec2i((CORAL_N - 1))) * vec2u(HK1, HK2);   /* shifts of the hash — via addition of constants */
-      let rk = hash22Q(qc + vec2u(71u * HK1, 29u * HK2));
-      if (rk.y > 0.55) { continue; }
-      let R = mix(0.15, 0.45, rk.x);
-      let H = mix(0.3, 1.2, hash22Q(qc + vec2u(13u * HK1, 91u * HK2)).x);
-      let d = (f - c - hash22Q(qc)) / R;
-      let s = 1.0 - dot(d, d);
-      if (s <= 0.0) { continue; }
-      r.x += H * s * s;
-      { let t_ = r.yz + H * 2.0 * s * (-2.0 * d) / (4.0 * R); r.y = t_.x; r.z = t_.y; }
-      r.w = max(r.w, smoothstep(0.0, 0.25, s));
-    }
-  }
-  return r;
-}
 /* Floor — one repeating tile FT_N x FT_N with period FT_T m (webgl/scene/floortex.js, scene/floortex.frag), drawn
-   once when the floor is enabled. floorAT: rgb — relief and its slope, layer 0 — of the tile, layers from 1 on — of its maps, one a place, only in a floor that has them; floorBT: sand tone, seagrass field, coral
-   colony colour, colony roughness. The tile is read at three scales with a rotation between them:
+   once when the floor is enabled. floorAT: rgb — relief and its slope, layer 0 — of the tile, layers from 1 on — of its maps, one a place, only in a floor that has them; floorBT: sand tone, seagrass field. The tile is read at three scales with a rotation between them:
    ×1 — dunes and patches; ×8 (period 1 km) — large basins; ×1/8 (period 16 m) — small hummocks near the camera.
-   Rotation and different scales break the tile repetition. Waves, light, sea depth and coral heads — per pixel.
+   Rotation and different scales break the tile repetition. Waves, light and sea depth — per pixel.
    textureLod only with level by pixel size: the functions are called in branches and in the vertices. */
 
 const FT_H0: f32 = -1.0; const FT_HR: f32 = 4.0; const FT_SR: f32 = 1.0;   /* tile relief −1…3 m, slope ±1 (floortex.frag) */
@@ -57,7 +29,7 @@ fn ftRel(u: vec2f, lod: f32) -> vec3f {
 }
 /* The fine scale fades with pixel size: its hummocks are ~0.7–2.7 m */
 fn ftW18(fp: f32) -> f32 { return 1.0 - smoothstep(0.1, 0.3, fp); }
-/* Floor relief without sea depth and without coral heads, m, and its slope: vec3(height, d/dx, d/dz).
+/* Floor relief without sea depth, m, and its slope: vec3(height, d/dx, d/dz).
    Mean relief 2.1 m, as of the former procedural floor. Slope of scale M = s·R — sᵀ·Rᵀ·g (g·R in GLSL). */
 fn floorRelief(p: vec2f, fp: f32) -> vec3f {
   var r = ftRel(p / FT_T, ftLod(fp, FT_D));
@@ -74,7 +46,7 @@ fn floorRelief(p: vec2f, fp: f32) -> vec3f {
 }
 /* How deep the lowest places of the ground lie, m: with a map — by its low, else at the depth of the sea */
 fn floorDeep() -> f32 { return sea.floorDepth + sea.floorDrop - min(sea.floorMapH.x, sea.floorMapH.z); }
-/* The ground without the coral heads: the tile and, where the floor has one, its map of heights; m over the depth of the sea (sea.floorDepth + sea.floorDrop), and its slope: vec3(height, d/dx, d/dz). p — in the world */
+/* The ground: the tile and, where the floor has one, its map of heights; m over the depth of the sea (sea.floorDepth + sea.floorDrop), and its slope: vec3(height, d/dx, d/dz). p — in the world */
 const FT_SOFT: f32 = 2.0;   /* the ground bends to the limit under the waves so many metres below it */
 fn floorGround(p: vec2f, fp: f32) -> vec3f {
   var r = floorRelief(p, fp);
@@ -99,20 +71,18 @@ fn floorGround(p: vec2f, fp: f32) -> vec3f {
   }
   return r;
 }
-fn floorCoral() -> bool { return sea.floorLook.w > 0.0; }
 /* p in both functions below — a local point: the floor lies in the world and takes the origin back in.
-   Floor height, m: ground + sea depth + coral heads; fp — floor pixel size, m */
+   Floor height, m: ground + sea depth; fp — floor pixel size, m */
 fn floorHc(p0: vec2f, fp: f32) -> f32 {
   var p = p0;
   p += sea.org;
   var h = -sea.floorDepth - sea.floorDrop + floorGround(p, fp).x;
-  if (floorCoral()) { h += coralHeads(p).x; }
   return h;
 }
-/* Floor point: height h, slope g, albedo parameters b, coral head share m.
+/* Floor point: height h, slope g, albedo parameters b.
    b: r — sand tone (tile and coarse scale), g — seagrass after threshold (the threshold shifts the coarse scale: seagrass does not
-   repeat through the period), b — colony colour, a — colony roughness (fine scale; 0.5 — far away). */
-struct FloorPt { h: f32, g: vec2f, b: vec4f, m: f32, }
+   repeat through the period). */
+struct FloorPt { h: f32, g: vec2f, b: vec2f, }
 fn floorAt(p0: vec2f, fp: f32) -> FloorPt {
   var p = p0;
   p += sea.org;
@@ -123,12 +93,6 @@ fn floorAt(p0: vec2f, fp: f32) -> FloorPt {
   let b = textureSampleLevel(floorBT, wrapS, p / FT_T, ftLod(fp, FT_D));
   let b8 = textureSampleLevel(floorBT, wrapS, ftU8(p), ftLod(fp, 8.0 * FT_D));
   let gr = b.g + 0.3 * (b8.g - 0.49);   /* seagrass field in fractions of the record: (field + 0.2)/1.3 */
-  f.b = vec4f(0.75 * b.r + 0.25 * b8.r, smoothstep(0.38, 0.55, gr), b.b, 0.5);
-  f.m = 0.0;
-  if (floorCoral()){
-    let c = coralHeads(p);
-    f.h += c.x; f.g += c.yz; f.m = c.w;
-    if (ftW18(fp) > 0.0) { f.b.a = textureSampleLevel(floorBT, wrapS, ftU18(p), ftLod(fp, FT_D / 8.0)).a; }
-  }
+  f.b = vec2f(0.75 * b.r + 0.25 * b8.r, smoothstep(0.38, 0.55, gr));
   return f;
 }

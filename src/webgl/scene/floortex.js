@@ -9,10 +9,10 @@
    stands before it already; FT_H0, FT_HR, FT_SR below are in the chunk SCENE. Everything it writes closes over the period, or the seams show. Its outputs:
      layout(location = 0) out vec4 — the relief h, m: r — (h − FT_H0) / FT_HR, from −1 to 3 m; gb — its slope dh/dx, dh/dz as 0.5 + 0.5 · slope / FT_SR, from −1 to 1; a — not read;
      layout(location = 1) out vec4 — fields of the look, 0…1: r — tone of the ground, darker to lighter; g — seagrass: none up to 0.38, a full meadow from 0.55 (the scale ×8 shifts it by
-       0.3 · (g − 0.49)), read only with meadows in the look; b — which colony grows on a coral head, a — roughness of the colonies, read only with heads in the look.
+       0.3 · (g − 0.49)), read only with meadows in the look; b, a — not read.
    A shader of a map defines float mapHeight(vec2 u): u — 0…1 from the north-west corner of the map to the east and to the south, the result — 0…1 from low to high. Before it stands the header, after it scene/floormap.frag,
    which writes the heights and their slopes into FT_N x FT_N cells.
-   The drawn floor is more than the tile: floorRelief reads it at three scales, floorGround adds the map, floorHc the coral heads. What only estimates where the floor lies takes it 2 m above the depth of the sea,
+   The drawn floor is more than the tile: floorRelief reads it at three scales, floorGround adds the map and floorHc the depth of the sea. What only estimates where the floor lies takes it 2 m above the depth of the sea,
    which holds for a tile with a mean relief of about FT_HM = 0.6 m; with a map — between its low and its high above that (floorSpan here, uFloorMapH in the shaders).
    The waves do not know the map: they are computed for the depth of the sea. So that their troughs do not lay the ground bare, it bends under a limit there, P.floor.map.top, m over the depth of the waves
    (floorTopAt, common/ocean/spectrum.js). It follows the waves: whoever keeps a height of the floor keeps it for the waves of that frame.
