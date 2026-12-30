@@ -4,6 +4,13 @@ var<private> frag: vec4f;
    sharpness, as with multisampling.
    A crest is nearly horizontal and rises by a pixel in 10–20: the step is followed along the edge to both its ends, up to EDGE_FAR pixels, the edge goes as a straight line between them, and the pixel
    takes from its neighbour the share that lies beyond the line (morphological antialiasing, Reshetov 2009, but by the depth). In wire mode every contrast edge is smoothed: FXAA (Lottes 2009, the short console variant) */
+/* A pixel of the frame. The flying spray is laid over it right here, for an eye that no wave reaches; near the water it is laid before the particles, by a pass of its own (scene/fogcomp.wgsl) */
+override SPRAY_LAST: bool = false;
+fn frameAt(p: vec2i) -> vec4f {
+  let c = textureLoad(frameT, p, 0);
+  if (!SPRAY_LAST) { return c; }
+  let q = toneLay(textureSampleLevel(fogT, clampS, (vec2f(p) + 0.5) / vec2f(textureDimensions(frameT, 0)), 0.0)); return vec4f(q.rgb + c.rgb * (1.0 - q.a), 1.0);
+}
 /* Colours are compared and averaged as the eye sees them: linear brightness goes through the curve and back, or the lighter side of an edge wins */
 fn seen(c: vec3f) -> vec3f { if (TONE_OUT < 0.5) { return toneCurve(c); } return c; }
 fn at(uv: vec2f) -> vec3f {
@@ -11,8 +18,8 @@ fn at(uv: vec2f) -> vec3f {
   let m = vec2i(textureDimensions(frameT, 0)) - 1;
   let q = uv * vec2f(m + 1) - 0.5; let f = fract(q);
   let i = vec2i(floor(q)); let o = vec2i(0); let z = clamp(i, o, m); let w = clamp(i + 1, o, m);
-  return mix(mix(seen(textureLoad(frameT, z, 0).rgb), seen(textureLoad(frameT, vec2i(w.x, z.y), 0).rgb), f.x),
-             mix(seen(textureLoad(frameT, vec2i(z.x, w.y), 0).rgb), seen(textureLoad(frameT, w, 0).rgb), f.x), f.y);
+  return mix(mix(seen(frameAt(z).rgb), seen(frameAt(vec2i(w.x, z.y)).rgb), f.x),
+             mix(seen(frameAt(vec2i(z.x, w.y)).rgb), seen(frameAt(w).rgb), f.x), f.y);
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
 fn iz(p: vec2i, m: vec2i) -> f32 { return 1.0 - textureLoad(depthT, clamp(p, vec2i(0), m), 0).r; }
@@ -51,7 +58,7 @@ fn keepHue(c0: vec3f) -> vec3f {
 }
 fn smoothed() {
   let p = vec2i(pixel.xy); let m = vec2i(textureDimensions(frameT, 0)) - 1;
-  let c = textureLoad(frameT, p, 0).rgb;
+  let c = frameAt(p).rgb;
   frag = vec4f(c, 1.0);
   let z = iz(p, m); let zl = iz(p - vec2i(1, 0), m); let zr = iz(p + vec2i(1, 0), m); let zd = iz(p - vec2i(0, 1), m); let zu = iz(p + vec2i(0, 1), m);
   let e = max(abs(zl + zr - 2.0 * z), abs(zd + zu - 2.0 * z)); let zm = max(z, max(max(zl, zr), max(zd, zu)));
@@ -62,7 +69,7 @@ fn smoothed() {
     let sv = edgeShare(p, v, m); let su = edgeShare(p, u, m);
     let up = sv.y >= su.y;
     let w = select(su.x, sv.x, up);
-    if (w > 0.0) { { let t_ = toneOf(mix(seen(c), seen(textureLoad(frameT, clamp(p + (select(u, v, up)), vec2i(0), m), 0).rgb), w)); frag.r = t_.x; frag.g = t_.y; frag.b = t_.z; } }
+    if (w > 0.0) { { let t_ = toneOf(mix(seen(c), seen(frameAt(clamp(p + (select(u, v, up)), vec2i(0), m)).rgb), w)); frag.r = t_.x; frag.g = t_.y; frag.b = t_.z; } }
     return;
   }
   let r = 1.0 / vec2f(m + 1); let uv = pixel.xy * r;

@@ -222,6 +222,7 @@ fn raft(p: vec2f, fp: f32, Hl: vec3f) -> vec2f {
   return vec2f(a.x + b.x, max(a.y, b.y));
 }
 fn paint() {
+  fourNow();
   frag = 0u;
   if ((textureLoad(placeT, vec2i(pixel.xy), 0).g & 0x4000u) == 0u) { return; }   /* no foam in the whole cell (scene/waterplace.vert) */
   if (!fromMesh(pixel.xy)) { return; }

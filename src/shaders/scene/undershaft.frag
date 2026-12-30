@@ -86,6 +86,24 @@ vec3 lampGlow(int j, vec3 d, float tE, float jit, vec4 mean, bool plk, out float
   return sum * max(1.0 + (r - 1.0) * min(uRays, 1.0), 0.0);
 }
 #endif
+/* The clouds of plankton along the ray: their mean density from the eye to each of the three distances MURK (common/underwater.glsl), weighed by what comes through the water. Neither the floor nor the surface ends the ray here: what stands in it takes the
+   mean up to its own distance, or the water behind a rock would colour the rock, and by an edge that goes with the eye */
+vec3 murkOn(vec3 d, float jit){
+  float c = waterCt(0.5).g, a = 0.0, sP = 0.0, sQ = 0.0;
+  vec3 o = vec3(1.0);
+  for (int k = 0; k < 3; k++){
+    float dt = (MURK[k] - a) / 4.0;
+    for (int i = 0; i < 4; i++){
+      float t = a + (float(i) + jit) * dt, v = dt * exp(-c * t);
+      vec3 p = uCam + d * t;
+      float P = plkField(p.xz - uPlkSway, max(uCamDepth - d.y * t, 0.0), 0.1 * t);   /* the waves carry the clouds to and fro as they do the particles */
+      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3((p.xz - uPlkSway - uPlkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(uPlkQ.x, 1.0));
+      sP += v * P; sQ += v;
+    }
+    o[k] = sP / max(sQ, 1e-6); a = MURK[k];
+  }
+  return o;
+}
 void main(){
   vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
   frag = vec4(1.0);
@@ -101,7 +119,7 @@ void main(){
   vec2 r0 = uSunTr.xz / mu, lat = d.xz + d.y * r0;       /* the beam a ray point lies on moves by lat per metre of the ray */
   bool rays = uRays > 0.0 && uSun.y > 0.0, plk = uPlkQ.z > 0.5 && uPlkQ.x > 0.0;
   vec4 mean = max(textureLod(uSunT, vec2(0.5), 8.0), vec4(0.02));
-  float sC = 0.0, sW = 0.0, sP = 0.0, sQ = 0.0;
+  float sC = 0.0, sW = 0.0;
   for (int i = 0; i < STEPS; i++){
     float u = (float(i) + jit) / float(STEPS), t = tM * u * u, dt = 2.0 * tM * u / float(STEPS), C = 1.0;
     vec3 p = uCam + d * t;
@@ -109,18 +127,10 @@ void main(){
     if (rays) C = waveFocus(uSunT, uSunWin, mean, p.xz - D * r0, D, D, D / mu, 0.5 * dt * length(lat), b, t);
     float w = dt * exp(-k * t);
     sC += w * C; sW += w;
-    if (plk && (i & 3) == 0){   /* the clouds of plankton are large: every fourth step is enough for them */
-      float v = 4.0 * dt * exp(-c * t), P = plkField(p.xz - uPlkSway, D, 0.1 * t);   /* the waves carry the clouds to and fro as they do the particles */
-      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3((p.xz - uPlkSway - uPlkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(uPlkQ.x, 1.0));
-      sP += v * P; sQ += v;
-    }
   }
   float rest = max(pathInt(vec3(k), tE).g - pathInt(vec3(k), tM).g, 0.0);
   frag.r = clamp(1.0 + ((sC + rest) / max(sW + rest, 1e-5) - 1.0) * SHAFT_GAIN, 0.0, 3.0);
-  if (plk){
-    float restP = max(pathInt(vec3(c), tE).g - pathInt(vec3(c), tM).g, 0.0);
-    frag.g = (sP + restP) / max(sQ + restP, 1e-5);
-  }
+  if (plk) frag.gba = murkOn(d, jit);
 #if SHAFT_LAMPS
   vec4 meanL = uRays > 0.0 ? max(textureLod(uLampT, vec2(0.5), 8.0), vec4(0.02)) : vec4(1.0);
   vec3 sum = vec3(0.0);

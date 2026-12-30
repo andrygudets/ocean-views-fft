@@ -61,6 +61,7 @@ fn bubblesHere() -> vec3f {
   return a.rgb / a.a;
 }
 fn paint() {
+  fourNow();
   if (!fromMesh(pixel.xy)) { discard; }
   let mine = !pixelStartsUnder(sea.pxS);   /* with the lens in the surface the other pixels are drawn by scene/waterbelow.wgsl */
   if (cam.nearSurf > 0.5) { var own = f32(mine); own += abs(dpdx(own)); own += abs(dpdy(own)); if (own < 0.5) { discard; } }
@@ -88,7 +89,7 @@ fn paint() {
   let gR = dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12);
   if (gEx) { dNx = select(dNy * sqrt(min(1.0 / gR, 9.0)), vec2f(0.0), gEy); }
   if (gEy) { dNy = select(dNx * sqrt(min(gR, 9.0)), vec2f(0.0), gEx); }
-  if (!gMine || !mine) { discard; }   /* no derivatives below */
+  if (!mine) { discard; }   /* no derivatives below */
   roughAt(dNx, dNy);
 
   let tx1 = TILE1_M / sea.foamN;
@@ -97,7 +98,7 @@ fn paint() {
      5 — how light it is, 7 — density of the haze over it */
   var foamAt = 0u;
   var hid = false;
-  if (sea.foamK > 0.0){
+  if (WATER_FOAM && sea.foamK > 0.0){
     let q = foamStep(-ripOff);
     let fd = textureLoad(foamDrawnT, vec2i(pixel.xy) + q, 0).r;
     var c: vec2f; if (fd != 0u) { c = foamCover(fd, ripJ); } else { c = vec2f(0.0); }
@@ -116,7 +117,7 @@ fn paint() {
      from them image attenuation cT, water body reflectance R_rs and diffuse attenuation. Particle amount varies
      by sea with slow "water mass" noise (patches ~180, ~48 and ~9 m), which moves with the current. */
   let T = refract(-V, N, 0.75);
-  var massT: f32; if (hid) { massT = 0.5; } else { massT = waterMass(rest - sea.driftPos, fpx); }
+  var massT: f32; if (hid) { massT = 0.5; } else { massT = massHere(); }
   if (sea.bottom > 0.5 && sea.floorMapH.w > 0.5) { gSilt = siltPlace(max(sea.floorDepth + sea.floorDrop, 2.0 - vFloorY)); }   /* over a map of heights: the silt of the ground here, without the relief of the tile, 2 m high on the mean, and never as over a ground higher than the sea floor: so is that at the camera (floorHere, js/scene/floortex.js) */
   let cT = waterCt(massT);
   /* Deep water body radiance — what is seen in water without floor and without crest see-through: r_rs of this water × irradiance
@@ -133,7 +134,7 @@ fn paint() {
      left at that depth with the veins of the waves, and what it takes and gives on the way to the eye, by the same law as underFog (common/underwater.wgsl). On the way out into the air the radiance drops by n² = 1.7689, like that of the
      body (Linf already has it). vSee — what the eye notices of the floor there (scene/nodes.wgsl); where an object may be met, the floor beside it is never faded */
   let things = sea.objOn > 0.5 && vLook.z < vLook.w; let floorHere = hFloor > 0.0 && vSee > 0.0;
-  if (!hid && (floorHere || things)){
+  if (WATER_SEES && !hid && (floorHere || things)){
     /* len — the way to the floor by the nodes, near — the nearest place where the ray may meet anything: a thing (scene/mirror.frag) or the floor */
     let ty = max(-T.y, 0.1); var sO = 0.0; let show = select(vSee, 1.0, things); let len = select(1e5, hFloor / ty, hFloor > 0.0); let near = select(len, min(vLook.z, len), things);
     gHit = 0;
@@ -167,7 +168,7 @@ fn paint() {
   refl *= 0.25;
 
   /* The bubbles, ready with their light (scene/waterbubbles.wgsl): they lie in the water, under the reflection, so they are mixed in here */
-  if (!hid && sea.foamK > 0.0 && sea.bub.x > 0.0) { under = mix(under, sea.edUp * (BUBBLES_MOST / 1.7689), bubblesHere()); }
+  if (WATER_FOAM && !hid && sea.foamK > 0.0 && sea.bub.x > 0.0) { under = mix(under, sea.edUp * (BUBBLES_MOST / 1.7689), bubblesHere()); }
 
   /* Glow of the crests against the sun: an artistic term after the scheme of «Atlas» (Mihelich, Tcheblokov, GDC 2019), not a
      scattering integral. It grows with the height of the point, with the view toward the sun (V against S) and with the
@@ -203,7 +204,7 @@ fn paint() {
      Matte foam: scatters light almost equally across the visible range, no specular glint. Colour = albedo × irradiance, almost colourless (slightly cooler).
      Irradiance: sun by the wave normal with wrapped Lambert (a slope away from the sun is not black) plus sky — horizon colour opposite the sun (without cloud noise). */
   let foam = f32((foamAt >> 12) & 255u) / 255.0;   /* its opacity */
-  if (foam > 0.0){
+  if (WATER_FOAM && foam > 0.0){
     let fd = textureLoad(foamDrawnT, foamPx(foamAt), 0).r;
     let lightF = sea.sunE * 0.55 * clamp((dot(N, S) + 0.4) / 1.4, 0.0, 1.0) + sea.skyAnti * 0.6 + lampF;
     let foamCol = f32(fd >> 25) * (FOAM_SHADE / 127.0) * f32((foamAt >> 20) & 31u) / 31.0 * vec3f(0.97, 0.99, 1.0) * mix(vec3f(1.0), vec3f(0.84, 0.92, 0.97), 0.8 - 0.8 / 15.0 * f32((fd >> 11) & 15u)) * lightF;

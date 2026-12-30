@@ -53,8 +53,10 @@ vec3 starSky(vec3 d){
 void main(){
   vec3 d = normalize(uF + uR * vUV.x + uU * vUV.y);
   if (rayStartsUnder(d)){
-    underInit();
-    frag = vec4(toneNoise(underBody(d, uCamDepth), (hash21(gl_FragCoord.xy) - 0.5) / 255.0), 1.0);
+    underInit(1e4);
+    /* right at the line of the water a ray up is out of it at once and has gathered no light: a black line. There the water is shown as it is seen level */
+    vec3 b = uNearSurf > 0.5 ? normalize(vec3(d.x + 1e-4, min(d.y, 0.0), d.z)) : d;
+    frag = vec4(toneNoise(underBody(b, uCamDepth), (hash21(gl_FragCoord.xy) - 0.5) / 255.0), 1.0);
     return;
   }   /* the ray starts under water: the background is the water body */
   vec3 dU = vec3(d.x, max(d.y, 0.0), d.z);

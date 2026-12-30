@@ -27,9 +27,9 @@ fn paint() {
   let tM = min(tE, SHAFT_FAR); let c = waterCt(0.5).g; let k = c * (1.0 - d.y / mu); let b = beamB().g;
   let jit = fract(52.9829189 * fract(dot(floor(pixel.xy), vec2f(0.06711056, 0.00583715))));
   let r0 = sea.sunTr.xz / mu; let lat = d.xz + d.y * r0;       /* the beam a ray point lies on moves by lat per metre of the ray */
-  let rays = sea.rays > 0.0 && sea.sun.y > 0.0; let plk = sea.plkQ.z > 0.5 && sea.plkQ.x > 0.0;
+  let rays = sea.rays > 0.0 && sea.sun.y > 0.0;
   let mean = max(textureSampleLevel(sunT, wrapS, vec2f(0.5), 8.0), vec4f(0.02));
-  var sC = 0.0; var sW = 0.0; var sP = 0.0; var sQ = 0.0;
+  var sC = 0.0; var sW = 0.0;
   for (var i = 0; i < STEPS; i++){
     let u = (f32(i) + jit) / f32(STEPS); let t = tM * u * u; let dt = 2.0 * tM * u / f32(STEPS); var C = 1.0;
     let p = cam.eye + d * t;
@@ -37,20 +37,31 @@ fn paint() {
     if (rays) { C = waveFocus(sunT, cam.sunWin, mean, p.xz - D * r0, D, D, D / mu, 0.5 * dt * length(lat), b, t); }
     let w = dt * exp(-k * t);
     sC += w * C; sW += w;
-    if (plk && (i & 3) == 0){   /* the clouds of plankton are large: every fourth step is enough for them */
-      let v = 4.0 * dt * exp(-c * t); var P = plkField(p.xz - cam.sway.xz, D, 0.1 * t);   /* the waves carry the clouds to and fro as they do the particles */
-      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3f((p.xz - cam.sway.xz - sea.plkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(sea.plkQ.x, 1.0));
-      sP += v * P; sQ += v;
-    }
   }
   let rest = max(pathInt(vec3f(k), tE).g - pathInt(vec3f(k), tM).g, 0.0);
   frag.r = clamp(1.0 + ((sC + rest) / max(sW + rest, 1e-5) - 1.0) * SHAFT_GAIN, 0.0, 3.0);
-  if (plk){
-    let restP = max(pathInt(vec3f(c), tE).g - pathInt(vec3f(c), tM).g, 0.0);
-    frag.g = (sP + restP) / max(sQ + restP, 1e-5);
-  }
 }
-@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f { pixel = at; vUV = 2.0 * at.xy / sea.shaftN - 1.0; paint(); return frag; }
+/* The clouds of plankton along the ray: their mean density from the eye to each of the three distances MURK (common/underwater.wgsl), weighed by what comes through the water. Neither the floor nor the surface ends the ray here: what stands in it takes the
+   mean up to its own distance, or the water behind a rock would colour the rock, and by an edge that goes with the eye */
+fn murkOn(d: vec3f, jit: f32) -> vec3f {
+  let c = waterCt(0.5).g; var o = vec3f(1.0); var a = 0.0; var sP = 0.0; var sQ = 0.0;
+  for (var k = 0; k < 3; k++){
+    let dt = (MURK[k] - a) / 4.0;
+    for (var i = 0; i < 4; i++){
+      let t = a + (f32(i) + jit) * dt; let p = cam.eye + d * t; let v = dt * exp(-c * t);
+      var P = plkField(p.xz - cam.sway.xz, max(cam.depth - d.y * t, 0.0), 0.1 * t);   /* the waves carry the clouds to and fro as they do the particles */
+      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3f((p.xz - cam.sway.xz - sea.plkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(sea.plkQ.x, 1.0));
+      sP += v * P; sQ += v;
+    }
+    o[k] = sP / max(sQ, 1e-6); a = MURK[k];
+  }
+  return o;
+}
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  pixel = at; vUV = 2.0 * at.xy / sea.shaftN - 1.0; paint(); let d = normalize(cam.fwd + cam.right * vUV.x + cam.up * vUV.y);
+  if (sea.plkQ.z > 0.5 && sea.plkQ.x > 0.0 && rayStartsUnder(d)) { frag = vec4f(frag.r, murkOn(d, fract(52.9829189 * fract(dot(floor(at.xy), vec2f(0.06711056, 0.00583715)))))); }
+  return frag;
+}
 /* The glow of the water around the lamps (lampFrom), into a target of its own: light to be laid over the frame (scene/shaftcomp.wgsl), a — the way on which half of it is gathered, m */
 @group(0) @binding(AUTO) var lampT: texture_2d<f32>;   /* the light gathered by the waves around the eye, as sunT, for the lamps over the water */
 const LAMP_STEPS: i32 = 12;

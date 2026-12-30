@@ -2,20 +2,23 @@
    - the diffuse light of the body by the reflectance r_rs and the irradiance of its depth: along the ray the irradiance itself changes with depth, so the light
      adds up with c − Kd·d.y — looking down the water darkens sooner, looking up it stays bright;
    - the direct beam of the sun scattered forward by particles: a bright glow around the sun, and in it the shafts of light (uShaft). */
-uniform highp sampler2D uShaft;     /* scene/undershaft.frag, a third of the width and height of the frame: R — beam light along the ray to its mean, G — plankton along the ray to its mean */
+uniform highp sampler2D uShaft;     /* scene/undershaft.frag, a third of the width and height of the frame: R — beam light along the ray to its mean, GBA — plankton along the ray to its mean, up to the three distances MURK */
 uniform float uShaftOn;
 uniform vec2 uShaftK;         /* 1 / size of the frame */
 uniform vec3 uSunTr;          /* the refracted beam of the light, down */
 uniform float uBeam;          /* share of the light that enters the water as a direct beam (scene/env.js) */
 uniform float uShaftP;        /* above 0 — uShaft is the third panel of the pictures of the objects (scene/objpack.frag), and this is the share of a panel in their width */
 float gShaft = 1.0;
-/* values of this pixel; called once where the ray starts under water */
-void underInit(){
+/* How dense the plankton is on the mean between the eye and a thing t metres away, to the mean of the sea. m — its values for the three distances MURK, m (scene/undershaft.frag) */
+const float MURK[3] = float[3](6.0, 18.0, 45.0);
+float murkTo(vec3 m, float t){ return t < MURK[1] ? mix(m.x, m.y, clamp((t - MURK[0]) / (MURK[1] - MURK[0]), 0.0, 1.0)) : mix(m.y, m.z, min((t - MURK[1]) / (MURK[2] - MURK[1]), 1.0)); }
+/* values of this pixel; called once where the ray starts under water; t — metres to what stands in it */
+void underInit(float t){
   if (uShaftOn < 0.5) return;
   vec2 uv = gl_FragCoord.xy * uShaftK;
   if (uShaftP > 0.0) uv.x = (uv.x + 2.0) * uShaftP;
-  vec2 q = textureLod(uShaft, uv, 0.0).rg;
-  gShaft = q.r; gPlk = q.g;
+  vec4 q = textureLod(uShaft, uv, 0.0);
+  gShaft = q.r; gPlk = murkTo(q.gba, t);
 }
 /* ∫ exp(−k·s) ds from 0 to t; k may be below zero */
 vec3 pathInt(vec3 k, float t){

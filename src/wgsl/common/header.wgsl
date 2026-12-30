@@ -18,7 +18,7 @@ fn mod1(a: f32, b: f32) -> f32 { return a - b * floor(a / b); }
 fn mod2(a: vec2f, b: vec2f) -> vec2f { return a - b * floor(a / b); }
 fn mod3(a: vec3f, b: vec3f) -> vec3f { return a - b * floor(a / b); }
 
-const LAMPS: bool = false;   /* true — the program with the light of the lamps: it is another one beside the usual (withLamps, js/webgpu/scene/objects.js) */
+override LAMPS: bool = false;   /* true — the program with the light of the lamps: it is another one beside the usual (gpuRenderBoth, js/webgpu/numbers.js) */
 var<private> pixel: vec4f;   /* middle of the pixel or of the texel that is counted; each entry sets it */
 
 @group(0) @binding(AUTO) var<uniform> sea: Sea;
@@ -51,11 +51,12 @@ fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
 @group(0) @binding(AUTO) var floorBT: texture_2d<f32>;
 @group(0) @binding(AUTO) var sandT: texture_2d_array<f32>;
 @group(0) @binding(AUTO) var waterlineT: texture_2d<f32>;
-@group(0) @binding(AUTO) var shaftT: texture_2d<f32>;
+@group(0) @binding(AUTO) var shaftT: texture_2d<f32>;     /* R — the shafts, GBA — the plankton along the rays (common/underwater.wgsl) */
 @group(0) @binding(AUTO) var picAT: texture_2d<f32>;
 @group(0) @binding(AUTO) var picBT: texture_2d<f32>;
 @group(0) @binding(AUTO) var placeT: texture_2d<u32>;     /* cell and triangle of the mesh of the water at the pixel (scene/place.wgsl) */
 @group(0) @binding(AUTO) var foamDrawnT: texture_2d<u32>;
+@group(0) @binding(AUTO) var slowT: texture_2d_array<f32>;   /* what is counted once for 4 × 4 pixels of the water (scene/slow.wgsl) */
 @group(0) @binding(AUTO) var frameT: texture_2d<f32>;
 @group(0) @binding(AUTO) var depthT: texture_2d<f32>;
 @group(0) @binding(AUTO) var sunT: texture_2d<f32>;       /* how the waves gather the light of the sun under them, at four depths (scene/sunmap.wgsl) */
@@ -70,3 +71,4 @@ fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
 /* The nodes of the mesh, five for each (scene/nodes.wgsl), and what is known of its cells (scene/cells.wgsl) */
 @group(0) @binding(AUTO) var<storage, read> nodes: array<vec4f>;
 @group(0) @binding(AUTO) var<storage, read> cells: array<u32>;
+@group(0) @binding(AUTO) var<storage, read> lampMarks: array<u32>;   /* at which nodes the light of lamps may be seen (scene/lampmark.wgsl) */

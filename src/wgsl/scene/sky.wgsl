@@ -46,8 +46,10 @@ fn paint() {
   /* With the lens in the surface the mesh of the water is cut by the near plane some millimetres beside the exact line of the water: a pixel right over the line may miss both, and the sky showed there as white dashes. It goes to the water too */
   let gap = cam.nearSurf > 0.5 && rayStartsUnder(normalize(cam.fwd + cam.right * vUV.x + cam.up * (vUV.y - sea.pxS.y)));
   if (gap || rayStartsUnder(d)){
-    underInit();
-    frag = vec4f(toneNoise(underBody(d, cam.depth), (hash21(pixel.xy) - 0.5) / 255.0), 1.0);
+    let line = cam.nearSurf > 0.5 && d.y > 0.0; underInit(select(1e4, 0.0, line));
+    /* right at the line of the water a ray up is out of it at once and has gathered no light: a black line. There the water is shown as it is seen level, by the plankton at the eye */
+    var b = d; if (line) { b = normalize(vec3f(d.x + 1e-4, min(d.y, 0.0), d.z)); }
+    frag = vec4f(toneNoise(underBody(b, cam.depth), (hash21(pixel.xy) - 0.5) / 255.0), 1.0);
     return;
   }   /* the ray starts under water: the background is the water body */
   let dU = vec3f(d.x, max(d.y, 0.0), d.z);

@@ -53,9 +53,11 @@ fn lampsOnThing(o: Own, p: vec3f, v: vec3f, z: f32) -> vec3f {
   }
   return c;
 }
+/* First only where it is seen, together with the water and the floor (scene/place.wgsl); then its light, at the very same depth. The look is asked for its gaps: a material may leave pixels out (discard in ownLook) */
+@fragment fn fsPlace(q: Corner) -> @location(0) vec2u { pixel = q.at; shareSeen(q); _ = ownLook(q, cam.eye - q.world, 1.0); return vec2u(0u); }
 @fragment fn fs(q: Corner) -> @location(0) vec4f {
   pixel = q.at; let to = cam.eye - q.world; let dist = length(to); let d = -to / dist; let wet = rayStartsUnder(d);
-  if (wet) { underInit(); }
+  if (wet) { underInit(dist); }
   let o = ownLook(q, to, 1.0); shareSeen(q);
   let deep = max(cam.depth - d.y * dist, 0.0); var col = dayOn(o, -d);
   if (wet) { col = underLit(col, q.world, deep, FLOOR_BLUR_K * dist, 1.0); }

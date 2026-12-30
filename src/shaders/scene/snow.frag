@@ -15,7 +15,7 @@ void main(){
   float dist = length(vRel);
   vec3 d = vRel / max(dist, 1e-3);
   if (a <= 0.0 || !rayStartsUnder(d)) discard;
-  underInit();
+  underInit(dist);
   float z = max(uCamDepth - vRel.y, 0.0), f = 0.5 + 0.5 * max(-dot(d, uSunTr), 0.0);
   vec3 L = uEdUp * exp(-uKdT * z) * 0.31831 * 0.7 * vK.z * (0.6 + 2.2 * f * f * f * f * gShaft * uBeam);
 #if SNOW_LAMPS

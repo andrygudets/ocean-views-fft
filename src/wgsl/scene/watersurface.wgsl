@@ -5,9 +5,10 @@
 /* Per-frame constants from JS (scene/celestial.js, scene/env.js): the direct beam of the light (with clouds); the sky at the horizon
    opposite the light; the body of average water seen straight down. sea.sunW — strength of the light, 0 where the sun gives way to the moon */
 
-/* The number 4 the compiler does not know: main takes it from the side of the noise tile, 512 texels (js/scene/programs.js). A loop with a known bound, also one from a uniform, is written out
-   as many times, and the machine code of the shader was 1.7 times longer. If the side of the tile changes, the shift in main changes with it */
-const FOUR: i32 = 4;
+/* The number 4 the compiler does not know: fourNow takes it from the side of the noise tile, 512 texels. A loop with a known bound is written out as many times, and the machine code of the shader was 1.7 times longer. If the side of the tile
+   changes, the shift changes with it. Whoever draws with this chunk calls fourNow first */
+var<private> FOUR: i32;
+fn fourNow() { FOUR = i32(textureDimensions(noiseT, 0).x >> 7u); }
 /* Ripples of the frame (js/scene/ripples.js): layers — two bands of length × two directions of travel; sea.ripL — direction (x, z) and 1/side of the tile, 1/m */
 
 /* ripMT: the fourth layer — phase of the waves that carry capillaries (scene/ripmap.wgsl) */
@@ -17,7 +18,9 @@ const FOUR: i32 = 4;
 /* Objects of the host seen through the surface and in it: their pictures (scene/objpack.frag), picAT — for the refracted ray, picBT — for the reflected one; their cameras */
 
 const FOAM_SHADE: f32 = 2.5;      /* the largest shade of the foam in its pass (scene/waterfoam.wgsl) */
-const WATER_OBJECTS: bool = true;   /* false on a page without a host: the search for objects is not in the program at all (js/scene/programs.js) */
+override WATER_SEES: bool = false;      /* true — with the look into the water, at the floor and at the things that lie there */
+override WATER_FOAM: bool = true;       /* false — for the cells without any foam (scene/cells.wgsl) */
+override WATER_OBJECTS: bool = false;   /* true — the program with the search for things of the host by the reflected rays */
 
 /* 1 — with the light of the lamps of a host; the chunk common/lamps.glsl then stands right here (js/scene/programs.js) */
 /* The pixel. S — to the light, V — to the eye, dist — way to it, m; N — normal of the drawn surface */
@@ -134,8 +137,8 @@ fn rippleG(p0: vec2f, dx: vec2f, dy: vec2f, gust: f32, crest0: f32, orb: ptr<fun
 
 /* Gusts: how much the variance of the ripple slopes differs here from the mean of the sea, 1 on average. Patches from ~15 to 250 m stretched
    along the wind, running downwind (sea.gust.xy). ln of the factor is a sum of three octaves of noise with the spread sea.gust.z·0.176·|a|; an octave
-   finer than the pixel fades together with its variance, so the mean stays 1. */
-fn gustK(p: vec2f, wd: vec2f, fp: f32) -> f32 {
+   finer than the pixel fades together with its variance, so the mean stays 1. Returns the ln */
+fn gustLn(p: vec2f, wd: vec2f, fp: f32) -> f32 {
   var x = vec2f(dot(p, wd), dot(p, vec2f(-wd.y, wd.x))) + sea.gust.xy;
   let lf = noiseLod(fp); var ll = log2(95.0);
   x.y += 14.0 * fnoiseL(x / 90.0 + 5.3, lf - log2(90.0));   /* edges wander sideways */
@@ -149,7 +152,7 @@ fn gustK(p: vec2f, wd: vec2f, fp: f32) -> f32 {
     ll -= log2(2.7);
   }
   let s = 0.176 * sea.gust.z;
-  return exp(sea.gust.z * e - 0.5 * s * s * v);
+  return sea.gust.z * e - 0.5 * s * s * v;
 }
 
 /* B-spline taps and weights in 4 bilinear fetches: o — fetch coordinates, s.x and s.z — blend weights. */
@@ -478,6 +481,40 @@ fn restAt(rest0: vec2f, lip0: vec2f) {
   }
   qB = rest;   /* foam pattern and ripple point: the rest point (the stretch of the surface — in the pattern copies, foamCopies) */
 }
+/* One cascade at the place uv of its tile l, gx, gy — steps to the next pixel, tC — side of its cell, m: slopes, λJxx, λJzz; c — λJxz */
+struct Cascade { n: vec4f, c: f32 }
+fn cascadeAt(l: i32, uv: vec2f, gx: vec2f, gy: vec2f, tC: f32) -> Cascade {
+  /* Up close (texture cell larger than a pixel) — a cubic B-spline instead of a bilinear fetch: bilinear magnification has kinks in the slopes on the cell grid, fixed in the world; waves running through it make the kinks
+     visible as stationary lines across the wind */
+  let wB = 1.0 - smoothstep(0.5 * tC, tC, fpx); var o = Cascade(vec4f(0.0), 0.0);
+  if (wB < 1.0) { o.n = textureSampleGrad(wavesT, grazeS, uv, l, gx, gy); o.c = textureSampleGrad(heightsT, grazeS, uv, l, gx, gy).x; }
+  if (wB > 0.0) {
+    var t: vec4f; var w: vec2f;
+    bsplineTaps(uv, &t, &w);   /* same taps and weights for slopes and for the Jacobian */
+    o.n = mix(o.n, bsplineAt(wavesT, f32(l), t, w), wB); o.c = mix(o.c, bsplineAt(heightsT, f32(l), t, w).x, wB);
+  }
+  return o;
+}
+/* What is ready for the pixel from the blocks of 4 × 4 around it (scene/slow.wgsl). SLOW_LONG, SLOW_SHORT — from what size of the pixel on the water it gives way to the exact count and where nothing of it is left, m: for the waves from 25 m
+   and for those of 7 to 25 m. Between the points it goes along a line; at the end of the range that is wrong by at most 3 % of the shortest of these waves (numpy).
+   slowL, slowS — the shares of the ready one, 0 also where one of the four points around lies on another wave, behind the edge of a crest */
+const SLOW_LONG = vec2f(0.25, 0.35); const SLOW_SHORT = vec2f(0.07, 0.1); const SLOW_NONE: f32 = -100.0;
+var<private> slowPx: vec2f;   /* the pixel, set by fromMesh */
+var<private> slowL: f32; var<private> slowS: f32; var<private> slow1: vec4f; var<private> slow2: vec4f; var<private> slowM: vec4f; var<private> slowP: f32;
+fn slowHere() {
+  slowL = 0.0; slowS = 0.0;
+  if (fpR >= SLOW_LONG.y) { return; }
+  let uv = (slowPx - 0.5) / (4.0 * vec2f(textureDimensions(slowT, 0))); let far = length(cam.eye - vWorld);
+  let off = abs(textureGather(0, slowT, clampS, uv, 3) - log2(max(far, 1e-3)));
+  if (any(off > vec4f(0.01 + 14.0 * fpR / max(far, 1e-3)))) { return; }   /* farther than the surface itself goes away in six pixels */
+  slowL = 1.0 - smoothstep(SLOW_LONG.x, SLOW_LONG.y, fpR); slowS = 1.0 - smoothstep(SLOW_SHORT.x, SLOW_SHORT.y, fpR);
+  slow1 = textureSampleLevel(slowT, clampS, uv, 0, 0.0); slowM = textureSampleLevel(slowT, clampS, uv, 2, 0.0);
+  if (slowS > 0.0) { slow2 = textureSampleLevel(slowT, clampS, uv, 1, 0.0); slowP = textureSampleLevel(slowT, clampS, uv, 3, 0.0).y; }
+}
+/* The water mass at the pixel, after wavesAt */
+fn massHere() -> f32 { var m = slowM.w; if (slowL < 1.0) { m = mix(waterMass(rest - sea.driftPos, fpx), m, slowL); } return m; }
+/* ln of the patches of the ripples; 0.031 — variance of the noise, the mean stays 1; they fade where a pixel holds a cell */
+fn patchLn(p: vec2f, fp: f32) -> f32 { let bW = RIP_PATCH * (1.0 - smoothstep(0.15, 0.4, fp / RIP_CELL)); return bW * fnoiseDL((p - sea.driftPos) / RIP_CELL, noiseLod(fp) - log2(RIP_CELL)).x - 0.5 * 0.031 * bW * bW; }
 /* The waves at it: normal, ripples, gusts. p — the drawn point; ripples — false for the foam (scene/waterfoam.wgsl), which is drawn without them: the water rocks it on its own */
 fn wavesAt(p: vec3f, ripples: bool) {
   fpx = length(abs(dQx) + abs(dQy));   /* metres per pixel (along the foam pattern); computed outside branches */
@@ -490,35 +527,13 @@ fn wavesAt(p: vec3f, ripples: bool) {
   uv1 = rest / TILE1_M; uv2 = tile2(rest); uv3 = tile3(rest);
   /* derivatives — here, outside branches; the normal fetches are needed only where the B-spline does not fully replace them */
   let g1x = dQx / TILE1_M; let g1y = dQy / TILE1_M; let g2x = tile2(dQx); let g2y = tile2(dQy); let g3x = tile3(dQx); let g3y = tile3(dQy);
-  n1 = vec4f(0.0);
-  var n2 = vec4f(0.0); var n3 = vec4f(0.0);
-  var c1 = 0.0; var c2 = 0.0; var c3 = 0.0;
-  /* Up close (texture cell larger than a pixel) — a cubic B-spline instead of a bilinear fetch: bilinear
-     magnification has kinks in the slopes on the cell grid, fixed in the world; waves running through it make the kinks
-     visible as stationary lines across the wind. The implicit-level fetches stay here, outside branches. */
+  slowHere();
   tC1 = TILE1_M / TEX_N; tC2 = TILE2_M / TEX_N; tC3 = TILE3_M / TEX_N;
-  let wB1 = 1.0 - smoothstep(0.5 * tC1, tC1, fpx); let wB2 = 1.0 - smoothstep(0.5 * tC2, tC2, fpx); let wB3 = 1.0 - smoothstep(0.5 * tC3, tC3, fpx);
-  if (wB1 < 1.0){ n1 = textureSampleGrad(wavesT, grazeS, uv1, 0, g1x, g1y); c1 = textureSampleGrad(heightsT, grazeS, uv1, 0, g1x, g1y).x; }
-  if (wB2 < 1.0){ n2 = textureSampleGrad(wavesT, grazeS, uv2, 1, g2x, g2y); c2 = textureSampleGrad(heightsT, grazeS, uv2, 1, g2x, g2y).x; }
-  if (wB3 < 1.0){ n3 = textureSampleGrad(wavesT, grazeS, uv3, 2, g3x, g3y); c3 = textureSampleGrad(heightsT, grazeS, uv3, 2, g3x, g3y).x; }
-  if (wB1 > 0.0){
-    var o: vec4f; var w: vec2f;
-    bsplineTaps(uv1, &o, &w);   /* same taps and weights for slopes and for the Jacobian */
-    n1 = mix(n1, bsplineAt(wavesT, 0.0, o, w), wB1);
-    c1 = mix(c1, bsplineAt(heightsT, 0.0, o, w).x, wB1);
-  }
-  if (wB2 > 0.0){
-    var o: vec4f; var w: vec2f;
-    bsplineTaps(uv2, &o, &w);
-    n2 = mix(n2, bsplineAt(wavesT, 1.0, o, w), wB2);
-    c2 = mix(c2, bsplineAt(heightsT, 1.0, o, w).x, wB2);
-  }
-  if (wB3 > 0.0){
-    var o: vec4f; var w: vec2f;
-    bsplineTaps(uv3, &o, &w);
-    n3 = mix(n3, bsplineAt(wavesT, 2.0, o, w), wB3);
-    c3 = mix(c3, bsplineAt(heightsT, 2.0, o, w).x, wB3);
-  }
+  var w1 = Cascade(slow1, slowM.x); var w2 = Cascade(slow2, slowM.y);
+  if (slowL < 1.0) { let e = cascadeAt(0, uv1, g1x, g1y, tC1); w1 = Cascade(mix(e.n, slow1, slowL), mix(e.c, slowM.x, slowL)); }
+  if (slowS < 1.0) { let e = cascadeAt(1, uv2, g2x, g2y, tC2); w2 = Cascade(mix(e.n, slow2, slowS), mix(e.c, slowM.y, slowS)); }
+  let w3 = cascadeAt(2, uv3, g3x, g3y, tC3);
+  n1 = w1.n; let n2 = w2.n; let n3 = w3.n; let c1 = w1.c; let c2 = w2.c; let c3 = w3.c;
   let c = c1 + c2 + c3;
   sx = n1.x + n2.x + n3.x; sz = n1.y + n2.y + n3.y;
   let a = n1.z + n2.z + n3.z; let b = n1.w + n2.w + n3.w;
@@ -558,7 +573,8 @@ fn wavesAt(p: vec3f, ripples: bool) {
   ripJ = 1.0;
   gust = 1.0;
   if (ripples){
-    if (sea.ripR > 0.0) { gust = gustK(rest, sea.windD, fpx); } else { gust = 1.0; }   /* ripple variance here to the mean one */
+    var lnG = 0.0; if (sea.ripR > 0.0) { lnG = slowM.z; if (slowL < 1.0) { lnG = mix(gustLn(rest, sea.windD, fpx), lnG, slowL); } }
+    gust = exp(lnG);   /* ripple variance here to the mean one */
     /* The large waves carry the ripples unevenly: more of them on the crest and just before it, less in the trough. Their variance goes with the steepness of the large wave times RIP_MOD, 30° ahead of the crest:
        2–4 in the field, 2–10 in a tank (Hara et al. 2003, Uz et al. 2003). The mean stays 1: for a Gaussian sea that of the exponent is half its variance */
     let ahead = 0.87 * (a + b) - 0.5 * dot(vec2f(sx, sz), sea.windD);
@@ -570,9 +586,8 @@ fn wavesAt(p: vec3f, ripples: bool) {
       if (lF > 3.0 || near8 > 1e-4) { gust *= 1.0 - 0.85 * smoothstep(0.08, 0.6, sea.foamAmt * textureSampleLevel(foamT, wrapS, rest / TILE1_M, lF).r); }
     }
     gust *= min(exp(RIP_MOD * ahead - 0.455 * RIP_MOD * RIP_MOD * max(lostVar(15) - lostF, 0.0)), 4.0);
-    /* patches; 0.031 — variance of the noise, the mean stays 1; they fade where a pixel holds a cell */
-    let bW = RIP_PATCH * (1.0 - smoothstep(0.15, 0.4, fpx / RIP_CELL));
-    gust *= exp(bW * fnoiseDL((qB - sea.driftPos) / RIP_CELL, noiseLod(fpx) - log2(RIP_CELL)).x - 0.5 * 0.031 * bW * bW);
+    var lnP = slowP; if (slowS < 1.0) { lnP = mix(patchLn(qB, fpx), lnP, slowS); }
+    gust *= exp(lnP);
     {
       var orbR: vec3f;
       var visR: f32; var farR: f32;

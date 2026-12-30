@@ -30,6 +30,7 @@ fn mirrored(d: vec3f) -> vec3f {
   return underIn(d, 0.0, t) + floorAlbMean() * sea.edUp * exp(-sea.kdT * z - c * t) * 0.31831;
 }
 fn paint() {
+  fourNow();
   if (!fromMesh(pixel.xy)) { discard; }
   /* The other side of the lens. A pixel of it is counted on up to the last derivative if its quad of 2 × 2 has a pixel of this side */
   let mine = pixelStartsUnder(sea.pxS);
@@ -59,7 +60,7 @@ fn paint() {
     bioL = bioGlow(vec2f(0.0), select(0.0, frontAt(), sea.brk > 0.0), tx1);
     gPlk = 1.0;
   }
-  underInit();
+  underInit(dist);
   /* Blur by the water: particles turn the light by small angles, and what they have turned comes to the eye from another place of the surface. The
      share sharp of the picture stays clear, that of the waves a metre long (imageKeep); the rest is seen as from a spot of size foot: waves shorter than it are not
      seen, their slopes go into the roughness, as with the size of a pixel. The spot is ~0.07 rad wide and grows as a root of the number of scatterings, of which 0.6 count: the others

@@ -8,7 +8,7 @@ fn paint(q: vec2f) {
   let dist = length(vRel);
   let d = vRel / max(dist, 1e-3);
   if (a <= 0.0 || !rayStartsUnder(d)) { discard; }
-  underInit();
+  underInit(dist);
   let z = max(cam.depth - vRel.y, 0.0); let f = 0.5 + 0.5 * max(-dot(d, sea.sunTr), 0.0);
   let L = sea.edUp * exp(-sea.kdT * z) * 0.31831 * 0.7 * vK.z * (0.6 + 2.2 * f * f * f * f * gShaft * sea.beam) + vLamp * 0.31831 * 0.7 * vK.z;
   let thr = exp(-(waterCt(0.5) + WATER_GP * waterBp(0.5)) * dist);   /* what the water leaves of a point: a + b_w + b_p. It dims a flash and takes its colour towards its own */

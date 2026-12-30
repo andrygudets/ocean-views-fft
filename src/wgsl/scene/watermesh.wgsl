@@ -1,6 +1,6 @@
 /* The place of a pixel in the mesh of the water, for what is drawn after the light pass of the mesh (scene/waterplace.frag): the water over the screen (scene/water.wgsl), its foam (scene/waterfoam.wgsl) and the bubbles under it (scene/waterbubbles.wgsl) */
-/* The night glow of the plankton is compiled only into a program of its own (js/scene/programs.js): it takes 120 registers in place of 96, also while a uniform switches it off */
-const WATER_GLOW: bool = true;
+/* The night glow of the plankton stands only in a program of its own: it takes 120 registers in place of 96, also while a uniform switches it off */
+override WATER_GLOW: bool = false;
 var<private> vLook: vec4f;                   /* metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met, by the waves at the vertices (scene/mirror.frag); from > to — nowhere */
 var<private> vHaze: vec3f;                   /* colour of the haze: the sky at the horizon in the direction of the view (water.wgsl) */
 var<private> vSee: f32;                    /* counted at the vertices (water.wgsl) */
@@ -16,28 +16,13 @@ var<private> g1: vec3f; var<private> g2: vec3f; var<private> gN: vec3f; var<priv
 fn gShare(s: vec3f) -> vec2f { let h1 = dot(s, g1); let h2 = dot(s, g2); return vec2f(g22 * h1 - g12 * h2, g11 * h2 - g12 * h1) / max(g11 * g22 - g12 * g12, 1e-12); }
 /* The way to the next pixel in the same triangle, as the card itself continues it over its edge: d — to the point, dd — how the ray of the neighbour differs */
 fn gStep(d: vec3f, dd: vec3f) -> vec2f { let a = dot(gN, d); let b = dot(gN, d + dd); return gShare((d + dd) * (select(10.0, a / b, abs(b) > 0.1 * abs(a) && a * b > 0.0)) - d); }
-/* 1 — the cells where the light of lamps may be seen are marked in this frame (scene/lampmark.frag): the program with lamps draws only them; + 2 — those that may show an object are (scene/mirror.frag): the program with the search for
-   objects draws them, the one without it all the others. 0 — one program draws all */
 
 var<private> gCell: vec2i;   /* column and row of the cell */
-var<private> gMine: bool = true;   /* the pixel belongs to this program */
-fn mineAt(g: vec2u) -> bool {   /* scene/waterplace.frag */
-  let lamp = mod1(sea.marks, 2.0) > 0.5 && (g.r & 0x4000u) != 0u;
-  return g.r >= 0x8000u && lamp == false && (lamp || sea.marks < 1.5 || (g.g >= 0x8000u) == WATER_OBJECTS);
-}
-/* What the vertices give the pixel in the other variant. false — there is no water here, or another program draws it */
+/* What the vertices give the pixel in the other variant. false — there is no water here */
 /* px — the pixel, its middle: that of this point, or for the bubbles (scene/waterbubbles.wgsl) one of 4 × 4 */
 fn fromMesh(px: vec2f) -> bool {
-  let at = vec2i(px);
+  let at = vec2i(px); slowPx = px;
   let g4 = textureLoad(placeT, at, 0).rg;
-  if (sea.marks > 0.5){
-    /* A pixel of the other program is counted on up to the last derivative if it stands in one quad of 2 × 2 with a pixel of this one: else the edge of the marks would show. Each pixel looks at itself and across the
-       quad, so the two of a row know all four. No more fetches and no waiting for one after another: all the pixels of the screen come here twice */
-    let h4 = textureLoad(placeT, at ^ vec2i(1), 0).rg;
-    gMine = mineAt(g4);
-    let quad = f32(gMine) + f32(mineAt(h4));
-    if (quad + abs(dpdx(quad)) < 0.5) { return false; }
-  }
   if (g4.r < 0x8000u) { return false; }
   let c0 = vec2i(g4 & vec2u(0xFFFu));
   gCell = c0;

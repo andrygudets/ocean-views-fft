@@ -12,7 +12,7 @@ const sunMapTex = gpuTexTile('rgba8', SUNMAP_N), sunMapFB = gpuTarget([sunMapTex
 const snowPoints = gpuPoints();
 const SNOW_BOX_JS = 6, BIO_BOX_JS = 26;   /* same as SNOW_BOX and BIO_BOX in snow.vert */
 
-/* A third of the width and height of the frame, two numbers per pixel: RG16F, 2.1 MB at 2880×1620; recreated on resize */
+/* A third of the width and height of the frame, four numbers per pixel: RGBA16F, 4.1 MB at 2880×1620; recreated on resize */
 const SHAFT_PART = 3;
 let shaftFB = null;
 /* For the glow of the water around the lamps of a host (F.rays, js/scene/lamps.js), made when a lamp first needs them: a target of the texture of shaftFB with a second one, the light of the glow (progShaftLit,
@@ -23,7 +23,7 @@ function raysFree(){
   if (lampMapFB){ gpuFree(lampMapFB); lampMapFB = null; }
 }
 const raysTarget = shaft => gpuTarget([shaft.tex[0], gpuTex(mipRGBAKey, { size: [shaft.w, shaft.h], clamp: true })], shaft.w, shaft.h);
-const shaftFmt = pickFmt(['rg16f', 'rgba16f', 'rgba32f'], true, true);
+const shaftFmt = pickFmt(['rgba16f', 'rgba32f'], true, true);
 function shaftTarget(W, H){
   const w = Math.max(1, Math.round(W / SHAFT_PART)), h = Math.max(1, Math.round(H / SHAFT_PART));
   if (shaftFB && w === shaftFB.w && h === shaftFB.h) return;

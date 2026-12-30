@@ -4,7 +4,7 @@
 @group(0) @binding(AUTO) var<storage, read> pieces: array<vec2f>;
 struct Mesh { list: u32 }   /* where the places of this mesh begin in pieces */
 @group(0) @binding(AUTO) var<uniform> mesh: Mesh;
-struct Ground { @builtin(position) at: vec4f, @location(0) world: vec3f, @location(1) bent: vec3f }
+struct Ground { @invariant @builtin(position) at: vec4f, @location(0) world: vec3f, @location(1) bent: vec3f }
 fn groundAt(v: u32, i: u32) -> vec3f {
   let p = pieces[mesh.list + i] + vec2f(corners[3u * v], corners[3u * v + 2u]);
   return vec3f(p.x, floorGround(p + sea.org, 0.3).x - sea.floorDepth - sea.floorDrop + corners[3u * v + 1u], p.y);
@@ -22,12 +22,12 @@ fn paint() {
   gFloorX = dpdx(vWorld.xz); gFloorY = dpdy(vWorld.xz);
   var col: vec3f; let dir = normalize(vWorld - cam.eye);
   let wet = rayStartsUnder(dir);
-  if (wet) { underInit(); }   /* first of all the density of the plankton on the way: it takes part in the losses */
+  if (wet) { underInit(dist); }   /* first of all the density of the plankton on the way: it takes part in the losses */
   /* The pattern of the floor gives way to its mean colour only where the water has left 3 to 1 % of it, little by little: at a tenth, all at once, a dark coral head turned into sand at a line. Before that a reduced
      computation, from 5 %. By the way in the water alone: how dark it is at that depth changes nothing in the contrast. Seen from the air the floor is under the water, which draws it itself */
   let cW = waterCt(0.5);
   let lost = min(cW.r, min(cW.g, cW.b)) * dist; let even = select(1.0, max(smoothstep(3.5, 4.6, lost), smoothstep(130.0, 160.0, dist)), wet);
-  const LIT = LAMPS;   /* the light of a lamp on the floor is no pattern: at night it is seen where nothing is left of that, so it is counted to the end of the range */
+  let LIT = LAMPS;   /* the light of a lamp on the floor is no pattern: at night it is seen where nothing is left of that, so it is counted to the end of the range */
   if (wet){ let coarse = min(exp(0.785 * waterBp(0.5).g * dist), 6.0); fw *= coarse; gFloorX *= coarse; gFloorY *= coarse; }   /* the water blurs the pattern (scene/softwide.wgsl): so much coarser it is read. The same numbers as in js/scene/soften.js */
   if (even >= 1.0 && !LIT) { col = floorColorFar(vWorld, sea.sun); } else {
     let f = floorAt(vWorld.xz, fw);   /* vertex height is interpolated: the exact one comes from the floor tile */
@@ -39,6 +39,8 @@ fn paint() {
   else { col = airFog(col, cam.eye, vWorld, dir, dist); }
   frag = vec4f(tone(col), 1.0);
 }
+/* First only where it is seen, together with the water and the things (scene/place.wgsl); then its light, at the very same depth */
+@fragment fn fsPlace(q: Ground) -> @location(0) vec2u { return vec2u(0u); }
 @fragment fn fs(q: Ground) -> @location(0) vec4f { pixel = q.at; vWorld = q.world; paint(); return frag; }
 /* For the water: colour in the light of the air, without what the water takes and gives (scene/water.wgsl adds that by the same law for all that lies in it), and 1 / the way to it. From 150 m on it passes into the mean colour, which stands beyond the picture */
 @fragment fn fsBent(q: Ground) -> @location(0) vec4f {

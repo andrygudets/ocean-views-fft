@@ -10,6 +10,7 @@
 
 var<private> frag: u32;
 fn paint() {
+  fourNow();
   /* the pixel of the frame: the third of four each way */
   let frame = vec2i(textureDimensions(placeT, 0)); let at = vec2i(pixel.xy) - vec2i(0, frame.y);
   let side = (frame.x + 3) >> 2;
@@ -34,7 +35,7 @@ fn paint() {
   towardEye();
   let T = refract(-V, N, 0.75); let nL = normalize(vec3f(-sN.x, 1.0, -sN.y));
   let cosL = max(-dot(T, nL), 0.4);
-  let massT = waterMass(rest - sea.driftPos, fpx);
+  let massT = massHere();
   if (sea.bottom > 0.5 && sea.floorMapH.w > 0.5) { gSilt = siltPlace(max(sea.floorDepth + sea.floorDrop, 2.0 - vFloorY)); }   /* as in scene/water.wgsl */
   var light = vec3f(0.0); var left = vec3f(1.0);   /* left — what the upper layer lets through of the lower one */
   for (var i = 0; i < FOUR / 2; i++){

@@ -14,7 +14,7 @@ function gpuReach(code, entries){
     if (c === '{') deep++;
     if (c === '}') deep--;
     if (deep || (c !== ';' && c !== '}')) continue;
-    const text = code.slice(from, i + 1), name = /^(?:\s|;|@\w+(?:\([^)]*\))?)*(?:fn|struct|const|alias|var(?:<[^>]*>)?)\s+(\w+)/.exec(text);
+    const text = code.slice(from, i + 1), name = /^(?:\s|;|@\w+(?:\([^)]*\))?)*(?:fn|struct|const|override|alias|var(?:<[^>]*>)?)\s+(\w+)/.exec(text);
     const part = { text, kept: !name && /\w/.test(text) };
     parts.push(part);
     if (name) known.set(name[1], part);
@@ -61,7 +61,7 @@ function gpuProgram(label, source, reached, compute, build){
   gpuPrograms.add(p);
   const module = device.createShaderModule({ label, code: text }), layout = device.createPipelineLayout({ label, bindGroupLayouts: [p.layout] });
   gpuBuilding.push((async () => {
-    const made = build(module, layout).then(q => { p.pipeline = q; }, e => e);   /* looked at after the messages of the compiler: they say more */
+    const made = build(module, layout, text).then(q => { p.pipeline = q; }, e => e);   /* looked at after the messages of the compiler: they say more */
     const bad = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error'), e = await made, lines = text.split('\n');
     if (bad.length) return L('Shader error "', 'Ошибка шейдера «') + label + L('":\n', '»:\n') + bad.map(m => `${m.lineNum}:${m.linePos} ${m.message}\n${(lines[m.lineNum - 1] || '').trim()}`).join('\n');
     return e ? L('Program error "', 'Ошибка программы «') + label + L('":\n', '»:\n') + e.message : '';
@@ -79,15 +79,17 @@ const gpuCompute = (label, code, entryPoint = 'main') =>
   gpuProgram(label, code, [entryPoint], true, (module, layout) => device.createComputePipelineAsync({ label, layout, compute: { module, entryPoint } }));
 
 /* A program that draws. targets — formats of the colours, or { format, blend }: 'alpha' — normal transparency, 'premul' — premultiplied, 'most' — the larger of the two; depth — null, or { format, write, compare }; the
-   vertices have no buffers, a shader reads them itself by their number; vs, fs — names of the entries, fs null — depth only */
+   vertices have no buffers, a shader reads them itself by their number; vs, fs — names of the entries, fs null — depth only; constants — { NAME: value } of the overrides of the shader (override, WGSL): what a program does not do is not in it at all.
+   Those that the shader does not reach are left out */
 const PROGRAM_BLEND = { alpha: ['src-alpha', 'one-minus-src-alpha', 'add'], premul: ['one', 'one-minus-src-alpha', 'add'], most: ['one', 'one', 'max'] };
-function gpuRender(label, code, { targets = [], depth = null, topology = 'triangle-list', cull = 'none', vs = 'vs', fs = 'fs' }){
+function gpuRender(label, code, { targets = [], depth = null, topology = 'triangle-list', cull = 'none', vs = 'vs', fs = 'fs', constants = {} }){
   const colour = t => {
     if (typeof t === 'string') return { format: t };
     const [srcFactor, dstFactor, operation] = PROGRAM_BLEND[t.blend], part = { srcFactor, dstFactor, operation };
     return { format: t.format, blend: { color: part, alpha: part } };
   };
-  return gpuProgram(label, code, fs ? [vs, fs] : [vs], false, (module, layout) => device.createRenderPipelineAsync({ label, layout, vertex: { module, entryPoint: vs }, primitive: { topology, cullMode: cull },
-    ...(fs ? { fragment: { module, entryPoint: fs, targets: targets.map(colour) } } : {}),
-    ...(depth ? { depthStencil: { format: depth.format || 'depth32float', depthWriteEnabled: depth.write !== false, depthCompare: depth.compare || 'less-equal' } } : {}) }));
+  return gpuProgram(label, code, fs ? [vs, fs] : [vs], false, (module, layout, text) => { const set = Object.fromEntries(Object.entries(constants).filter(([n]) => new RegExp(`\\boverride\\s+${n}\\b`).test(text)));
+    return device.createRenderPipelineAsync({ label, layout, vertex: { module, entryPoint: vs, constants: set }, primitive: { topology, cullMode: cull },
+    ...(fs ? { fragment: { module, entryPoint: fs, targets: targets.map(colour), constants: set } } : {}),
+    ...(depth ? { depthStencil: { format: depth.format || 'depth32float', depthWriteEnabled: depth.write !== false, depthCompare: depth.compare || 'less-equal' } } : {}) }); });
 }

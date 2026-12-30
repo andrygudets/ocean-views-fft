@@ -4,13 +4,15 @@
    - the direct beam of the sun scattered forward by particles: a bright glow around the sun, and in it the shafts of light (shaftT). */
 
 var<private> gShaft: f32 = 1.0;
-/* values of this pixel; called once where the ray starts under water */
-fn underInit() {
+/* How dense the plankton is on the mean between the eye and a thing t metres away, to the mean of the sea. m — its values for the three distances MURK, m (scene/undershaft.wgsl) */
+const MURK = array<f32, 3>(6.0, 18.0, 45.0);
+fn murkTo(m: vec3f, t: f32) -> f32 { return select(mix(m.y, m.z, min((t - MURK[1]) / (MURK[2] - MURK[1]), 1.0)), mix(m.x, m.y, clamp((t - MURK[0]) / (MURK[1] - MURK[0]), 0.0, 1.0)), t < MURK[1]); }
+/* values of this pixel; called once where the ray starts under water; t — metres to what stands in it */
+fn underInit(t: f32) {
   if (sea.shaftOn < 0.5) { return; }
   var uv = pixel.xy * sea.shaftK;
   if (sea.shaftP > 0.0) { uv.x = (uv.x + 2.0) * sea.shaftP; }
-  let q = textureSampleLevel(shaftT, clampS, uv, 0.0).rg;
-  gShaft = q.r; gPlk = q.g;
+  let q = textureSampleLevel(shaftT, clampS, uv, 0.0); gShaft = q.r; gPlk = murkTo(q.gba, t);
 }
 /* ∫ exp(−k·s) ds from 0 to t; k may be below zero */
 fn pathInt(k: vec3f, t: f32) -> vec3f {

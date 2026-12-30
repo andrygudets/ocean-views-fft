@@ -5,11 +5,11 @@ const THING_WORDS = 32, SHAPE_WORDS = 36, LOOK_WORDS = 16, BASES = 16, PICTURES 
 const BASE_AT = gpuStruct('Bases', { at: `vec4f[${BASES}]` }), SIEVE = gpuStruct('Sieve', { n: 'u32', meshes: 'u32', lists: 'u32', marks: 'u32', dt: 'f32', dot2: 'f32' }), LIST_AT = gpuStruct('ListAt', { first: 'u32' }), MARK = gpuStruct('Mark', { up: 'f32', first: 'u32' });
 const progObjSee = gpuCompute('things, seen', NUMBERS + BASE_AT.wgsl + NOISE + SCENE + TONE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + NOTICED + OBJSEE_CS);
 const MARKS = NUMBERS + BEND + OBJMARKS, progMark = gpuRender('things, marks', MARKS, { targets: [{ format: 'rgba16float', blend: 'most' }] }), progMarked = gpuCompute('things, marked', MARKS);
-/* A material: three programs, each with the light of the lamps and without, and one more that marks where its things are seen in the finished frame (mask). own — what it reads besides (js/webgpu/objects/solidset.js) */
+/* A material: three programs, each with the light of the lamps and without, one that finds where its things are seen, before the light of the frame (place), and one that marks them in the finished frame (mask). own — what it reads besides (js/webgpu/objects/solidset.js) */
 function thingMaterial(label, code, own = ''){
   const text = NUMBERS + BASE_AT.wgsl + own + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + code + OBJECTS_WGSL, side = { cull: 'front' };   /* front: the rows of a frame begin with the lowest one, so all turns are seen from behind */
-  const of = (text, name) => [gpuRender(label + name, text, { targets: [FRAME_FORMAT], depth: { compare: 'less' }, ...side }), ...[['vsBent', 'fsBent'], ['vsMirror', 'fsMirror']].map(([vs, fs]) => gpuRender(label + name + ', ' + vs, text, { targets: ['rgba16float'], depth: { compare: 'less' }, vs, fs, ...side }))];
-  return { dark: of(text, ''), lit: of(withLamps(text), ', lamps'), mask: [gpuRender(label + ', mask', text, { targets: ['r8unorm'], depth: { write: false, compare: 'equal' }, fs: 'fsMask', ...side })], bind: {} };
+  const of = (name, constants) => [gpuRender(label + name, text, { targets: [FRAME_FORMAT], depth: { write: false, compare: 'equal' }, constants, ...side }), ...[['vsBent', 'fsBent'], ['vsMirror', 'fsMirror']].map(([vs, fs]) => gpuRender(label + name + ', ' + vs, text, { targets: ['rgba16float'], depth: { compare: 'less' }, vs, fs, constants, ...side }))];
+  return { dark: of('', {}), lit: of(', lamps', { LAMPS: true }), place: [gpuRender(label + ', place', text, { targets: ['rg16uint'], depth: { compare: 'less' }, fs: 'fsPlace', ...side })], mask: [gpuRender(label + ', mask', text, { targets: ['r8unorm'], depth: { write: false, compare: 'equal' }, fs: 'fsMask', ...side })], bind: {} };
 }
 lampWater.probe = { at(){}, read: () => null };   /* the water at the lamps is found on the card (scene/lampplace.wgsl): lampsOf takes the mean level, enough for what it chooses */
 const waterLit = true;   /* asked by js/scene/lamps.js: this page has programs for the light of the lamps */
@@ -81,11 +81,11 @@ function thingRoom(){
   box.from = Infinity; box.to = 0;
 }
 const thingsAre = () => thingBox.live.size > 0 && thingBox.shapes.size > 0;
-/* The calls of the picture v; mask — only the marks of the things in the frame */
-function thingDraws(v, lamps, mask = false){
+/* The calls of the picture v; only — other programs for the frame: 'place' — where the things are seen at all, 'mask' — the marks of them in the finished frame */
+function thingDraws(v, lamps, only = ''){
   const box = thingBox, out = [];
   for (const s of box.shapes){
-    const prog = s.material[mask ? 'mask' : lamps ? 'lit' : 'dark'][v];
+    const prog = s.material[only || (lamps ? 'lit' : 'dark')][v];
     if (s.count && prog.pipeline) s.meshes.forEach((m, k) => out.push({ prog, index: m.index, from: { buffer: box.calls, at: 20 * (v * box.size.meshes + s.first + k) }, bind: { list: m.at[v], bases: basesNumbers, corners: m.corners, things: box.things, lists: box.lists, ...s.material.bind } }));
   }
   return out;
@@ -167,6 +167,6 @@ const thingsApi = {
     return { of, set: numbers.set };
   },
   /* Are the programs of all the materials built */
-  get ready(){ return [...thingBox.shapes].every(s => [...s.material.dark, ...s.material.lit, ...s.material.mask].every(p => p.pipeline)) && [...bodies].every(b => b.prog.pipeline); },
+  get ready(){ return [...thingBox.shapes].every(s => [...s.material.dark, ...s.material.lit, ...s.material.place, ...s.material.mask].every(p => p.pipeline)) && [...bodies].every(b => b.prog.pipeline); },
   get shine(){ return thingBox.shine || new Set(); },   /* of — the lamps that count now */
 };

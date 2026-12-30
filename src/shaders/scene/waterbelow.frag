@@ -59,7 +59,7 @@ void main(){
     bioL = bioGlow(vec2(0.0), uBreak > 0.0 ? frontAt() : 0.0, tx1);
     gPlk = 1.0;
   }
-  underInit();
+  underInit(dist);
   /* Blur by the water: particles turn the light by small angles, and what they have turned comes to the eye from another place of the surface. The
      share sharp of the picture stays clear, that of the waves a metre long (imageKeep); the rest is seen as from a spot of size foot: waves shorter than it are not
      seen, their slopes go into the roughness, as with the size of a pixel. The spot is ~0.07 rad wide and grows as a root of the number of scatterings, of which 0.6 count: the others

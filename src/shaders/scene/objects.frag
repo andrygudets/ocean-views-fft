@@ -21,7 +21,7 @@ void main(){
   vec3 p = uCam + d * dist, col = texelFetch(uObjC, px, 0).rgb;
   if (rayStartsUnder(d)){
     float deep = max(uCamDepth - d.y * dist, 0.0);
-    underInit();
+    underInit(dist);
 #if OBJECT_LAMPS
     col *= lampsReal(p, max(deep, 1e-3), uWhiteA, underLit(vec3(1.0), p, deep, FLOOR_BLUR_K * dist, 1.0));
 #else
