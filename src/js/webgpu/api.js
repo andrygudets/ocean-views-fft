@@ -19,6 +19,7 @@ const API = {
   reach: size => envNow ? Math.min(told.deep > 0 ? underRange(envNow) : Math.sqrt(size * Math.max(told.eye[1] + troughs(), 2) / pixelNow), RAD_RMAX) : 0,
   get seenDeep(){ return sightDeepest; },
   soft: { get rate(){ return envNow && told.deep > -0.5 ? 0.785 * (envNow.waterBp[1] + envNow.plkBp[1]) : 0; }, most: 6, through: 1 },
+  set feet(list){ floorFeet = list; },   /* places on the floor with dead coral around them, up to 24: [{ at — [x, z], axis — [cos, −sin] of the turn, half — [a, b], k — 0…1, how much of it }], world, m (js/three/stage.js) */
   set step(f){ hostStep = f; },   /* f(P, time) — before every frame: the host moves its objects and returns its lamps, { at, color, power, peak, reach, of } each (js/scene/lamps.js) */
   draw: frameDraw,
   free: gpuFreeAll,

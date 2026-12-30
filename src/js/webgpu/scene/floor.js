@@ -24,11 +24,13 @@ function floorSpan({ floor: { map }, floorDepth, floorDrop }){
   return map ? [map.low, map.high].map(h => y + Math.min(h, map.top)) : [y, y];
 }
 const SAND_TURNS = [[0.8021, 0.5972, 1 / SAND_SIDE], [0.6216, -0.7833, 0.59 / SAND_SIDE]];   /* the same in common/sand.wgsl */
+let floorFeet = [];   /* from the host (feet, js/webgpu/api.js) */
 function floorNumbers(env){
   const { look, map } = env.floor, { ox, oz } = world, part = v => v - Math.floor(v), at = Array(4 * FT_PLACES).fill(0);
   if (map) [map.at, ...map.more.map(q => q.at)].forEach(([x, z], i) => { at[4 * i] = x; at[4 * i + 1] = z; });
   return { floorDepth: env.floorDepth, floorDrop: env.floorDrop, floorLook: [look.dunes, look.ripples, look.meadows, look.heads ? 1 : 0], floorMap: map ? [...map.at, 1 / map.side[0], 1 / map.side[1]] : [0, 0, 0, 0], floorMapH: map ? [map.low, map.high - map.low, map.top, 1] : [0, 0, 0, 0],
-    floorAt: at, floorPlaces: map ? 1 + map.more.length : 0, floorGround: look.ground, floorMean: env.floorMean, rubble: look.rubble || 0, sandO: SAND_TURNS.flatMap(([c, s, k]) => [part((c * ox - s * oz) * k), part((s * ox + c * oz) * k)]) };
+    floorAt: at, floorPlaces: map ? 1 + map.more.length : 0, floorGround: look.ground, floorMean: env.floorMean, rubble: look.rubble || 0, sandO: SAND_TURNS.flatMap(([c, s, k]) => [part((c * ox - s * oz) * k), part((s * ox + c * oz) * k)]),
+    feetN: floorFeet.length, feet: Array.from({ length: 24 }, (_, i) => floorFeet[i]).flatMap(q => q ? [q.at[0] - ox, q.at[1] - oz, ...q.half, ...q.axis, q.k, 0] : Array(8).fill(0)) };
 }
 /* The textures of the floor that is on, or of none. Called inside a frame */
 function floorTextures(on, floor){

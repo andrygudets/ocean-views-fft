@@ -79,14 +79,44 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
      The kinds share the uniforms */
   const BLEND = { alpha: THREE.SrcAlphaFactor, premul: THREE.OneFactor };
   const materials = new Map(), cut = t => t.replace(/^#version 300 es\n/, '');
+  /* Dead coral lies thick around the things that stand on the floor (feet, below; js/three/stage.js): the shader of the floor asks how near the foot of one is. Only here: the page without objects has the shader as it is.
+     The same formula: footNear, wgsl/common/sand.wgsl, change them together */
+  const FEET = SeaStage.FEET, feet = { uFeet: { value: new Float32Array(8 * FEET) }, uFeetN: { value: 0 } };
+  const FEET_GLSL = `uniform vec4 uFeet[${2 * FEET}];
+uniform int uFeetN;
+float gFoot = 0.0;
+float footNear(vec2 p, vec2 q){
+  float m = 0.0;
+  for (int i = 0; i < uFeetN; i++){
+    vec4 a = uFeet[2 * i], b = uFeet[2 * i + 1];
+    vec2 d = p - a.xy;
+    float far = max(a.z, a.w) + 3.0;
+    if (dot(d, d) > far * far) continue;
+    d = vec2(dot(d, b.xy), dot(d, vec2(-b.y, b.x)));
+    float away = length(d) * (1.0 - 1.0 / max(length(d / a.zw), 1e-3));
+    m = max(m, b.z * (1.0 - smoothstep(-0.2, 0.7 + 0.35 * min(a.z, a.w), away)));
+  }
+  return m > 0.0 ? smoothstep(0.0, 1.0, 1.35 * m - 0.45 * vnoise(q * 1.1 + 11.3)) : 0.0;
+}
+`;
+  function withFeet(fs){
+    if (!fs.includes('void coralSand(')) return fs;
+    const swap = (a, b) => { if (fs.split(a).length !== 2) throw new Error('floor.frag: ' + a); fs = fs.replace(a, () => b); };
+    swap('void coralSand(', FEET_GLSL + 'void coralSand(');
+    swap('d = mix(0.07, 0.40, open)', 'd = min(mix(0.07, 0.40, open) + 0.6 * gFoot, 0.9)');
+    swap('fine *= 1.0 - uRubble * 0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1));',
+      'if (uRubble > 0.0) gFoot = footNear(p.xz, q);\n    fine *= 1.0 - uRubble * max(0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1)), gFoot);');
+    return fs;
+  }
   function materialOf(part, kind){
     if (!materials.has(part.prog)) materials.set(part.prog, { uniforms: {} });
     const all = materials.get(part.prog);
     if (!all[kind]){
       const { vs, fs } = part.prog.src, s = part.state || {};
-      const m = all[kind] = new THREE.RawShaderMaterial({ name: 'ocean: ' + part.name, glslVersion: THREE.GLSL3, vertexShader: cut(vs), fragmentShader: cut(fs),
+      const m = all[kind] = new THREE.RawShaderMaterial({ name: 'ocean: ' + part.name, glslVersion: THREE.GLSL3, vertexShader: cut(vs), fragmentShader: withFeet(cut(fs)),
         side: THREE.DoubleSide, forceSinglePass: true,   /* the water is seen from both sides, and drawn once */
         depthTest: !!s.depth, depthFunc: THREE.LessEqualDepth, depthWrite: s.depthMask !== false, toneMapped: false });
+      if (m.fragmentShader.includes('uFeetN')) Object.assign(all.uniforms, feet);
       m.uniforms = all.uniforms;
       if (s.blend) Object.assign(m, { blending: THREE.CustomBlending, blendSrc: BLEND[s.blend], blendDst: THREE.OneMinusSrcAlphaFactor });
       /* what is laid over the frame and leaves no depth goes after the transparent objects of the scene; the water counts as solid */
@@ -499,6 +529,7 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
   }
 
   const size = new THREE.Vector2();
+  let feetNow = [];
   return {
     core,            /* the API of the ocean (js/api.js). Its functions that draw go through the wrappers below, not directly */
     object: group,   /* add it to the scene */
@@ -518,6 +549,8 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
     textureOf,
     /* A texture of a module that never changes, from bytes: layers of n × n texels of two channels, sampler2DArray, compressed where the card can do it. free() — not needed any more */
     tile(data, n, layers, grazing = 1){ const t = ours(() => core.tile(data, n, layers, grazing)); return { texture: textureOf(t), free: () => core.dropTile(t) }; },
+    /* Where dead coral lies thick in the sand, up to SeaStage.FEET places: [{ at, axis, half, k }] (js/three/stage.js) */
+    feet(list){ feetNow = list; },
     update: (...a) => ours(() => core.update(...a)),
     floorLimit: (...a) => ours(() => core.floorLimit(...a)),
     /* The frame for a camera, after update and before render. The matrices of the camera must be up to date (camera.updateMatrixWorld).
@@ -525,6 +558,8 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
     prepare(camera, P, time, { W, H, sway, water } = {}){
       if (!W){ renderer.getDrawingBufferSize(size); W = size.x; H = size.y; }
       for (const o of trees) o.measure(boxOf);   /* before the core: the lamps take the matrices of this frame */
+      feet.uFeetN.value = feetNow.length;
+      feetNow.forEach(({ at, axis, half, k }, i) => feet.uFeet.value.set([at[0] - core.origin.ox, at[1] - core.origin.oz, ...half, ...axis, k, 0], 8 * i));
       const view = viewOf(camera, W, H, sway, water), lamps = lampsNow(), F = ours(() => core.prepare(view, P, time, lamps));
       const side = core.pictureSize(F);
       objects = solidPlan(F, W, H, side);

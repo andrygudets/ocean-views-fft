@@ -25,8 +25,8 @@ const SEA = gpuStruct('Sea', {
   plkA: 'vec3f', plkBp: 'vec3f', plkBb: 'vec3f', plkCh: 'vec3f', plkQ: 'vec4f', plkRow: 'vec2f', plkG: 'vec4f[12]', plkW: 'vec4f[6]', plkH: 'f32', siltW: 'vec4f', siltK: 'vec3f',
   bio: 'f32', bioC: 'vec3f', bioD: 'vec3f', bioS: 'vec3f', bioT: 'vec3f',
   glow: 'vec2f', glint: 'f32', glintDi: 'vec2i', glintDf: 'vec2f', glintTi: 'i32', glintTf: 'f32', over: 'vec4f',
-  /* the floor: what lies there and where (js/webgpu/scene/floor.js); how far it is seen in the mean water of the frame (js/scene/sight.js); the picture of it for the water, pixels; the map of the water in the frame, texels */
-  bottom: 'f32', floorDepth: 'f32', floorDrop: 'f32', floorLook: 'vec4f', floorMap: 'vec4f', floorMapH: 'vec4f', floorAt: 'vec4f[8]', floorPlaces: 'i32', floorGround: 'vec3f', floorMean: 'vec3f', ground: 'f32', rubble: 'f32', sandO: 'vec4f',
+  /* the floor: what lies there and where (js/webgpu/scene/floor.js); how far it is seen in the mean water of the frame (js/scene/sight.js); the picture of it for the water, pixels; feet — two for each of the 24 places with dead coral around them (js/webgpu/scene/floor.js); the map of the water in the frame, texels */
+  bottom: 'f32', floorDepth: 'f32', floorDrop: 'f32', floorLook: 'vec4f', floorMap: 'vec4f', floorMapH: 'vec4f', floorAt: 'vec4f[8]', floorPlaces: 'i32', floorGround: 'vec3f', floorMean: 'vec3f', ground: 'f32', rubble: 'f32', sandO: 'vec4f', feetN: 'i32', feet: 'vec4f[48]',
   seePattern: 'vec3f', seeTone: 'vec3f', seeTint: 'vec3f', seeMean: 'vec2f', tintBy: 'vec3f', tintMean: 'vec2f', picN: 'vec2f', wmN: 'vec2f', low: 'f32',
   /* in the water (js/webgpu/scene/under.js): how far one sees, m; the shafts and their picture; wave numbers of the long and of the short waves that carry all, 1/m; the particles; the soft outlines */
   range: 'f32', rays: 'f32', shaftOn: 'f32', shaftP: 'f32', shaftK: 'vec2f', shaftN: 'vec2f', sunR: 'f32', orbK: 'vec2f', orbW: 'vec2f', orbH: 'f32', plkSlow: 'vec2f', specks: 'u32', snowN: 'f32', bioH: 'f32', flash: 'f32', flashC: 'vec3f', texels: 'f32', softTop: 'f32',

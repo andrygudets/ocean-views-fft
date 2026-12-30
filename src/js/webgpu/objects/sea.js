@@ -46,6 +46,7 @@ function seaForObjects(THREE, core){
     addObject(t){ trees.push(t); }, addSolids(s){ sets.push(s); },
     removeObject(t){ without(trees, t); t.each(drop); }, removeSolids(s){ without(sets, s); s.free(); },
     tile(data, n, layers, grazing = 1){ const t = core.tile(data, n, layers, grazing); return { texture: t, free: () => core.dropTile(t) }; },
+    feet(list){ core.feet = list; },   /* where dead coral lies thick in the sand (js/three/stage.js) */
     /* After the stage has moved the objects: all of them go to the ocean; returns the lamps that shine or flash, each at its place in the world, m */
     step(){
       const lamps = [], { ox, oz } = core.origin, shine = things.shine;

@@ -22,12 +22,15 @@
        such object, update comes once more, with on false, and then nothing but free;
      ready() — optional: is everything in its place? While it is not, the page keeps its cover, for some seconds at most: for an object that waits for answers of the graphics card, as the height of the floor;
      solid([x, y, z]) — optional: about how far it is from this place in the world to its nearest surface, m, below 0 inside: the camera does not go through it (walk);
+     feet([x, y, z], far) — optional: where dead coral lies thick in the sand, around the things that stand there, those within far m of this place at least: [{ at — [x, z], the middle, axis — [cos, −sin] of its turn around the vertical, half — [a, b],
+       half its extents along its own axes }], world, m. The floor shows it where its look has rubble (src/floors/floor.schema.json);
      free() — optional: the object is not needed any more; it lets go of what it holds besides trees and sets: probes, targets, textures of its own. After it the stage disposes of all geometries and materials under
        trees and sets. One that other objects of the module share may be disposed of too: three.js puts it on the graphics card again when it is next drawn;
      rows — its lines in the panel under its checkbox (js/app/objectspanel.js), [] — none: [{ key — name of the line, that of the param it changes, if it changes one; type — 'checkbox' or 'range', min, max, step — of a
        range; names — [[en, ru], …], only of a range whose positions have names: one for every position from min on, shown in place of the number; title, tip — [en, ru]; get(), set(v) — the value now, true or false
        or a number; shown() — whether the line is seen now }]. */
 class SeaStage {
+  static FEET = 24; static FEET_FAR = 60;   /* places with dead coral around them at most, as in js/three/adapter.js and js/webgpu/numbers.js; how far they are asked for, m */
   static HAS = { floor: P => !!P.bottom };   /* what a module may need (needs of its manifest): is it there in this frame */
 
   /* sea — createThreeOcean (js/three/adapter.js), scene — of three.js, modules — OBJECT_MODULES, host — { fail(text) — shows an error, the stage throws right after it; changed() — a picture of a texture has
@@ -145,6 +148,17 @@ class SeaStage {
       if (!item.may) item.on = false;   /* the floor is switched off — so is what stands on it; the choice of the scene brings it back, as it does every setting */
       item.object.update(world, item.on);
     }
+    this.#feet(world);
+  }
+  /* The nearest places with dead coral around them, for the floor: sea.feet(list), k — 0…1, how much of it is shown: it fades away toward the first one that is left out. Pieces of coral are seen by an eye in the water and near by only */
+  #feet({ eye }){
+    const was = this.asked, wet = eye[1] < 2;
+    if (was && was.wet === wet && (!wet || (was.left-- > 0 && Math.hypot(...sub(eye, was.eye)) < 0.5))) return;
+    this.asked = { eye, wet, left: 15 };   /* the rocks around may have changed: asked anew after some frames too */
+    const far = SeaStage.FEET_FAR, list = !wet ? [] : this.items.flatMap(q => q.on && q.object.feet ? q.object.feet(eye, far) : [])
+      .map(q => ({ ...q, d: Math.max(Math.hypot(q.at[0] - eye[0], q.at[1] - eye[2]) - Math.max(...q.half), 0) })).filter(q => q.d < far).sort((a, b) => a.d - b.d);
+    const end = list[SeaStage.FEET]?.d ?? far;
+    this.sea.feet(list.slice(0, SeaStage.FEET).map(q => ({ ...q, k: Math.min((end - q.d) / (0.25 * end + 1e-3), 1) })));
   }
 
   /* The stage is not needed any more: every item goes as when it leaves the scene, but at once, with the world of the last frame. After that the stage is not used */

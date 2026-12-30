@@ -278,7 +278,7 @@ fn floorColor(f: FloorPt, q0: vec2f, S: vec3f, t: f32, fp: f32, blur: f32, lite:
   } else {
     var fine = sea.floorLook.y * floorDetail(q, fpEff);
     /* the ripples end where pieces of corals lie: on the open clean sand they are whole */
-    if (sea.rubble > 0.0) { fine *= 1.0 - sea.rubble * 0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1)); }
+    if (sea.rubble > 0.0) { gFoot = footNear(p.xz, q); fine *= 1.0 - sea.rubble * max(0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1)), gFoot); }
     d0 = fine.x;
     Nf = normalize(vec3f(-gH.x - fine.y, 1.0, -gH.y - fine.z));
   }
