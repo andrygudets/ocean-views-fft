@@ -9,22 +9,22 @@ The water properties and the floor are set by the chosen sea (§4.2). Waves, foa
 To run: open `bin/ocean-webgl.html` in a browser. WebGL2 and the extension
 `EXT_color_buffer_float` (rendering to floating-point textures) are required. Without them the page shows
 an error message. `bin/ocean-three.html` is the same sea drawn with three.js, which is built into the page, with solid objects in the water.
-They stand in the Caribbean while the floor is on: a buoy on an anchor with a red lantern, a sunken buoy with a green one, on the sand ~10 m
-from the anchor, and rocks.
+They stand there while the floor is on: in the Caribbean and at Surin rocks with corals (§4.13), in the Caribbean buoys too: one on an anchor with a red lantern, a sunken one with a green lantern, on the sand ~10 m
+from the anchor, and two on each of the other banks.
 
 While the ocean is being made, the page shows a bar with the progress. Controls: at the start the panel is hidden behind the "Settings" button in the corner. On a wide screen it opens with
-the groups "Sea and wind" (sea, wind speed and direction, fetch, swell) and "Camera and view" (camera on a boat, wireframe), "More" adds the other groups, ✕ hides the panel; on a phone it
+the groups "Sea and wind" (sea, wind speed and direction, fetch, swell) and "Camera and view" (camera on a boat, hints, wireframe, debug view), "More" adds the other groups, ✕ hides the panel; on a phone it
 opens with all the settings, and "Collapse" hides it. The groups stand in one, two or three
 columns by the size of the window and scroll only when they do not fit; a tooltip on a name explains it. The mouse rotates the camera, the wheel zooms; on a touch screen one finger rotates,
 two zoom in or out. W A S D or the arrows move the camera or the boat over the sea, on a touch screen the stick at the bottom left does (§4.10). Zooming in past the nearest point takes the camera under water, down to 10 m (§4.7). The "Camera on a boat" checkbox puts the camera on the water: it pitches and rolls
-with the wave. The "Wireframe" checkbox draws the water and floor mesh as lines instead of a shaded
-surface. The "Spray" slider sets the amount of spray fog independently of the foam; at zero spray is
+with the wave. The "Hints" checkbox puts a yellow mark over every reef or bank of the sea, with its name and the distance; a click on a mark flies the camera there. The "Wireframe" checkbox draws the water, the floor and the objects as lines instead of a shaded
+surface. "Debug view" shows the working textures of the frame and their share of the time of the graphics card. The "Spray" slider sets the amount of spray fog independently of the foam; at zero spray is
 switched off completely. The other groups: "Water surface" (crests, ripples, glitter), "Foam and spray" (with the sea spray haze),
 "Water body" (clarity, light, crest glow, shafts of light, particles), "Plankton" (§4.9), "Sea floor" (with the silt from waves), "Time and sky", "Moon".
 In `bin/ocean-three.html` the group "Sea floor" also holds the objects: a checkbox for each, and under a buoy the sliders "Lantern", with three positions (off, flashes, steady), and "Lantern light",
 the reach of its light from 0 to 1 (§4.11). Settings of what the chosen sea does not have are not shown: the Pacific Ocean has no floor and no group for it.
-Changing the sea loads its typical day of the summer or of the best season: wind, waves, foam, clouds, clarity and floor (§4.2). The time of day, its
-speed and the view toggles (camera on a boat, running time, wireframe) and the moon are kept, and the camera turns towards the sun, or the moon at
+Changing the sea loads its typical day of the summer or of the best season: wind, waves, foam, clouds, clarity and floor (§4.2). Every sea opens as
+if the page had just been opened with it: the time of day, the moon and the view start anew too, only the language stays. The camera turns towards the sun, or the moon at
 night. The speed of time goes from real time to 24×, 8× by default (§4.5). The small button in the top right corner pauses the waves, foam, spray, clouds and the time of day; the camera and
 the settings keep working, and while nothing changes the page draws no new frames. The interface is in English or Russian: the flag buttons at the
 bottom of the panel switch the language, and the page remembers the choice.
@@ -504,7 +504,7 @@ consists of two parts:
 4. Components of the smoothed Jacobian (`simulation/jac.frag`) and their mip levels (section 2.2); the fourth
    channel is the breaking mask (section 1.5).
 5. Foam and the spray field (`simulation/foam.frag`, two outputs in one pass), the plume field
-   (`simulation/plume.frag`).
+   (`simulation/plume.frag`) and the cells of the sea where there is any spray (`simulation/sprayseek.frag`): the fog of the spray is drawn only in that part of the frame.
 6. Probe below the boat and above the camera (`boat/probe.frag`).
 7. Waterline on the lens (`scene/waterline.frag`): only when the lens can touch the water
    (section 4.7).
@@ -512,17 +512,18 @@ consists of two parts:
    floor is switched on or becomes another one, the floor tile (`scene/floortex.frag`, §4.3) and, if it has one, its map of heights (`scene/floormap.frag`). Then the map of the water in the frame,
    its turbidity and foam (`scene/watermap.frag`), only when the floor, an object or a lamp needs it, and the nodes of the mesh (`scene/nodes.frag`, section 1.6). With the camera at or under the water:
    the focusing of the light by the waves (`scene/sunmap.frag`) and the shafts and plankton along the rays (`scene/undershaft.frag`), §4.7.
-9. Scene: floor, solid objects (only in `bin/ocean-three.html`), water, sky, spray fog, particles in the water (§4.7). The floor is drawn as a separate pass only under water, right at the
-   water surface and in wireframe mode; from above it is drawn by the water shader along the refracted ray. The sky is drawn after
+9. Scene: floor, solid objects (only in `bin/ocean-three.html`), water, sky, spray fog, particles in the water (§4.7). Under water, right at the
+   water surface and in wireframe mode the floor and the objects are drawn straight into the frame; for an eye in the air they are drawn before into a picture of their own, and the water shader takes from it what its refracted ray meets (§4.3). The sky is drawn after
    the water, at the far depth: the early depth test discards it where there is already water.
    From above the water is drawn in two steps. The mesh is drawn first by a light shader (`scene/waterplace.frag`), which
    writes the cell and the triangle of each pixel, 4 bytes; at the end the water shader goes over the screen once per pixel and finds the
    place on the triangle by the ray of the pixel. So it does not count the extra points at the edges of the triangles: a card
    counts points by 2×2. The view from below has a shader of its own (`scene/waterbelow.frag`) and is drawn by triangles;
    with the camera at the surface both shaders draw, each its side of the waterline. What the two sides share is in `scene/watersurface.glsl`. The shader of the view from above is compiled
-   in two variants (`js/scene/programs.js`): without the night glow of the plankton and with it. Between the light shader and the water shader the foam is drawn, by a program of its own over the screen (`scene/waterfoam.frag`, 4 bytes per pixel): a pixel without foam leaves
+   in two variants (`js/scene/programs.js`): without the night glow of the plankton and with it. Between the light shader and the water shader the foam is drawn, by a program of its own over the screen (`scene/waterfoam.frag`, 4 bytes per pixel): the light shader marks the cells that may have foam or a breaking crest, and all other pixels leave
    before anything of the waves is counted. After it come the bubbles under the water, one point per 4×4 pixels (`scene/waterbubbles.frag`). The water shader only mixes them in, and under solid foam it looks for neither the reflection nor the floor and counts no sparkles. Wireframe mode has a small shader of its own (`scene/waterwire.frag`).
    For the lamps `bin/ocean-three.html` has a second one of each, except the wireframe (below).
+   Under water four more passes soften the outlines of what is far (§4.7).
 10. Edge smoothing (`scene/aa.frag`). The scene is drawn into its own `RGBA8` texture with a 24-bit depth, and this pass writes
     it to the canvas. It works only where the depth has an edge: a crest against the water behind it
     or the sky. A crest is nearly horizontal and rises by a pixel in 10–20, so the pass follows the step along the edge up to 16 pixels to each side and mixes the colours by the line between its ends:
@@ -536,6 +537,9 @@ While a lamp shines (§4.11; only `bin/ocean-three.html` has lamps), the frame c
 - With the camera at or under the water the pass of the shafts (`scene/undershaft.frag`) also counts how the water glows in the light of the lamps, with the shafts that the waves make of it, by a second map of the
   focusing of the light. This light is added to the frame after the spray fog and the particles (`scene/shaftcomp.frag`), §4.7.
 - The water from below, all the water with the camera at the surface, the floor, the objects and the particles are drawn by programs with the light of the lamps if a lamp is near enough to be seen there.
+
+When no water is in the frame, as in a look at the sky or, from under the water, at the floor, all that only the water shows is not computed: the ripples, the nodes and the mesh, the foam on the screen, the reflections, the picture of the floor and the
+objects (`waterSeen`, `js/scene/render.js`). The waves, the foam and the spray of the sea go on.
 
 Quantities common to the whole frame (light of the sun or the moon, colours of the sky, irradiance that entered the water, the body of average water)
 are computed once per frame in JavaScript (`js/scene/celestial.js`, `js/scene/env.js`) and passed to the shaders.
@@ -610,8 +614,8 @@ the "Sea floor" checkbox, §4.3) and the default clarity (`src/scenes/`):
 | Pacific Ocean (open) | I | no floor | the South Pacific Gyre, the clearest natural water [25] |
 | Mediterranean Sea | I | sand with algae, 20 m | "very clear" and type 1 in the north-east of the sea [26]; clarity 24 m, the average by satellite [38] |
 | Black Sea | III | dark mud, 15 m | type 5 (= III) in the western part, much dissolved organic matter [26]; clarity 16 m, measured in the deep western part in August 2011: 16 ± 2.1 m [60]; 7.4 m in the worst years, 20–22 m the record of 2016 [39] |
-| Caribbean Sea | IA | white carbonate sand, 8 m, on a bank whose edge goes down to ~40 m (§4.3) | plankton-poor blue waters, Kd(490) from 0.03 m⁻¹ [27]; clarity 33 m off the Cayman Islands in April, by the chlorophyll [64], [63] |
-| Surin (Andaman Sea) | IB | corals with sand, 10 m | one of the clearest weeks at the end of February and the beginning of March: clarity 25 m, the most that the chlorophyll of such a week at Similan allows [64]; measured ~20 m at the Surin and Similan Islands [28], 16–21 m by the light at two depths at Similan [65] |
+| Caribbean Sea | IA | white carbonate sand with rocks and corals, 8 m, on five banks whose edges go down to ~40 m (§4.3) | plankton-poor blue waters, Kd(490) from 0.03 m⁻¹ [27]; clarity 33 m off the Cayman Islands in April, by the chlorophyll [64], [63] |
+| Surin (Andaman Sea) | IB | five coral reefs on sand, 10 m, with deep sand between them (§4.13) | one of the clearest weeks at the end of February and the beginning of March: clarity 25 m, the most that the chlorophyll of such a week at Similan allows [64]; measured ~20 m at the Surin and Similan Islands [28], 16–21 m by the light at two depths at Similan [65] |
 
 The scene of a sea also sets a typical summer day, for the Caribbean and Surin a day of the best season, dry, calm and with the clearest water. Wind speed and direction are means of the ERA5 reanalysis for 2020–2024 at one point of
 each sea [40]. Clouds are taken lower than there where it counts thin high ones. The period and
@@ -711,27 +715,34 @@ floor off the tile is freed. A camera move costs the floor nothing. All noise la
 vectors of the ridges lie on the lattice of the period: the steps (8, 4) and (−10, 20) give lengths of 14.3 and 5.7 m and a
 direction of 26.6°. The tile is read at three scales, rotated against each other (`floorRelief`, `common/scene.glsl`): ×1 the
 ridges and patches, ×8 (period 1 km) the large basins, ×1/8 (period 16 m) the fine bumps near the camera, which fade by pixel
-size. The other scales and the rotation hide the repeat. The coral heads repeat every 128 m too; from above they are computed in the pixel. With high waves the floor is lowered to
+size. The other scales and the rotation hide the repeat. The coral heads repeat every 128 m too. With high waves the floor is lowered to
 `1.3·Hs + 9` m (`floorDepthAt`, `js/ocean/spectrum.js`) so that the troughs do not reach it. The waves are computed for the same depth:
 for the 8 m of the Caribbean and Hs 16 m they would be too short and steep, and the surface would fold.
 
-From below the floor is drawn as a mesh of ready pieces of 32×32 m that stand still in the world and repeat (`js/scene/floormesh.js`): 16 different ones with
+The floor is drawn as a mesh of ready pieces of 32×32 m that stand still in the world and repeat (`js/scene/floormesh.js`): 16 different ones with
 coral, one for the other floors. A mesh that slides with the camera would meet the top of a coral head now with a vertex, now between two, and far heads would jump up and
 down. A piece is a sparse sheet of sand and a dome per head, with the height counted from the relief of the tile, which the vertex shader adds. There are three levels of
 detail: nearer than 20 m, to 55 m and beyond, about 4600, 2000 and 800 triangles with coral. Only the pieces in the frame and within the range of sight are drawn: at
-Surin ~34 thousand triangles on average (calculated for a range of 110 m). A piece can hold any geometry, also overhangs, but from above the
-water shader draws the floor from its heights, and an overhang would not show there.
+Surin ~34 thousand triangles on average (calculated for a range of 110 m). Beyond 100 m a piece is 128×128 m: a
+whole period with the same vertices, or the far strip of the picture would take hundreds of draw calls. A piece can hold any geometry, also overhangs.
+
+**Seen from above.** For an eye in the air the floor and the objects are drawn first into one picture with one depth (`js/scene/ground.js`): by a camera with a wider view, each point where flat water would show it (`oceanBend`, `common/bend.glsl`).
+In the picture is only the thing itself, lit as in the air, with the distance to it. The water shader then follows the refracted ray of each pixel, turned by the waves and the ripples, to the point that it meets there (`objMeet`, `scene/watersurface.glsl`), and adds what the
+water does, by one law for sand and rock: the light that is left at that depth, the veins of light, the loss and the haze on the way back. So the waves tear and shift the image, and a rock hides the floor behind it. The picture is
+0.3 of the frame high and wide in a window of 1620 pixels and more, 0.5 at 800 and less: the waves tear the image more finely than a finer picture would show. The floor stands in it as far as anything of it may be noticed, 400 m at most;
+from 150 m on it passes into its mean colour, which goes on beyond.
 
 **A map of heights.** A floor may have banks, slopes and channels, all of them under water: a map laid once in the world, on which the tile lies, so heights and slopes of both add up (`floorGround`, `common/scene.glsl`).
 It is a grey PNG of 16 bits a point (8 are allowed, but 256 steps show as terraces), at most 1024 points a side, with the north at the top, or a shader for a place that is made up. It is written once into 512² cells, one more
 layer in the texture of the tile (`scene/floormap.frag`), with slopes up to 45°; the points of a picture are joined by a cubic B-spline (`common/mappoints.glsl`), so that neither they nor their steps show. Beyond the edge of the
 map the heights of its border go on. The waves do not know the map and are computed for the depth of the sea; so that their troughs do not lay a bank bare, its ground bends smoothly, over 2 m, to a limit of
 `−(1.3·Hs + 2)` m. The Caribbean has such a floor (`src/floors/bank`): a bank of sand ~1.4 km across with a few shoals and channels. Its western edge is ~130 m from the start of the camera, in its first view, and goes down
-to ~40 m; within 60 m of the start, where the buoys stand, the map is level. The shape of the bank is made up, not surveyed.
+to ~40 m; within 60 m of the start, where the buoys stand, the map is level. A map from a shader may show several places, each with a form of its own: there are four more banks, 4.3 to 5.8 km of deep water apart, and at Surin (`src/floors/reef`) five reefs with 0.9 to 1.2 km of
+deep sand between them. The shapes are made up, not surveyed.
 
 A kind of the floor is a folder of its own in `src/floors/`, and a scene names it in `floor.kind`. Its file `floor.json` says what lies there: the albedo of the ground, the strength of the ridges and of the fine
 ripple marks, the meadows, the coral heads, the silt, and where the numbers come from; the mean colour of the floor is computed from them (`floorMean`, `js/scene/env.js`). A floor may also bring a shader of its own that
-draws the tile in place of the common one, and a map of heights. The build checks the files against `src/floors/floor.schema.json`. The kinds are: sand with algae meadows, white carbonate sand, the same sand on a bank, corals with sand
+draws the tile in place of the common one, and a map of heights. The build checks the files against `src/floors/floor.schema.json`. The kinds are: sand with algae meadows, white carbonate sand, the same sand on banks and on reefs, there a little lighter and with pieces of dead coral that are seen from near by under water (`common/sand.glsl`), corals with sand
 (smooth domes of colonies 0.6–1.8 m in 4 m cells, with colour patches and roughness; on mud the relief is
 smoothed, between the corals the ridges are weaker) and dark mud. The albedos are the measured spectra of Maritorena, Morel,
 Gentili [31]: coral sand `(0.518, 0.456, 0.339)`, green algae `(0.215, 0.269, 0.055)`,
@@ -744,10 +755,10 @@ patch by the angle to the ray, with caustics) and the sky, attenuated by Kd (the
 The floor radiance is `albedo·E/π`, in the same units as the radiance of the water body; seen from above, it is divided by
 n² = 1.77 on exit into the air, like the water body (§4.2).
 
-The water body blurs the floor: the pixel footprint on the floor grows by at least `0.008 · path` metres
+The water body blurs the floor: for a camera under water the pixel footprint on the floor grows by at least `0.008 · path` metres
 (over a path of 35 m, about 0.28 m), so sand grain and fine ripple marks fade, the sand ridges remain, and
 the slope averaging in the caustics uses the same added step (`FLOOR_BLUR_K` in
-`common/lighting.glsl`).
+`common/lighting.glsl`). For the view from above the picture is read from its coarser levels, by what the ripples and the scattering spread on the way (`softOf`, `scene/watersurface.glsl`).
 
 Scattering also weakens the image of the floor itself: along the path it is attenuated by `c` (§4.2), while the scattered light of the water body
 grows, so the floor fades into the water body and does not stretch to the horizon.
@@ -756,17 +767,14 @@ Where details are not visible, they are not computed. In the view from above `fl
 fine ripple marks, grain and leaf stripes. Under water the same light computation runs from 90 m and where the water has left 5 % of the image; from 3 to 1 % of it, and from 130 to 160 m, the pattern gives way
 little by little to the mean floor colour (`floorColorFar`). The relief slope is stored in the tile (a central difference over half
 a cell: averaged over the cell, the mip levels do not flicker) and summed over the three scales; coral heads add their
-analytic slope. The floor
-height below a water point is computed at the nodes of the mesh (`scene/nodes.frag`): in the fragment it is only the start of the search for
-the floor point along the ray, two steps of a fixed point. On the slopes of a map of heights they do not converge: there it is a secant held between the last point over the floor and the last one under it, up to 5 steps, within
-2 % of the way for 99.6 % of the rays on slopes, hills and pits of 45° (numpy). The nodes also tell what of the floor is seen there at all: its pattern, only its even tone, or nothing (§4.12). Where nothing is seen the floor is not looked for, and
-where only the tone is left its pattern is not computed.
+analytic slope. The nodes of the mesh
+(`scene/nodes.frag`) hold the height of the floor below them and tell whether it is seen there at all (§4.12). Where it is not, the water looks for no floor.
 
 The light pattern on the floor is computed from the real waves (`waveCaustic`). A wave acts as a lens: the slope of
 the surface deflects the sun ray. The brightness on the floor equals `1/|det|`, where `det` is the determinant of
 the mapping "surface point → floor point". Under a crest the rays converge into a bright vein, under
 a trough they diverge into shadow. The slopes are taken smoothed to 5 % of the depth; the value
-is fitted.
+is fitted. Seen from the air, on the sand and on the rocks alike, the veins lose contrast with the way in the water, as a pattern of one metre does (`imageKeep`, §4.7).
 
 ### 4.4. Detail by pixels
 
@@ -845,7 +853,7 @@ the breaking shift), the underwater view is switched on:
 - The glow around the sun (`sunIn`): particles scatter the direct beam forward (Henyey–Greenstein with their mean cosine; it widens with the
   path). In the clearest waters the scattering of particles is taken not below 0.02 1/m, chlorophyll of ~0.02 mg/m³: type I of the tables has none.
 - Shafts of light are one mechanism for the sun, the moon and a lamp over the water (§4.11). A window of 80 m around the camera (256²) holds how the waves focus the beams at four depths, 1.5 to 40 m, by the same
-  formula as the light on the floor (§4.3), with shade under foam. Each ray sums it over 16 steps up to 45 m at half resolution. A ray crosses many
+  formula as the light on the floor (§4.3), with shade under foam. Each ray sums it over 16 steps up to 45 m at a third of the width and height. A ray crosses many
   shafts, and the sum differs from the mean by only ~5 %, so the difference is amplified 4 times, by eye.
   The "Shafts of light" slider (−1 to 1, default 0) only weakens them, to none at −1, or makes them up to 3 times stronger.
   - The sun and the moon: the strength follows the direct beam, that is, the height (reflection at the surface, share of the sky light) and clouds.
@@ -866,14 +874,18 @@ the breaking shift), the underwater view is switched on:
   higher; the sun is refracted by the rough surface (Walter et al. [44]). Outside the cone, total internal reflection shows the water body and
   the floor. Crests glow against the sun, foam and bubbles let diffuse light through.
   The picture of the waves blurs with distance by the turbidity. Sharp stays the light that is not scattered or turns by less than half the angle of a detail 1 m large (`imageKeep`, `common/lighting.glsl`, by the
-  Henyey–Greenstein function with the mean cosine of the particles), times `exp(−(path/25 m)²)`: this factor is beyond nature, by eye, for a soft
+  function of Fournier and Forand for the particles of Petzold [72]), times `exp(−(path/25 m)²)`: this factor is beyond nature, by eye, for a soft
   distance in the clear seas. The rest, turned by particles, shows only waves longer than a spot of
-  0.07 rad and more, with the slopes of the shorter ones as roughness. At 10 m that is ~25 % in the Pacific Ocean, ~45 % in the Mediterranean Sea, ~40 % in the Caribbean, ~50 % at Surin and ~80 % in the Black Sea.
-  Objects seen through the surface or mirrored in it are not blurred.
+  0.07 rad and more, with the slopes of the shorter ones as roughness. At 10 m that is ~20 % in the Pacific Ocean, ~35 % in the Mediterranean Sea, ~30 % in the Caribbean, ~35 % at Surin and ~55 % in the Black Sea.
+- The outlines of what is far (`js/scene/soften.js`). The light that the particles scatter forward is not lost, it reaches the eye a little from aside. After the solid things four passes find for each pixel how much of its light was scattered on the way behind it, take that share
+  out and spread it around, so that a pattern keeps the contrast that sea water leaves of it: `exp(−τ·(1 − P(ψ)))` after `τ` scatterings for `ψ` periods in a radian [73], within 0.017 on the mean. Only what differs from the light of the water itself is spread, so a far rock gets soft
+  edges and stays solid. What the water blurs is drawn with fewer triangles and coarser textures.
+- The eye gets used to the water by day (`js/scene/env.js`): it sees up to 2.5 times brighter there, by eye after photographs, and near things look less blue than to a camera. How far the eye adapts to the colour is that of the model of Ma et al. [74], how fast that of
+  Rinner and Gegenfurtner [75]: most of it at once, the rest with a half-life of 20 s. Far things stay blue. On the way up it is gone in about a second.
 - Particles: a cube of 6 m around the camera with fixed places in the water, 0.4–2.2 mm in radius. Their number (60,000 at the slider's default and maximum 1, ~280 per m³) is chosen by eye.
   The slider also scales the scattering of the impurities of the water: at 0 only the water itself, the plankton and the silt are left.
 - Range of sight: farther than `6.9/c` in the clearest channel a thousandth of the light is left. The water and the floor beyond it are not drawn.
-  From above the search for the floor ends where nothing more of it is noticed (§4.12).
+  From above the floor is drawn as far as anything of it is noticed (§4.12).
 - The way down: zooming in past the nearest distance (1.5 m) sinks the centre of the orbit, to 10 m; over the first 2 m the lower limit of the pitch opens, and the
   camera can look up; zooming out brings it back. The depth is
   counted from the water; the waves carry the camera, less with depth. No camera comes nearer to the floor than 1 m: its height with ridges and
@@ -982,8 +994,8 @@ The water height above the camera and the floor height under it arrive one to th
 
 ### 4.11. Lamps
 
-A lamp is a point that shines alike to all sides (`js/scene/lamps.js`). The lamps of `bin/ocean-three.html` are the lanterns of its two buoys. By default they flash, by day and by night, for 1 s every 4 s,
-that of the sunken buoy every 5 s; the rhythm and the power are chosen by eye. In every frame the lamps
+A lamp is a point that shines alike to all sides (`js/scene/lamps.js`). The lamps of `bin/ocean-three.html` are the lanterns of the buoys in the Caribbean. By default they flash, by day and by night, for 1 s every 3.5 to 5.5 s,
+each buoy in a rhythm of its own; the rhythm and the power are chosen by eye. In every frame the lamps
 whose light cannot come into the picture are left out first: those farther from all that the camera sees than their range, behind the horizon or behind the camera. If more than 8 are left, the 8 brightest where the camera
 is count, by a rough estimate: the power over the square of the distance, less what the water takes on its part of the way.
 
@@ -1027,14 +1039,33 @@ s = B / (c + K·|y|)
 ```
 
 metres in the water, where `y` is the vertical part of the ray, `c` and `K` are the losses of the image and of the light per metre, and `B` is found once for the ray straight down. The nodes of the mesh carry this to their place: to the water,
-the reflection and the lamps there.
+the reflection and the lamps there. Where neither the pattern nor the tone is noticed, the floor fades out.
 
 **The objects.** Each has the mean colours of its six sides: it is drawn once onto six small pictures, as onto a cube (`js/three/cube.js`). Once per frame a pass with a pixel per object (`scene/objsee.frag`) compares the sides that the eye
 sees with what is behind them. A small object has to differ more, for the ripples blur it, and one smaller than a pixel is not drawn. What nobody could notice is dropped on the processor before
 that pass (`objectNear`, `js/scene/objects.js`): by the end of the picture, by the frame, by the size on the screen and by the depth, whole groups of rocks at once. The wireframe shows the same objects as the usual picture.
-A rock near the threshold is drawn smaller until it vanishes. Where in the waves an object is looked for goes by the same threshold (`scene/mirror.frag`): the brighter it is, the fewer rays that meet it are enough, from 1 % down to 0.1 %.
+A rock near the threshold is drawn smaller until it vanishes.
+
+The same pass finds the smallest detail of the object that is noticed there, and by it a rock gets its level of detail. For an eye in the air everything counts that takes detail away: the angle at which the ray meets the water, which squeezes the image; the waves shorter than the detail,
+which tear it; the ripples, the turbidity, the haze and the spray. Straight down through clear water a rock is drawn with more triangles, at a low angle or in green water with few. The finest detail noticed on any object also sets how coarse the textures of the floor and of the
+rocks are read.
+
+Where in the waves the reflection of an object is looked for goes by the same threshold (`scene/mirror.frag`): the brighter it is, the fewer rays that meet it are enough, from 1 % down to 0.1 %.
 
 What is seen is drawn as it is: the water before a solid object hazes it as it hazes all around it, and nothing behind the object shows through.
+
+### 4.13. Coral reefs
+
+`bin/ocean-three.html` has reefs at Surin and on the banks of the Caribbean (`src/objects/corals`). They are generated when the sea is chosen, nothing of them is stored in the page.
+
+- **A rock** is old coral grown into one mass, 1 to 5 m high, with lumps, ledges, crevices and passages: a function of space, below zero inside, whose zero is laid out as a mesh by surface nets [76]. It goes on 2 m into the sand, so on a slope it does not hang in the air. There are nine of them in a sea, three sizes of three stands.
+- **What grows on it**: 39 kinds of corals, sponges, anemones, feather stars and clams, large colonies first, each where a ray from above or from the side meets the rock and finds room. Each kind is a shape with chance in it: a branching coral is a fractal of three generations, a massive one a dome of lobes on lobes. The tints are taken from
+  photographs of living colonies in the two seas, how often a colour comes is by eye; a blue mode of Acropora is after [77].
+- **The skin** is one texture of 512² with patterns for ridges, cups, pores and rock, and with their slopes. The large folds of the lobed and the giant corals have a finer skin of their own near by.
+- **Where they stand**: every tile of the floor, 128 m, has its own places by its number, gathered in masses with sand between them, so nothing repeats, and only what is around the camera is kept. The height of the ground is asked for from the graphics card; no rock stands deeper than 15 m. In shallow water there is more Acropora, in
+  deeper water more sea fans and soft corals.
+- **What is soft goes with the water**, by the same count as the particles and the camera: the motion of the long waves reaches the floor, that of the short ones dies out near the surface.
+- A rock has seven levels of detail, chosen by what the eye notices there (§4.12). One level gives way to the next point by point of the picture, so a rock is solid at every moment.
 
 ## 5. Limitations of the model
 
@@ -1059,7 +1090,9 @@ What is seen is drawn as it is: the water before a solid object hazes it as it h
   is fitted, not measured. The crest glow is a heuristic, not a scattering computation.
 - Lamps are points and cast no shadows: neither the crests nor the objects hide their light. Between the air and the water it goes through a flat surface. The red light of a lamp weakens in the water too fast: at 15 m its glow is about half
   as strong as by the Monte Carlo.
-- The water only hazes the floor and the objects and does not blur them: near the camera a small thing fades in murky water as slowly as a large one.
+- What a rock hides is not in the picture for the view from above: where a wave would show it past the edge of the rock, the nearest that is known stands in its place. With the camera right at the surface, a little under it, the part of the lens in the air shows the floor in its mean
+  colour, without the pattern.
+- A sea has nine different rocks: they differ by the turn, the size and the lean, not by the shape.
 - Edges are smoothed over the finished frame: thin details within one surface are not smoothed.
 
 ## 6. Sources
@@ -1225,3 +1258,9 @@ What is seen is drawn as it is: the water before a solid object hazes it as it h
 69. Plant W. J. A relationship between wind stress and wave slope. Journal of Geophysical Research, 87(C3), 1961–1967, 1982. <https://doi.org/10.1029/JC087iC03p01961>
 70. Guimarães P. V. et al. A data set of sea surface stereo images to resolve space-time wave fields. Scientific Data, 7, 145, 2020. <https://doi.org/10.1038/s41597-020-0492-9>. Photographs and wind of the platform at Katsiveli, Black Sea, 2011 and 2013.
 71. Fedorov A. V., Melville W. K., Rozenberg A. An experimental and numerical study of parasitic capillary waves. Physics of Fluids, 10, 1315–1323, 1998.
+72. Mobley C. D., Sundman L. K., Boss E. Phase function effects on oceanic light fields. Applied Optics 41, 2002. The phase function of Fournier and Forand for the particles of Petzold.
+73. Wells, 1973; Hou et al., 2008. The contrast that sea water leaves of a pattern, by the Hankel transform of the phase function.
+74. Ma, Hanselaer, Teunissen, Smet. The effect of adapting field size on chromatic adaptation. Optics Express 28, 2020.
+75. Rinner O., Gegenfurtner K. Time course of chromatic adaptation. Vision Research 40, 2000.
+76. Gibson S. Surface nets, 1998.
+77. Hochberg et al. Coral Reefs 23, 2004. The spectra of corals, their blue mode.
