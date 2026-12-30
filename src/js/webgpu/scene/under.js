@@ -4,11 +4,11 @@ const SUN_N = 256, SUN_R = 40, SHAFT_PART = 3;   /* the map of the light under t
 const sunTex = gpuTexture('light under the waves', 'rgba8unorm', { size: SUN_N, mips: true, use: 'sample target store' });
 gpuThings.sunT = sunTex;
 const WET = NUMBERS + NOISE + SCENE + TONE + LIGHTING, progSunMap = gpuRender('light under the waves', WET + FULL_VS + SUNMAP_FS, { targets: ['rgba8unorm'] }), shaftFormat = STORES.FOAM_STORE;
-const SHAFTS = WET + PLANKTON + UNDERWATER + WATERLINE + BEND + LAMPS_COMMON + FULL_VS + UNDERSHAFT_FS, progShaft = gpuRender('shafts', SHAFTS, { targets: [shaftFormat] });
+const SHAFTS = WET + PLANKTON + UNDERWATER + WATERLINE + BEND + LAMPS_NOW + LAMPS_COMMON + FULL_VS + UNDERSHAFT_FS, progShaft = gpuRender('shafts', SHAFTS, { targets: [shaftFormat] });
 /* The glow of the water around the lamps, and the map of the waves for it, around the eye */
 const progGlow = gpuRender('glow of the lamps', SHAFTS, { targets: ['rgba16float'], fs: 'fsGlow' }), progGlowMap = gpuRender('light under the waves, lamps', (WET + FULL_VS + SUNMAP_FS).replaceAll('cam.sunWin', 'cam.lampWin'), { targets: ['rgba8unorm'] });
-const progGlowLaid = gpuRender('glow of the lamps, laid', WET + UNDERWATER + WATERLINE + BEND + LAMPS_COMMON + FULL_VS + SHAFTCOMP_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] });
-const progSnow = gpuRenderBoth('particles', WET + UNDERWATER + WATERLINE + BEND + LAMPS_COMMON + SNOW_VS + SNOW_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }], depth: { write: false } });
+const progGlowLaid = gpuRender('glow of the lamps, laid', WET + UNDERWATER + WATERLINE + BEND + LAMPS_NOW + LAMPS_COMMON + FULL_VS + SHAFTCOMP_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] });
+const progSnow = gpuRenderBoth('particles', WET + UNDERWATER + WATERLINE + BEND + LAMPS_NOW + LAMPS_COMMON + SNOW_VS + SNOW_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }], depth: { write: false } });
 const SOFTEN = WET + UNDERWATER + WATERLINE + SOFT_COMMON + FULL_VS;
 const progSoft = { share: gpuRender('soft: share', SOFTEN + SOFTSHARE_FS, { targets: ['r8unorm'] }), small: gpuRender('soft: small', SOFTEN + SOFTSMALL_FS, { targets: ['rgba16float'] }), wide: gpuRender('soft: wide', SOFTEN + SOFTWIDE_FS, { targets: ['rgba16float'] }),
   lay: gpuRender('soft: lay', NUMBERS + NOISE + TONE + FULL_VS + SOFTLAY_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] }) };

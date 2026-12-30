@@ -34,8 +34,8 @@ const SEA = gpuStruct('Sea', {
   objOn: 'f32', seen: 'vec4f[3]', marks: 'f32',
   /* the light on them: of the sky from above, of the water from below; on each of the six sides; a white matte surface in the air and under the water; what the water takes at least, by colours and in the colour that goes farthest, 1/m; its brightness ahead to that down; height of the floor without its map; the sparkles */
   litSky: 'vec3f', litWater: 'vec3f', sideL: 'vec4f[6]', whiteA: 'vec3f', whiteW: 'vec3f', loss: 'vec3f', lossLeast: 'f32', ahead: 'vec3f', floorY: 'f32', spark: 'f32',
-  /* the lamps (common/lamps.wgsl): how many shine now, how many flash at all, in whose light the water glows; the three lists, eight places each */
-  lampN: 'vec3i', lampP: 'vec4f[24]', lampC: 'vec4f[24]', lampG: 'vec4f[6]',
+  /* the lamps (common/lamps.wgsl): how many shine now, how many flash at all, in whose light the water glows; the three lists, eight places each; lampQ — of a lamp on a body: its place in the axes of the pose and the number of that, from 1 on; 0 — it stands by itself */
+  lampN: 'vec3i', lampP: 'vec4f[24]', lampC: 'vec4f[24]', lampG: 'vec4f[6]', lampQ: 'vec4f[24]',
   /* the last pass */
   all: 'f32', hue: 'f32',
 });

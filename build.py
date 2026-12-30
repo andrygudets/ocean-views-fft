@@ -502,8 +502,10 @@ def read_modules(chunks):
             text = prepended(entry, known, at, wrong, "ни среди шейдеров src/manifest.json, ни среди шейдеров модуля выше этого")
             known[shader] = module["shaders"][shader] = text + "\n" + shader_text(own(f"{at}.file", entry["file"]))
 
-        if "material" in module:
-            module["material"] = shader_text(own("material", module["material"]))
+        gpu = module.get("webgpu", {})
+        module["webgpu"] = {"code": "\n".join(strip_js(read(own(f"webgpu.scripts[{i}]", rel))) for i, rel in enumerate(gpu["scripts"])) if "scripts" in gpu else module["code"],
+                            "material": shader_text(own("webgpu.material", gpu["material"])) if "material" in gpu else "",
+                            "shaders": {shader: shader_text(own(f"webgpu.shaders.{shader}", rel)) for shader, rel in gpu.get("shaders", {}).items()}}
         for asset, entry in module["assets"].items():
             at, rel = f"assets.{asset}", entry["file"]
             own(f"{at}.file", rel)
@@ -533,10 +535,12 @@ def module_constant(modules, host):
         head = {"title": [module["title"][lang] for lang in ("en", "ru")], "tip": [module["tip"][lang] for lang in ("en", "ru")],
                 "needs": module["needs"], "params": {param: sub["default"] for param, sub in module["params"].items()},
                 "shaders": module["shaders"], "assets": assets}
-        if host == "webgpu":   # its shaders are in WGSL: only the material of its sets
-            head["material"] = module.get("material", "")
+        code = module["code"]
+        if host == "webgpu":   # its shaders are in WGSL
+            code = module["webgpu"]["code"]
+            head.update(material=module["webgpu"]["material"], shaders=module["webgpu"]["shaders"])
         fields = ", ".join(f"{key}: {page_json(v)}" for key, v in head.items())
-        out.append(f'{page_json(name)}: {{ {fields}, make(kit){{\n{module["code"]}\nreturn create;\n}} }}')
+        out.append(f'{page_json(name)}: {{ {fields}, make(kit){{\n{code}\nreturn create;\n}} }}')
     return "const OBJECT_MODULES = {\n" + ",\n".join(out) + "\n};\n", len(out), size
 
 

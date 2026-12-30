@@ -3,7 +3,7 @@
   "format": 1,
   "kind": "object",
   "hosts": ["three", "webgpu"],
-  "material": "skin.wgsl",
+  "webgpu": { "material": "skin.wgsl" },
   "title": { "en": "Corals", "ru": "Кораллы" },
   "tip": { "en": "On the reef, only with the floor on", "ru": "На рифе, только с включённым дном" },
   "about": "Corals wherever the ground is shallow enough: rocks of old reef 1 to 5 m high, with ledges, crevices and passages, overgrown on top and on the walls with corals, sponges, anemones, feather stars and clams of thirty-nine kinds.",

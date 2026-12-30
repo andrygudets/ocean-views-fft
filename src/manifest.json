@@ -79,6 +79,7 @@
       "js/webgpu/scene/ripples.js",
       "js/webgpu/scene/floor.js",
       "js/webgpu/scene/under.js",
+      "js/webgpu/scene/bodies.js",
       "js/webgpu/scene/objects.js",
       "js/webgpu/scene/frame.js",
       "js/webgpu/api.js"
@@ -159,6 +160,9 @@
       { "name": "SOFTLAY_FS", "file": "wgsl/scene/softlay.wgsl", "about": "Soft outlines: laid on the frame." },
       { "name": "SPRAYFOG_FS", "file": "wgsl/scene/sprayfog.wgsl", "about": "Flying spray." },
       { "name": "FOGCOMP_FS", "file": "wgsl/scene/fogcomp.wgsl", "about": "Flying spray laid on the frame." },
+      { "name": "BODIES", "file": "wgsl/common/bodies.wgsl", "about": "Poses of the bodies that the card moves." },
+      { "name": "LAMPS_NOW", "file": "wgsl/common/lampsnow.wgsl", "about": "The lamps of the frame." },
+      { "name": "LAMPPLACE_CS", "file": "wgsl/scene/lampplace.wgsl", "about": "Places of the lamps." },
       { "name": "LAMPS_COMMON", "file": "wgsl/common/lamps.wgsl", "about": "Light of the lamps at a point." },
       { "name": "SHAFTCOMP_FS", "file": "wgsl/scene/shaftcomp.wgsl", "about": "Glow of the lamps laid on the frame." },
       { "name": "HEIGHTS_CS", "file": "wgsl/scene/heights.wgsl", "about": "Heights at any points." },

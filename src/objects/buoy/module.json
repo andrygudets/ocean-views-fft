@@ -8,6 +8,7 @@
   "about": "A lateral buoy with a lantern that flashes by day and by night: on an anchor, or sunken and lying on the floor.",
   "needs": ["floor"],
   "scripts": ["lantern.js", "buoyphysics.js", "sunken.js", "buoy.js"],
+  "webgpu": { "scripts": ["lantern.js", "buoyphysics.js", "sunken.js", "buoy.js", "floating.js"], "shaders": { "PHYSICS": "physics.wgsl" } },
   "params": {
     "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "default": [0, 0], "description": "Where it stands, about: [x, z], m, x to the east, z to the south. The anchor lies against the wind from there. A sunken one lies exactly there." },
     "sunk": { "type": "boolean", "default": false, "description": "true — it has sunk and lies on its side in the sand of the floor, with no anchor and no rope." },

@@ -2,11 +2,11 @@
    Needs sea.kdT (common/lighting.wgsl) and common/bend.wgsl */
 /* Three lists of them (js/scene/lamps.js): from 0 on those that shine now, from LAMPS_MAX on those that flash too, at their full power, for the question whether something is seen, from 2·LAMPS_MAX on those in whose light the water glows: lampFrom — which of them a shader counts by.
    P — xyz, m; range for all that is matte; C — colour × power, a — depth of the lamp under the water, m, below 0 — in the air; G — range of its glint on the water */
-const LAMPS_MAX: i32 = 8;
+@group(0) @binding(AUTO) var<uniform> lampsNow: LampsNow;
 var<private> lampFrom: i32 = 0;
 fn lampN() -> i32 { return sea.lampN[lampFrom / LAMPS_MAX]; }
-fn lampP(i: i32) -> vec4f { return sea.lampP[i + lampFrom]; }
-fn lampC(i: i32) -> vec4f { return sea.lampC[i + lampFrom]; }
+fn lampP(i: i32) -> vec4f { return lampsNow.P[i + lampFrom]; }
+fn lampC(i: i32) -> vec4f { return lampsNow.C[i + lampFrom]; }
 fn lampG(i: i32) -> f32 { return sea.lampG[(i + lampFrom) >> 2][i & 3]; }
 
 

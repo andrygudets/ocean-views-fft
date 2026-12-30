@@ -22,7 +22,7 @@ const farKeep = () => smooth(2.5, 6, hs);
 const farWave = P => { const w = P.swell > hsWind ? 2 * Math.PI / P.swellT : peakOmega(P.U, P.F); return [2 * Math.PI * G / (w * w), farKeep()]; };
 const breakLow = () => { const a = 1 - smooth(0, 1, (1 - jFoam + 0.15) / 0.17); return Math.min(1.6 * a, 0.025); };
 
-seaNumbers.set({ floorAt: Array(32).fill(0), shaftP: 0, objOn: 0, marks: 0, lampN: [0, 0, 0], lampP: Array(96).fill(0), lampC: Array(96).fill(0), lampG: Array(24).fill(0), all: 0, lostK: LOST_K, aniso: 8, fanR: RAD_RMAX,
+seaNumbers.set({ floorAt: Array(32).fill(0), shaftP: 0, objOn: 0, marks: 0, lampN: [0, 0, 0], lampP: Array(96).fill(0), lampC: Array(96).fill(0), lampG: Array(24).fill(0), lampQ: Array(96).fill(0), all: 0, lostK: LOST_K, aniso: 8, fanR: RAD_RMAX,
   seePattern: [0, 1, 1], seeTone: [0, 1, 1], seeTint: [0, 1, 1], seeMean: [1, 1], tintBy: [0, 1, 0], tintMean: [1, 1] });
 Object.assign(gpuThings, { floorAT: ftNone[0], floorBT: ftNone[1], sandT: ftNone[0], shaftT: blank, picAT: blank, picBT: blank, waterlineT: blank });
 
@@ -35,9 +35,9 @@ const progSkyMap = gpuRender('sky map', SKY + FULL_VS + SKYMAP_FS, { targets: ['
 yield;
 const progCamera = gpuCompute('camera', NUMBERS + NOISE + SCENE + SPECTRUM + CUBIC + BREAKFIELD + WATERHEIGHT + FAN + CAMERA_CS), progLine = gpuCompute('waterline', NUMBERS + CUBIC + BREAKFIELD + WATERHEIGHT + WATERLINE_CS), progNodes = gpuCompute('nodes', NUMBERS + NOISE + SCENE + CUBIC + BREAKFIELD + SKYAT + NODELOOK + PLANKTON + FAN + FANREST + NODES_CS);
 const progWaterMap = gpuRender('water in the frame', SKY + PLANKTON + WATERMASS + BREAKFIELD + FAN + FANREST + FULL_VS + WATERMAP_FS, { targets: Array(4).fill('rgba16float') });
-const progSeen = gpuCompute('floor, seen', NUMBERS + NOISE + SCENE + TONE + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + NOTICED + BEND + LAMPS_COMMON + FLOORSEEN_CS);
+const progSeen = gpuCompute('floor, seen', NUMBERS + NOISE + SCENE + TONE + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + NOTICED + BEND + LAMPS_NOW + LAMPS_COMMON + FLOORSEEN_CS);
 const progCells = gpuCompute('cells', NUMBERS + CELLS_CS), progPlace = gpuRender('water, place', NUMBERS + PLACE, { targets: ['rg16uint'], depth: { compare: 'less' } });
-const WATER = SKY + PLANKTON + WATERMASS + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + SKYAT + BEND + LAMPS_COMMON + WATERSURFACE + WATERMESH;
+const WATER = SKY + PLANKTON + WATERMASS + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + SKYAT + BEND + LAMPS_NOW + LAMPS_COMMON + WATERSURFACE + WATERMESH;
 yield;
 const progFoamDraw = gpuRender('water, foam', WATER + FULL_VS + WATERFOAM_FS, { targets: ['r32uint'] }), progBubbles = gpuRender('water, bubbles', WATER + FULL_VS + WATERBUBBLES_FS, { targets: ['r32uint'] });
 yield;
@@ -153,6 +153,7 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
   whole('sky map', T.skyMapT, progSkyMap);
   rippleRun(rip);
   gpuRun('camera', [{ prog: progCamera, bind: { made: camNumbers, state: camState, args: drawArgs }, size: [1, 1, 1] }]);
+  bodiesRun(P);
   camTell.ask({ ox: world.ox, oz: world.oz });
   probesAsk(P, time, ftKind);
   const looks_ = bottom && mayDry;   /* the water looks for the floor */

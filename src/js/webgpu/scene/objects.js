@@ -3,14 +3,15 @@
    Three pictures: 0 — the frame itself, 1 — that for the refracted rays of the water, where the floor lies too, 2 — that for the reflected ones */
 const THING_WORDS = 32, SHAPE_WORDS = 36, LOOK_WORDS = 16, BASES = 16, PICTURES = 3;
 const BASE_AT = gpuStruct('Bases', { at: `vec4f[${BASES}]` }), SIEVE = gpuStruct('Sieve', { n: 'u32', meshes: 'u32', lists: 'u32', marks: 'u32', dt: 'f32', dot2: 'f32' }), LIST_AT = gpuStruct('ListAt', { first: 'u32' }), MARK = gpuStruct('Mark', { up: 'f32', first: 'u32' });
-const progObjSee = gpuCompute('things, seen', NUMBERS + BASE_AT.wgsl + NOISE + SCENE + TONE + BEND + LAMPS_COMMON + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + NOTICED + OBJSEE_CS);
+const progObjSee = gpuCompute('things, seen', NUMBERS + BASE_AT.wgsl + NOISE + SCENE + TONE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + NOTICED + OBJSEE_CS);
 const MARKS = NUMBERS + BEND + OBJMARKS, progMark = gpuRender('things, marks', MARKS, { targets: [{ format: 'rgba16float', blend: 'most' }] }), progMarked = gpuCompute('things, marked', MARKS);
 /* A material: three programs, each with the light of the lamps and without, and one more that marks where its things are seen in the finished frame (mask). own — what it reads besides (js/webgpu/objects/solidset.js) */
 function thingMaterial(label, code, own = ''){
-  const text = NUMBERS + BASE_AT.wgsl + own + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + BEND + LAMPS_COMMON + code + OBJECTS_WGSL, side = { cull: 'front' };   /* front: the rows of a frame begin with the lowest one, so all turns are seen from behind */
+  const text = NUMBERS + BASE_AT.wgsl + own + NOISE + SCENE + TONE + LIGHTING + UNDERWATER + WATERLINE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + code + OBJECTS_WGSL, side = { cull: 'front' };   /* front: the rows of a frame begin with the lowest one, so all turns are seen from behind */
   const of = (text, name) => [gpuRender(label + name, text, { targets: [FRAME_FORMAT], depth: { compare: 'less' }, ...side }), ...[['vsBent', 'fsBent'], ['vsMirror', 'fsMirror']].map(([vs, fs]) => gpuRender(label + name + ', ' + vs, text, { targets: ['rgba16float'], depth: { compare: 'less' }, vs, fs, ...side }))];
   return { dark: of(text, ''), lit: of(withLamps(text), ', lamps'), mask: [gpuRender(label + ', mask', text, { targets: ['r8unorm'], depth: { write: false, compare: 'equal' }, fs: 'fsMask', ...side })], bind: {} };
 }
+lampWater.probe = { at(){}, read: () => null };   /* the water at the lamps is found on the card (scene/lampplace.wgsl): lampsOf takes the mean level, enough for what it chooses */
 const waterLit = true;   /* asked by js/scene/lamps.js: this page has programs for the light of the lamps */
 const plainMaterial = thingMaterial('things', OBJPLAIN);
 
@@ -30,7 +31,7 @@ function thingBase(){
   const b = thingBox.bases[i] = { i, at: [0, 0, 0], on: false, set(at, on){ b.at = at; b.on = on; }, free(){ thingBox.bases[i] = null; } };
   return b;
 }
-/* A place for a thing of the form shape. set({ m — matrix by columns, as of three.js, from its base, lo, hi — its box, form — [axis x, z, half sizes] or none, glow — its own light, thin, size, shines }) — where it stands; none — it is not there; free() */
+/* A place for a thing of the form shape. set({ m — matrix by columns, as of three.js, from its base, lo, hi — its box, form — [axis x, z, half sizes] or none, glow — its own light, thin, size, shines, pose, bones — it stands in the pose of a body, its number from 1 on, or bends along so many of them; then m, lo and hi are in its axes }) — where it stands; none — it is not there; free() */
 function thingNew(shape, base){
   const box = thingBox, i = box.free.length ? box.free.pop() : box.n++;
   if ((i + 1) * THING_WORDS * 4 > box.words.byteLength){ const more = new ArrayBuffer(Math.max(2 * box.words.byteLength, 256 * THING_WORDS * 4)); new Uint8Array(more).set(new Uint8Array(box.words)); box.words = more; box.changed = true; }
@@ -39,10 +40,10 @@ function thingNew(shape, base){
   shape.count++; if (shape.count > shape.cap) box.changed = true;
   const touch = () => { box.from = Math.min(box.from, i); box.to = Math.max(box.to, i + 1); };
   const t = {
-    set({ m, lo, hi, form = null, glow = [0, 0, 0], thin = 0, size = 1, shines = false }){
+    set({ m, lo, hi, form = null, glow = [0, 0, 0], thin = 0, size = 1, shines = false, pose = 0, bones = 1 }){
       const f = new Float32Array(box.words, 4 * THING_WORDS * i, THING_WORDS), u = new Uint32Array(box.words, 4 * THING_WORDS * i, THING_WORDS);
       for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) f[4 * r + c] = m[4 * c + r];
-      f.set(lo, 12); u[15] = shape.no; f.set(hi, 16); u[19] = base.i; f.set(form || [1, 0, 0, 0], 20); f.set(glow, 24); f[27] = thin; f[28] = size; u[29] = born; u[30] = shines ? 1 : 0;
+      f.set(lo, 12); u[15] = shape.no; f.set(hi, 16); u[19] = base.i; f.set(form || [1, 0, 0, 0], 20); f.set(glow, 24); f[27] = thin; f[28] = size; u[29] = born; u[30] = (shines ? 1 : 0) | bones << 8; u[31] = pose;
       t.shape = shape; there = true; touch();
     },
     none(){ if (!there) return; there = false; new Uint32Array(box.words, 4 * THING_WORDS * i, THING_WORDS)[29] = 0; touch(); },
@@ -137,15 +138,16 @@ function thingNumbers(env, P, time){
 function lampNumbers(list, env, P, view, th){
   const { eye: [x, y, z] } = told, Fw = view.look, Rt = norm(cross(Fw, Math.abs(Fw[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0])), under = told.deep > 0, v = { eye: [x - world.ox, y, z - world.oz], Fw, Rt, Ut: cross(Rt, Fw), th: 1.2 * th, asp: view.W / view.H, W: view.W, H: view.H };
   const { lamps, sources } = lampsOf(list, env, P, { v, range: underRange(env), under, nearSurf: Math.abs(told.deep) < 0.5 + 0.1 * hs });
-  const wet = told.deep > -0.5 - 0.1 * hs, rays = raysOf({ v: { ...v, th }, env, P, wet, lamps, camSurfY: ocean.camSurfY }), p = Array(96).fill(0), c = Array(96).fill(0), g = Array(24).fill(0);
-  [lamps, sources, rays].forEach((of, k) => of.forEach(({ at, color, power, range, glint, level }, i) => {
+  const wet = told.deep > -0.5 - 0.1 * hs, rays = raysOf({ v: { ...v, th }, env, P, wet, lamps, camSurfY: ocean.camSurfY }), q = Array(96).fill(0), p = Array(96).fill(0), c = Array(96).fill(0), g = Array(24).fill(0);
+  [lamps, sources, rays].forEach((of, k) => of.forEach(({ at, color, power, range, glint, level, of: { pose } }, i) => {
     const o = 8 * k + i;
     [...at, range].forEach((v, j) => { p[4 * o + j] = v; });
     [...color.map(q => q * power), level - at[1]].forEach((v, j) => { c[4 * o + j] = v; });
     g[o] = glint;
+    if (pose) [...pose.at, pose.body.first + pose.index + 1].forEach((v, j) => { q[4 * o + j] = v; });
   }));
   thingBox.shine = new Set(sources.map(q => q.of));
-  return { lamps, rays, numbers: { lampN: [lamps.length, sources.length, rays.length], lampP: p, lampC: c, lampG: g } };
+  return { lamps, rays, numbers: { lampN: [lamps.length, sources.length, rays.length], lampP: p, lampC: c, lampG: g, lampQ: q } };
 }
 /* A tile for the material of a module: layers of n × n points, two numbers of 8 bits each, one after another in data; it repeats, has mips and is compressed where the card can do it */
 function tileNew(data, n, layers){
@@ -165,6 +167,6 @@ const thingsApi = {
     return { of, set: numbers.set };
   },
   /* Are the programs of all the materials built */
-  get ready(){ return [...thingBox.shapes].every(s => [...s.material.dark, ...s.material.lit, ...s.material.mask].every(p => p.pipeline)); },
+  get ready(){ return [...thingBox.shapes].every(s => [...s.material.dark, ...s.material.lit, ...s.material.mask].every(p => p.pipeline)) && [...bodies].every(b => b.prog.pipeline); },
   get shine(){ return thingBox.shine || new Set(); },   /* of — the lamps that count now */
 };

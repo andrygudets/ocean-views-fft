@@ -1,19 +1,25 @@
 /* The things of a host: vertices, light and what the air and the water do to them. One light for all, the same as for the sea: the sun or the moon, the sky above, the water below, the lamps; a matte body with a dull shine (GGX, 4 % straight on).
    What a material has of its own stands in the chunk before this one (ownMove, ownLook): scene/objplain.wgsl, or a file of the module (src/objects/<name>/).
    A vertex takes 9 words: place, 3 numbers; normal, snorm8x4; colour and roughness, unorm16x4; four numbers for the motion, unorm8x4; four for the skin, snorm16x4 */
-struct Thing { m0: vec4f, m1: vec4f, m2: vec4f, lo: vec3f, shape: u32, hi: vec3f, base: u32, form: vec4f, glow: vec3f, thin: f32, size: f32, born: u32, flags: u32, spare: u32, }
+struct Thing { m0: vec4f, m1: vec4f, m2: vec4f, lo: vec3f, shape: u32, hi: vec3f, base: u32, form: vec4f, glow: vec3f, thin: f32, size: f32, born: u32, flags: u32, pose: u32, }
 struct ListAt { first: u32, }
 @group(0) @binding(AUTO) var<uniform> list: ListAt;
 @group(0) @binding(AUTO) var<uniform> bases: Bases;
 @group(0) @binding(AUTO) var<storage, read> corners: array<u32>;
 @group(0) @binding(AUTO) var<storage, read> things: array<Thing>;
 @group(0) @binding(AUTO) var<storage, read> lists: array<vec4u>;
+@group(0) @binding(AUTO) var<storage, read> poses: array<Pose>;   /* of the bodies that the card moves; a thing in one of them, t.pose from 1 on, has in place of the motion of each vertex the number of its pose from there on */
 struct Corner { @invariant @builtin(position) at: vec4f, @location(0) world: vec3f, @location(1) normal: vec3f, @location(2) colour: vec4f, @location(3) skin: vec4f, @location(4) own: vec3f, @location(5) bent: vec3f, @location(6) @interpolate(flat) glow: vec3f, @location(7) @interpolate(flat) share: vec2f, }
 fn cornerAt(v: u32, i: u32) -> Corner {
   let e = lists[list.first + i]; let t = things[e.x]; let base = bases.at[t.base].xyz; let o = 9u * v; let part = unpack2x16snorm(e.y); var c: Corner;
   let p = vec3f(bitcast<f32>(corners[o]), bitcast<f32>(corners[o + 1u]), bitcast<f32>(corners[o + 2u])); let n = unpack4x8snorm(corners[o + 3u]).xyz;
   var w = vec3f(dot(t.m0, vec4f(p, 1.0)), dot(t.m1, vec4f(p, 1.0)), dot(t.m2, vec4f(p, 1.0)));
   c.colour = vec4f(unpack2x16unorm(corners[o + 4u]), unpack2x16unorm(corners[o + 5u])); c.skin = vec4f(unpack2x16snorm(corners[o + 7u]), unpack2x16snorm(corners[o + 8u]));
+  if (t.pose > 0u){
+    let q = poses[t.pose - 1u + corners[o + 6u]]; let n1 = vec3f(dot(t.m0.xyz, n), dot(t.m1.xyz, n), dot(t.m2.xyz, n));
+    c.world = posePoint(q, w); c.normal = poseTurn(q, n1); c.own = n; c.glow = t.glow; c.share = vec2f(part.x, bitcast<f32>(e.z));
+    return c;
+  }
   w = ownMove(w, unpack4x8unorm(corners[o + 6u]), vec3f(t.m0.w, t.m1.w, t.m2.w), length(vec3f(t.m0.x, t.m1.x, t.m2.x)), base);
   let foot = vec3f(0.5 * (t.lo.x + t.hi.x), t.lo.y, 0.5 * (t.lo.z + t.hi.z));
   c.world = foot + part.y * (w - foot) + base; c.normal = vec3f(dot(t.m0.xyz, n), dot(t.m1.xyz, n), dot(t.m2.xyz, n)); c.own = n; c.glow = t.glow; c.share = vec2f(part.x, bitcast<f32>(e.z));

@@ -45,7 +45,16 @@
       "description": "Files of the scripts, next to the manifest. They are joined in this order into one function, so their names are seen by nobody else; the last of them ends with the function create(params, id).",
       "items": { "type": "string", "minLength": 1 }
     },
-    "material": { "type": "string", "minLength": 1, "description": "Only for the page of WebGPU: file of the material of its sets, in WGSL, with ownMove and ownLook as in src/wgsl/scene/objplain.wgsl. None — a plain one." },
+    "webgpu": {
+      "type": "object",
+      "description": "What the page of WebGPU takes in place of the same above or besides.",
+      "additionalProperties": false,
+      "properties": {
+        "scripts": { "type": "array", "description": "Its scripts, in place of scripts.", "items": { "type": "string", "minLength": 1, "description": "File, next to the manifest." } },
+        "material": { "type": "string", "minLength": 1, "description": "File of the material of its sets, in WGSL, with ownMove and ownLook as in src/wgsl/scene/objplain.wgsl. None — a plain one." },
+        "shaders": { "type": "object", "description": "Files of its shaders in WGSL, for the scripts kit.shaders, by name, in place of shaders.", "additionalProperties": { "type": "string", "minLength": 1, "description": "File, next to the manifest." } }
+      }
+    },
     "shaders": {
       "type": "object",
       "description": "Texts of its shaders, for the scripts kit.shaders, by name: capital letters, digits and _, as SIGN_FS. Comments are taken out.",

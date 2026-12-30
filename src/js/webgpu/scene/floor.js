@@ -11,7 +11,7 @@ const floorProgs = Object.fromEntries(Object.entries(FLOORS).map(([kind, { tile,
   map: map ? gpuRender('floor, map of ' + kind, FLOOR + CUBIC + FULL_VS + (map.shader || MAPPOINTS) + FLOORMAP_FS, { targets: [floorFormat] }) : null,
 }]));
 yield;
-const GROUND = FLOOR + TONE + LIGHTING + SAND + UNDERWATER + WATERLINE + BEND + LAMPS_COMMON + FLOOR_WGSL, PICTURE_FORMAT = 'rgba16float';
+const GROUND = FLOOR + TONE + LIGHTING + SAND + UNDERWATER + WATERLINE + BEND + LAMPS_NOW + LAMPS_COMMON + FLOOR_WGSL, PICTURE_FORMAT = 'rgba16float';
 const progFloor = gpuRenderBoth('floor', GROUND, { targets: [FRAME_FORMAT], depth: { compare: 'less' } }), progGround = gpuRenderBoth('floor, for the water', GROUND, { targets: [PICTURE_FORMAT], depth: { compare: 'less' }, vs: 'vsBent', fs: 'fsBent' });
 const progPieces = gpuCompute('floor, pieces', NUMBERS + BEND + PIECES_CS);
 

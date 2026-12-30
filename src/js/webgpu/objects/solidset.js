@@ -4,7 +4,7 @@
 const THING_CORNER = 9;
 /* The vertices of a geometry in the words of scene/objects.wgsl. m — into the axes of the thing; colour, rough — of the material, glows — share of its own light */
 function thingWords(THREE, g, { matrix = null, colour = [1, 1, 1], rough = 0.9, glows = 0, into = null, from = 0 } = {}){
-  const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, sway = g.attributes.sway, skin = g.attributes.skin, out = into || new Uint32Array(THING_CORNER * p.count), f = new Float32Array(out.buffer, out.byteOffset, out.length), v = new THREE.Vector3(), N = matrix ? new THREE.Matrix3().getNormalMatrix(matrix) : null;
+  const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, sway = g.attributes.sway, skin = g.attributes.skin, bone = g.attributes.bone, out = into || new Uint32Array(THING_CORNER * p.count), f = new Float32Array(out.buffer, out.byteOffset, out.length), v = new THREE.Vector3(), N = matrix ? new THREE.Matrix3().getNormalMatrix(matrix) : null;
   const s8 = x => Math.round(127 * Math.min(Math.max(x, -1), 1)) & 255, u16 = x => Math.round(65535 * Math.min(Math.max(x, 0), 1)), s16 = x => Math.round(32767 * Math.min(Math.max(x, -1), 1)) & 65535, u8 = x => Math.round(255 * Math.min(Math.max(x, 0), 1));
   for (let i = 0, o = THING_CORNER * from; i < p.count; i++, o += THING_CORNER){
     v.fromBufferAttribute(p, i); if (matrix) v.applyMatrix4(matrix);
@@ -13,7 +13,7 @@ function thingWords(THREE, g, { matrix = null, colour = [1, 1, 1], rough = 0.9, 
     out[o + 3] = s8(v.x) | s8(v.y) << 8 | s8(v.z) << 16;
     const [r, q, b] = c ? [c.getX(i), c.getY(i), c.getZ(i)] : [1, 1, 1];
     out[o + 4] = u16(r * colour[0]) | u16(q * colour[1]) << 16; out[o + 5] = u16(b * colour[2]) | u16(rough) << 16;
-    out[o + 6] = sway ? u8(sway.getX(i)) | u8(sway.getY(i)) << 8 | u8(sway.getZ(i)) << 16 | u8(sway.getW(i)) << 24 : 0;
+    out[o + 6] = sway ? u8(sway.getX(i)) | u8(sway.getY(i)) << 8 | u8(sway.getZ(i)) << 16 | u8(sway.getW(i)) << 24 : bone ? bone.getX(i) : 0;
     out[o + 7] = skin ? s16(skin.getX(i)) | s16(skin.getY(i)) << 16 : s16(glows); out[o + 8] = skin ? s16(skin.getZ(i)) | s16(skin.getW(i)) << 16 : 0;
   }
   return out;

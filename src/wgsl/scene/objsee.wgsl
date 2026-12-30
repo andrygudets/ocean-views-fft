@@ -9,7 +9,7 @@
        that is seen;
      variegation — waves of the size of the spot change the brightness of the water by themselves, and a spot weaker than maskAt times that is lost among them: a large one is seen on motley water, a small one is not.
    The sea is taken flat here with the mean reflection of its waves; where exactly the rays meet the object is found by the nodes */
-struct Thing { m0: vec4f, m1: vec4f, m2: vec4f, lo: vec3f, shape: u32, hi: vec3f, base: u32, form: vec4f, glow: vec3f, thin: f32, size: f32, born: u32, flags: u32, spare: u32, }
+struct Thing { m0: vec4f, m1: vec4f, m2: vec4f, lo: vec3f, shape: u32, hi: vec3f, base: u32, form: vec4f, glow: vec3f, thin: f32, size: f32, born: u32, flags: u32, pose: u32, }
 struct Shape { side: array<vec4f, 6>, err: array<vec4f, 2>, first: u32, levels: u32, list: u32, cap: u32, }
 struct Look { way: array<vec4f, 3>, level: vec4i, }   /* for each picture: times above the threshold, way of the light, m, the smallest detail that is noticed, m, −1 — not known, how far the change of the level is, 0…1; level now + 256 · (the one before + 1); w — born of the thing it is about */
 struct Sieve { n: u32, meshes: u32, lists: u32, marks: u32, dt: f32, dot2: f32, }   /* places for things; meshes; places in the lists of one picture; places for marks; step of time, s; m a pixel of the picture takes a metre away */
@@ -17,6 +17,7 @@ struct Sieve { n: u32, meshes: u32, lists: u32, marks: u32, dt: f32, dot2: f32, 
 @group(0) @binding(AUTO) var<uniform> bases: Bases;
 @group(0) @binding(AUTO) var<storage, read> things: array<Thing>;
 @group(0) @binding(AUTO) var<storage, read> shapes: array<Shape>;
+@group(0) @binding(AUTO) var<storage, read> poses: array<Pose>;
 @group(0) @binding(AUTO) var<storage, read_write> looksOut: array<Look>;
 @group(0) @binding(AUTO) var<storage, read_write> listsOut: array<vec4u>;
 @group(0) @binding(AUTO) var<storage, read_write> calls: array<atomic<u32>>;
@@ -335,7 +336,14 @@ fn mark(v: u32, lo: vec3f, hi: vec3f, score: f32, level: f32) {
   if (i >= sieve.n || things[i].born == 0u) { return; }
   gThing = things[i]; let base = bases.at[gThing.base];
   if (looksOut[i].level.w != i32(gThing.born)) { for (var v = 0u; v < 3u; v++) { drop(v, i); } looksOut[i].level.w = i32(gThing.born); }
-  let lo = gThing.lo + base.xyz; let hi = gThing.hi + base.xyz; let size = length(hi - lo); let r = 0.5 * size; let c = 0.5 * (lo + hi) - cam.eye;
+  var lo = gThing.lo + base.xyz; var hi = gThing.hi + base.xyz;
+  if (gThing.pose > 0u){   /* on a body that the card moves: its box, in the axes of each of its poses, turned with them */
+    let c = 0.5 * (gThing.lo + gThing.hi); let h = 0.5 * (gThing.hi - gThing.lo); lo = vec3f(1e9); hi = vec3f(-1e9);
+    for (var k = 0u; k < (gThing.flags >> 8u); k++) { let q = poses[gThing.pose - 1u + k]; let p = posePoint(q, c); let r = vec3f(dot(abs(q.m0.xyz), h), dot(abs(q.m1.xyz), h), dot(abs(q.m2.xyz), h)); lo = min(lo, p - r); hi = max(hi, p + r); }
+    let q = poses[gThing.pose - 1u]; let a = vec3f(gThing.m0.x, gThing.m1.x, gThing.m2.x); let b = vec3f(gThing.m0.y, gThing.m1.y, gThing.m2.y); let d = vec3f(gThing.m0.z, gThing.m1.z, gThing.m2.z);
+    let turned = poseOf(vec3f(0.0), poseTurn(q, a), poseTurn(q, b), poseTurn(q, d)); gThing.m0 = turned.m0; gThing.m1 = turned.m1; gThing.m2 = turned.m2; gThing.form = vec4f(1.0, 0.0, 0.0, 0.0);
+  }
+  let size = length(hi - lo); let r = 0.5 * size; let c = 0.5 * (lo + hi) - cam.eye;
   let near = max(length(max(max(lo - cam.eye, cam.eye - hi), vec3f(0.0))), 0.1); let glow = max(gThing.glow.r, max(gThing.glow.g, gThing.glow.b));
   let under = cam.isUnder > 0.5; let wet = under || cam.nearSurf > 0.5; let dry = !under || cam.nearSurf > 0.5;
   if (base.w < 0.5 || size < 1.5 * sea.pixAng * near || near > sea.fanR) { for (var v = 0u; v < 3u; v++) { drop(v, i); } return; }
