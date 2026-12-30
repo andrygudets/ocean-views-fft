@@ -3,7 +3,7 @@
    state — one of STATES, belongs to the owner, who may change it at any time: off — it does not shine, its lamp is off and nothing is counted; flash — as a lateral buoy, one flash of flash seconds in every
    period, in the rhythm of time; steady — it burns all the time.
    step(time, at) — one frame: at — where the lantern is, [x, y, z], m. After it: shine — 0…1, how bright it is now; lamp — { at, color, power, peak, reach, on },
-   the lamp for what is around it (js/three/seaobject.js), the same object all the time. reach is not touched here: it belongs to whoever owns the lantern */
+   the lamp for what is around it (common/objects/seaobject.js), the same object all the time. reach is not touched here: it belongs to whoever owns the lantern */
 class Lantern {
   static STATES = ['off', 'flash', 'steady'];
   static EDGE = 0.12;                                                 /* s: soft beginning and end of a flash */

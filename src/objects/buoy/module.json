@@ -17,7 +17,7 @@
     "lantern": { "type": "string", "enum": ["off", "flash", "steady"], "default": "flash", "description": "The lantern, by day and by night: off — it does not shine, flash — it flashes, steady — it burns all the time." },
     "reach": { "type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "How far the light of the lantern reaches: 1 — while it adds 2/255 to the screen, 0 — it lights nothing around." },
     "color": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3, "default": [1, 0.06, 0.03], "description": "Colour of the light: [r, g, b], linear; the glass of the lens has a tenth of it." },
-    "power": { "type": "number", "minimum": 0, "default": 30, "description": "Irradiance at 1 m at full brightness, in the units of light() (js/api.js); by eye." },
+    "power": { "type": "number", "minimum": 0, "default": 30, "description": "Irradiance at 1 m at full brightness, in the units of light() (webgl/api.js); by eye." },
     "period": { "type": "number", "minimum": 0.5, "default": 4, "description": "From flash to flash, s." },
     "flash": { "type": "number", "minimum": 0, "default": 1, "description": "Length of a flash, s, its soft beginning and end included." }
   }

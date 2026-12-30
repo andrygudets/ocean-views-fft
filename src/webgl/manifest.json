@@ -1,0 +1,980 @@
+{
+  "core": [
+    "common/config.js",
+    "common/host.js",
+    "@shaders",
+    "webgl/engine/context.js",
+    "webgl/engine/program.js",
+    "webgl/engine/textures.js",
+    "common/engine/math.js",
+    "webgl/engine/draw.js",
+    "webgl/engine/probe.js",
+    "webgl/engine/gpu.js",
+    "webgl/engine/pack.js",
+    "webgl/ocean/programs.js",
+    "webgl/ocean/targets.js",
+    "common/ocean/spectrum.js",
+    "common/ocean/seas.js",
+    "@floors",
+    "@scenes",
+    "common/ocean/scenes.js",
+    "common/ocean/settings.js",
+    "common/ocean/medium.js",
+    "common/ocean/simulate.js",
+    "webgl/ocean/simulate.js",
+    "webgl/ocean/sprayseek.js",
+    "webgl/ocean/boat.js",
+    "webgl/ocean/ocean.js",
+    "webgl/ocean/heights.js",
+    "common/ocean/waterpoint.js",
+    "common/scene/world.js",
+    "webgl/scene/programs.js",
+    "common/scene/radial.js",
+    "common/scene/floor.js",
+    "webgl/scene/floortex.js",
+    "common/scene/floormesh.js",
+    "common/scene/celestial.js",
+    "common/scene/env.js",
+    "common/scene/lamps.js",
+    "common/scene/sight.js",
+    "common/scene/frame.js",
+    "common/scene/ripples.js",
+    "webgl/scene/ripples.js",
+    "common/scene/plankton.js",
+    "webgl/scene/underwater.js",
+    "webgl/scene/nodes.js",
+    "webgl/scene/objects.js",
+    "webgl/scene/ground.js",
+    "webgl/scene/soften.js",
+    "webgl/scene/render.js",
+    "webgl/scene/debug.js",
+    "webgl/api.js"
+  ],
+  "shaders": [
+    {
+      "name": "HDR",
+      "file": "webgl/shaders/common/header.glsl",
+      "about": "Header of every shader: version, precision and the Jacobian smoothing level LODJ (from FOAM_LOD).",
+      "leadingNewline": false,
+      "template": true
+    },
+    {
+      "name": "FS_VS",
+      "file": "webgl/shaders/simulation/fullscreen.vert",
+      "about": "Vertex shader of the fullscreen pass.",
+      "leadingNewline": false
+    },
+    {
+      "name": "NOISE",
+      "file": "webgl/shaders/common/noise.glsl",
+      "about": "Shared noise: integer hashes, value noise and fbm, gradient noise and its tile-periodic variant for the foam tile.",
+      "trailingNewline": false
+    },
+    {
+      "name": "COMPLEX",
+      "file": "webgl/shaders/common/complex.glsl",
+      "about": "Complex numbers as pairs (Re, Im): shared by the spectrum and the FFT.",
+      "trailingNewline": false
+    },
+    {
+      "name": "RANDOM",
+      "file": "webgl/shaders/common/random.glsl",
+      "about": "pcg2d generator for the initial spectrum.",
+      "trailingNewline": false
+    },
+    {
+      "name": "SAND",
+      "file": "webgl/shaders/common/sand.glsl",
+      "about": "Coral sand near by for the floor pass: the tile of rubble.frag laid in the world.",
+      "trailingNewline": false
+    },
+    {
+      "name": "CUBIC",
+      "file": "webgl/shaders/common/cubic.glsl",
+      "about": "Cubic B-spline weights: shared by the water in the frame pass and in the vertices.",
+      "trailingNewline": false
+    },
+    {
+      "name": "PLUME_COMMON",
+      "file": "webgl/shaders/common/plume.glsl",
+      "about": "Shared by the plume field: density and age sampling with manual bilinear filtering and unpacking of the 8-bit fallback format.",
+      "trailingNewline": false
+    },
+    {
+      "name": "SPRAY_COMMON",
+      "file": "webgl/shaders/common/spray.glsl",
+      "about": "Density of the flying spray by the plume field and what it leaves of the light on the way to the water; needs PLUME_COMMON."
+    },
+    {
+      "name": "FFT_COMMON",
+      "file": "webgl/shaders/common/fft.glsl",
+      "about": "Shared by the FFT passes (Stockham, radix 4): start of the input segment, twiddle factors, butterfly.",
+      "trailingNewline": false
+    },
+    {
+      "name": "SPEC_COMMON",
+      "file": "webgl/shaders/common/spectrum.glsl",
+      "about": "Shared by the spectrum: cell wave vector and dispersion with depth."
+    },
+    {
+      "name": "INIT_FS",
+      "file": "webgl/shaders/simulation/init.frag",
+      "about": "Initial spectrum h0(K): JONSWAP with bounded fetch and the angular distribution.",
+      "prepend": [
+        "HDR",
+        "RANDOM",
+        "SPEC_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FFT_FIRST_FS",
+      "file": "webgl/shaders/simulation/fft_first.frag",
+      "about": "First FFT pass along X over the atlas of the cascades: spectrum time shift and packing 8 fields into each butterfly input.",
+      "prepend": [
+        "HDR",
+        "COMPLEX",
+        "SPEC_COMMON",
+        "FFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FFT_FS",
+      "file": "webgl/shaders/simulation/fft.frag",
+      "about": "Middle inverse FFT pass (Stockham, radix 4: two radix-2 stages) over the atlas of the cascades, for two textures at once.",
+      "prepend": [
+        "HDR",
+        "COMPLEX",
+        "FFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FFT_LAST_FS",
+      "file": "webgl/shaders/simulation/fft_last.frag",
+      "about": "Last FFT pass along Z and assembly, once per cascade: displacement, slopes, Jacobian into 3 targets.",
+      "prepend": [
+        "HDR",
+        "COMPLEX",
+        "FFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "JAC_FS",
+      "file": "webgl/shaders/simulation/jac.frag",
+      "about": "Components of the smoothed Jacobian (A, B, C) of the coarse and middle cascades on the coarse cascade tile: once per frame for foam, breaking and lip.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SPRAYSEEK_FS",
+      "file": "webgl/shaders/simulation/sprayseek.frag",
+      "about": "Where there is any flying spray or a breaking crest: 32 x 32 cells of the sea, read back, so that the spray fog is drawn only where it may be seen.",
+      "prepend": [
+        "HDR",
+        "PLUME_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PLUME_FS",
+      "file": "webgl/shaders/simulation/plume.frag",
+      "about": "Sea spray plumes on the coarse cascade tile: drift downwind, strong scattering and decay, injection from the spray field.",
+      "prepend": [
+        "HDR",
+        "PLUME_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FOAM_FS",
+      "file": "webgl/shaders/simulation/foam.frag",
+      "about": "Foam accumulation in the rest coordinates of the water: born at the crest top, the more the deeper the Jacobian is below the uJT threshold (downwind), decays exponentially; spray injection happens there too. The Jacobian is smoothed: the middle cascade is read from mip level LODJ, ripples do not birth foam.",
+      "prepend": [
+        "HDR",
+        "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SCENE",
+      "file": "webgl/shaders/common/scene.glsl",
+      "about": "Shared by the scene: common uniform variables and the floor height."
+    },
+    {
+      "name": "TONE",
+      "file": "webgl/shaders/common/tone.glsl"
+    },
+    {
+      "name": "NOTICED",
+      "file": "webgl/shaders/common/noticed.glsl",
+      "about": "The least difference that the eye notices, by luminance and as another tint; needs TONE."
+    },
+    {
+      "name": "LIGHTING",
+      "file": "webgl/shaders/common/lighting.glsl",
+      "about": "Lighting: absorption in water, sky, air haze, sea spray haze, tone mapping, light on the floor from waves, floor colour."
+    },
+    {
+      "name": "PLANKTON",
+      "file": "webgl/shaders/common/plankton.glsl",
+      "about": "Noise tile fetch and the patches of the plankton."
+    },
+    {
+      "name": "UNDERWATER",
+      "file": "webgl/shaders/common/underwater.glsl",
+      "about": "Light in the water for a camera under water."
+    },
+    {
+      "name": "BREAKFIELD",
+      "file": "webgl/shaders/common/breakfield.glsl",
+      "about": "Breaking shift of a crest: smooth mask and direction fields in world coordinates, the height profile φ; shared by the water vertices, the rest-point solve, the waterline and the probe.",
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERHEIGHT",
+      "file": "webgl/shaders/common/waterheight.glsl",
+      "about": "Height of the drawn water above a world point: rest point from the wave displacement and lip, bilinear fetches with weights in float. For the waterline at the lens and the probe above the camera.",
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERLINE",
+      "file": "webgl/shaders/common/waterline.glsl",
+      "about": "Which side of the water the view ray starts on: sample from the waterline at the near plane of the lens. One rule for water, sky, floor and spray fog.",
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERLINE_FS",
+      "file": "webgl/shaders/scene/waterline.frag",
+      "about": "Waterline at the lens once per frame: height of near-plane points above the water on a grid that follows the window.",
+      "prepend": [
+        "HDR",
+        "CUBIC",
+        "BREAKFIELD",
+        "WATERHEIGHT"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SKYAT",
+      "file": "webgl/shaders/common/skyat.glsl"
+    },
+    {
+      "name": "NODELOOK",
+      "file": "webgl/shaders/common/nodelook.glsl",
+      "about": "What a node of the mesh of the water gives its triangles."
+    },
+    {
+      "name": "MESHCELL",
+      "file": "webgl/shaders/common/meshcell.glsl",
+      "about": "A vertex of the mesh of the water: its node, the diagonal of its cell."
+    },
+    {
+      "name": "FAN",
+      "file": "webgl/shaders/common/fan.glsl",
+      "about": "Place in the mesh of the water to a point of the sea and back."
+    },
+    {
+      "name": "FANREST",
+      "file": "webgl/shaders/common/fanrest.glsl",
+      "about": "Rest point of the water at a place of the mesh; needs FAN and BREAKFIELD."
+    },
+    {
+      "name": "WATERMAP",
+      "file": "webgl/shaders/common/watermap.glsl"
+    },
+    {
+      "name": "BEND",
+      "file": "webgl/shaders/common/bend.glsl"
+    },
+    {
+      "name": "LAMPS_COMMON",
+      "file": "webgl/shaders/common/lamps.glsl",
+      "about": "Light of the lamps of a host at a point, through the surface of the water too; needs LIGHTING and BEND."
+    },
+    {
+      "name": "WATERMASS",
+      "file": "webgl/shaders/common/watermass.glsl"
+    },
+    {
+      "name": "FANROWS_VS",
+      "file": "webgl/shaders/scene/fanrows.vert",
+      "about": "Vertices of the maps laid as the mesh of the water: angle of the row, shift of the water at the camera.",
+      "prepend": ["HDR", "BREAKFIELD", "FAN"],
+      "trailingNewline": false
+    },
+    {
+      "name": "NODES_FS",
+      "file": "webgl/shaders/scene/nodes.frag",
+      "about": "Map of the nodes of the water mesh: vertex displacement from the FFT textures and the breaking lip, floor height, refracted and reflected ray.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "CUBIC",
+        "BREAKFIELD",
+        "SKYAT",
+        "FAN",
+        "FANREST",
+        "WATERMAP",
+        "PLUME_COMMON",
+        "SPRAY_COMMON",
+        "TONE",
+        "NOTICED"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJSEE_FS",
+      "file": "webgl/shaders/scene/objsee.frag",
+      "about": "Per object of the host: is it seen through the surface, in it, in the water.",
+      "prepend": [
+        "HDR",
+        "SKYAT",
+        "FAN",
+        "WATERMAP",
+        "PLUME_COMMON",
+        "SPRAY_COMMON",
+        "TONE",
+        "NOTICED"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATER_VS",
+      "file": "webgl/shaders/scene/water.vert",
+      "about": "Water: vertices from the map of the nodes; what is seen under them.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "SKYAT",
+        "NODELOOK",
+        "MESHCELL",
+        "BREAKFIELD"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERMAP_FS",
+      "file": "webgl/shaders/scene/watermap.frag",
+      "about": "Map of the water in the frame: attenuation, light, brightness, foam.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "WATERMASS",
+        "BREAKFIELD",
+        "FAN",
+        "FANREST"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERSURFACE",
+      "file": "webgl/shaders/scene/watersurface.glsl",
+      "about": "Surface of the water at a pixel for both sides of it: rest point, normal, roughness, glints, lamps, objects along a ray, glow of the plankton."
+    },
+    {
+      "name": "WATERMESH",
+      "file": "webgl/shaders/scene/watermesh.glsl",
+      "about": "The place of a pixel in the mesh of the water, for the water over the screen and its foam."
+    },
+    {
+      "name": "WATERFOAM_FS",
+      "file": "webgl/shaders/scene/waterfoam.frag",
+      "about": "Foam on the water seen from the air, before the water: weight, shade, tint, glint.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "WATERMASS",
+        "UNDERWATER",
+        "WATERLINE",
+        "CUBIC",
+        "BREAKFIELD",
+        "SKYAT",
+        "BEND",
+        "WATERSURFACE",
+        "WATERMESH"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERBUBBLES_FS",
+      "file": "webgl/shaders/scene/waterbubbles.frag",
+      "about": "Bubbles under the water seen from the air, a point for 4 x 4 pixels, before the water.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "WATERMASS",
+        "UNDERWATER",
+        "WATERLINE",
+        "CUBIC",
+        "BREAKFIELD",
+        "SKYAT",
+        "BEND",
+        "WATERSURFACE",
+        "WATERMESH"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATER_FS",
+      "file": "webgl/shaders/scene/water.frag",
+      "about": "Water seen from the air: sky reflection, water body and floor, foam, haze.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "WATERMASS",
+        "UNDERWATER",
+        "WATERLINE",
+        "CUBIC",
+        "BREAKFIELD",
+        "SKYAT",
+        "BEND",
+        "WATERSURFACE",
+        "WATERMESH"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERBELOW_FS",
+      "file": "webgl/shaders/scene/waterbelow.frag",
+      "about": "Water seen from under it: sky through the surface, total reflection, foam.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "WATERMASS",
+        "UNDERWATER",
+        "WATERLINE",
+        "CUBIC",
+        "BREAKFIELD",
+        "SKYAT",
+        "BEND",
+        "WATERSURFACE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERWIRE_FS",
+      "file": "webgl/shaders/scene/waterwire.frag",
+      "about": "Mesh of the water in the wire mode.",
+      "prepend": [
+        "HDR",
+        "TONE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "CLOUDS_FS",
+      "file": "webgl/shaders/scene/clouds.frag",
+      "about": "Cloud texture: fbm on the cloud plane around the wind shift, once per frame when overcast.",
+      "prepend": [
+        "HDR",
+        "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {"name": "RIPINIT_FS", "file": "webgl/shaders/scene/ripinit.frag", "about": "Initial spectrum of the ripples.", "prepend": ["HDR", "RANDOM"], "trailingNewline": false},
+    {"name": "RIPFIRST_FS", "file": "webgl/shaders/scene/ripfirst.frag", "about": "Ripples: first FFT pass with the shift in time.", "prepend": ["HDR", "COMPLEX", "FFT_COMMON"], "trailingNewline": false},
+    {"name": "RIPFFT_FS", "file": "webgl/shaders/scene/ripfft.frag", "about": "Ripples: middle FFT passes.", "prepend": ["HDR", "COMPLEX", "FFT_COMMON"], "trailingNewline": false},
+    {
+      "name": "RIPMAP_FS",
+      "file": "webgl/shaders/scene/ripmap.frag",
+      "about": "Ripples of the frame: sums of the moving fields in four layers, once per frame.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SKYMAP_FS",
+      "file": "webgl/shaders/scene/skymap.frag",
+      "about": "Map of the sky without the discs, once per frame: the water reflects it.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "MAPPOINTS",
+      "file": "webgl/shaders/common/mappoints.glsl",
+      "about": "Heights of the map of a floor by the points of a picture: a cubic B-spline.",
+      "prepend": [
+        "CUBIC"
+      ]
+    },
+    {
+      "name": "RUBBLE_FS",
+      "file": "webgl/shaders/scene/rubble.frag",
+      "about": "Coral sand near by: pieces of dead corals and coarse sand in a tile, drawn once for a floor that has them.",
+      "prepend": [
+        "HDR",
+        "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FLOORMAP_FS",
+      "file": "webgl/shaders/scene/floormap.frag",
+      "about": "Map of heights of a floor into its texture, drawn once when such a floor appears; the core puts the header and the heights before it (webgl/scene/floortex.js)."
+    },
+    {
+      "name": "FLOORTEX_FS",
+      "file": "webgl/shaders/scene/floortex.frag",
+      "about": "Floor tile: repeating relief, its slope and static albedo fields; drawn once when the floor is enabled.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FLOOR_VS",
+      "file": "webgl/shaders/scene/floor.vert",
+      "about": "Floor: a piece of the mesh on the floor height.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FLOORPROBE_FS",
+      "file": "webgl/shaders/scene/floorprobe.frag",
+      "about": "Height of the floor under the camera, one pixel.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PACK_FS",
+      "file": "webgl/shaders/scene/pack.frag",
+      "about": "Blocks of a compressed texture, for what never changes.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FLOOR_FS",
+      "file": "webgl/shaders/scene/floor.frag",
+      "about": "Floor: colour and light.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "SAND",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERPLACE_VS",
+      "file": "webgl/shaders/scene/waterplace.vert",
+      "about": "The mesh of the water, light: cell and triangle of a pixel.",
+      "prepend": ["HDR", "MESHCELL"],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERPLACE_FS",
+      "file": "webgl/shaders/scene/waterplace.frag",
+      "about": "The mesh of the water, light: cell and triangle of a pixel.",
+      "prepend": ["HDR"],
+      "trailingNewline": false
+    },
+    {
+      "name": "WATERNODES_FS",
+      "file": "webgl/shaders/scene/waternodes.frag",
+      "about": "The nodes of the mesh in one texture for the water over the screen.",
+      "prepend": ["HDR", "NOISE", "SCENE", "SKYAT", "NODELOOK", "PLANKTON"],
+      "trailingNewline": false
+    },
+    {
+      "name": "MIRROR_FS",
+      "file": "webgl/shaders/scene/mirror.frag",
+      "about": "Per node of the water: where its reflected and refracted rays may show an object of the host.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "LAMPMARK_FS",
+      "file": "webgl/shaders/scene/lampmark.frag",
+      "about": "Per node of the water: is the light of a lamp of the host seen there or through it.",
+      "prepend": [
+        "HDR",
+        "TONE",
+        "WATERMAP"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJPACK_FS",
+      "file": "webgl/shaders/scene/objpack.frag",
+      "about": "Objects of the host for the water shader, together with the shafts of light.",
+      "prepend": [
+        "HDR",
+        "FAN",
+        "WATERMAP"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJECTS_FS",
+      "file": "webgl/shaders/scene/objects.frag",
+      "about": "Objects of the host over the frame: haze, water between, depth.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SKY_VS",
+      "file": "webgl/shaders/scene/sky.vert",
+      "about": "Sky: fullscreen background.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "DEBUG_VS",
+      "file": "webgl/shaders/scene/debug.vert",
+      "about": "Debug view: a rectangle of the frame.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "DEBUG_FS",
+      "file": "webgl/shaders/scene/debug.frag",
+      "about": "Debug view: a working texture as a picture.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SKY_FS",
+      "file": "webgl/shaders/scene/sky.frag",
+      "about": "Sky: colour by ray direction, haze at the horizon.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SPRAYFOG_FS",
+      "file": "webgl/shaders/scene/sprayfog.frag",
+      "about": "Spray fog: volumetric plumes of sea spray haze, ray from the camera at half resolution, scattering of sun and sky light.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "WATERLINE",
+        "PLUME_COMMON",
+        "SPRAY_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SUNMAP_FS",
+      "file": "webgl/shaders/scene/sunmap.frag",
+      "about": "Focusing of the light by the waves around the camera, for the shafts under water.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "UNDERSHAFT_FS",
+      "file": "webgl/shaders/scene/undershaft.frag",
+      "about": "Shafts of light and plankton along the view rays under water, half resolution.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "PLANKTON",
+        "UNDERWATER",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SHAFTCOMP_FS",
+      "file": "webgl/shaders/scene/shaftcomp.frag",
+      "about": "Glow of the water around the lamps of a host, over the frame, from half resolution.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFT_COMMON",
+      "file": "webgl/shaders/common/soft.glsl",
+      "about": "How much of the light of a place was scattered on its way through the water.",
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFTSHARE_FS",
+      "file": "webgl/shaders/scene/softshare.frag",
+      "about": "Share of a pixel that the water spreads.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE",
+        "SOFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFTSMALL_FS",
+      "file": "webgl/shaders/scene/softsmall.frag",
+      "about": "The scattered light of the frame at a quarter of its size.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE",
+        "SOFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFTWIDE_FS",
+      "file": "webgl/shaders/scene/softwide.frag",
+      "about": "The scattered light spread over the screen.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE",
+        "SOFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFTLAY_FS",
+      "file": "webgl/shaders/scene/softlay.frag",
+      "about": "The spread light laid into the frame.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "TONE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SNOW_VS",
+      "file": "webgl/shaders/scene/snow.vert",
+      "about": "Particles in the water around the camera: places and flashes.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SNOW_FS",
+      "file": "webgl/shaders/scene/snow.frag",
+      "about": "Particles in the water: light.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "AA_FS",
+      "file": "webgl/shaders/scene/aa.frag",
+      "about": "Edge smoothing of the finished frame: along the edges of the depth; FXAA in wire mode.",
+      "prepend": [
+        "HDR",
+        "TONE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "NOISETILE_FS",
+      "file": "webgl/shaders/scene/noisetile.frag",
+      "about": "Tile of gradient noise and its gradient for the foam pattern, drawn once at load.",
+      "prepend": [
+        "HDR",
+        "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FOGCOMP_FS",
+      "file": "webgl/shaders/scene/fogcomp.frag",
+      "about": "Compositing the spray fog from half resolution onto the frame.",
+      "prepend": [
+        "HDR",
+        "TONE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_FS",
+      "file": "webgl/shaders/boat/probe.frag",
+      "about": "Surface probe under the boat: pixel 0 — displacement, pixel 1 — slopes; pixel 2 — height of the drawn water above the camera.",
+      "prepend": [
+        "HDR",
+        "CUBIC",
+        "BREAKFIELD",
+        "WATERHEIGHT"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "HEIGHTS_FS",
+      "file": "webgl/shaders/boat/heights.frag",
+      "about": "Height and slope of the water at many points.",
+      "prepend": [
+        "HDR",
+        "CUBIC",
+        "BREAKFIELD",
+        "WATERHEIGHT"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "FLOORS_FS",
+      "file": "webgl/shaders/boat/floors.frag",
+      "about": "Height of the floor at many points.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_WRITE_FS",
+      "file": "webgl/shaders/engine/probe_write.frag",
+      "about": "GPU self-test: writing a test pattern into the format under test.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_SAMPLE_FS",
+      "file": "webgl/shaders/engine/probe_sample.frag",
+      "about": "GPU self-test: sampling from the texture under test into RGBA8.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_MISC_FS",
+      "file": "webgl/shaders/engine/probe_misc.frag",
+      "about": "GPU self-test: integer hash, exponent and square root.",
+      "prepend": [
+        "HDR",
+        "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_MRT_FS",
+      "file": "webgl/shaders/engine/probe_mrt.frag",
+      "about": "GPU self-test: writing a linear gradient into four MRT targets at once.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PROBE_MIP_FS",
+      "file": "webgl/shaders/engine/probe_mip.frag",
+      "about": "GPU self-test: implicit and explicit mip-level sampling on an 8×8 grid.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    }
+  ]
+}

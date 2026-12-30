@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Module",
-  "description": "A module of objects: the manifest src/objects/<name>/module.json and next to it its scripts, shaders and assets. The name of the folder is the name of the module, by it a scene names it (use in the objects of src/scenes/scene.schema.json). The build checks every module by this file and puts those that a scene names into the pages of their hosts, without $schema, format, kind, hosts, about and the descriptions of the params. What the scripts get and what they give back says src/js/three/stage.js.",
+  "description": "A module of objects: the manifest src/objects/<name>/module.json and next to it its scripts, shaders and assets. The name of the folder is the name of the module, by it a scene names it (use in the objects of src/scenes/scene.schema.json). The build checks every module by this file and puts those that a scene names into the pages of their hosts, without $schema, format, kind, hosts, about and the descriptions of the params. What the scripts get and what they give back says src/common/objects/stage.js.",
   "type": "object",
   "required": ["format", "kind", "hosts", "title", "tip", "scripts"],
   "additionalProperties": false,
@@ -51,7 +51,7 @@
       "additionalProperties": false,
       "properties": {
         "scripts": { "type": "array", "description": "Its scripts, in place of scripts.", "items": { "type": "string", "minLength": 1, "description": "File, next to the manifest." } },
-        "material": { "type": "string", "minLength": 1, "description": "File of the material of its sets, in WGSL, with ownMove and ownLook as in src/wgsl/scene/objplain.wgsl. None — a plain one." },
+        "material": { "type": "string", "minLength": 1, "description": "File of the material of its sets, in WGSL, with ownMove and ownLook as in src/webgpu/shaders/scene/objplain.wgsl. None — a plain one." },
         "shaders": { "type": "object", "description": "Files of its shaders in WGSL, for the scripts kit.shaders, by name, in place of shaders.", "additionalProperties": { "type": "string", "minLength": 1, "description": "File, next to the manifest." } }
       }
     },

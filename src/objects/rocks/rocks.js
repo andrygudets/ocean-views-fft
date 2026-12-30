@@ -1,4 +1,4 @@
-/* Rocks on the sea floor, many different ones in one SolidSet (js/three/solids.js), and single stones at the places a scene names. The material is that of three.js and knows nothing of the ocean. */
+/* Rocks on the sea floor, many different ones in one SolidSet (webgl/three/solids.js), and single stones at the places a scene names. The material is that of three.js and knows nothing of the ocean. */
 const { THREE, SolidSet, core } = kit;
 
 /* Rocks: SHAPES different ones, each a ball pushed in and out by folded waves of its own, darker and greener on top, where weeds grow; half height 1, zero in the middle.
@@ -40,7 +40,7 @@ const TILE = 128, SIDE = 7, UP = new THREE.Vector3(0, 1, 0);
 const one = (id, x, z, sx, sy, sz, turn, shape) => ({ id, shape, size: Math.max(sx, sy, sz),
   matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, 4 - sy, z), new THREE.Quaternion().setFromAxisAngle(UP, turn), new THREE.Vector3(sx, sy, sz)) });
 
-/* id goes into the names of the rocks: the core knows a solid by its name among all that stand in the water (js/scene/objects.js) */
+/* id goes into the names of the rocks: the core knows a solid by its name among all that stand in the water (webgl/scene/objects.js) */
 function create({ per, stones }, id){
   function rocksOf(i, j){
     const rnd = chance(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ 83492791), out = [];

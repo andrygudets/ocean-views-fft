@@ -5,12 +5,13 @@ Usage:
     python3 build.py            build
     python3 build.py --check    build in memory and compare with what is in bin/ (no file changes)
 
-What the build does for each page (order and contents come from src/manifest.json):
+What the build does for each page (order and contents come from src/manifest.json, those of the ocean
+from the manifest.json of its kind, src/webgl or src/webgpu):
   1. Takes the page template (template) with the marks {{STYLE}}, {{LIBS}} and {{SCRIPT}}.
   2. Puts the styles (styles) in place of {{STYLE}}.
   3. Puts the scripts (scripts) in place of {{SCRIPT}}, one after another, in list order.
      The "@core" entry is the ocean itself: the files of the list core as the body of one function
-     createOcean(gl, host), which returns the API object of js/api.js. The "@shaders" entry of that
+     createOcean(gl, host), which returns the API object of webgl/api.js. The "@shaders" entry of that
      list is where the shaders go, "@floors" — the kinds of the sea floor, "@scenes" — the descriptions of the scenes. The "@objects" entry of a page is where
      the modules of objects go; such a page names its host (host).
      Third-party libraries (libs) go before our scripts, each in its own <script data-lib>. Their ES
@@ -35,7 +36,7 @@ What the build does for each page (order and contents come from src/manifest.jso
            assets: { name: { type, file, mime, space, repeat, data } }, make(kit){ the scripts; return create; } }, … };
      Only those that some scene names and that are made for the host of the page (hosts). The scripts of a module stand in one
      function, so its names are seen by nobody else. A shader is a string with all that it prepends, shaders of the module or of
-     src/manifest.json; data of an asset is its file in base64, mime, space and repeat are there only for a texture. A new
+     the core; data of an asset is its file in base64, mime, space and repeat are there only for a texture. A new
      folder is a new module. Every module is checked, named or not: its manifest by module.schema.json, the descriptions of its
      params as the schema of the scenes, every default by its own description, that its files are there, that what a shader
      prepends is known and reads no constants of the core, that a texture is an image.
@@ -61,10 +62,11 @@ with plain scripts back: for reading, and for a test copy with code put into it.
 
 The core is a generator, createOceanSteps(gl, host): it stops after every file of the list core and at each line that begins with
 "yield;" in them, createOceanSteps.count times in all. createOcean(gl, host) goes through all the steps at once. A page may hand the
-steps to the loader (window.loading.work, js/app/loading.js): it makes them one by one after the script that set them and lets the
+steps to the loader (window.loading.work, page/loading.js): it makes them one by one after the script that set them and lets the
 browser draw the progress between them. The entry "@wait" of the list scripts ends such a script: the next ones start when the steps are done.
 
-A page on WebGPU has "backend": "webgpu". Its core is another one, the lists core and shaders of the part webgpu of the manifest: shaders in WGSL,
+The ocean of a page is of the kind its backend names, "webgl" or "webgpu": the lists core and shaders of webgl/manifest.json or of webgpu/manifest.json. A kind takes files
+from its own folder and from common/, never from that of the other. The ocean on WebGPU has its shaders in WGSL,
 in which block comments may stand one in another, and an asynchronous generator createOceanSteps(device, host), for the graphics card answers
 later; in its files await may stand at the top level. The loader of such a page waits for every step (LOADER_WAITS), and there is no createOcean
 that goes through them at once. So the page with plain scripts, as unpack() gives it, does not start by itself: a test copy is packed again, pack(page, waits=True).
@@ -86,6 +88,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
+GL_MANIFEST, GPU_MANIFEST = "webgl/manifest.json", "webgpu/manifest.json"   # the ocean of each kind: its core and its shaders
 
 
 def read(rel):
@@ -454,7 +457,7 @@ def prepended(entry, known, at, wrong, where):
         if part not in known:
             wrong(f"{at}.prepend[{i}]", f'нет куска "{part}": {where}')
         if known[part] is None:
-            wrong(f"{at}.prepend[{i}]", f'кусок "{part}" здесь не подходит: он читает константы ядра ("template" в src/manifest.json)')
+            wrong(f"{at}.prepend[{i}]", f'кусок "{part}" здесь не подходит: он читает константы ядра ("template" в манифесте ядра)')
         text += known[part]
     return text
 
@@ -499,7 +502,7 @@ def read_modules(chunks):
             at = f"shaders.{shader}"
             if not re.fullmatch("[A-Z][A-Z0-9_]*", shader):
                 wrong(at, "имя шейдера — прописные латинские буквы, цифры и _, как SIGN_FS")
-            text = prepended(entry, known, at, wrong, "ни среди шейдеров src/manifest.json, ни среди шейдеров модуля выше этого")
+            text = prepended(entry, known, at, wrong, "ни среди шейдеров ядра, ни среди шейдеров модуля выше этого")
             known[shader] = module["shaders"][shader] = text + "\n" + shader_text(own(f"{at}.file", entry["file"]))
 
         gpu = module.get("webgpu", {})
@@ -640,7 +643,7 @@ def floor_map(name, entry, chunks, wrong, gpu):
         text = shader_text(path)
         if not re.search(r"\bfn\s+mapHeight\s*\(" if gpu else r"\bfloat\s+mapHeight\s*\(", text):
             wrong("map.file", f'в "{Path(path).name}" нет функции mapHeight')
-        return {**out, "shader": prepended(entry, chunks, "map", wrong, "среди шейдеров src/manifest.json его нет") + "\n" + text}
+        return {**out, "shader": prepended(entry, chunks, "map", wrong, "среди шейдеров ядра его нет") + "\n" + text}
     if kind != ".png":
         wrong("map.file", f'"{rel}" — не карта: нужен файл .png или .frag')
     if "prepend" in entry:
@@ -667,7 +670,7 @@ def read_floors(chunks, gpu=False):
         floors[name] = {"look": floor["look"]}
         if "tile" in floor:
             entry = floor["tile"]
-            floors[name]["tile"] = (prepended(entry, chunks, "tile", wrong, "среди шейдеров src/manifest.json его нет")
+            floors[name]["tile"] = (prepended(entry, chunks, "tile", wrong, "среди шейдеров ядра его нет")
                                     + "\n" + shader_text(shader_twin(f"floors/{name}", entry["file"], "tile.file", wrong, gpu)))
         if "map" in floor:
             floors[name]["map"] = floor_map(name, floor["map"], chunks, wrong, gpu)
@@ -766,9 +769,9 @@ def shader_constants(entries):
 
 def build():
     """Every page of the manifest: [(output path, text, summary, its steps are waited for), …]"""
-    manifest = json.loads(read("manifest.json"))
+    manifest, gl, gpu = (json.loads(read(rel)) for rel in ("manifest.json", GL_MANIFEST, GPU_MANIFEST))
 
-    shaders, chunks = shader_constants(manifest["shaders"])
+    shaders, chunks = shader_constants(gl["shaders"])
     modules = read_modules(chunks)
     floors = read_floors(chunks)
     scenes, scene_count, used, named = scene_constant(modules, floors)
@@ -781,14 +784,13 @@ def build():
                 sys.exit(f'В списке {where} нет записи "{mark}"')
         return between.join(texts[rel] if rel in texts else strip_js(read(rel)) for rel in names)
 
-    core = joined("core", manifest["core"], {"@shaders": shaders, "@floors": f"const FLOORS = {page_json(floors)};\n", "@scenes": scenes}, "\nyield;\n")
+    core = joined("core", gl["core"], {"@shaders": shaders, "@floors": f"const FLOORS = {page_json(floors)};\n", "@scenes": scenes}, "\nyield;\n")
     steps = len(re.findall(r"^yield;", core, re.M)) + 1
     core = ("function* createOceanSteps(gl, host){\n" + core + "\nreturn API;\n}\n" + f"createOceanSteps.count = {steps};\n"
             + "function createOcean(gl, host){ const s = createOceanSteps(gl, host); for (;;){ const r = s.next(); if (r.done) return r.value; } }\n")
-    gpu = manifest["webgpu"]
     gpu_floors = read_floors({entry["name"]: None if entry.get("template") else shader_text(entry["file"]) for entry in gpu["shaders"]}, True)
     gpu_floors = {name: floor for name, floor in gpu_floors.items() if name in named}
-    gpu_core = joined("webgpu.core", gpu["core"], {"@shaders": shader_constants(gpu["shaders"])[0], "@floors": f"const FLOORS = {page_json(gpu_floors)};\n", "@scenes": scenes}, "\nyield;\n")
+    gpu_core = joined("core", gpu["core"], {"@shaders": shader_constants(gpu["shaders"])[0], "@floors": f"const FLOORS = {page_json(gpu_floors)};\n", "@scenes": scenes}, "\nyield;\n")
     steps = len(re.findall(r"^yield;", gpu_core, re.M)) + 1
     gpu_core = "async function* createOceanSteps(device, host){\n" + gpu_core + "\nreturn API;\n}\n" + f"createOceanSteps.count = {steps};\n"
     pages = []
@@ -796,8 +798,8 @@ def build():
         page = read(entry["template"])
         libs = "".join(f"<script data-lib>\n{bundle(name, manifest['libs'][name])}</script>\n" for name in entry["libs"])
         styles = "".join(strip_css(read(rel)) for rel in entry["styles"])
-        waits = entry.get("backend") == "webgpu"
-        part = gpu if waits else manifest
+        waits = entry["backend"] == "webgpu"
+        part = gpu if waits else gl
         summary = f'{len(part["shaders"])} шейдеров' + ("" if waits else f", {scene_count} сцен, видов дна: {len(floors)}")
         texts = {"@core": gpu_core if waits else core, "@wait": "</script>\n<script>\n'use strict';\n"}
         if "host" in entry:

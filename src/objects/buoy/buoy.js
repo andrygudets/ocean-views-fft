@@ -1,4 +1,4 @@
-/* The look of a buoy, an object made of parts (js/three/seaobject.js): the hull — a can, a mast on it and the lens of the lantern on top; one that floats has also the rope — a chain of pieces, and the anchor. Where they
+/* The look of a buoy, an object made of parts (common/objects/seaobject.js): the hull — a can, a mast on it and the lens of the lantern on top; one that floats has also the rope — a chain of pieces, and the anchor. Where they
    stand is counted by BuoyPhysics (buoyphysics.js), for a sunken one by SunkenBuoy (sunken.js), how the lantern shines — by Lantern (lantern.js), here their numbers are only shown; the sizes are those of BuoyPhysics too. */
 /* The rope as a tube through the points of the chain, a smooth line (Catmull — Rom); the ring of vertices is carried along it without a twist. PIECES meshes one after another, each a part with a box of its own */
 class BuoyRope {
@@ -66,7 +66,7 @@ function buoyAnchor(THREE, paint){
   return o;
 }
 
-/* The buoy as an object in the water: its shapes, its tree of parts, and what moves them; its lines in the panel — the state of the lantern and, while it is not off, the reach of its lamp (js/scene/lamps.js) */
+/* The buoy as an object in the water: its shapes, its tree of parts, and what moves them; its lines in the panel — the state of the lantern and, while it is not off, the reach of its lamp (common/scene/lamps.js) */
 function create(params, id){
   const { THREE, SeaObject, core } = kit, { medium } = core;
   const paint = (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness }), group = name => Object.assign(new THREE.Group(), { name });

@@ -17,7 +17,7 @@ fn waterAt(p0: vec2f) -> vec3f {
   let p = p0 + body.home; let e = vec2f(0.25, 0.0); let w = sea.windD;
   return vec3f(waterHeightAt(p, w), capped(2.0 * (waterHeightAt(p + e, w) - waterHeightAt(p - e, w))), capped(2.0 * (waterHeightAt(p + e.yx, w) - waterHeightAt(p - e.yx, w))));
 }
-/* Velocity of the water z metres under the surface (js/ocean/waterpoint.js) */
+/* Velocity of the water z metres under the surface (common/ocean/waterpoint.js) */
 fn waterRuns(z: f32) -> vec3f { let e = exp(-0.5 * z / max(1.0, 0.25 * dot(flow, flow))); let c = currentAt(body.current, z, body.depth); return vec3f(flow.x * e + c.x, rate * e, flow.y * e + c.y); }
 /* The place of the anchor for the depth and the wind of now: against the wind */
 fn placeNow() -> vec4f { return vec4f(-ROPE_AWAY * body.depth * sea.windD, atan2(-sea.windD.y, sea.windD.x), body.depth); }

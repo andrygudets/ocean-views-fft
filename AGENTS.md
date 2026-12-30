@@ -1,72 +1,85 @@
 # Rules for working with this code
 
-A WebGL2 ocean demo: FFT waves, foam, spray, an optional sea floor. The deliverable is two
-self-contained pages: `bin/ocean-webgl.html` and `bin/ocean-three.html`, the same sea drawn with three.js, with solid objects in the water. `README.md` (in English, the same text in Russian in
+An ocean demo on WebGPU and WebGL2: FFT waves, foam, spray, an optional sea floor. The deliverable is three
+self-contained pages with the same sea: `bin/ocean-webgpu.html`, the main one, with solid objects in the water; `bin/ocean-webgl.html`, without objects; `bin/ocean-three.html`, drawn with three.js on WebGL2, with the objects. `README.md` (in English, the same text in Russian in
 `README.ru.md`) explains the simulation approaches and names the sources.
 
 ## 1. Layout
 
 ```
-bin/                   build output, ocean-webgl.html and ocean-three.html — never edit by hand
+bin/                   build output, ocean-webgpu.html, ocean-webgl.html and ocean-three.html — never edit by hand
 research/              what the model is checked against: photographs of the sea, stereo records from platforms, papers, numpy models and the scripts that compare the page with them; not built into the pages and kept only on the machine (`.gitignore`)
-lib/three/             three.js r188, built into ocean-three.html
+lib/three/             three.js r188, built into ocean-three.html, its core alone (three.core.js) into ocean-webgpu.html
 build.py               the build script (Python 3, standard library only)
-src/manifest.json      what is built, and in which order
-src/index.html         page template with the marks {{STYLE}} and {{SCRIPT}}
-src/css/               styles
-src/shaders/           one GLSL file per shader or shared chunk
+src/manifest.json      the pages: scripts, styles, libraries, the kind of the ocean (backend) and the host of each
+src/webgl/manifest.json, src/webgpu/manifest.json   the ocean of each kind: its files (core) in their order and its shaders
 src/scenes/            a scene per file: place, air, water, waves, floor, objects, in JSON by scene.schema.json
 src/floors/            a kind of the sea floor per folder: floor.json by floor.schema.json and, if it has them, the shader of its tile and the map of its heights
 src/objects/           a module of objects per folder: module.json by module.schema.json, scripts, shaders, assets
-src/js/config.js       model constants
-src/js/engine/         WebGL plumbing: context, programs, textures, their compression (pack.js), math, draw helpers; gpu.js — the backend
-                       every pass goes through (gpuPass, gpuTex, gpuTarget, gpuReadback), the only place
-                       besides engine/* that touches gl.*; a port to another engine replaces engine/*
-src/js/ocean/          the model: programs, render targets, spectrum, simulation (FFT, Jacobian with the breaking mask,
-                       foam, spray plumes), boat probe; the water of the seas: Jerlov types, clarity, silt, plankton, period of
-                       the swell (seas.js);
+src/common/            what the ocean of both kinds takes; no passes and no shaders (radial.js and floormesh.js hand their meshes to the gpuMesh of the kind)
+  config.js, host.js   model constants; what the ocean gets from its host (fail, L)
+  engine/math.js       vectors and matrices
+  ocean/               the model: spectrum; the water of the seas: Jerlov types, clarity, silt, plankton, period of the swell (seas.js);
                        a scene from its JSON to a complete description (scenes.js) and to the parameters of a frame (settings.js);
-                       the medium around a body: density, wind and current (medium.js), heights of the water and of the floor at any
-                       points (heights.js), the water at a moving body between their answers (waterpoint.js); where the flying spray may be
-                       seen (sprayseek.js); ocean.js —
-                       the one interface the scene reads (textures, Hs, thresholds, drift, slope variances)
-src/js/scene/          the frame passes: place of the camera in the world (world.js), programs, water mesh (radial.js) and its nodes (nodes.js), objects of a host in the water (objects.js), debug pictures (debug.js), the contract of the sea floor, its tile and its map of heights (floortex.js), floor mesh (floormesh.js), the picture of the floor and the things that the water looks into (ground.js), soft outlines of what is far in the water (soften.js), sun, moon and sky light (celestial.js), lamps of a host, their ranges and the glow of the water in their light (lamps.js), how far the floor and things are noticed in the water (sight.js), ripple tiles (ripples.js), light and particles under water (underwater.js), per-frame
-                       constants (env.js),
+                       the medium around a body: density, wind and current (medium.js), the water at a moving body between the answers of a probe (waterpoint.js);
+                       a step of the sea without its passes: paths of the current, thresholds of the foam (simulate.js)
+  scene/               place of the camera in the world (world.js), water mesh (radial.js), floor mesh (floormesh.js), sun, moon and sky light (celestial.js), per-frame constants (env.js), plankton (plankton.js),
+                       lamps of a host, their ranges and the glow of the water in their light (lamps.js), how far the floor and things are noticed in the water (sight.js), what the ripples are (ripples.js),
+                       the numbers of a floor for the shaders (floor.js), the look of the water, the light on things, sizes of the maps and pictures (frame.js)
+  objects/             the objects of a scene (stage.js), a solid object with physics, simple or made of parts (seaobject.js)
+src/webgl/             the ocean on WebGL2
+  api.js               what createOcean returns: all that a page sees of the ocean
+  engine/              WebGL plumbing: context, programs, textures, their compression (pack.js), draw helpers; gpu.js — the backend
+                       every pass goes through (gpuPass, gpuTex, gpuTarget, gpuReadback), the only place besides engine/* that touches gl.*
+  ocean/               programs, render targets, simulation (FFT, Jacobian with the breaking mask, foam, spray plumes), boat probe, heights of the water and of the floor at any
+                       points (heights.js); where the flying spray may be seen (sprayseek.js); ocean.js — the one interface the scene reads (textures, Hs, thresholds, drift, slope variances)
+  scene/               the frame passes: programs, nodes of the water mesh (nodes.js), objects of a host in the water (objects.js), debug pictures (debug.js), the contract of the sea floor, its tile and its map of heights (floortex.js),
+                       the picture of the floor and the things that the water looks into (ground.js), soft outlines of what is far in the water (soften.js), ripple tiles (ripples.js), light and particles under water (underwater.js),
                        render.js (clouds, waterline, floor, water, sky, spray fog, edge smoothing)
-src/js/api.js          what createOcean returns: all that a page sees of the ocean
-src/js/three/          the ocean inside three.js (adapter.js), the objects of a scene (stage.js), a solid object with physics, simple or
-                       made of parts (seaobject.js), a set of many (solids.js), the colours of the six sides of a thing (cube.js)
-src/js/app/            interface language (i18n.js, the first script), the start of a page with its progress (loading.js; page.js and page-three.js
-                       before the ocean is made, page-ready.js and page-three-ready.js after), controls, the lines of the objects in the panel
-                       (objectspanel.js), the marks of the places of a floor (marks.js), the flight of the camera to one (flight.js) and the frame loop
+  three/               the ocean inside three.js (adapter.js), a set of many solids (solids.js), the colours of the six sides of a thing (cube.js)
+  shaders/             GLSL, one file per shader or shared chunk
+src/webgpu/            the ocean on WebGPU
+  api.js               what createOceanSteps gives at its end
+  engine/              device (context.js), textures and buffers (resources.js), passes and readbacks (passes.js), structures of numbers (params.js), the numbers of a frame, sea and cam (numbers.js), programs (programs.js), mips (mips.js), compression (pack.js)
+  ocean/               targets, simulation, heights at any points
+  scene/               ripples, floor, what an eye in the water sees (under.js), bodies that the card moves (bodies.js), things (objects.js), frame.js — the passes of a frame in their order
+  objects/             what the stage needs to put the objects of a scene into this ocean (sea.js, solidset.js)
+  shaders/             WGSL, one file per shader or shared chunk
+src/page/              page template with the marks {{STYLE}} and {{SCRIPT}} (index.html), styles (style.css), interface language (i18n.js, the first script), the start of a page with its progress (loading.js), canvas and error box (canvas.js); for each page a script
+                       before the ocean is made and one after: page.js and page-ready.js, page-three.js and page-three-ready.js, page-webgpu.js and page-webgpu-ready.js; controls, the lines of the objects in the panel
+                       (objectspanel.js), the marks of the places of a floor (marks.js), the flight of the camera to one (flight.js), the clock and the way of the camera (trip.js), the frame loop: main.js for the pages on WebGL, main-webgpu.js
 ```
+
+- **`webgl/` and `webgpu/` never take a file from each other**, both take from `common/`. What both need goes to `common/`, without passes and shaders.
+- Paths of scripts in this file are given from `src/`. A shader named without its folder is one of `src/webgl/shaders/`; its twin in WGSL has mostly the same name in `src/webgpu/shaders/`.
 
 ## 2. Build
 
 ```
-python3 build.py            write both pages into bin/
+python3 build.py            write the pages into bin/
 python3 build.py --check    compare bin/ with a fresh build, write nothing
 ```
 
 - Edit `src/`, then build. A change that is not built is not delivered.
 - Run `build.py` as a script. Importing it from Python leaves a `__pycache__` folder in the project.
-- A new file takes effect only after it is listed in `src/manifest.json`. Scenes, floors and modules of objects are found by their place, `src/scenes/*.json`,
+- A new file takes effect only after it is listed: a file or a shader of the ocean in the `manifest.json` of its kind, one of `common/` in both, a script of a page in `src/manifest.json`. Scenes, floors and modules of objects are found by their place, `src/scenes/*.json`,
   `src/floors/<name>/` and `src/objects/<name>/`, and laid into the page at the entries `@scenes` (`SCENES`, `SCENE_NONE`), `@floors` (`FLOORS`) and `@objects` (`OBJECT_MODULES`).
 - **A new scene is one file**, `src/scenes/<name>.json`: `format`, the parent (`from`; without it the root, `sea`) and, at least, what differs from the parent, with a `title` in both
   languages and an `order` for the list of the page, and in `sources` where the numbers come from. A scene without a `title` is a base for others (`sea`, `shallow`) and is not in
   the list. What each field means, its unit and its limits: `src/scenes/scene.schema.json`. The seas of the page name all their fields, those that repeat the root too, so what a sea is
   stands in its own file; a new field of the root goes into all of them.
 - **A new floor is one folder**, `src/floors/<name>/`: `floor.json` with what lies there (`look`), in `about` where the numbers come from, and, if the common shader of the tile will not do,
-  a shader of its own (`tile`). It lies in the sea when a scene names it in `floor.kind`. Nothing else changes, neither the core nor the other shaders. What each field means, its unit and its
-  limits: `src/floors/floor.schema.json`; what the shader of a tile has to write: the head of `js/scene/floortex.js`.
+  a shader of its own (`tile`). A floor that brings a shader, of its tile or of its map, brings it twice: in GLSL and, under the same name with `.wgsl`, for the page on WebGPU. It lies in the sea when a scene names it in `floor.kind`. Nothing else changes, neither the core nor the other shaders. What each field means, its unit and its
+  limits: `src/floors/floor.schema.json`; what the shader of a tile has to write: the head of `webgl/scene/floortex.js`.
 - **A floor with a map of heights** (`map` of `floor.json`) lies on banks, slopes and channels, all of them under water: a grey PNG of 16 bits a point next to it, at most 1024 points a side, or a shader with
   `float mapHeight(vec2 u)` for a place that is made up, with the size of the map, its middle in the world and the heights of black and white over the depth of the sea. Beyond the edge the heights of the
   border go on: make the border even. A map by a shader may show up to 7 other places (`more`), each a form of its own with a middle and a layer of its own; a place with a `title` gets a mark on the page. The examples are `src/floors/reef`, the reefs of Surin, and `src/floors/bank`, the floor of the Caribbean; within 60 m of (0, 0) it is level at 0, for there the
   objects of that scene stand.
 - **A new module of objects is one folder**, `src/objects/<name>/`: the manifest `module.json` (its format: `src/objects/module.schema.json`), scripts and, if it has any, shaders
   and assets. It stands in the sea when a scene names it in its `objects`, there with `"panel": false` when it should have no lines in the panel. Neither the page nor the panel nor the stage changes. What the scripts get and what they give back is
-  written in the head of `js/three/stage.js`.
-- Both pages get all the scenes and the floors that some scene names. A module goes only into a page whose `host` in `src/manifest.json` it names in its `hosts` (`three`: `ocean-three.html`; `ocean-webgl.html` has
+  written in the head of `common/objects/stage.js`.
+- A module for the page on WebGPU has in its manifest a part `webgpu`: the material of its sets in WGSL (`material`), shaders, and scripts that stand in place of the usual ones.
+- All the pages get all the scenes and the floors that some scene names. A module goes only into a page whose `host` in `src/manifest.json` it names in its `hosts` (`three`: `ocean-three.html`; `webgpu`: `ocean-webgpu.html`; `ocean-webgl.html` has
   no host and shows no objects), and only when some scene uses it; its assets go in as base64.
 - The build checks every scene, every floor and every module, used or not, against its schema and stops at the first mistake with the file, the field and what is wrong. Besides what the
   schemas forbid it stops at:
@@ -81,29 +94,33 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   and shaders, `/* ... */` in CSS); strings, template literals and regular expressions are kept,
   line numbers are kept, and the page carries no comments of its own.
 - The scripts of a page are compressed (gzip in base64, unpacked at load by `DecompressionStream`). There is no other kind of build. `unpack(text)` in `build.py`
-  gives the page with plain scripts back.
+  gives the page with plain scripts back. A page on WebGPU does not start by itself in that form: a test copy is packed again, `pack(page, waits=True)`.
 - **The ocean is made by steps, so that a page can show how far it is.** The build lays the scripts of the list `core` into a generator, `createOceanSteps(gl, host)`: it stops after every file and at every line
-  that begins with `yield;` (`js/scene/programs.js`, between the long shaders). Such a line stands only at the top level of a file of the core. `js/app/loading.js` goes through the steps and draws the bar. The entry
+  that begins with `yield;` (`webgl/scene/programs.js`, between the long shaders). Such a line stands only at the top level of a file of the core. `page/loading.js` goes through the steps and draws the bar. The entry
   `@wait` of `scripts` ends a script: what needs the finished ocean is listed after it. Who needs no progress calls `createOcean(gl, host)`, all the steps at once.
+  On WebGPU the generator is asynchronous, `createOceanSteps(device, host)`: `await` may stand at the top level of a file of its core, and there is no `createOcean`.
 
 ## 3. Hard constraints
 
 - The page opens from disk (`file://`). No web server, no network requests, no external files, no
-  libraries except three.js inside `ocean-three.html`, no build tools other than `build.py`. Node is not installed on the machine.
-- The page needs WebGL2 and `EXT_color_buffer_float`. It reports their absence itself, in `#err`.
+  libraries except three.js inside `ocean-three.html` and its core inside `ocean-webgpu.html`, no build tools other than `build.py`. Node is not installed on the machine.
+- The page on WebGPU needs a device and reports its absence in `#err`. What it can do without is listed in `FEATURES` (`page/page-webgpu.js`) and asked for by `device.features`: small formats that a shader can write (`STORES`, `webgpu/engine/context.js`), a filter for 32-bit
+  textures, the compression BC. It never goes over to WebGL by itself.
+- The pages on WebGL need WebGL2 and `EXT_color_buffer_float`. They report their absence themselves, in `#err`.
   `OES_texture_float_linear` is optional: with it the wave displacement textures are `RGBA32F`,
-  without it `RGBA16F` (`js/ocean/targets.js`).
+  without it `RGBA16F` (`webgl/ocean/targets.js`).
 - Memory is shared with the system (integrated GPU). Pick the smallest texture format that holds
-  the data: foam with bubbles is `RG16F` 1024² with mips, the spray field `R8`, the spray plume field `RG16F` 512², the spray fog
+  the data. On the pages on WebGL: foam with bubbles is `RG16F` 1024² with mips, the spray field `R8`, the spray plume field `RG16F` 512², the spray fog
   target `RGBA8` at half the canvas size, the breaking mask is the 4th channel of the smoothed Jacobian (`RGBA16F` with mips), the cloud field `R8` and the sky map `RGBA16F` 256² (larger in a window higher than 1620 pixels), the ripples `RGB10_A2` 512² × 5 layers with mips (7 MB; the fifth is a copy of the foam noise tile) and their FFT, two atlases `RGBA16F` 1024 × 256, the finished fields `RGBA16F` 256² × 4 layers (2 MB) and the spectrum `RGBA32F` 768 × 256, the nodes of the water mesh `RGBA32F`, a texel per node of the mesh of this window, 255 × 181 at 2880×1620 (5 panels side by side for the water shader), the marks of the lamps at these nodes `R8` of the same size (only for a host with an engine), the map of the water in the frame 4 × `RGBA16F` 128 × 128 there, the cells of the water at the pixels `RG16UI` + 24-bit depth at the canvas size, the foam at the pixels with the bubbles in a strip over it `R32UI` at 17/16 of the canvas size (20 MB at 2880×1620), the floor
   tile `RGB10_A2` + `RGBA8` 512² with mips (only while the floor is on), its map of heights one layer more of that `RGB10_A2` 512² for every place (1.4 MB, only for a floor that has one; the points of its PNG, `R16UI`, are there for one pass), the foam noise tile `RGB10_A2` 512²
-  with mips, the light under water `RGBA8` 256² with mips and `RG16F` at a third of the width and height of the canvas, for the glow of the water around the lamps one more map `RGBA8` 256² with mips and `RGBA16F` at a third of the width and height of the canvas
+  with mips, the light under water `RGBA8` 256² with mips and `RGBA16F` at a third of the width and height of the canvas, for the glow of the water around the lamps one more map `RGBA8` 256² with mips and `RGBA16F` at a third of the width and height of the canvas
   (made when a lamp first gives them, freed when the host has no lamp), the scene target `RGBA8` + 24-bit depth at the canvas size, the picture of the floor and the things for the water `RGBA16F` with depth and once more
-  `RGBA16F` with mips, 896 × 512 at 2880×1620 (`pictureSize`, `js/scene/ground.js`), that of the reflections the same, only when some thing is reflected, the soft outlines under water about 10 MB at 2880×1620 (`js/scene/soften.js`), the coral sand 5 MB. The FFT buffers: displacements 32-bit
+  `RGBA16F` with mips, 896 × 512 at 2880×1620 (`pictureSize`, `webgl/scene/ground.js`), that of the reflections the same, only when some thing is reflected, the soft outlines under water about 10 MB at 2880×1620 (`webgl/scene/soften.js`), the coral sand 5 MB. The FFT buffers: displacements 32-bit
   (in 16 bits the surface near the camera jitters by 3–13 mm), slopes and Jacobian `RGBA16F`, an array of a layer per cascade (`waveTex`), λJxz with the height `RG16F`, another one (`heightTex`); the third cascade
   displacement `RGBA16F` (≤ 0.5 mm). Higher precision only where 8–10 bits fail measurably (banding, jitter,
   overflow); check it in numpy before choosing.
-- A texture that is made once and never changes is compressed on the card (`gpuPack`, `js/engine/pack.js`): BC7 for four channels, BC5 for two that have nothing in common; where a card does not know the format it stays as it was drawn.
+  On WebGPU the fields of the sea are nearly the same; the frame is `RGBA16F` with a depth of 32 bits, for it holds linear brightness, and there are besides four layers `RGBA16F` at a quarter of the width and height of the canvas (`slowT`) and a depth of 16 bits for the kinds of the water.
+- A texture that is made once and never changes is compressed on the card (`gpuPack`, `engine/pack.js` of each kind): BC7 for four channels, BC5 for two that have nothing in common; where a card does not know the format it stays as it was drawn.
   Do not pack heights that stop a ray: the steps inside a block spoil the edges.
 - The project folder is a git repository with the remote `origin` on GitHub. Commit and push only
   when asked.
@@ -118,21 +135,36 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - The order of `scripts` in the manifest matters for code that runs at load time: a `const` or
   `let` must be declared above the first statement that executes it. Code inside a function called
   from the frame loop may use any top-level name.
-- Shader constants are generated at the `@shaders` entry of the list, after `js/config.js`. Model
-  constants that a shader needs at build time live in `js/config.js`.
-- Uniform locations come from `prog.u('name')`. Set every uniform a pass depends on in every
+- Shader constants are generated at the `@shaders` entry of the list, after `common/config.js`. Model
+  constants that a shader needs at build time live in `common/config.js`.
+- On WebGL uniform locations come from `prog.u('name')`. Set every uniform a pass depends on in every
   frame: a uniform keeps its last value, and a pass that skips a mode must reset it.
-- What the core makes on the graphics card it makes by `gpuNew` and deletes by `gpuDrop` (`js/engine/textures.js`), never by `gl.create…` and `gl.delete…`: `gpuFreeAll` deletes
-  only what they know of. The one exception is `js/engine/probe.js`, which deletes itself what it has made.
-- Whatever makes something frees it itself, by a `free()` of its own: the ocean (`js/api.js`; in three.js that of `js/three/adapter.js`, which calls it), the stage
-  (`js/three/stage.js`), an object of a module (what it holds besides its trees and sets: those the stage disposes of), a probe of heights (`js/ocean/heights.js`). A host that
+- What the core makes on the graphics card is known to it, so that all can be taken away. On WebGPU it makes textures, buffers and samplers by `gpuTexture`, `gpuBuffer`, `gpuSampler` and deletes them by `gpuDrop` (`webgpu/engine/resources.js`). On WebGL it makes them by `gpuNew` and deletes by `gpuDrop` (`webgl/engine/textures.js`), never by `gl.create…` and `gl.delete…`: `gpuFreeAll` deletes
+  only what they know of. The one exception is `webgl/engine/probe.js`, which deletes itself what it has made.
+- Whatever makes something frees it itself, by a `free()` of its own: the ocean (`api.js` of each kind; in three.js that of `webgl/three/adapter.js`, which calls it), the stage
+  (`common/objects/stage.js`), an object of a module (what it holds besides its trees and sets: those the stage disposes of), a probe of heights (`ocean/heights.js` of each kind). A host that
   takes the ocean out of its page frees the stage first, then the ocean. An object lives as long as the scene shown names it (section 6).
 
 ## 5. Shaders
 
+A formula of the picture stands twice, in GLSL and in WGSL: change both, with their copies in JavaScript, and look at a page of each kind. The rules on derivatives, footprints, registers and integers below hold for both languages.
+
+### 5.1. WGSL
+
+- **Bindings have no numbers of their own**: `@group(0) @binding(AUTO) var…`. `webgpu/engine/programs.js` numbers them and makes the layout from the same lines. A program keeps only the functions, the constants and the bindings that its entry reaches, so a chunk may declare all that somebody needs.
+- **Chunks are joined in JavaScript** (`NUMBERS + NOISE + SCENE + …` where the program is made), not by `prepend`: the shaders of `webgpu/manifest.json` have only `name`, `file` and `about`. The rules for a template literal hold as below; the one with `"template": true` is `webgpu/shaders/common/header.wgsl`.
+- **Numbers come in two structures** (`webgpu/engine/numbers.js`): `sea`, written once per frame by JavaScript, and `cam`, counted on the card by `scene/camera.wgsl`. A field is described there once, its text for WGSL and its place come from that. The buffer keeps the last value of a field that is not set.
+- What every pass knows by one name, the textures and samplers of the frame, stands in `gpuThings`; a pass names only what it reads otherwise and what it writes.
+- **A variant is an `override` constant** (`constants` of `gpuRender`; `gpuRenderBoth` for the light of the lamps, `LAMPS`), not a uniform and not a change of the text.
+- A format that a compute shader writes is named by its use (`FOAM_STORE`, `RIP_STORE`, …): `STORES` puts the format there that the card can write. Mips are made by `gpuMips`; its program is asked for at load, `gpuMipsFor(format)`.
+- The row 0 of the frame and of the maps is the lowest one, as in GLSL; the last pass turns the frame over (`scene/aa.wgsl`). The depth goes from 0 to 1. `%` takes the sign of its left side: use `mod1`, `mod2`, `mod3`.
+- The check for uniform control flow of derivatives is switched off for the shaders that draw, because pixels leave them early: the compiler does not warn, the rule on derivatives below has to be kept by hand.
+
+### 5.2. GLSL, and what holds for both
+
 - A shader file becomes a JavaScript template literal. It must not contain a backtick, a
   backslash or `${`. The build stops on any of them. The one exception is
-  `shaders/common/header.glsl`, marked `"template": true`: it reads `FOAM_LOD`, `TONE_OUT`, `FT_N` and `FT_T`
+  `webgl/shaders/common/header.glsl`, marked `"template": true`: it reads `FOAM_LOD`, `TONE_OUT`, `FT_N` and `FT_T`
   through `${…}`.
 - A shader is assembled from shared chunks listed in its `prepend` entry, in that order. A chunk
   must stand above its user in the manifest.
@@ -149,8 +181,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   the middle passes are `simulation/fft.frag`, the last Z pass (`simulation/fft_last.frag`) also
   combines displacement, slopes and Jacobian into 3 colour targets (WebGL2 promises only 4, one pass for all would need 9). The second and the third are layers of two texture arrays: `waveTex` (`RGBA16F`: slopes, λJxx, λJzz; `uWaves` in the shaders) and `heightTex` (`RG16F`: λJxz and the height again; `uHeights`). The water shaders and the spray fog read the height there and not in the
   `RGBA32F` displacement, whose filtered fetch is dear. Do not join the two: the layers of an array have one format, and a fetch of the heights would read twice as much. The X passes draw only the rows with waves (`simRows`, `targets.js`), and the target of the last X pass is cleared first: the Z passes read every row. `N` must be a power of 4
-  (`simulate.js` checks it at load). `const int N` in `fft.frag`, `fft_last.frag` and
-  `common/spectrum.glsl` is written by hand and must match `N` in `js/config.js`. A change to the FFT is checked in numpy against `numpy.fft.ifft2` first,
+  (`webgl/ocean/simulate.js` checks it at load). `const int N` in `fft.frag`, `fft_last.frag` and
+  `common/spectrum.glsl` is written by hand and must match `N` in `common/config.js`. A change to the FFT is checked in numpy against `numpy.fft.ifft2` first,
   then by rendering the page and judging the overall picture (section 7).
 - GLSL ES 3.00 rejects a second declaration of the same uniform in one shader. Before declaring a
   uniform in a shader file, check the chunks it prepends: `common/scene.glsl` declares `uTime`,
@@ -161,12 +193,12 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   `uShaft`, `uShaftOn`, `uShaftK`, `uSunTr`, `uBeam`, `uShaftP`; `common/spectrum.glsl` declares
   `uDepth`; `common/waterheight.glsl` declares `uDisp1`, `uDisp2`, `uDisp3`, `uJac`, `uL1`, `uJT`,
   `uBreak`, `uHs`; `common/breakfield.glsl` declares `uHsW`; `common/waterline.glsl` declares `uWaterline`, `uCamF`, `uCamR`, `uCamU`,
-  `uNearSurf`; `common/lamps.glsl` declares `uLampN`, `uLampP`, `uLampC`, `uLampG` (the 8 of its arrays is `LAMPS_MAX`, `js/scene/lamps.js`, by hand); `common/spray.glsl` declares `uPlume`;
+  `uNearSurf`; `common/lamps.glsl` declares `uLampN`, `uLampP`, `uLampC`, `uLampG` (the 8 of its arrays is `LAMPS_MAX`, `common/scene/lamps.js`, by hand); `common/spray.glsl` declares `uPlume`;
   `common/mappoints.glsl` declares `uMapT`; `common/soft.glsl` declares `uF`, `uR`, `uU`, `uCam`, `uObjQ`, `uSoftTop`; `common/sand.glsl` declares `uSandT`, `uRubble`, `uSandO`; `common/bend.glsl` and `common/noticed.glsl` declare none.
 - The light of the lamps is a variant of a program, not a uniform, and only for a host with an engine: a page that draws alone has none, there `waterLit` is `null`. While no lamp
   shines the usual programs draw. New light of lamps goes into such a variant, and the pipeline of a new variant is built in the first frame, as those of the others (`F.warm`).
-  In the text stands a mark, a `#define` with a name of its own; `js/scene/programs.js` switches it on and puts the chunks `BEND` and `LAMPS_COMMON` there:
-  - `WATER_LAMPS` (`watersurface.glsl`; the water shaders prepend `BEND` themselves), `FLOOR_LAMPS`, `OBJECT_LAMPS` and `SNOW_LAMPS` (`snow.vert`, `snow.frag`, switched on in `js/scene/underwater.js`)
+  In the text stands a mark, a `#define` with a name of its own; `webgl/scene/programs.js` switches it on and puts the chunks `BEND` and `LAMPS_COMMON` there:
+  - `WATER_LAMPS` (`watersurface.glsl`; the water shaders prepend `BEND` themselves), `FLOOR_LAMPS`, `OBJECT_LAMPS` and `SNOW_LAMPS` (`snow.vert`, `snow.frag`, switched on in `webgl/scene/underwater.js`)
     give a second program beside the usual one; the map `waterLit` leads from the usual one to it. `SHAFT_LAMPS` (`undershaft.frag`) gives `progShaftLit`.
   - `NODES_LAMPS` (`nodes.frag`), `OBJSEE_LAMPS` (`objsee.frag`) and `LAMPMARK_LAMPS` (`lampmark.frag`) give no second program: these passes count a pixel per node or per object,
     and the light stands in their only one.
@@ -192,30 +224,46 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - Products of 32-bit integers are slow. The hashes of neighbour cells are found by sums (`glintCount`), and a noise that needs its slope comes from the tile (`floorDetail`, `common/lighting.glsl`), not from three hashed heights.
 - What can be integer is integer: hashes (`common/noise.glsl`, neighbour cells by adding the constants), the wave
   phase (frequency rounded to 2π/4096 rad/s, time in ticks of 1/4096 s modulo 2²⁴, drift modulo the tile as a fraction
-  × 2²⁴, `fft_first.frag` and `simulate.js`), the ripple and glint lattices (integer parts computed in JavaScript in
-  double: `rippleFrame`, `uGlintDi`). A float phase or lattice offset loses precision over a long session.
-- Values that do not depend on the pixel are computed once per frame in JavaScript (`scene/env.js`: sky irradiance
+  × 2²⁴, `fft_first.frag`; `ticksOf` and `driftTicks`, `common/ocean/simulate.js`), the ripple and glint lattices (integer parts computed in JavaScript in
+  double: `rippleNumbers`, `uGlintDi`). A float phase or lattice offset loses precision over a long session.
+- Values that do not depend on the pixel are computed once per frame in JavaScript (`common/scene/env.js`: sky irradiance
   `uEdSky`, diffuse attenuation `uKdT`, irradiance that entered the water `uEdUp`, light of the sun or the moon `uSunE`, direct beam `uSunB`,
   sky at the horizon `uSkyAnti`, body of average water seen straight down `uLsea`) with copies of the GLSL
   formulas (`zenithJS`, `kdJS`, `lseaJS`, …); the colours of the sky, clouds and haze exist only in JavaScript (`skyState`,
-  `scene/celestial.js`); those of the clear sky by day come from the scene (`sky.zenith`, `sky.horizon`, `sky.sunset`). A change to the
+  `common/scene/celestial.js`); those of the clear sky by day come from the scene (`sky.zenith`, `sky.horizon`, `sky.sunset`). A change to the
   GLSL formula changes its copy too; the copies were checked to differ from the shader by at most one 8-bit step.
 - Shader text cannot be compiled on this machine outside a browser. Treat every shader edit as
   unverified until the page has rendered (section 7).
 
 ## 6. Behaviour that must hold
 
+The rules of 6.2 hold for the picture of all the pages. Names of files and uniforms there are those of WebGL. On WebGPU the same is counted by the twin of the shader; `uName` is there mostly `sea.name` or `cam.name`.
+
+### 6.1. The page on WebGPU
+
+- **What hangs on the height of the water is counted on the card, after the waves of the frame.** `scene/camera.wgsl` finds the eye, the boat, the side of the surface and the mesh. In JavaScript the eye is known only without the waves. `told` (`webgpu/scene/frame.js`) comes some frames late: only what
+  changes slowly may go by it, never the place of anything that is drawn.
+- **Both sides of the surface are asked for, the card draws one.** `scene/camera.wgsl` writes the numbers of the indirect calls (`drawArgs`): 0 for the passes of the other side. JavaScript leaves out only what no wave could bring (`mayWet`, `mayDry`).
+- **First what is seen, then its light.** `fsPlace` of the floor and of the things writes the depth, the light comes later with the test `equal`. Both have to leave out the same pixels: `fsPlace` calls `ownLook` for its `discard`, or holes stay where the light was not drawn.
+- **Four by four only for what is smooth** (`scene/slow.wgsl`): slopes of the first two cascades, gusts, water masses. Never the place of the water or the edge of the foam. It gives way to the count of the pixel itself where the waves become short on the screen (`SLOW_LONG`, `SLOW_SHORT`).
+- **A cell of the water goes to the simplest program that shows all of it** (`WATER_KINDS`): each program does all that the ones before it do. The marks of `scene/cells.wgsl` are estimates from above: a cell marked too low shows its edge. The kind is written as a depth, and the programs draw with the test `equal`.
+- **The frame holds linear brightness.** The tone curve stands only in the last pass (`scene/aa.wgsl`); nothing before it may write colours of the screen.
+- The host does not set `engine`: this ocean draws the objects itself. A thing that sways or has a skin brings `ownMove` and `ownLook` (`scene/objplain.wgsl`).
+- A body that floats has its physics in WGSL (`bodies.wgsl`, `src/objects/buoy/physics.wgsl`) and for the page of three.js in JavaScript (`buoyphysics.js`), where its constants stand. The two do not have to agree to the millimetre.
+
+### 6.2. The sea
+
 - **The whole world is simulated, only the visible part is drawn.** Waves, foam, the spray field
   and the boat probe run on the full cascades. The water mesh is laid by the screen
-  (`js/scene/radial.js`): `radFootprint` fits it to the view every frame. Do
+  (`common/scene/radial.js`): `radFootprint` fits it to the view every frame. Do
   not add a world-fixed water mesh or draw water outside the footprint.
-- **Shaders get local coordinates, the world stays in JavaScript.** `world` (`js/scene/world.js`) holds the place of the camera in double precision and an origin
+- **Shaders get local coordinates, the world stays in JavaScript.** `world` (`common/scene/world.js`) holds the place of the camera in double precision and an origin
   `ox, oz` that follows it by whole `L1`; the eye, the mesh and every world point in a shader are minus this origin. What closes over `L1` (cascades, Jacobian, foam, bubbles, breaking
   mask, plumes) takes the local point. What does not must take the origin back in, or it jumps when the origin moves: `p + uOrg` (floor, strands of the
   spray), `p − uDriftPos` (plankton, water masses; the drift is already minus the origin), the shifts `uGust`, `uPlkRow`, or an integer part computed in double (ripples, glints).
   A new pattern in world coordinates chooses one of these. The foam pattern alone takes `uPatPos`: its details are millimetres, so its zero moves to the camera
   beyond `PAT_FAR` = 2048 m, and the pattern changes in one frame. A direction that depends on the wind is summed at the camera (`worldShift`), not around zero.
-- **Keys and the stick belong to the camera.** `moveWish` (`js/app/controls.js`) gives the velocity, `worldMove` smooths it. The arrows move the camera also when a slider has the
+- **Keys and the stick belong to the camera.** `moveWish` (`page/controls.js`) gives the velocity, `worldMove` smooths it. The arrows move the camera also when a slider has the
   focus: left to the slider, they seem broken after any touch of the settings. The readbacks (water above the camera, floor under it) are asked `PROBE_LEAD` ahead of the movement.
 - **The mesh slides with the camera, so near-camera vertex fetches must be exact.** In
   `scene/nodes.frag`, where the mip level is below 1, displacement is read with `texelFetch` and
@@ -227,12 +275,12 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **Far away the displacement is smoothed more than the cells need.** `FAR_SOFT` (`nodes.frag`): by R² / h, h the height of the camera. Small crests in their full height would stand one before another and
   give hard edges 1–2 pixels high. The slopes keep the level of the cell. In a high sea the smoothing stops at 1/16 of the length of the main wave (`uFarWave`): the large waves keep their height, or the horizon of a storm is flat.
 - **A node of a far row stands as high as the highest crest inside its row.** Such a row is hundreds of metres deep, and the crests between two rows would be lost. `farTop` (`nodes.frag`) takes the largest angle over samples 1/10 of the main wave apart, the last row up to 12 km. Only the
-  height of the node changes, never its place or its rest point: the highest of heights that move smoothly moves smoothly too, but a node that went over to another crest would jump, and the texture with it. `farKeep` (`render.js`) brings this in at `Hs` of 2.5–6 m (by eye); for a camera
+  height of the node changes, never its place or its rest point: the highest of heights that move smoothly moves smoothly too, but a node that went over to another crest would jump, and the texture with it. `farKeep` (`common/scene/frame.js`) brings this in at `Hs` of 2.5–6 m (by eye); for a camera
   under the water it is off. A change is checked by the topmost pixel of the water in each column (`uPlace`), frame by frame with the camera moving.
 - **The underwater view is the same water seen from the other side.** `underFog` (`common/underwater.glsl`) uses the same
   attenuation (`waterCt`) and the same reflectance of the water (`waterRrs`) as the view of the floor from above
   (`scene/water.frag`), and in both the light of the body adds up with `c − Kd·d.y`; keep them equal, or the floor looks darker from below than from above.
-- **Under water nothing is drawn beyond the range of sight.** `underRange` (`js/scene/underwater.js`) sets the far plane where a thousandth of the light is left; the sky pass paints
+- **Under water nothing is drawn beyond the range of sight.** `underRange` (`common/scene/frame.js`) sets the far plane where a thousandth of the light is left; the sky pass paints
   the body in place of what is cut, so `underBody` and `underFog` must agree there. The passes of `underwater.js` run only with the camera at or under the water.
 - **The surface from below blurs by the scattering of the water** plus a term by eye for the clear seas: `sharp = imageKeep(b_p, dist, KEEP_PATTERN)·exp(−(dist/25)²)` of the picture is the full normal with the
   slopes hidden in the pixel (`varU`; one facet per pixel gives white dots far away), the rest the large waves with the lost
@@ -242,49 +290,50 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **Solid things are never transparent.** The floor, corals, rocks and buoys are drawn as they are and only hazed by the water before them, by the law of all that is around them (`underFog`, `waterCt`). Never mix into them what is
   behind them: they turn into ghosts. The floor seen from the water passes from its pattern into its mean colour little by little, where the water has left 3 to 1 % of it
   (`even`, `scene/floor.frag`): a hard threshold draws a line across the ground. The light of the lamps on the floor is added after that and is counted to the end of the range.
-- **What is far in the water loses its outlines, and only from the water** (`js/scene/soften.js`, `common/soft.glsl`). Four passes after all that is solid, before the spray and the particles, spread the light that was scattered forward around its place,
+- **What is far in the water loses its outlines, and only from the water** (`webgl/scene/soften.js`, `common/soft.glsl`). Four passes after all that is solid, before the spray and the particles, spread the light that was scattered forward around its place,
   by the way behind each pixel. Only what differs from the water itself is spread: so a far rock gets soft edges and stays solid, and a near one gives nothing to the far one beside it. What the water blurs is drawn coarser too, with fewer triangles (`softCoarse`)
-  and from coarser textures (`soft.rate`, `js/api.js`). The surface from below has a blur of its own and takes no part.
+  and from coarser textures (`soft.rate`, `webgl/api.js`). The surface from below has a blur of its own and takes no part.
 - **One rule of the eye decides what is seen in the water, in every sea, for the floor and for things alike.** A difference is noticed when it is 1 % of the luminance and changes the screen by 2/255, or when it is another tint:
-  8 % of one colour and 2/255 of it (`common/noticed.glsl`; `leastOver`, `stepOver` and `tintOver` of `js/scene/sight.js` are copies, change them together). Do not add a limit by depth, by the name of a sea or of a floor.
-  - `js/scene/sight.js` counts by it on the processor how far the floor is seen in the mean water of the frame: its pattern, its even tone, its tint. A limit is `{ B, c, K, z }`: along a ray with the vertical part `y` it is
+  8 % of one colour and 2/255 of it (`common/noticed.glsl`; `leastOver`, `stepOver` and `tintOver` of `common/scene/sight.js` are copies, change them together). Do not add a limit by depth, by the name of a sea or of a floor.
+  - `common/scene/sight.js` counts by it on the processor how far the floor is seen in the mean water of the frame: its pattern, its even tone, its tint. A limit is `{ B, c, K, z }`: along a ray with the vertical part `y` it is
     seen until `s = B / (c + K·|y|)` metres, straight down to `z`.
   - `scene/nodes.frag` carries the limits to its place: the water there, the reflection, the haze, the spray, the light of the lamps. `oDown.z` says whether the floor is seen: 0 no, 1 yes, between them it fades away; −1 the node is seen from the
     water. `scene/water.frag` goes by it: at 0 the floor is not looked for.
   - `scene/objsee.frag` judges the things by the same rule, besides by their size in pixels. It also finds the smallest detail of each that is noticed there (`detailOf`; for an eye in the air `detailAir`, with the angle at which the ray meets the water and the waves shorter
-    than the detail): by it the level of detail is chosen, and the finest one of all sets how coarse the textures are read (`throughCoarse`, `js/scene/objects.js`). Through the water the finest levels are not used at all. A rock near the threshold is drawn smaller, down to 0.4 of its size, and then not at all (`fade`, `js/scene/objects.js`).
+    than the detail): by it the level of detail is chosen, and the finest one of all sets how coarse the textures are read (`throughCoarse`, `webgl/scene/objects.js`). Through the water the finest levels are not used at all. A rock near the threshold is drawn smaller, down to 0.4 of its size, and then not at all (`fade`, `webgl/scene/objects.js`).
   - `scene/mirror.frag` tells at the nodes where a ray may meet a thing, and the water shader looks for reflections only there; a refracted ray looks into the picture wherever the floor or a thing is noticed. A place counts when the share of the rays that meet the thing is above `leastOf`: 1 / (how many times the thing is above
     the threshold), from 0.1 to 1 %. One share for all cuts the edges of bright reflections: at 3 % a lit buoy at night loses up to 20 of 255. With 0.3 % in place of the 1 % the water shader is up to 8 % slower.
   - The limits follow the law by which the picture is drawn. By another law a thing vanishes while it is still seen, or is counted for nothing.
   - The path of the sun or the moon hides what is under it only where it is dense, where a pixel covers more than 5–40 cm of water (`pathDense`): nearer the eye sees between the sparkles.
-- **A thing is judged by the colours of its six sides, roughly on purpose.** `SideCubes` (`js/three/cube.js`) draws it once onto six pictures of 32² and keeps the mean colour of each and how much of its box it fills; rocks have one set per
-  shape. `sideLight` (`js/scene/objects.js`) gives the light of each side, `scene/objsee.frag` compares the sides that the eye sees with what is behind them.
-- **What cannot be noticed is dropped before the graphics card is asked.** `objectNear` (`js/scene/objects.js`) asks of a box, of a whole cell of rocks first: is it within the end of the picture (`RAD_RMAX`, from the water the range of
+- **A thing is judged by the colours of its six sides, roughly on purpose.** `SideCubes` (`webgl/three/cube.js`) draws it once onto six pictures of 32² and keeps the mean colour of each and how much of its box it fills; rocks have one set per
+  shape. `sideLight` (`common/scene/frame.js`) gives the light of each side, `scene/objsee.frag` compares the sides that the eye sees with what is behind them.
+- **What cannot be noticed is dropped before the graphics card is asked.** `objectNear` (`webgl/scene/objects.js`) asks of a box, of a whole cell of rocks first: is it within the end of the picture (`RAD_RMAX`, from the water the range of
   sight), in the frame of the wider camera, a pixel large at least, and, if it lies under the water, may it be noticed there at all. For an eye in the air a table of 14 distances (`sieve`) holds the depths, counted anew only when
   something in it has changed by 2 %. It is asked for every object in every frame: comparisons of squares only, no arrays, no roots but one.
   - The estimate is from above: the lightest thing in the clearest water at half the threshold (`SIGHT_SIEVE`), but `Kd` is that of the mean water, as in the picture. It must never drop what the card would find noticeable.
   - What the light of a lamp may reach stays. Of what glows and of the lens of a lamp (`keep`) only the camera is asked.
-  - The floor as a whole is dropped by `floorLost` (`js/scene/render.js`): then the passes of the frame look for no floor, as if there were none.
+  - The floor as a whole is dropped by `floorLost` (`common/scene/floor.js`): then the passes of the frame look for no floor, as if there were none.
   - An object that the card has found below half the threshold is left out for 10–14 frames (`objectRests`), but not on pause and not when the camera jumps.
-- **While no water is in the frame, nothing is counted that only the water shows** (`waterSeen`, `js/scene/render.js`; `F.sees`): the ripples, the nodes, the mesh and the foam of the frame, the reflections, the picture of the floor and the things. What gathers with time or
-  is read elsewhere goes on: the waves, the foam and the spray of the sea. A new pass for the water asks `F.sees`. What is only read back late is asked for before: `SEES_AHEAD`; and an answer given without water says nothing of what is seen through it (`seeWater`, `js/scene/objects.js`).
-- **The floor and the things under the water stand in one picture for an eye in the air** (`js/scene/ground.js`). They are drawn as geometry, at places bent as by flat water (`oceanBend`, `common/bend.glsl`), by a camera with a wider view, into one texture with one depth: colour lit as in the air and 1 / distance.
+- **While no water is in the frame, nothing is counted that only the water shows** (`waterSeen`, `webgl/scene/render.js`; `F.sees`): the ripples, the nodes, the mesh and the foam of the frame, the reflections, the picture of the floor and the things. What gathers with time or
+  is read elsewhere goes on: the waves, the foam and the spray of the sea. A new pass for the water asks `F.sees`. What is only read back late is asked for before: `SEES_AHEAD`; and an answer given without water says nothing of what is seen through it (`seeWater`, `webgl/scene/objects.js`).
+- **The floor and the things under the water stand in one picture for an eye in the air** (`webgl/scene/ground.js`). They are drawn as geometry, at places bent as by flat water (`oceanBend`, `common/bend.glsl`), by a camera with a wider view, into one texture with one depth: colour lit as in the air and 1 / distance.
   The water shader takes the point that its ray, turned by the waves, meets (`objMeet`, `watersurface.glsl`) and adds the rest by one law for the floor and for the things: the light left at that depth, the veins, the haze.
   - The floor comes after the things, so what they hide of it costs nothing. The foot of a rock goes 2 m into the sand and is hidden by it.
   - The sides are multiples of 128 pixels, 0.3 of the frame at a height of 1620 pixels and more, 0.5 at 800 and less (`pictureSize`). The waves tear the image more finely than a finer picture would show.
   - The distance that `objMeet` finds is sure only when it says so (`gHit` 0). At a ledge and beyond the edge of the picture it is a guess, at a low angle wrong by tens of metres: far sand then comes up to the surface and shines. There the way to the floor is taken from the nodes (`len`, `water.frag`).
   - The floor in it is drawn no farther than anything of it may be noticed (`groundPieces`), 400 m at most; beyond is its mean colour (`floorColorFar`), into which it passes from 150 m on. It is counted `lite`: with the finest relief it is a twelfth darker on the mean than the rest.
   - In the wire mode and from the water there is no such picture: there the floor and the things are seen straight.
-- **The shafts are a ratio, not a colour.** `scene/undershaft.frag` writes beam light and plankton along the ray to their means; floor, water, sky and particles
-  multiply their own light by it (`underInit`), so they meet without seams. The mean must stay 1. Their strength
-  comes from the light (`uBeam`, `scene/env.js`: height, clouds), the slider only scales it.
+- **The shafts are a ratio, not a colour.** `scene/undershaft.frag` writes beam light (R) and plankton along the ray to their means; floor, water, sky and particles
+  multiply their own light by it (`underInit`), so they meet without seams. The mean must stay 1. The plankton stands there up to three distances (GBA, `MURK`: 6, 18, 45 m), and each thing takes that of its own distance (`murkTo`): one mean for the whole ray
+  colours near rocks by a cloud far behind them, with an edge that moves with the camera. The blur of the outlines alone goes by the whole ray (`soft.glsl`). Their strength
+  comes from the light (`uBeam`, `common/scene/env.js`: height, clouds), the slider only scales it.
 - **Water in the light of a lamp glows, and nothing else does.** For a camera in the water `lampGlow` (`scene/undershaft.frag`) sums along the view ray the light of a lamp that the particles scatter to the eye, whether the lamp is in the
   water or over it; `scene/shaftcomp.frag` adds it to the frame, after the particles. Nothing is drawn around the lamp itself, nothing glows in the air, and a lamp in the water has no rays.
   - Rays are only what the waves gather of the light of a lamp over the water: by a map of the same kind as that of the sun (`waveFocus`, `scene/sunmap.frag`) around the eye, no wider than the range of sight. They only shift the light: over a flat
     sea, and with the slider of the shafts at −1, the even glow stays.
   - Light that was scattered is scattered again, and the sum counts it anew: so it is divided by `1 + LAMP_AGAIN·b·way`, fitted to a Monte Carlo.
   - Before a solid thing only the glow of the water before it counts, and none where the lamp is behind the thing (`lampBefore`, `scene/shaftcomp.frag`): else the lamp shines through it.
-  - `raysOf` (`js/scene/lamps.js`) keeps only the lamps whose glow is noticed: in the brightest ray of the frame 1 % of the luminance of the darkest water at this depth and 2/255 on the screen. So a weak lamp costs nothing. The power of a lamp
+  - `raysOf` (`common/scene/lamps.js`) keeps only the lamps whose glow is noticed: in the brightest ray of the frame 1 % of the luminance of the darkest water at this depth and 2/255 on the screen. So a weak lamp costs nothing. The power of a lamp
     fades to 0 at that threshold, or its glow would jump. The range of the lamp (below) does not count here: it is that of a matte surface. `glowAlong`, `GLOW_LENS`, `GLOW_AGAIN` and `GLOW_STEPS` there are copies of `lampGlow` and its
     constants: change them together.
 - **The water has a shader for each side it is seen from.** `scene/water.frag` is the view from the air, `scene/waterbelow.frag` the view from the water. What both need stands in `scene/watersurface.glsl`, prepended to both: the rest point,
@@ -309,7 +358,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   - The haze over the foam is read from the foam field itself, not from this texture. Do not put the white water into it: before the crests of a storm it gives a grey toothed band.
   - A change of the foam is compared from above, from the side and near by, at 12, 30, 50 and 100 m/s, and with the camera over the water.
 - **The glow of the plankton follows shear, not foam.** `bioGlow` (`watersurface.glsl`): the spilling crest (breaking mask), a flash that fades in ~0.5 s and a dim trail of ~1.5 s, blurred by depth, and
-  sparks in the skin of the water by the wind stress (`bioSparks`, `uBioS`). Flash and trail are powers of the foam and bubble fields (`uBioT`, `render.js`) that cancel the foam decay: the cells spend their light at
+  sparks in the skin of the water by the wind stress (`bioSparks`, `uBioS`). Flash and trail are powers of the foam and bubble fields (`uBioT`; `waterLook`, `common/scene/frame.js`) that cancel the foam decay: the cells spend their light at
   once, so the glow must not last as long as the foam. Do not tie it to the foam coverage; foam only hides half of it. The sparks have three layers, the rarer the brighter and the farther seen, and a faint shimmer beyond:
   one layer alone ends in a ring around the camera. Under water (`snow.vert`, `bioPoints`) the number of flashes follows the wind, their light falls with the distance; calm water is almost dark.
 - **The night glow belongs to the sea.** `life.glow` and `life.sparks` of its scene: cells/ml of 6·10⁸ photons each and the share of the light in large sparks; right by the order of magnitude only, Pacific and Surin are estimates. The slider is
@@ -319,7 +368,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   (`plkField`, mean 1: `PLK_VAR` is the variance of the noise tile). For the view from the air it is counted at the nodes (`scene/waternodes.frag`) and
   interpolated: its clouds are far larger than a cell. The gusts (`gustK`) are not: from a height the difference is seen. The per-frame constants (`uKdT`, `uLsea`) are for the mean.
 - **Water optics come from measured inherent optical properties, one model for every view.** The scene
-  picks a Jerlov type (`water.type`; `JERLOV`, `js/ocean/seas.js`): absorption a and scattering b at 600/550/450 nm from
+  picks a Jerlov type (`water.type`; `JERLOV`, `common/ocean/seas.js`): absorption a and scattering b at 600/550/450 nm from
   Solonenko and Mobley 2015 (tables 4–6); b of type I is the scattering of sea water itself (b_w), the
   rest is particle scattering b_p; backscatter fraction 0.5 for water, 0.0183 for particles, particle
   mean cosine 0.924 (Petzold). `common/lighting.glsl` derives everything from these: image attenuation
@@ -347,7 +396,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   sun light entering the water. Surface foam (Monahan coverage × albedo 0.5, `uSurfLoss`) reduces the
   light entering. A change to these numbers is checked against the cited tables, not by eye.
 - **One light source, two quantities, each used everywhere it applies.** `uSun` is the direction of the light: the sun down to −5° of
-  elevation, below that the moon (`skyState`, `scene/celestial.js`). The direct light of both is zero at the change; anything that depends on the
+  elevation, below that the moon (`skyState`, `common/scene/celestial.js`). The direct light of both is zero at the change; anything that depends on the
   direction must fade with `uSunW` or `uSunE`, or it jumps there. `uSunB` is the direct beam, the glint: dimmed by clouds
   (to 0 under overcast); the disc is dimmed by the
   clouds the same way (`uDiscQ.z`). `uSunE` (with the part clouds scatter) lights the water body, foam, floor and spray. The sun disc is removed
@@ -368,8 +417,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **Stars are generated in the pixel, on the equatorial frame.** `starSky` (`sky.frag`): two lattices on the faces of a cube, one star per
   cell away from its edge, a spot not smaller than a pixel (a finer one flickers as the sky turns); the Milky Way is a band of noise along the galactic
   equator. They cost ~0.3 ms at night and nothing by day.
-- **A lamp lights as far as it is seen to light.** Lamps are the lights of a host besides the sun and the moon (`js/scene/lamps.js`; their fields stand at `prepare`,
-  `js/api.js`): points that shine alike to all sides, no spots and no areas, at most `LAMPS_MAX` = 8 in a frame. The range is the distance at which a lamp adds 2/255 to the
+- **A lamp lights as far as it is seen to light.** Lamps are the lights of a host besides the sun and the moon (`common/scene/lamps.js`; their fields stand at `prepare`,
+  `webgl/api.js`): points that shine alike to all sides, no spots and no areas, at most `LAMPS_MAX` = 8 in a frame. The range is the distance at which a lamp adds 2/255 to the
   colour on the screen of a white matte surface, on top of the light of the frame: farther at night than by day, shorter in the water. `reach`, 0…1, is a share of it; at 0
   nothing is counted for the lamp. The sea mirrors a lamp and lets it through 15 (strong wind) to 100 times (3 m/s) brighter than a matte surface (`seaAnswer`), so its glint has
   a range of its own by the same rule: `range` is for all that is matte, `glint` for the surface of the sea. The window `(1 − (d/R)⁴)²` brings the light to 0 at the range without
@@ -383,7 +432,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **A flash does not switch things on and off.** `F.lamps` are the lamps that shine now, at the power of this moment: only they give light. `F.sources` are the same at full
   brightness (`peak`), those that are dark now too, and only for the question whether something is seen (`nodes.frag`, `objsee.frag`): its answer comes some frames late, and by
   the power of the moment the floor and the objects would blink. A lamp that flashes stays in the list of the host with the power 0 and its `peak`. Its `PointLight` stays visible
-  with no intensity, so does that of a lamp out of the frame (`shineLamps`, `js/three/adapter.js`): the number of visible lights is built into the programs of the materials and must follow only how many lamps shine or
+  with no intensity, so does that of a lamp out of the frame (`shineLamps`, `webgl/three/adapter.js`): the number of visible lights is built into the programs of the materials and must follow only how many lamps shine or
   flash at all. The targets of its glow are kept.
 - **The light of a lamp goes through flat water, broken at it.** `lampRay` (`common/lamps.glsl`) gives its direction and irradiance at a point in all four cases, the lamp and the
   point each in the air or in the water. On one side the way is straight, through the surface it is broken (`bendAir`; `bendAirJS` is its copy, change them together), less what
@@ -401,7 +450,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   one law of the density of the spray, for its picture (`sprayfog.frag`) and for this question. Here the density is taken low (`SPRAY_LOW`): the strands leave gaps, and an
   estimate from above opens holes in what is seen through them.
 - **One slope budget: Cox–Munk.** The total slope variance is `0.003 + 0.00512·U` with U capped at
-  16 m/s (`RIP_CM`, `render.js`; the measurements end there). FFT waves carry their share; the ripple carries the rest
+  16 m/s (`RIP_CM`, `common/scene/frame.js`; the measurements end there). FFT waves carry their share; the ripple carries the rest
   (`uRipR`, `rippleRest`), but never less than the ripples have by themselves (`ripSum + ripFine`): in a storm the FFT waves alone exceed the total. What neither shows stays in the roughness. The ripple
   slope is added to the FFT slopes in rest coordinates and goes through the same Jacobian (below). What the
   pixel does not resolve — FFT waves shorter than the pixel (`lostVarTab`, `spectrum.js`), ripples
@@ -434,7 +483,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   by the same current, they outlive the foam 1.5–4 times, longer in higher waves (`uBubK`). `scene/waterbubbles.frag` counts what they
   add to the water body as scattering (`waterBubbles`, fitted to the same Monte Carlo), a point for 4 × 4 pixels in a strip over the foam of the frame, and `water.frag` takes it from the four points around the pixel, by their distance (`bubblesHere`). They lie in two layers, 0.5 m and 1.2–3 m deep, each looked up where the refracted ray
   reaches it, with the light attenuated on the way down and back. The amount follows the wave height and the foam slider (`uBub`,
-  `render.js`). Keep them blurred and sparse: no even blue spots and no sharp streaks on the surface.
+  `bubbles`, `common/scene/frame.js`). Keep them blurred and sparse: no even blue spots and no sharp streaks on the surface.
 - **A slider at zero switches its effect off completely.** This holds for swell, foam, spray (also its
   checkbox), foam texture, foam breakup, sun glints,
   breaking, light in water, silt from waves, particles, plankton, its patches, bloom and night glow, crest glow, cloud cover and water mist. The slider «Лучи света» goes from −1 (none) through 0 (by the light) to 1. The transparency slider (Secchi depth) starts
@@ -442,35 +491,35 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   never decay. The clear-air haze has no slider and is always on: `uHaze`, by Koschmieder
   `3.91 / (1000 · air.visibility)` per metre, `1.7e-4` at the 23 km of the seas of the page (MODTRAN Rural-VIS-23km). `applyHaze` (`common/lighting.glsl`) and its copies in `scene/nodes.frag` and
   `scene/objsee.frag` read it.
-- **A scene is a description in physical units, and the core knows none by name but the root.** `sceneOf` (`js/ocean/scenes.js`) completes it: the parents first, then its own
-  fields, the list `objects` replaced as a whole; the root, `sea`, names every part and every field. `frameParams` (`js/ocean/settings.js`) makes the parameters of a frame of it.
-  A host may give a description of its own in place of a name (`scene`, `js/api.js`). What is special about a sea goes into its file, not into a condition on its name.
+- **A scene is a description in physical units, and the core knows none by name but the root.** `sceneOf` (`common/ocean/scenes.js`) completes it: the parents first, then its own
+  fields, the list `objects` replaced as a whole; the root, `sea`, names every part and every field. `frameParams` (`common/ocean/settings.js`) makes the parameters of a frame of it.
+  A host may give a description of its own in place of a name (`scene`, `webgl/api.js`). What is special about a sea goes into its file, not into a condition on its name.
 - **`null` in a scene is not 0.** `null` in place of a part or a field: the scene has none of it. The core gets the values that switch it off (`none` in `scene.schema.json`,
   `SCENE_NONE`), so no pass has to know of `null`, and the panel hides its lines, with them a group that is left empty, and does not read them (`sceneLacks`; `absent`,
-  `showLines` in `js/app/controls.js`). 0: it is there and stands at zero, its slider can raise it. A child takes the absence from its parent; a part or a field that it names
+  `showLines` in `page/controls.js`). 0: it is there and stands at zero, its slider can raise it. A child takes the absence from its parent; a part or a field that it names
   comes back, a part with the values of the root.
 - **The sea selector loads a scene.** Each sea is a typical summer day, the Caribbean and Surin a day of their best season: the water type, the floor, the clarity, the chlorophyll, the night glow, the latitude and
   the day of the local summer, wind, fetch, swell, waves, foam, clouds, the own current (the floor is on for the Caribbean and
-  Surin). `applySea` (`js/app/controls.js`) sets the panel by it, what the scene does not name comes from its parents, and turns the camera 25° aside
-  from the sun, or from the moon at night. Nothing of the sea before is kept, neither the time and the moon nor the view, and the foam is cleared (`restart`, `js/api.js`): every sea opens as if the page had just been opened with it, only the language stays. Wind speed and direction
+  Surin). `applySea` (`page/controls.js`) sets the panel by it, what the scene does not name comes from its parents, and turns the camera 25° aside
+  from the sun, or from the moon at night. Nothing of the sea before is kept, neither the time and the moon nor the view, and the foam is cleared (`restart`, `webgl/api.js`): every sea opens as if the page had just been opened with it, only the language stays. Wind speed and direction
   are ERA5 means for 2020–2024 at one point of each sea, clouds are lowered from it by eye; for the rest `sources` of the scene says what is measured and what is an estimate.
-- **The objects of a scene are modules, and the stage knows none by name.** `SeaStage` (`js/three/stage.js`) makes them by the list `objects`, puts them into the water and tells
+- **The objects of a scene are modules, and the stage knows none by name.** `SeaStage` (`common/objects/stage.js`) makes them by the list `objects`, puts them into the water and tells
   them of every frame. What is special about an object goes into its module and its `params`, not into the stage, the page or the panel. An object lives as long as a scene names
   it, with the same id, module and params. With the first frame of a scene that does not, it leaves the water and the memory, and it is made anew when its scene comes back:
   nothing in it outlasts the scene. Without what its module `needs` (the floor) it is switched off.
-- **The reefs are a module like any other** (`src/objects/corals`; it has a set, `SolidSet` in `js/three/solids.js`, not a tree). Nine rocks, three sizes of three stands, are made once per sea with their colonies, 39 kinds, in seven levels of detail; every tile of the floor, 128 m, has its own places for them by its number, so
+- **The reefs are a module like any other** (`src/objects/corals`; it has a set, `SolidSet` in `webgl/three/solids.js`, not a tree). Nine rocks, three sizes of three stands, are made once per sea with their colonies, 39 kinds, in seven levels of detail; every tile of the floor, 128 m, has its own places for them by its number, so
   nothing repeats, and only what is around the camera is kept. A rock stands where the ground is above `deep`; the ground is asked for from the card.
   - A level is changed by fading through points of the picture (`SolidSet.FADE`), never by transparency.
   - The patterns of the skin are one texture with their slopes stored: found on the screen, a slope is one for every 2 × 2 pixels and shows as a net. A place on the skin says which pattern; `onFlesh` gives large folds with a fine skin of their own (`fleshy`, `build.js`).
-  - What is soft goes with the water by the same count as the particles and the camera: the motion falls with the depth by the length of the waves (`orbitShare`, `js/ocean/spectrum.js`; `SWAY_MAIN` is its copy, change them together).
-- **Under water by day the eye gets used to the light and to its colour** (`eyes`, `js/scene/env.js`): the light is up to 2.5 times brighter, and near things are not as blue as for a camera; in the air and at night neither. All the light of the sky is multiplied there, once. What is far stays blue. The last pass keeps the hue of bright places (`keepHue`, `scene/aa.frag`).
+  - What is soft goes with the water by the same count as the particles and the camera: the motion falls with the depth by the length of the waves (`orbitShare`, `common/ocean/spectrum.js`; `SWAY_MAIN` is its copy, change them together).
+- **Under water by day the eye gets used to the light and to its colour** (`eyes`, `common/scene/env.js`): the light is up to 2.5 times brighter, and near things are not as blue as for a camera; in the air and at night neither. All the light of the sky is multiplied there, once. What is far stays blue. The last pass keeps the hue of bright places (`keepHue`, `scene/aa.frag`).
 - **The lantern of a buoy does not look at the daylight.** It has three positions, `off`, `flash` and `steady` (`Lantern`, `src/objects/buoy/lantern.js`), and flashes by day too:
   the light of the day only shortens the range of its lamp. With `sunk` the buoy lies in the sand without an anchor and a rope (`SunkenBuoy`), and its lamp shines in the water;
   the Caribbean has both on its home bank, and each of the other banks two floating ones without lines in the panel.
 - **Time is kept in `clock`, not in the slider.** `clock.hour` is the local solar time, `clock.day` counts days for the moon and the stars
   (`controls.js`); a frame adds less than a step of the slider, which only shows the rounded value. «Ускорение времени» 1 is real time.
-- **On pause the world stands and the GPU rests.** `paused` (`js/app/controls.js`): the world gets `dt = 0` and its `time` stands still (`t0` moves with
-  the clock), the camera goes on by `dtCam`. `stillStep` (`js/app/main.js`) draws a frame only when the settings, the camera or the window changed, and `SETTLE` = 10
+- **On pause the world stands and the GPU rests.** `paused` (`page/controls.js`): the world gets `dt = 0` and its `time` stands still (`t0` moves with
+  the clock), the camera goes on by `dtCam`. `stillStep` (`page/main.js`) draws a frame only when the settings, the camera or the window changed, and `SETTLE` = 10
   frames after that for the readbacks (longer after a movement, until the boat has settled on its wave); the simulation runs only for 3 frames after a change of a setting (`still`, `ocean.update`). A new input that changes the
   picture goes into the key of `stillStep`, or it has no effect on pause. New motion takes `dt` or `time`, never the real clock.
 - **The wire mode and the debug view show what the picture uses.** Nothing is counted, looked for or kept for their sake: the same sieve drops the same objects, and a debug picture of what this frame has not counted is not shown. The checkbox
@@ -478,11 +527,11 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **Waves travel with the wind.** The time step (`timePack` in `simulation/fft_first.frag`) uses
   `exp(-iωt)` for `h0(K)`. The opposite sign sends every wave against the wind. The directional
   spreading has no energy beyond ±90° of the wind (`init.frag` and `spectrum.js` must match).
-- **The tiles of the cascades must not line up.** Three tiles (`TILES`, `js/config.js`): 1000 m along the axes, 447 m and 79.8 m turned by 26.6° and −28.6°.
+- **The tiles of the cascades must not line up.** Three tiles (`TILES`, `common/config.js`): 1000 m along the axes, 447 m and 79.8 m turned by 26.6° and −28.6°.
   Tile coordinates come only from `tile2` and `tile3` (`common/header.glsl`), never from `p / size`; the textures hold vectors in world axes. A tile is a pair of integers, so
   that it closes over 1000 m: the Jacobian, the foam and the breaking mask live on that period. In light wind nearly all the waves are below 25 m; in one 100 m tile along the
   axes they show as rows up to the horizon.
-- **The ripples are waves of their own FFT, for the light only.** `js/scene/ripples.js`: three tiles of 256² (`RIP_TILE`: 60, 14 and 1.9 m) with waves of 3.2–0.62 m, 62–14 cm and 14–1.9 cm (`RIP_CUT`), a layer each; the fourth layer holds the phase of the waves of 3.5–9 cm
+- **The ripples are waves of their own FFT, for the light only.** `common/scene/ripples.js`: three tiles of 256² (`RIP_TILE`: 60, 14 and 1.9 m) with waves of 3.2–0.62 m, 62–14 cm and 14–1.9 cm (`RIP_CUT`), a layer each; the fourth layer holds the phase of the waves of 3.5–9 cm
   for `capillaries`. They change the normal, not the shape of the water. The waves of 0.8–3.2 m are in the third cascade too: its slopes for the light give way to the ripples between 3.2 and 2 m. This share stands twice, `shortShare` (`spectrum.js`) and `lt`
   (`fft_first.frag`): change them together. The displacement and the Jacobian of the cascade stay whole, or the shape of the waves and the foam change.
   - The waves stand in a wide fan downwind (`ripinit.frag`), and each is carried along the wind at its own speed and not across its crest (`ripfirst.frag`): waves that run across the wind show as lines running sideways. Each also falls out of step in a rhythm of its own, or one
@@ -498,12 +547,12 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   exactly the slider (`swell`, m; 0 — none); `swellJS` and `swell` in `init.frag` must match. Its phases are random, its amplitudes are not: a few waves
   carry all the energy. Period and direction come from the scene (`waves.swellT`, `waves.swellDir`; `swellPeriod` lengthens the period of a high swell). `hs` is the whole
   sea (floor depth, layers, heights), `hsWind` the wind waves only (size of the breakers, bubbles).
-- **One surface current carries waves, ripples and foam.** `currentAt` (`js/ocean/medium.js`): the drift by the wind, `0.03·U` along it, and the own current
+- **One surface current carries waves, ripples and foam.** `currentAt` (`common/ocean/medium.js`): the drift by the wind, `0.03·U` along it, and the own current
   of the sea (`water.current`, `water.currentDir` of the scene), one velocity for the whole sea. At the surface everything takes their sum: the
   waves through the Doppler factor `exp(-i·K·u·t)` in `timePack`, the ripples (`rippleFrame`, a shift of the tiles) on top of
   their capillary-gravity phase speed, the foam density by semi-Lagrangian advection in the foam
   pass, the foam pattern through `pT`. The foam pattern and the ripples use the accumulated
-  integral in `simulate.js` `D = ∫ u dt` (metres), with
+  integral in `common/ocean/simulate.js` `D = ∫ u dt` (metres), with
   `pT = rest − D` (in the shader `rest − uPatPos`; `rest` is the pixel's rest point, below; less the ripple orbit `ripOff`); update it
   with the same `dt`, wind and current as the foam pass, or the pattern slides over the density field when
   the wind changes. If one of them misses
@@ -513,8 +562,8 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   rides the ripples like a Gerstner wave, so the water takes the foam of the pixel that lies `ripOff` away (`foamStep`, `water.frag`;
   centimetres, oscillating around zero, from `rippleG`), and the density is divided by the
   ripple compression `ripJ` (0.5–2). It fades with the ripples by pixel footprint.
-- **Under the surface the two parts of the current go apart.** The drift by the wind falls to a tenth in the upper metres (`driftShare`, `js/ocean/medium.js`; `plkCarry`,
-  `common/plankton.glsl`, is its copy: change them together), the own current of the sea is nearly the same down to the floor. So `simulate.js` sums the path of the own current
+- **Under the surface the two parts of the current go apart.** The drift by the wind falls to a tenth in the upper metres (`driftShare`, `common/ocean/medium.js`; `plkCarry`,
+  `common/plankton.glsl`, is its copy: change them together), the own current of the sea is nearly the same down to the floor. So `common/ocean/simulate.js` sums the path of the own current
   also by itself (`ownDrift`, `ocean.js`): the clouds of plankton are carried by it as a whole and torn only by the drift of the wind (`planktonStep`), and their rows are counted
   from the water that it carries (`worldShift`).
 - **Breaking leans the whole front, from smooth fields in world coordinates.** The shift of a water point is
@@ -593,18 +642,18 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   widen the band. The three `breakAt` samples run only where `front > 0` and breaking is on: elsewhere
   the white water is zero whatever they return.
 - **Foam, breaking and spray follow wave crests, not ripples.** They read the Jacobian of the second
-  cascade at mip level `LODJ` (14 m; the third takes no part) (`FOAM_LOD` in `js/config.js`), through `jacTex`: its three
+  cascade at mip level `LODJ` (14 m; the third takes no part) (`FOAM_LOD` in `common/config.js`), through `jacTex`: its three
   components, written once per frame by `simulation/jac.frag`. Store components, not the Jacobian
   itself: interpolating the Jacobian puts its minima on the 3.9 m texel grid, and the crest mask
   then births foam on a regular grid. The thresholds in
-  `js/ocean/simulate.js` are computed for that smoothed field; change both together.
+  `common/ocean/simulate.js` are computed for that smoothed field; change both together.
 - **The foam slider is linear in visible foam.** The slider is a gain on the displayed foam
-  density (`foamAmt` in `js/ocean/simulate.js`, `uFoamAmt` in `scene/waterfoam.frag`); foam birth does
+  density (`foamAmt` in `common/ocean/simulate.js`, `uFoamAmt` in `scene/waterfoam.frag`); foam birth does
   not depend on it. `foamGain` inverts a table measured on renders: `FOAM_R` is the visible foam
   `V(k) / V(1)` at gain `FOAM_K` (top view from ~200 m, 200 frames, mean foam coverage `foam` of
   `water.frag`, winds 12, 20, 30 and 45 m/s; the ratio hardly depends on wind). A change to foam
   birth, decay or appearance invalidates the table: measure again and update it.
-- **The foam slider runs from 0 to 0.03** (`src/index.html`). `value / 0.015` is the visible foam
+- **The foam slider runs from 0 to 0.03** (`src/page/index.html`). `value / 0.015` is the visible foam
   relative to the default 0.015: 0 is no foam, 0.03 twice the default. Change the range in the input
   and in `scene.schema.json` (`foam.amount`) together. The foam birth threshold `jFoam` comes from the wind: the area fraction `c` of
   `coverOf(0.15 · min(2·W, 0.45))`, where `coverOf` inverts `V = 1.35 · c^1.36`, measured on
@@ -616,27 +665,27 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   linearly from the camera's height above the water under it (`uCamAbove = eye.y − camSurfY`) to 0 at the water point.
   Counted from the mean level, troughs sit in the densest haze and crests above it (whitish troughs, dark blue crests);
   counted from the water point alone, a wave above the camera gets surface density along the whole ray and turns white.
-- **No camera goes under the floor.** `floorUnder` (`js/scene/floortex.js`) reads back the highest point of the drawn floor around the camera, and `main.js` applies it to every camera.
+- **No camera goes under the floor.** `floorUnder` (`webgl/scene/floortex.js`) reads back the highest point of the drawn floor around the camera, and `page/main.js` applies it to every camera; on WebGPU `groundUnder` does it on the card (`scene/camera.wgsl`).
   The depth of the sea is not the height of the floor: the relief is ~2 m higher on the mean, and a map of heights adds its own.
 - **The core knows no floor by name or number.** A floor answers one question: height, slope and look of the ground at any point. Shaders ask by `floorHc`, `floorAt`, `floorColor`, `floorColorFar`,
-  `floorAlbMean`, JavaScript by `medium.floor` and `floorLimit`; how the answer is made is known only to `js/scene/floortex.js`, where the contract is written, `floormesh.js` and `common/scene.glsl`.
+  `floorAlbMean`, JavaScript by `medium.floor` and `floorLimit`; how the answer is made is known only to `webgl/scene/floortex.js`, where the contract is written, `floormesh.js` and `common/scene.glsl`.
   What is special about a floor goes into its `look` (`P.floor.look`; in shaders `uFloorLook`, `uFloorGround`), not into a condition on its name. The mean colour is counted only in JavaScript (`floorMean`,
-  `js/scene/env.js`); `ALB_GREEN` and `ALB_BROWN` there are copies of those of `common/lighting.glsl`: change them together.
+  `common/scene/env.js`); `ALB_GREEN` and `ALB_BROWN` there are copies of those of `common/lighting.glsl`: change them together.
 - **The floor is one periodic tile, drawn once.** `scene/floortex.frag`, or the shader of the floor's own, writes relief, slope (`RGB10_A2`) and albedo
   fields (`RGBA8`) for a 128 m period on 512² cells when the floor is switched on or becomes another one; with the floor
   off the tile is freed. A camera move costs the floor nothing: do not use a cache that follows the camera
   (refilling it on a fast move freezes the frame). Every noise lattice of the tile closes over the period (`vnoiseP`,
   `fbmP`), and ridge wave vectors lie on the period lattice. The tile is read at ×1, ×8 and ×1/8 with rotations
   (`floorRelief`, `common/scene.glsl`). Coral heads are computed per pixel and repeat with the same 128 m (`CORAL_N`).
-- **A map of heights is a second layer of the ground, laid once in the world.** `floorMapDraw` (`js/scene/floortex.js`) writes it into layer 1 of the texture of the tile, 512² cells over the whole map, with the slopes
+- **A map of heights is a second layer of the ground, laid once in the world.** `floorMapDraw` (`webgl/scene/floortex.js`) writes it into layer 1 of the texture of the tile, 512² cells over the whole map, with the slopes
   (up to 45°), when such a floor appears: from a shader of the floor or, through a cubic B-spline, from the points of a PNG. `floorGround` (`common/scene.glsl`) adds it to the tile, and `floorHc`, `floorAt` and
   `scene/floor.vert` take the ground only from there. All that a map needs stands behind one branch, `uFloorMapH.w`: a floor without one reads no texture more and has the numbers it had. The texture repeats and the
   map does not, so its edges are held back by a cell of the level read. A height or a slope of 0 has to be one of the 1024 steps of `RGB10_A2`: the slopes are written as `(512 + 511·s) / 1023`, not as those of the tile, and `low` and `high`
   are chosen for the heights. `floorUni` gives the uniforms, and every pass that sets `uFloorLook` takes them from it.
-- **With a map the floor has no single height.** Where only an estimate is needed, the ground lies between two levels, by `low` and `high`: `floorSpan` (`js/scene/floortex.js`) for the pieces of the mesh and the marks of the
+- **With a map the floor has no single height.** Where only an estimate is needed, the ground lies between two levels, by `low` and `high`: `floorSpan` (`common/scene/floor.js`) for the pieces of the mesh and the marks of the
   lamps, `floorDeep` (`common/scene.glsl`) for the longest way of a ray down. The end of the shafts, the body of the water and the mirror of the surface from below take the ground under the camera (`uFloorHere`,
-  `floorHere`, `js/scene/floortex.js`): with the lowest place of the map the water over a bank turns dark. So does the silt of the frame (`js/scene/env.js`). What needs a mean, the light from below, keeps the depth of the sea.
-- **The floor mesh stands still in the world.** `js/scene/floormesh.js` draws ready pieces of 32 m with three levels of detail, only in the frame and within `underRange`, or, for the picture that the water looks into, as far as it is noticed. From 100 m on (`FL_WHOLE`) a piece holds a whole period, 128 m: as
+  `floorHere`, `webgl/scene/floortex.js`): with the lowest place of the map the water over a bank turns dark. So does the silt of the frame (`common/scene/env.js`). What needs a mean, the light from below, keeps the depth of the sea.
+- **The floor mesh stands still in the world.** `common/scene/floormesh.js` draws ready pieces of 32 m with three levels of detail, only in the frame and within `underRange`, or, for the picture that the water looks into, as far as it is noticed. From 100 m on (`FL_WHOLE`) a piece holds a whole period, 128 m: as
   hundreds of small ones they cost the processor several milliseconds. A mesh
   that slides with the camera makes far coral heads jump up and down: do not use one for the floor. A vertex is (x, height above the smooth floor, z); `scene/floor.vert` adds the
   relief of the tile at a fixed footprint of 0.3 m, the same at every level. `flHash` and `flHead` are copies of `hash22Q` and `coralHeads`: change them together. A piece may
@@ -653,7 +702,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
 - **The foam pattern reads its noise from a tile.** `scene/noisetile.frag` writes gradient noise and its gradient once at load:
   64 × 64 cells, 8 texels per cell, closed over the period. `fnoise` (`common/plankton.glsl`) takes the size of a pixel in cells
   and reads the mip level by it, `fnoiseL` and `fnoiseDL` take the level; without mips the view from above is 2 ms slower. The ripples have tiles of their own.
-- **The water mesh is laid by the screen.** A column is `RAD_CELL` = 18 pixels wide, a row stands for every 9 pixels of the height (`radGrid`, `js/scene/radial.js`; `common/fan.glsl`): 160 × 180 at 2880×1620. A small window keeps
+- **The water mesh is laid by the screen.** A column is `RAD_CELL` = 18 pixels wide, a row stands for every 9 pixels of the height (`radGrid`, `common/scene/radial.js`; `common/fan.glsl`): 160 × 180 at 2880×1620. A small window keeps
   at least `RAD_LEAST`: 96 columns along its longer side and 110 rows, or the crests tremble and turn angular. The rows are turns around the axis across the view: around the vertical all the lines gather under the camera in the view straight down. The margin for the waves is more columns of the same step and
   a longer way for the rows: wide cells at the edges come into the frame and tear. The margin is at most `RAD_AROUND` on each side, a share of the columns along the longer side of the window.
 - **What goes by the window is made anew only with its mesh.** `radGrid` takes a new number of columns or rows when it is 4 % (`RAD_KEEP`) away from the one that stands. `radNow` is then another object, and by it the meshes of the old window are
@@ -664,7 +713,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   under the camera. `FAN_K` stands twice, here and in `radial.js`. A new law is checked in numpy first: the wave stands, the camera moves, how far the drawn crest shifts in pixels.
 - **The nodes of the mesh stand evenly.** Their places never depend on the wave under each node: uneven nodes make teeth on the crests in a storm. `fanRest` (`common/fanrest.glsl`),
   the same for the nodes (`nodes.frag`) and the map of the water (`watermap.frag`), takes back the shift of the water at the camera, the lean of the crest included, or holes open over a breaking crest. The shift is one for the frame and the angle one for a row: `scene/fanrows.vert` counts them at the vertices
-  (`rowsMesh`, `js/scene/nodes.js`), do not move them into the texels. The mip level of the waves follows the real step
+  (`rowsMesh`, `webgl/scene/nodes.js`), do not move them into the texels. The mip level of the waves follows the real step
   between the nodes. A change is checked for empty pixels of the place pass, the edge of the mesh in the frame, nodes in reversed order and teeth along the rows: wind 10–100 m/s, camera 1.5–300 m, all tilts,
   at the surface and under it.
 - **Each cell is cut along the higher diagonal.** `cellNode` (`common/meshcell.glsl`): four vertices of its own per cell, the shader picks the diagonal by the heights of the corners. It lies along the crest; with one diagonal for all, crests across it get a tooth
@@ -676,7 +725,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   sprites, noise tufts or motion streaks. The spray field (foam pass) feeds a plume field
   (`simulation/plume.frag`) that is advected downwind, widens and thins with age; it is raymarched
   at half resolution, `SPRAY_STEPS` = 10 steps, in a slab above the water (`scene/sprayfog.frag`) and composited over water
-  and sky (`scene/fogcomp.frag`), only in the part of the frame where a plume may stand (`sprayRect`, `js/ocean/sprayseek.js`: the cells of the sea with spray are read back 1–3 frames late). Plumes must disperse strongly in flight: dense at the crest, a
+  and sky (`scene/fogcomp.frag`), only in the part of the frame where a plume may stand (`sprayRect`, `webgl/ocean/sprayseek.js`: the cells of the sea with spray are read back 1–3 frames late). Plumes must disperse strongly in flight: dense at the crest, a
   veil after 10–20 m, gone by 25–30 m.
 - **Foam is a matte scatterer.** Colour = albedo by age (fresh ≈ 0.92, aged ≈ 0.62) × diffuse
   sun and sky light; no specular sparkles, no iridescence, no time-animated bubbles or morphing
@@ -727,11 +776,12 @@ Text review does not show whether the picture is right. Render the page and look
   count differing pixels or demand pixel-identical output, also after a refactoring; the operator
   asked for this explicitly.
 - To see whether a change altered the character of the picture, render a copy of the previous
-  `bin/ocean-webgl.html` next to the new one with the same inputs and the same synchronous timestamps, so both show the same scene, and look
+  the page next to the new one with the same inputs and the same synchronous timestamps, so both show the same scene, and look
   at both.
 - Correctness of a formula is checked on the formula, not on the picture: port it to numpy and
   compare with a reference (an FFT with `numpy.fft.ifft2`, an analytic gradient with finite
   differences).
+- A test copy of `ocean-webgpu.html` is packed again (section 2). Its frame loop is `page/main-webgpu.js`; the canvas is empty after the frame has been shown, so a picture is taken right after a frame is drawn. A shader that does not compile and a wrong call are shown in `#err`. A change of what is common is looked at on a page of each kind.
 - To debug a field, output it as a colour instead of the final colour in the temporary copy.
 - Leave no browser running: the page animates and keeps the GPU busy. Stop a leftover process by
   PID. `pkill -f` with the profile path as the pattern also kills the calling shell.
@@ -741,7 +791,7 @@ Text review does not show whether the picture is right. Render the page and look
 
 - The interface is bilingual: English (the default) and Russian, switched by the flag buttons at the
   bottom of the panel; the choice is kept in `localStorage`. Every visible string lives in both languages
-  in the dictionary `I18N` of `js/app/i18n.js`. The markup is written in English and carries the key in
+  in the dictionary `I18N` of `page/i18n.js`. The markup is written in English and carries the key in
   `data-i18n` (text), `data-i18n-title` (tooltip) or `data-i18n-aria` (`aria-label`); text built in code, including the `fail`
   messages at load, uses `L(en, ru)`. `i18n.js` is the first script for that reason. A new interface
   string gets both languages.
@@ -751,10 +801,10 @@ Text review does not show whether the picture is right. Render the page and look
   number. `controls.js` and `objectspanel.js` put all of them into `I18N` themselves.
 - Code comments are in English. Write new ones in English.
 - The page starts with the panel hidden behind the button «Настройки» (`panelFab`) and with the bar of the start. On a wide screen the panel opens short, «Больше» and «Меньше» show and hide the other groups, ✕ hides it; on a phone it opens in
-  full, and «Свернуть» hides it (`syncPanel`, `js/app/controls.js`).
-- A setting of the panel is one line: name, slider, value (`src/css/style.css`, `.row`). Names fit 140 px in both languages, the rest goes into the tooltip: a name
+  full, and «Свернуть» hides it (`syncPanel`, `page/controls.js`).
+- A setting of the panel is one line: name, slider, value (`src/page/style.css`, `.row`). Names fit 140 px in both languages, the rest goes into the tooltip: a name
   that wraps would push its slider off the line. A setting stands in the group of its subject; a group is never split between columns. Values have
-  no more than two decimals (`valueText`, `js/app/controls.js`): a longer one gives the panel a horizontal scroll. Where two decimals are too coarse, change the unit shown (foam). The name of a position fits 56 px in both languages (`.row.named`).
+  no more than two decimals (`valueText`, `page/controls.js`): a longer one gives the panel a horizontal scroll. Where two decimals are too coarse, change the unit shown (foam). The name of a position fits 56 px in both languages (`.row.named`).
 - `README.md` is in English, `README.ru.md` holds the same text in Russian; each starts with a link to
   the other. They describe the model; update both when the model changes.
 - This file is in English.

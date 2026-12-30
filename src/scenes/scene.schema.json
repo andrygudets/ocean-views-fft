@@ -29,7 +29,7 @@
 
     "place": {
       "type": "object",
-      "description": "Place and season, for the sun, the moon and the stars (js/scene/celestial.js). The seas are shown in the middle of the local summer.",
+      "description": "Place and season, for the sun, the moon and the stars (common/scene/celestial.js). The seas are shown in the middle of the local summer.",
       "additionalProperties": false,
       "properties": {
         "lat": { "type": "number", "minimum": -90, "maximum": 90, "description": "Latitude, degrees, to the north." },
@@ -59,7 +59,7 @@
     },
     "sky": {
       "type": "object",
-      "description": "Colours of the clear sky, brightness of the night and the moon (skyState, js/scene/celestial.js).",
+      "description": "Colours of the clear sky, brightness of the night and the moon (skyState, common/scene/celestial.js).",
       "additionalProperties": false,
       "properties": {
         "zenith": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 2 }, "minItems": 3, "maxItems": 3, "description": "Colour of the clear sky by day overhead: [r, g, b], linear; a third of it is left at sunset. By −4° of the sun it passes into the colours of the twilight, which are the same for all scenes." },
@@ -76,11 +76,11 @@
       "description": "Optics, density and current of the water.",
       "additionalProperties": false,
       "properties": {
-        "type": { "type": "string", "enum": ["I", "IA", "IB", "II", "III"], "description": "Jerlov water type, from the clearest to the most turbid; its absorption and scattering — JERLOV, js/ocean/seas.js." },
-        "secchi": { "type": "number", "minimum": 0, "maximum": 60, "description": "Clarity: Secchi depth, m, from 1, of the water with all that is in it, the plankton of the scene (life.chl, life.chalk) too, but without the silt of the waves; what the plankton leaves goes to the impurities of the water type (clarityK, js/ocean/seas.js), and where it is murkier than this depth by itself, it alone counts. 0 — the value computed for the water type (secchiOf: I — 39, IA — 32, II — 16, III — 7). It is given where measurements, or the chlorophyll of the sea, give another value." },
-        "salt": { "type": "number", "minimum": 0, "maximum": 42, "description": "Salinity, g/kg, for the density of the water (js/ocean/medium.js); 1 g/kg changes it by less than 0.1 %." },
+        "type": { "type": "string", "enum": ["I", "IA", "IB", "II", "III"], "description": "Jerlov water type, from the clearest to the most turbid; its absorption and scattering — JERLOV, common/ocean/seas.js." },
+        "secchi": { "type": "number", "minimum": 0, "maximum": 60, "description": "Clarity: Secchi depth, m, from 1, of the water with all that is in it, the plankton of the scene (life.chl, life.chalk) too, but without the silt of the waves; what the plankton leaves goes to the impurities of the water type (clarityK, common/ocean/seas.js), and where it is murkier than this depth by itself, it alone counts. 0 — the value computed for the water type (secchiOf: I — 39, IA — 32, II — 16, III — 7). It is given where measurements, or the chlorophyll of the sea, give another value." },
+        "salt": { "type": "number", "minimum": 0, "maximum": 42, "description": "Salinity, g/kg, for the density of the water (common/ocean/medium.js); 1 g/kg changes it by less than 0.1 %." },
         "temp": { "type": "number", "minimum": -2, "maximum": 40, "description": "Temperature of the surface, °C, for the density of the water." },
-        "current": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 10, "description": "Speed of the sea's own current at the surface, m/s, besides the drift by the wind; one velocity for the whole sea (js/ocean/medium.js)." },
+        "current": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 10, "description": "Speed of the sea's own current at the surface, m/s, besides the drift by the wind; one velocity for the whole sea (common/ocean/medium.js)." },
         "currentDir": { "type": "number", "minimum": -360, "maximum": 360, "description": "Where that current goes, degrees, as the wind: 0 — to the east, 90 — to the south." },
         "scat": { "type": "number", "minimum": 0, "maximum": 4, "description": "Light in the water: factor of the sunlight that enters it." },
         "rays": { "type": ["number", "null"], "none": -1, "minimum": -1, "maximum": 1, "description": "Shafts of light under water: −1 — none, 0 — by the light, 1 — three times stronger." },
@@ -94,7 +94,7 @@
       "properties": {
         "fetch": { "type": "number", "minimum": 10, "maximum": 800, "description": "Fetch, km: the distance over which the wind raises the waves." },
         "swell": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 5, "description": "Height of the swell, m: 0 — none." },
-        "swellT": { "type": "number", "minimum": 1, "maximum": 30, "description": "Peak period of the swell, s; a high swell gets a longer one, so that it is never too steep (swellPeriod, js/ocean/seas.js)." },
+        "swellT": { "type": "number", "minimum": 1, "maximum": 30, "description": "Peak period of the swell, s; a high swell gets a longer one, so that it is never too steep (swellPeriod, common/ocean/seas.js)." },
         "swellDir": { "type": "number", "minimum": -360, "maximum": 360, "description": "Direction of travel of the swell, degrees, as the wind: 0 — to the east, 90 — to the south." },
         "chop": { "type": "number", "minimum": 0.5, "maximum": 1.8, "description": "Sharpness of the crests." },
         "brk": { "type": ["number", "null"], "none": 0, "minimum": 0, "maximum": 1, "description": "Breaking of the crests: 0 — none." },

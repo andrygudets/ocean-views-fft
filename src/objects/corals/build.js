@@ -179,7 +179,7 @@ function skinTexture(){
   return tile(data, N, 6, 4);
 }
 /* What is soft goes with the water, all of a sea by one count: nothing is known of the single colony. Its ends go as far as the water at them, that is with the particles around the camera: the long waves reach the floor, the short ones
-   die out near the surface (orbitShare, js/ocean/spectrum.js: change them together); from the camera the shift of each runs over the reef as a wave of its length. The farther it goes for the size of the colony, the less it follows; it leans a little with the current and sinks as it leans.
+   die out near the surface (orbitShare, common/ocean/spectrum.js: change them together); from the camera the shift of each runs over the reef as a wave of its length. The farther it goes for the size of the colony, the less it follows; it leans a little with the current and sinks as it leans.
    Anemones and feather stars move their arms besides, slowly, each in its own time. Equal shapes in different places do not move as one: by its place each is softer or stiffer and has its own time.
    Two of each, of the long and of the short waves: swayU — shift of the water at the surface at the camera and about a quarter of a period ago, m: x, z, x, z; swayK — wave number along x, along z, and that by which the shift falls with the
    depth, 1/m. swayC — the current, m/s, x, z, and the place of the set less that of the shift, x, z; swayY — height of the set, twice the depth of the sea, m, time, s, repeats after 200π */
@@ -215,7 +215,7 @@ function skinMaterial(map, sway = swayStill()){
     shader.uniforms.skinMap = { value: map }; Object.assign(shader.uniforms, sway);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 skin;\nvarying vec4 vSkin;\nvarying vec3 vSide;' + SWAY_HEAD).replace('#include <begin_vertex>', `#include <begin_vertex>\nvSkin = ${SKIN_FAR}.0 * skin;\nvSide = normal;` + SWAY_MAIN);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-uniform vec3 skinSoft;   /* by a metre of the way the water blurs the pattern (soft, js/api.js); so many times coarser at most; so many times for an eye in the air */
+uniform vec3 skinSoft;   /* by a metre of the way the water blurs the pattern (soft, webgl/api.js); so many times coarser at most; so many times for an eye in the air */
 uniform highp sampler2DArray skinMap;   /* the patterns and their slopes (skinTexture), compressed */
 #define ROCKS(p) vec3(p, 1.0)
 varying vec4 vSkin;

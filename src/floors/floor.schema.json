@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Floor",
-  "description": "A kind of the sea floor: the file src/floors/<name>/floor.json and next to it, if it has them, the shader of its tile and the map of its heights. The name of the folder is the name of the floor, by it a scene names it (floor.kind in src/scenes/scene.schema.json). The build checks every floor by this file and puts those that a scene names into the pages, without $schema, format and about. What a floor is for the rest of the ocean says the head of src/js/scene/floortex.js.",
+  "description": "A kind of the sea floor: the file src/floors/<name>/floor.json and next to it, if it has them, the shader of its tile and the map of its heights. The name of the folder is the name of the floor, by it a scene names it (floor.kind in src/scenes/scene.schema.json). The build checks every floor by this file and puts those that a scene names into the pages, without $schema, format and about. What a floor is for the rest of the ocean says the head of src/webgl/scene/floortex.js.",
   "type": "object",
   "required": ["format", "look"],
   "additionalProperties": false,
@@ -11,19 +11,19 @@
     "about": { "type": "string", "description": "What the floor is and where its numbers come from, for people." },
     "look": {
       "type": "object",
-      "description": "What lies there. The mean colour of the floor is counted from it (floorMean, src/js/scene/env.js).",
+      "description": "What lies there. The mean colour of the floor is counted from it (floorMean, src/common/scene/env.js).",
       "required": ["ground", "dunes", "ripples", "meadows", "heads", "silt"],
       "additionalProperties": false,
       "properties": {
         "ground": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3, "description": "Albedo of the ground, share of the light it reflects, at 600/550/450 nm; the floor has patches of it 15 % darker and lighter." },
-        "dunes": { "type": "number", "minimum": 0, "maximum": 2, "description": "Strength of the ridges of the relief, 14 and 6 m from crest to crest: 0 — none, 1 — as on open sand. Read by the common shader of the tile (src/shaders/scene/floortex.frag); a tile of its own may read it too." },
+        "dunes": { "type": "number", "minimum": 0, "maximum": 2, "description": "Strength of the ridges of the relief, 14 and 6 m from crest to crest: 0 — none, 1 — as on open sand. Read by the common shader of the tile (src/webgl/shaders/scene/floortex.frag); a tile of its own may read it too." },
         "ripples": { "type": "number", "minimum": 0, "maximum": 2, "description": "Strength of the fine ridges and ripples of the sand, 0.9 and 0.24 m from crest to crest, seen near the camera: 0 — none, 1 — as on open sand." },
         "meadows": { "type": "number", "minimum": 0, "maximum": 1, "description": "Seagrass: 0 — none, 1 — soft meadows; between them the same meadows, thinner. In the mean colour of the floor the full ones count as 0.3 of it." },
         "heads": { "type": "boolean", "description": "Coral heads, 0.3–1.2 m high and 1.2–3.6 m wide. In the mean colour of the floor they count as 0.35 of it." },
         "rubble": { "type": "number", "minimum": 0, "maximum": 1, "description": "Pieces of dead corals and coarse grains in the sand, seen by an eye in the water from near by: 0 or not given — none, 1 — from clean sand in the open to a bed of rubble at the feet of the rocks. 11 MB of memory." },
         "silt": {
           "type": "object",
-          "description": "Silt that the waves raise (siltWaves and siltAt, src/js/ocean/seas.js).",
+          "description": "Silt that the waves raise (siltWaves and siltAt, src/common/ocean/seas.js).",
           "required": ["speed", "amount"],
           "additionalProperties": false,
           "properties": {
@@ -35,11 +35,11 @@
     },
     "tile": {
       "type": "object",
-      "description": "A shader of its own that fills the tile of the floor, in place of the common one (src/shaders/scene/floortex.frag), which serves a floor without this field. What it has to write says the head of src/js/scene/floortex.js.",
+      "description": "A shader of its own that fills the tile of the floor, in place of the common one (src/webgl/shaders/scene/floortex.frag), which serves a floor without this field. What it has to write says the head of src/webgl/scene/floortex.js.",
       "required": ["file"],
       "additionalProperties": false,
       "properties": {
-        "file": { "type": "string", "minLength": 1, "description": "File of the text, next to floor.json: a fragment shader without the header, which the core puts before it (HDR, src/shaders/common/header.glsl). Comments are taken out." },
+        "file": { "type": "string", "minLength": 1, "description": "File of the text, next to floor.json: a fragment shader without the header, which the core puts before it (HDR, src/webgl/shaders/common/header.glsl). Comments are taken out." },
         "prepend": {
           "type": "array",
           "description": "What goes before the text, in this order: names of shaders of src/manifest.json, each with all that it prepends itself, as NOISE and SCENE. Not those with template there, nor what prepends them: they bring the header themselves.",
@@ -53,7 +53,7 @@
       "required": ["file", "side", "low", "high"],
       "additionalProperties": false,
       "properties": {
-        "file": { "type": "string", "minLength": 1, "description": "File of the heights, next to floor.json. x.png — a grey picture, 16 bits a point, at most 1024 points a side, not interlaced: black — low, white — high, its top edge — the north (−z), its left edge — the west (−x); the numbers are taken as they stand, without gamma, and a smooth surface is laid by them (a cubic B-spline). 8 bits a point are allowed, but these are 256 steps from low to high, and on a gentle slope they show as terraces. The picture goes into the page as it is, 2 bytes a point. x.frag — a shader, for places that are made up; it defines float mapHeight(vec2 u): u — from 0 to 1, from the north-west corner to the east and to the south; the result — from 0 (low) to 1 (high). The core puts the header before it (HDR, src/shaders/common/header.glsl) and its own main after it, whose names begin with map and uMap. Comments are taken out." },
+        "file": { "type": "string", "minLength": 1, "description": "File of the heights, next to floor.json. x.png — a grey picture, 16 bits a point, at most 1024 points a side, not interlaced: black — low, white — high, its top edge — the north (−z), its left edge — the west (−x); the numbers are taken as they stand, without gamma, and a smooth surface is laid by them (a cubic B-spline). 8 bits a point are allowed, but these are 256 steps from low to high, and on a gentle slope they show as terraces. The picture goes into the page as it is, 2 bytes a point. x.frag — a shader, for places that are made up; it defines float mapHeight(vec2 u): u — from 0 to 1, from the north-west corner to the east and to the south; the result — from 0 (low) to 1 (high). The core puts the header before it (HDR, src/webgl/shaders/common/header.glsl) and its own main after it, whose names begin with map and uMap. Comments are taken out." },
         "prepend": {
           "type": "array",
           "description": "Only with a shader: what goes before its text, as in tile.",
@@ -68,7 +68,7 @@
         },
         "title": {
           "type": "object",
-          "description": "Name of what the map shows, for the mark over it (hints of the page, src/js/app/marks.js). Without it the place has no mark.",
+          "description": "Name of what the map shows, for the mark over it (hints of the page, src/page/marks.js). Without it the place has no mark.",
           "required": ["en", "ru"],
           "additionalProperties": false,
           "properties": {

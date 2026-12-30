@@ -1,5 +1,5 @@
 /* The physics of a buoy on an anchor: numbers in, numbers out. It knows nothing of three.js, of the page and of the eye; all it needs to know about the sea it takes from the medium of the
-   core (medium in js/api.js): gravity, wind, density of the air, the water at the hull and along the rope (medium.point), the floor (medium.floor), and from P the density and the depth of the water.
+   core (medium in webgl/api.js): gravity, wind, density of the air, the water at the hull and along the rope (medium.point), the floor (medium.floor), and from P the density and the depth of the water.
    Forces on the hull: weight and buoyancy by its draught, along the normal of the wave; drag against the moving water; wind on what stands above the water;
    the pull of the rope. So a crest lifts it and carries it on until the rope is taut, in a trough it is carried by the forces, not at the speed of the water: its mass and
    the drag decide. The rope is a chain of points with weight and drag in the water; taut, it stretches like a spring, by 5 % at most; it lies on the floor.
