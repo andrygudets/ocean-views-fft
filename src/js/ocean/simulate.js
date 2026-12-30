@@ -10,10 +10,14 @@ let driftPosX = 0, driftPosZ = 0, ownPosX = 0, ownPosZ = 0;
 const GUST_PER = 17280;
 let gustPos = 0;
 /* Nothing is left of the sea so far: neither the foam with the bubbles, the spray and its plumes, nor the paths */
+let foamStill = 0;
+const FOAM_GONE = 9;
 function simRestart(){
+  foamStill = 0;
   for (const t of [...foamFB, ...plumeFB]) gpuClear(t, [0, 0, 0, 0]);
   foamTex.forEach(gpuMips);
   foamLive = plumeLive = false;
+  spraySeekForget();
   driftPosX = driftPosZ = ownPosX = ownPosZ = gustPos = 0;
 }
 
@@ -131,14 +135,17 @@ function simulate(time, dt, P){
 
   /* 5. foam and spray field: born on crests, decay behind them (the Jacobian comes from jacTex). Foam 0 and
      spray 0 — no pass; the targets are cleared once, and when switched on the foam accumulates from zero. */
-  if (P.foam > 0 || P.sprayAmt > 0){
+  /* In a wind so light that no crest breaks anywhere (jFoam) it stops too, as soon as the last foam and its bubbles have melted: foamStill — by how many times of theirs, FOAM_GONE — e to this power is nothing */
+  const bubK = P.foamDecay / (1.5 + 2.5 * (1 - Math.exp(-hsWind / 18)));
+  foamStill = jFoam > -5 ? 0 : Math.min(foamStill + dt * Math.min(bubK, P.foamDecay, SPRAY_FADE), 2 * FOAM_GONE);
+  if ((P.foam > 0 || P.sprayAmt > 0) && foamStill < FOAM_GONE){
     gpuPass({ prog: progFoam, target: foamFB[1 - foamCur],
       tex: { uJac: jacTex, uPrev: foamTex[foamCur], uPrevS: sprayTex[foamCur] },
       uni: { uL1: L1, uDt: dt, uJT: jFoam, uJW: jW, uJacMip: jacNrmU,
         uDecay: P.foamDecay,   /* «Foam decay» slider, 1/s (0.7 by default: a time constant of ~1.4 s) */
         /* bubbles outlive the foam: 1.5 times on small waves, 2 at Hs 4 m, up to 4 in a heavy storm (deeper clouds
            rise longer) */
-        uBubK: P.foamDecay / (1.5 + 2.5 * (1 - Math.exp(-hsWind / 18))),
+        uBubK: bubK,
         /* breaking foam reserve, in «layers»: 2^(2 - 2b) from the «Foam breakup» slider — 4 / 2 / 1 at
            b = 0 / 0.5 / 1 */
         uReserve: Math.pow(2, 2 - 2 * P.foamBreakup),
@@ -155,7 +162,7 @@ function simulate(time, dt, P){
   }
 
   /* 6. sea spray haze plumes: only at a non-zero spray amount; otherwise the field is cleared once */
-  if (P.sprayAmt > 0){
+  if (P.sprayAmt > 0 && foamStill < FOAM_GONE){
     const vd = 0.95 * P.U / L1;                                    /* the spray flies a little slower than the wind, but faster than the crest */
     gpuPass({ prog: progPlume, target: plumeFB[1 - plumeCur], tex: { uPrev: plumeTex[plumeCur], uSprayTex: sprayTex[foamCur] },
       uni: { uDt: dt,
@@ -165,8 +172,10 @@ function simulate(time, dt, P){
         uDrift: [Math.cos(P.wind) * vd, Math.sin(P.wind) * vd] } });
     plumeCur = 1 - plumeCur;
     plumeLive = true;
+    spraySeek(plumeTex[plumeCur]);   /* js/ocean/sprayseek.js */
   } else if (plumeLive){
     for (const t of plumeFB) gpuClear(t, [0, 0, 0, 0]);
     plumeLive = false;
+    spraySeekForget();
   }
 }

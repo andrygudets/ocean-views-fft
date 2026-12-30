@@ -9,7 +9,7 @@ uniform sampler2D uJac;                      /* components of the smoothed Jacob
 uniform vec3 uCam;
 layout(location = 0) out vec4 oPlace;        /* xyz — place, local coordinates; w — height of the floor under it, m (if the floor is on) */
 layout(location = 1) out vec4 oRest;         /* xy — rest point; zw — horizontal shift of the lip, m */
-layout(location = 2) out vec4 oDown;         /* xy — xz of the direction of the refracted ray; z — what of the floor is seen along it: 0 — nothing, 1 — its even tone alone, 2 — its pattern too, between them the one and the other fade away; −1 — the
+layout(location = 2) out vec4 oDown;         /* xy — xz of the direction of the refracted ray; z — is the floor seen along it: 0 — not at all, 1 — yes, between them it fades away; −1 — the
                                                  node is seen from the water, no floor is looked for; w — 0. Without a floor all are 0 */
 #if NODE_SLOPES
 layout(location = 3) out vec4 oSlope;        /* xz of the normal toward the camera's side; spread of the slopes the node does not show, on an axis; how long the cell is, m */
@@ -139,7 +139,8 @@ void main(){
   float lip = uBreak * (0.25 * uHsW + 0.2) * BRK_GAIN * mB * breakPhi(qB);
 
   vec3 P = vec3(p0.x + d.x + nB.x * lip, d.y - 0.25 * lip * qB, p0.y + d.z + nB.y * lip);
-  float along = dot(away, uFanF), deep = along > 0.0 ? fan.along / uGrid.y * length(away) / along : 0.0, lift = uFarWave.y * smoothstep(0.1, 0.3, deep / uFarWave.x) * smoothstep(0.5, 1.0, length(away) / uFarWave.x);
+  /* row — the depth of the row itself: right under the camera the way along the ray grows without an end to the sides, and by it the near water was taken for the far one and lifted up to the camera */
+  float along = dot(away, uFanF), row = along > 0.0 ? fan.along / uGrid.y : 0.0, deep = row > 0.0 ? row * length(away) / along : 0.0, lift = uFarWave.y * smoothstep(0.1, 0.3, row / uFarWave.x) * smoothstep(0.5, 1.0, length(away) / uFarWave.x);
   if (lift > 0.0) P.y = mix(P.y, farTop(p0, deep, keep, aPos.y > 1.0 - 0.5 / uGrid.y), lift);
   /* The floor height — at the nodes, not in every pixel: in the pixel it is only the initial estimate of the ray path to the floor
      (three steps over the exact height refine it) and the threshold of surf foam, and the floor of every sea lies deeper than 1 m under the water. */
@@ -189,11 +190,9 @@ void main(){
   vec3 there = max(e * all + skyAt(vec3(I.x, 0.0, I.z)).rgb * (1.0 - e), vec3(1e-7)), loss = 0.5 * (w.up + w.low);
   float show = (1.0 - Fd) * (1.0 - w.hidden) * e;
   float q = log(clamp(show * uSeeMean.y / leastOver(dot(LUMA, there)), 1e-6, 1.0)), k = dot(LUMA, loss) / uSeeMean.x;
-  float far = seenTo(uSeePattern, q, k, T.y), pattern = seenAt(way, far), tone;
-  /* the even tone — by luminance or as another tint; the pattern never without it */
-  far = max(far, seenTo(uSeeTone, q, k, T.y));
+  float far = max(seenTo(uSeePattern, q, k, T.y), seenTo(uSeeTone, q, k, T.y));
   q = log(clamp(show * uTintMean.y / tintOver(dot(uTintBy, there)), 1e-6, 1.0)); k = dot(uTintBy, loss) / uTintMean.x;
-  tone = seenAt(way, max(far, seenTo(uSeeTint, q, k, T.y)));
+  float shown = seenAt(way, max(far, seenTo(uSeeTint, q, k, T.y)));
 #if NODES_LAMPS
   /* the lamps: on the floor where the ray meets its mean level, the relief is ~2 m high on the mean; with a map — in the brightest place of the ray between its highest and its lowest level. The light of the day fades with the depth, that of
      a lamp in the water does not */
@@ -201,8 +200,8 @@ void main(){
     vec2 ends = max(P.y + uFloorDepth + uFloorDrop - 2.0 - min(vec2(uFloorMapH.x + uFloorMapH.y, uFloorMapH.x), uFloorMapH.z), 0.0) / ty;
     vec3 x = show * uFloorC / 1.7689 * lampsAlong(P, T, ends) * exp(-loss * way);
     float lit = smoothstep(1.0, 2.0, min(dot(LUMA, x) / (SEE_MIN * dot(LUMA, there)), dot(LUMA, toneCurve(there + x) - toneCurve(there)) / SEE_STEP));
-    pattern = max(pattern, lit); tone = max(tone, lit);
+    shown = max(shown, lit);
   }
 #endif
-  oDown = vec4(T.xz, tone + pattern, 0.0);
+  oDown = vec4(T.xz, shown, 0.0);
 }

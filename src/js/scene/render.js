@@ -82,6 +82,23 @@ function floorLost(env, deep, sources){
   return -top - troughs() > deep && !sources.some(q => q.at[1] - q.range < top) && !(env.floor.map && siltAt(env.siltWaves, Math.max(env.floorDepth + env.floorDrop, 2 - level)) > 0);
 }
 
+/* The largest sine of the angle to the plane of the sea among the rays of the frame, k — 1: upwards, −1: downwards. By the symmetry of the frame it lies in one quarter of it: at the vertical itself, on one of the two edges or in the corner */
+function steepest({ Fw, Rt, Ut, th, asp }, k){
+  const f = k * Fw[1], r = Math.abs(Rt[1]), u = Math.abs(Ut[1]), X = th * asp, Y = th;
+  if (f > 0 && r <= f * X && u <= f * Y) return 1;
+  const at = (x, y) => (f + r * x + u * y) / Math.hypot(1, x, y), a = f + r * X, b = f + u * Y;
+  return Math.max(at(X, Y), a > 0 ? at(X, Math.min(u * (1 + X * X) / a, Y)) : -1, b > 0 ? at(Math.min(r * (1 + Y * Y) / b, X), Y) : -1);
+}
+/* May the surface of the water be in the frame? If not, nothing is counted that only it shows: the ripples, the nodes and the pixels of its mesh, the foam of the frame, what is seen in it and through it. What gathers with the time or is
+   read elsewhere goes on: the waves, the foam and the spray of the sea. From the air — a ray goes below the horizon, or a crest may stand higher than the eye; from the water — a ray meets the lowest troughs within the range of sight.
+   SEES_AHEAD — sine of the angle by which it is told before: the answers of the card about the objects come some frames late */
+const SEES_AHEAD = 0.05;
+function waterSeen(v, under, nearSurf, range){
+  if (nearSurf || sceneFrameNo === 1) return true;   /* the first frame builds the pipelines */
+  const y = v.eye[1], deep = -y - troughs();
+  return under ? deep <= 0 || (steepest(v, 1) + SEES_AHEAD) * range > deep : y < 1.5 * ocean.hs + 0.5 || steepest(v, -1) + SEES_AHEAD > 0;
+}
+
 /* v — view (sceneView), env — environment (sceneEnv), P — frame parameters, time, s, lamps — lamps of a host, world coordinates (js/api.js, prepare) */
 function scenePrepare(v, env, P, time, lamps = []){
   sceneFrameNo++;
@@ -114,7 +131,7 @@ function scenePrepare(v, env, P, time, lamps = []){
 
   /* Under water nothing is seen beyond the range of sight: the far plane stands there, and the water and the floor behind it are not drawn (the sky pass
      paints the body of the water in their place). Not while a wave may cross the lens: half of the frame looks through air. */
-  const range = underRange(env);
+  const range = underRange(env), sees = waterSeen(v, under, nearSurf, range);
   /* An engine draws its own objects with the depth of its camera: there the far plane stays, the water beyond the range is only the colour of its body. */
   const VP = under && !nearSurf && !host.engine ? mul(withFar(v.projection, near, range), v.view) : v.VP;
 
@@ -136,8 +153,7 @@ function scenePrepare(v, env, P, time, lamps = []){
     uNearSurf: nearSurf ? 1 : 0,
   }, camFrame);
   /* floor tile: drawn once when the floor is enabled (scene/floortex.js); floor off — stubs */
-  const [ftA, ftB] = env.bottom ? floorTexUpdate(env.floor) : floorTexDrop(), printed = printsUpdate(env, eye, under || nearSurf ? printsNear(v) : 0.01);
-  Object.assign(sceneUni, printed.uni);
+  const [ftA, ftB] = env.bottom ? floorTexUpdate(env.floor) : floorTexDrop();
   if (env.bottom) floorKit(env.floor.look);   /* its mesh is built now, not at the first dive */
 
   if (env.storm > 0){   /* cloud shift by wind: time × (0.01 + 0.02·cloud cover), for cloudA */
@@ -149,10 +165,10 @@ function scenePrepare(v, env, P, time, lamps = []){
 
   /* The map of the water of the frame, if somebody reads it, then the map of the nodes: before everything that asks what is seen in the water. By the light of the lamps and through the flying spray too.
      spray — by the "Spray" slider; none for a camera under water */
-  const spray = P.sprayAmt > 0 && (!under || nearSurf), shine = lampsOf(lamps, env, P, { v, range, under, nearSurf });   /* lamps, sources: js/scene/lamps.js */
+  const sprayAt = P.sprayAmt > 0 && ocean.foams && (!under || nearSurf) ? ocean.sprayRect({ eye, VP }, P.U) : null, spray = !!sprayAt, shine = lampsOf(lamps, env, P, { v, range, under, nearSurf });   /* lamps, sources: js/scene/lamps.js */
   /* how far the floor is seen in the water by its mean light (js/scene/sight.js); null — there is no floor. For an eye in the air that cannot notice it anywhere the passes of this frame look for no floor, as if there were none */
   const rip = rippleRest(P), sight = sightFrame(env, P, { rip, lost: sightLost }, time);
-  printsDeep(sight, camDepth);
+  objectsDeep(sight, camDepth);
   if (sight && !under && !nearSurf && floorLost(env, sight.deep, shine.sources)) sceneUni.uBottom = 0;
   const fan = radUniforms(radFp);
   const waterMap = { on: false, draw(){
@@ -162,8 +178,8 @@ function scenePrepare(v, env, P, time, lamps = []){
       uni: Object.assign({}, sceneUni, fan, { uWmN: [wmFB.w, wmFB.h], uBreak: P.brk, uHs: hs, uHsW: ocean.hsWind, uFoamAmt: P.foam > 0 ? ocean.foamAmt : 0, uFoamN: ocean.foamN, uMassOn: massOn(env), uBub: bubbles(P), uLow: env.bottom ? Math.max(P.depth - 1, 2) : 20 }) });
   } };
   /* Who reads it: the nodes, for the floor; the objects of a host (js/scene/objects.js), known here by the last frame, a new one asks for the map itself; the marks of the lamps (scene/lampmark.frag). In the first frame it builds the pipeline */
-  if (sceneUni.uBottom || objectsLately() || shine.lamps.length || sceneFrameNo === 1) waterMap.draw();
-  gpuPass({ prog: progNodes, target: nodeFB, mesh: nodeRows, viewport: [0, 0, fan.uGrid[0] + 1, fan.uGrid[1] + 1],
+  if ((sees && (sceneUni.uBottom || shine.lamps.length)) || ((sees || under) && objectsLately()) || sceneFrameNo === 1) waterMap.draw();
+  if (sees) gpuPass({ prog: progNodes, target: nodeFB, mesh: nodeRows, viewport: [0, 0, fan.uGrid[0] + 1, fan.uGrid[1] + 1],
     tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uWaves: ocean.waves, uHeights: ocean.heights, uJac: ocean.jac,
            uFloorA: ftA, uFloorB: ftB, uSkyMap: skyMapTex, ...wmRead, uPlume: ocean.plume },
     uni: Object.assign({}, sceneUni, fan, { uFarWave: under && !nearSurf ? [1e4, 0] : farWave(P), uTexN: ocean.N, uHs: hs, uHsW: ocean.hsWind, uJT: ocean.jT, uBreak: P.brk, uCam: eye,
@@ -173,7 +189,7 @@ function scenePrepare(v, env, P, time, lamps = []){
 
   /* ripples of the frame (js/scene/ripples.js), with the capillaries only when some water may be near enough: they are seen while a pixel is finer than 3 mm of the water (capillaries, watersurface.glsl). The nearest water is no nearer than
      the height over it less that of a crest beside; where a wave stretches the surface, twice as far */
-  rippleFrame(P.wind, world.drift, P.U, time, P.F, (2 * th / H) * (Math.abs(eye[1] - camSurfY) - hs) < 0.006);
+  if (sees) rippleFrame(P.wind, world.drift, P.U, time, P.F, (2 * th / H) * (Math.abs(eye[1] - camSurfY) - hs) < 0.006);
 
   /* Warm-up: the first frame also draws the passes absent in the normal view — the whole waterline (small, cheap),
      the floor in a separate one-pixel pass. The driver builds their pipelines at start, not at the moment the camera
@@ -203,14 +219,17 @@ function scenePrepare(v, env, P, time, lamps = []){
   /* 0b. spray fog: volumetric plumes, a ray at half resolution; laid over the frame by the part «spray» */
   if (spray){
     fogTarget(W, H);
-    gpuPass({ prog: progFog, target: fogFB, state: { depthMask: false },
+    /* only where a plume may stand; the rest of the target is empty */
+    const { w, h } = fogFB, x0 = Math.max(Math.floor((sprayAt[0] * 0.5 + 0.5) * w) - 1, 0), y0 = Math.max(Math.floor((sprayAt[1] * 0.5 + 0.5) * h) - 1, 0), x1 = Math.min(Math.ceil((sprayAt[2] * 0.5 + 0.5) * w) + 1, w), y1 = Math.min(Math.ceil((sprayAt[3] * 0.5 + 0.5) * h) + 1, h);
+    gpuClear(fogFB, [0, 0, 0, 0]);
+    gpuPass({ prog: progFog, target: fogFB, scissor: [x0, y0, x1 - x0, y1 - y0], state: { depthMask: false },
       tex: { uHeights: ocean.heights, uPlume: ocean.plume, uWaterline: wlTex, uCloudTex: cloudTex },
       uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye,
         uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: hs,
         uJit: sceneFrameNo % 4096, uWindSpd: P.U, uRare: P.U < 15 ? 1 : 0 }) });   /* from ~18 m/s on most rays meet a plume, and to look for them first would cost more (numpy) */
   }
-  const F0 = { v, env, P, time, wire, warm, under, nearSurf, wet, spray, camSurfY, range, VP, camR, camU, radFp, uw, uni: sceneUni, printTex: printed.tex, floorTex: [ftA, ftB], shaftTex, fan, lamps: shine.lamps, sources: shine.sources, lampsHeld: shine.some, rays, sight, waterMap };
-  if (host.engine) F0.views = objectViews(F0);   /* cameras of the pictures of its objects */
+  const F0 = { v, env, P, time, wire, warm, under, nearSurf, sees, wet, spray, sprayAt, camSurfY, range, VP, camR, camU, radFp, uw, uni: sceneUni, floorTex: [ftA, ftB], shaftTex, fan, lamps: shine.lamps, sources: shine.sources, lampsHeld: shine.some, rays, sight, waterMap };
+  F0.views = objectViews(F0);   /* cameras of the pictures of what lies in the water and is mirrored in it */
   return F0;
 }
 
@@ -218,9 +237,10 @@ function scenePrepare(v, env, P, time, lamps = []){
    prog.src holds the shaders. A part that has nothing to draw is absent. scissor of one pixel — only a warm-up of the pipeline in the first frame.
    rects — a pass over the screen draws only these 1–4 rectangles of the frame, [x0, y0, x1, y1] from −1 to 1, not the whole of it; only a host with an engine is given them. */
 const WARM = [0, 0, 1, 1];
-/* objects — solid objects of a host (js/scene/objects.js) */
-function sceneParts(F, objects){
-  return [...lampParts(F, floorPart(F)), ...lampParts(F, objects && objects.plan.rect ? objectsPart(F, objects) : null), ...waterParts(F, objects), skyPart(F), sprayPart(F), ...lampParts(F, snowPart(F)), underRays(F, objects)].filter(Boolean);
+/* objects — solid objects of a host (js/scene/objects.js); ground — { picA, panel }, the picture of what lies in the water (js/scene/ground.js), null — there is none */
+function sceneParts(F, objects, ground = null){
+  F.ground = ground;
+  return [...(F.warm && !ground ? lampParts(F, groundPart(F)) : []), ...lampParts(F, floorPart(F)), ...lampParts(F, objects && objects.plan.rect ? objectsPart(F, objects) : null), ...waterParts(F, objects), skyPart(F), sprayPart(F), ...lampParts(F, snowPart(F)), underRays(F, objects)].filter(Boolean);
 }
 /* Part p by the program with the light of the lamps (waterLit, js/scene/programs.js) */
 const litPart = (F, p) => ({ ...p, prog: waterLit.get(p.prog), uni: { ...p.uni, ...lampUni(F) } });
@@ -244,7 +264,7 @@ function floorPart(F){
                         : [{ mesh: floorKit({ heads: false })[0][0], uni: { uPiece: [eye[0], eye[2]] } }];
   return { name: 'floor', prog: progFloor, state: { depth: true }, scissor: floorOn ? null : WARM, wire, draws,
     tex: { uWaves: ocean.waves, uWaterline: wlTex,   /* wave slopes: they are used to compute the light on the floor */
-           uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], ...F.printTex, uCloudTex: cloudTex, uShaft: F.shaftTex, uNoiseT: noiseTex, ...sand.tex },
+           uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uCloudTex: cloudTex, uShaft: F.shaftTex, uNoiseT: noiseTex, ...sand.tex },
     uni: { ...F.uni, ...sand.uni, uVP: GPU.m4(F.VP), uCam: eye, uWire: wire ? 1 : 0 } };
 }
 
@@ -268,7 +288,8 @@ const bubbles = P => [0.15 * ocean.hsWind * ocean.hsWind / (ocean.hsWind * ocean
 const farKeep = () => smooth(2.5, 6, ocean.hs);
 const farWave = P => { const w = P.swell > ocean.hsWind ? 2 * Math.PI / P.swellT : peakOmega(P.U, P.F); return [2 * Math.PI * G / (w * w), farKeep()]; };
 function waterParts(F, objects){
-  const through = !!objects && objects.plan.water;
+  if (!F.sees) return [];   /* waterSeen */
+  const through = !!objects && objects.plan.water, mirrored = through && objects.plan.looks.some(l => l.reflected > 0), pic = F.ground || (through ? objects : null);   /* mirrored — some object may be seen in the surface */
   const { v, env, P, time, wire, radFp, camSurfY } = F, { eye, th, H } = v, hs = ocean.hs, hsW = ocean.hsWind;
   /* Foam breakup b (0..1), smooth mappings; at b = 0.5 — the previous numbers exactly:
      age threshold x 2^(2b-1) (0.5 / 1 / 2): with larger b foam "ages" at higher density;
@@ -279,19 +300,19 @@ function waterParts(F, objects){
   const glT = time * GLINT_HZ_JS, glTi = Math.floor(glT), glTf = glT - glTi;
   const ripR = rippleRest(P);
   const part = (prog, scissor) => ({ name: 'water', prog, scissor, state: { blend: 'alpha', depth: true },
-    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uNodeT: nodeTex[2], uNodeO: through && mirrorFB ? mirrorFB.tex[0] : nodeTex[2],
+    tex: { uNodeP: nodeTex[0], uNodeR: nodeTex[1], uNodeT: nodeTex[2], uNodeO: through ? mirrorFB.tex[0] : nodeTex[2], 
            uWaves: ocean.waves, uHeights: ocean.heights, uFoamTex: ocean.foam,
            uSkyMap: skyMapTex,
            uJac: ocean.jac,   /* smoothed Jacobian: breaking (frame) and the direction of the breaking shift; 4th channel — the breaking mask */
-           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], ...F.printTex, uNoiseT: noiseTex, uRipM: ripTex, uShaft: through ? objects.packed : F.shaftTex },
+           uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1], uNoiseT: noiseTex, uRipM: ripTex, uShaft: F.shaftTex, uPicA: pic ? pic.picA : cloudTex, uPicB: through && objects.picB || cloudTex },
     uni: Object.assign({}, F.uni, {
-      uObjOn: through ? 1 : 0, uShaftP: through ? 1 / 3 : 0,
-      uObjP: through ? [...objects.panel, 2 * F.views.wide[1] / objects.panel[1]] : [1, 1, 1], uBendH: F.views ? F.views.refracted.bend : 0,
+      uObjOn: through ? 1 : 0, uShaftP: 0, uSeen: sightRays(env, P, time),
+      uGround: F.ground ? 1 : 0, uObjP: pic ? [...pic.panel, 2 * F.views.wide[1] / pic.panel[1]] : [1, 1, 1], uBendH: F.views.refracted.bend,
       /* always, also without objects: an engine takes the list of the uniforms from the first frame of a material */
-      ...(F.views ? { uVPa: GPU.m4(F.views.refracted.VP), uVPb: GPU.m4(F.views.reflected.VP), uEyeB: F.views.reflected.eye } : {}),
+      uVPa: GPU.m4(F.views.refracted.VP), uVPb: GPU.m4(F.views.reflected.VP), uEyeB: F.views.reflected.eye,
       uSunB: env.sky.sunB, uSunW: env.sky.lightW, uSkyAnti: env.sky.hor, uLsea: env.lsea,   /* per-frame constants (scene/env.js) */
       uVP: GPU.m4(F.VP), uTexN: ocean.N, uFoamN: ocean.foamN, uPixAng: 2 * th / H,
-      uFoamK: P.foam > 0 ? 1 : 0,   /* 0 — no foam at all (including at the shore) */
+      uFoamK: P.foam > 0 && ocean.foams ? 1 : 0,   /* 0 — no foam at all (including at the shore) */
       uHs: hs, uHsW: hsW, uWindD: [Math.cos(P.wind), Math.sin(P.wind)], uOver: [1 / (0.5 * hs + 0.3), 1 / (0.25 * hsW + 0.2), 1 / (0.96 * RAD_RMAX), 1 / (2 - P.glowFrom)],
       uJT: ocean.jT,   /* breaking threshold — the same as for foam birth */
       uBub: bubbles(P),
@@ -323,24 +344,27 @@ function waterParts(F, objects){
   if (wire) return [part(progWaterWire, null)];
   /* From the water by the triangles, from the air over the screen; with the lens in the surface both, each its own side. The program with the light of the lamps (js/scene/programs.js) takes the whole of its side in place of
      the usual one while some lamp may be seen there; at the surface itself the water seen from the air counts too, where the sight goes farther */
-  const lit = p => litPart(F, p), shines = !!waterLit && F.lamps.length > 0, bare = !!waterLit && !through, air = part(env.bio > 0 ? progWaterGlow : bare ? progWaterBare : progWater, null), fromUnder = bare ? progWaterBelowBare : progWaterBelow;
+  const lit = p => litPart(F, p), shines = !!waterLit && F.lamps.length > 0, night = env.bio > 0;
+  const full = night ? progWaterGlow : progWater, bare = !waterLit ? full : night ? progWaterGlowBare : progWaterBare, fromUnder = waterLit && !through ? progWaterBelowBare : progWaterBelow;   /* full — with the search for objects */
   if (F.under || F.nearSurf){
-    const sides = [part(fromUnder, null), ...(F.nearSurf ? [waterOnScreen(F, air, false)] : [])];
+    const sides = [part(fromUnder, null), ...(F.nearSurf ? [waterOnScreen(F, part(mirrored ? full : bare, null), false, false)] : [])];
     return shines && (lampsNear(F, lampFar) || (F.nearSurf && lampsInFrame(F))) ? sides.map(lit) : sides;
   }
-  const below = part(progWaterBelow, F.warm ? WARM : null), marks = shines && lampsInFrame(F), usual = waterOnScreen(F, air, marks);
+  const below = part(progWaterBelow, F.warm ? WARM : null), marks = shines && lampsInFrame(F), usual = waterOnScreen(F, part(bare, null), marks, mirrored);
   /* the pipelines of the view from below, of the night and of the lamps are built at load, not at the first dive, the first dusk or the first flash */
-  const both = [progWater, progWaterGlow, ...(waterLit ? [progWaterBare] : [])].map(prog => ({ ...usual, prog, scissor: WARM })), warm = !F.warm ? [] : [below, ...(waterLit ? [part(progWaterBelowBare, WARM)] : []), ...both.filter(q => q.prog !== air.prog), ...(waterLit ? [below, ...both].map(lit) : [])];
-  /* both over the whole screen: each leaves the cells of the other at once (fromMesh, scene/water.frag) */
-  return [...warm, ...(marks ? [lit(usual)] : []), usual];
+  const both = [progWater, progWaterGlow].map(prog => ({ ...usual, prog, scissor: WARM })), light = waterLit ? [progWaterBare, progWaterGlowBare].map(prog => ({ ...usual, prog, scissor: WARM })) : [];
+  const warm = !F.warm ? [] : [below, ...(waterLit ? [part(progWaterBelowBare, WARM)] : []), ...[...both, ...light].filter(q => q.prog !== bare), ...(waterLit ? [below, ...both].map(lit) : [])];
+  /* all over the whole screen: each leaves the cells of the others at once (fromMesh, scene/water.frag) */
+  return [...warm, ...(marks ? [lit(usual)] : []), ...(mirrored ? [{ ...usual, prog: full }] : []), usual];
 }
 /* The water as one pass over the screen. Before it: the mesh into waterPlace, by the light shaders of water.vert — column, row and triangle of the pixel, 4 bytes; the nodes in one texture of five panels, for the
-   water shader has two free samplers: place, rest point, look for objects, haze and floor, plankton. marks — some lamp may be seen in the frame: the nodes where its light is get marks (scene/lampmark.frag), and
+   water shader has no free samplers: place, rest point, metres between which an object may be met, haze and floor, plankton. marks — some lamp may be seen in the frame: the nodes where its light is get marks (scene/lampmark.frag), and
    by them the pixels are shared between the two programs of the water. A page without lamps knows nothing of them */
 /* The foam is drawn before the water too, over the screen: a pixel that has none leaves before anything of the waves is counted (scene/waterfoam.frag); 4 bytes a pixel. In the same texture, in a strip of
    a sixteenth over the frame, stand the bubbles under the water, a point for 4 × 4 pixels (scene/waterbubbles.frag) */
 let waterPlace = null, waterNodes = null, waterFoam = null;
-function waterOnScreen(F, p, marks){
+/* things — the cells that may mirror an object are marked too, for the program that looks for them (scene/mirror.frag) */
+function waterOnScreen(F, p, marks, things){
   const { W, H } = F.v, { uGrid } = p.uni, t = p.tex, nW = uGrid[0] + 1, nH = uGrid[1] + 1;   /* only as large as the mesh is now */
   if (!waterPlace || waterPlace.w !== W || waterPlace.h !== H){
     if (waterPlace){ gpuFree(waterFoam); gpuFree(waterPlace); }
@@ -354,16 +378,16 @@ function waterOnScreen(F, p, marks){
   }
   gpuPass({ prog: progWaterNodes, target: waterNodes, viewport: [0, 0, (F.env.plkQ[2] > 0 ? 5 : 4) * nW, nH],
     tex: { uNodeP: t.uNodeP, uNodeR: t.uNodeR, uNodeT: t.uNodeT, uNodeO: t.uNodeO, uSkyMap: t.uSkyMap, uNoiseT: noiseTex }, uni: { ...F.uni, uNodesW: nW, uGrid, uCam: p.uni.uCam, uObjOn: p.uni.uObjOn, uBottom: p.uni.uBottom, uSun: p.uni.uSun } });
-  const u = p.uni, uMarks = lampFB ? { uMarks: marks ? 1 : 0 } : {};
+  const u = p.uni, uMarks = lampFB ? { uMarks: (marks ? 1 : 0) + (things ? 2 : 0) } : {};
   if (marks || (lampFB && F.warm)) gpuPass({ prog: progLampMark, target: lampFB, viewport: [0, 0, nW, nH], tex: { uNodeP: t.uNodeP, uNodeS: nodeTex[3], uNodeO: t.uNodeO, ...wmRead },
     uni: { ...lampUni(F), uCam: u.uCam, uGrid, uObjOn: u.uObjOn, uBottom: u.uBottom, uKdT: u.uKdT, uEdUp: u.uEdUp, uFloorC: F.env.floorMean, uFloorSpan: [...floorSpan(F.env), F.env.floor.map ? 1 : 0] } });
   gpuClear(waterPlace, [0, 0, 0, 0], true);
-  gpuPass({ prog: F.nearSurf ? progWaterPlaceNear : progWaterPlace, target: waterPlace, mesh: p.mesh, state: { depth: true }, tex: { uNodeP: t.uNodeP, ...(lampFB ? { uMarkT: lampFB.tex[0] } : {}), ...(F.nearSurf ? { uWaterline: t.uWaterline } : {}) },
-    uni: { uVP: u.uVP, ...uMarks, ...(F.nearSurf ? { uCamF: u.uCamF, uCamR: u.uCamR, uCamU: u.uCamU, uNearSurf: 1, uPxS: u.uPxS } : {}) } });
+  gpuPass({ prog: F.nearSurf ? progWaterPlaceNear : progWaterPlace, target: waterPlace, mesh: p.mesh, state: { depth: true }, tex: { uNodeP: t.uNodeP, uNodeR: t.uNodeR, uFoamTex: t.uFoamTex, uJac: t.uJac, uNodeO: t.uNodeO, ...(lampFB ? { uMarkT: lampFB.tex[0] } : {}), ...(F.nearSurf ? { uWaterline: t.uWaterline } : {}) },
+    uni: { uVP: u.uVP, uGrid, uSeek: [F.P.foam > 0 && ocean.foams ? u.uFoamAmt : 0, F.P.brk, ocean.foamN, ocean.breakLow], ...uMarks, ...(F.nearSurf ? { uCamF: u.uCamF, uCamR: u.uCamR, uCamU: u.uCamU, uNearSurf: 1, uPxS: u.uPxS } : {}) } });
   const tex = { ...t, uPlace: waterPlace.tex[0], uNodes: waterNodes.tex[0], uFoamDrawn: waterFoam.tex[0] };
-  if (F.P.foam > 0 || F.warm){
+  if ((F.P.foam > 0 && ocean.foams) || F.warm){
     const read = { uPlace: tex.uPlace, uNodes: tex.uNodes, uNoiseT: noiseTex, uRipM: t.uRipM, uWaves: t.uWaves, uHeights: t.uHeights, uJac: t.uJac, uFoamTex: t.uFoamTex };
-    const uni = { ...u, uMarks: 0, uNodesW: nW, uJacMip: jacNrmU };
+    const uni = { ...u, uBrkLow: ocean.breakLow, uMarks: 0, uNodesW: nW, uJacMip: jacNrmU };
     gpuPass({ prog: progWaterFoam, target: waterFoam, viewport: [0, 0, W, H], tex: read, uni });
     if (u.uBub[0] > 0 || F.warm) gpuPass({ prog: progWaterBubbles, target: waterFoam, viewport: [0, H, waterFoam.w, waterFoam.h - H], tex: read, uni });
   }
@@ -385,7 +409,7 @@ function skyPart(F){
 }
 /* Spray fog over the frame, premultiplied alpha */
 function sprayPart(F){
-  return F.spray ? { name: 'spray', prog: progFogComp, state: { blend: 'premul', depthMask: false }, tex: { uFog: fogFB.tex[0] } } : null;
+  return F.spray ? { name: 'spray', prog: progFogComp, state: { blend: 'premul', depthMask: false }, tex: { uFog: fogFB.tex[0] }, ...(host.engine ? { rects: [F.sprayAt] } : {}) } : null;
 }
 /* Particles in the water around the camera (js/scene/underwater.js) */
 function snowPart(F){ return F.wet || F.warm ? underSnow(F.uw, F.env, F.P) : null; }
@@ -395,7 +419,7 @@ function sceneDraw(F, target = null){
   const { W, H } = F.v, viewport = [0, 0, W, H];
   frameTarget(W, H);
   gpuClear(frameFB, F.wire ? [0.02, 0.03, 0.05, 1] : [0, 0, 0, 1], true);
-  const parts = sceneParts(F), soft = softOn(F), late = p => soft && SOFT_LATE.includes(p.name);
+  const parts = sceneParts(F, null, groundDraw(F)), soft = softOn(F), late = p => soft && SOFT_LATE.includes(p.name);
   for (const p of parts) if (!late(p)) gpuPass({ ...p, target: frameFB, viewport });
   if (soft) softDraw(F, frameFB);   /* the outlines of far things in the water (js/scene/soften.js) */
   if (!F.wet) softDrop();

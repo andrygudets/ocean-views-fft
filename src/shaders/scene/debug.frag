@@ -1,7 +1,7 @@
 /* One working texture of the engine as a picture (js/scene/debug.js). A value that is not a number is magenta */
 uniform highp sampler2D uT;
 uniform highp sampler2DArray uTA;
-uniform int uMode;            /* 0 — values as colours; 1 — what of the floor is seen from above, 0…2 (scene/nodes.frag); 2 — metres of a ray with objects; 3 — what is seen through the water: the objects that are in the picture for the refracted rays (scene/objpack.frag) are white */
+uniform int uMode;            /* 0 — values as colours; 1 — how far the floor is seen from above, 0…1 (scene/nodes.frag); 2 — metres of a ray with objects; 3 — what is seen through the water: the objects that are in the picture for the refracted rays (scene/objpack.frag) are white */
 uniform float uArr;           /* not 0 — a layer of uTA instead of uT: 1 — the first */
 uniform vec4 uPart;           /* part of the texture: corner, size */
 uniform vec4 uOnly;           /* what of the texture belongs to this frame: its corners; the rest is left from the frames before */
@@ -20,11 +20,11 @@ void main(){
   vec4 t = uArr > 0.5 ? textureLod(uTA, vec3(uv, uArr - 1.0), lod) : textureLod(uT, uv, lod);
   if (any(isnan(t)) || any(isinf(t))){ frag = vec4(1.0, 0.0, 1.0, 1.0); return; }
   vec3 c = vec3(dot(t, uR), dot(t, uG), dot(t, uB)) + uAdd;
-  if (uMode == 1){   /* its pattern — green; only its even tone — yellow; nothing — red; the node is seen from the water, no floor is looked for there — dark */
+  if (uMode == 1){   /* seen — green, not at all — red, between them it fades away; the node is seen from the water, no floor is looked for there — dark */
     float v = c.r;
-    c = v < 0.0 ? vec3(0.08) : v <= 0.0 ? vec3(0.35, 0.03, 0.03) : v <= 1.0 ? vec3(0.8, 0.8, 0.1) : vec3(0.1, 0.7, 0.2);
+    c = v < 0.0 ? vec3(0.08) : v <= 0.0 ? vec3(0.35, 0.03, 0.03) : mix(vec3(0.8, 0.8, 0.1), vec3(0.1, 0.7, 0.2), v);
   } else if (uMode == 3){
-    c = uPart.z >= 1.0 || texelFetch(uT, ivec2(uv * n), 0).a <= 0.0 ? vec3(0.08) : vec3(1.0);
+    c = texelFetch(uT, ivec2(uv * n), 0).a <= 0.0 ? vec3(0.08) : vec3(1.0);
   } else if (uMode == 2){
     c = c.r < c.g ? vec3(0.15, 0.9, 1.0) * (0.25 + 0.75 * 8.0 / (8.0 + c.r)) : vec3(0.08);
   }

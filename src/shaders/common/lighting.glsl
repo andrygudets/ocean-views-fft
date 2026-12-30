@@ -55,10 +55,10 @@ vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * (uWaterBp + gSilt) * 
    from the contrast of a pattern (imageKeep), and their contribution here is b_p·(1 − g) */
 vec3 waterCt(float t){ return waterA(t) + uWaterBw + waterBp(t) * (1.0 - WATER_GP); }
 /* Share of the contrast of a detail D metres large against what is around it that s metres of water leave; b — scattering of the particles, 1/m, that of green for all the colours, or details would take a tint.
-   For the waves seen from below only. The floor and what stands in the water are drawn as they are, behind the haze of the water: mixed with what is around it a solid thing looks transparent.
+   For the waves seen from below and for the pattern of the floor seen from above; the edges of things are blurred by their pictures (objMeet, scene/watersurface.glsl; js/scene/soften.js).
    What is not scattered stays, and of the light scattered forward what turns by less than half the angular size of the detail: its share by the law of Fournier and Forand
    with the backward share of Petzold's particles, fitted within 0.03. That of Henyey and Greenstein will not do here: it has 0.17 of the light within 3° in place of 0.45, and the waves came out woolly. Every further scattering widens the angle.
-   The limits of sight of the floor and of things (js/scene/sight.js) know nothing of it, as the picture: they go by waterCt alone */
+   By the same law the limits of sight of the floor and of the things are counted (imageKeepJS, js/scene/sight.js; scene/objsee.frag): change them together */
 float imageKeep(float b, float s, float D){
   float t = max(b * s, 1e-6), sharp = exp(-t), th = min(atan(0.5 * D, s) * sqrt(3.0 / max(t, 1.0)), 3.14159265);
   return sharp + (1.0 - sharp) / (1.0 + pow(0.06 / th, 0.9));
@@ -248,73 +248,14 @@ vec3 floorDetail(vec2 p, float fp){
 
 /* Distant floor: its mean colour under the same light, without detail and caustics. Cheap and without a tone jump:
    with distance only details disappear, not the floor itself. */
-/* The prints of what stands on the floor (js/scene/imprint.js), three maps, the finest first. uPrint — of each: its middle in the world, m, half the side of the square where it is right, 1 / its side; uPrintK: x — up to this distance from
-   the eye everything is drawn as geometry, and of its print only the shade is left; y — 1: there are prints */
-uniform sampler2DArray uPrintC, uPrintH;
-uniform vec4 uPrint[5];
-uniform vec2 uPrintK;
-/* The finest map that reaches w, in the world, and is not finer than fp, m, by much: its number and, x, how far it counts there: at its edge the next one takes over */
-int printMap(vec2 w, float fp, int from, out float k){
-  k = 0.0;
-  for (int l = from; l < 5; l++){
-    vec2 d = abs(w - uPrint[l].xy);
-    float e = uPrint[l].z - max(d.x, d.y);
-    if (e > 0.0 && (l == 4 || fp * uPrint[l].w < 0.0025)){ k = smoothstep(0.0, 0.15 * uPrint[l].z, e); return l; }
-  }
-  return -1;
-}
-/* What lies on the ground at w: rgb — the light that the things reflect, for that of the ground; a — how much of the ground is left between them; dark — what they take of its light. dist — from the eye, m */
-vec4 groundPrint(vec2 w, float fp, float dist, out float dark){
-  vec4 c = vec4(0.0, 0.0, 0.0, 1.0);
-  dark = 0.0;
-  if (uPrintK.y < 0.5) return c;
-  float k, k2, seen = smoothstep(uPrintK.x, 1.25 * uPrintK.x, dist);
-  int l = printMap(w, fp, 0, k), m;
-  if (l < 0) return c;
-  vec4 q = textureLod(uPrintC, vec3(w * uPrint[l].w, float(l)), 0.0);
-  float d = textureLod(uPrintH, vec3(w * uPrint[l].w, float(l)), 0.0).g;
-  if (k < 1.0){
-    vec4 q2 = c; float d2 = 0.0;
-    if (l < 4 && (m = printMap(w, fp, l + 1, k2)) > 0){
-      q2 = mix(c, textureLod(uPrintC, vec3(w * uPrint[m].w, float(m)), 0.0), k2); d2 = k2 * textureLod(uPrintH, vec3(w * uPrint[m].w, float(m)), 0.0).g;
-    }
-    q = mix(q2, q, k); d = mix(d2, d, k);
-  }
-  c = mix(c, vec4(0.5 * q.rgb, q.a), seen);
-  dark = d * c.a;   /* the shade lies on the ground, not on the thing that throws it */
-  return c;
-}
-float printHigh(vec2 w, int l){ return 8.0 * textureLod(uPrintH, vec3(w * uPrint[l].w, float(l)), 0.0).r; }   /* 8 — PRINT_HIGH */
-/* The height of the things in the prints at which a ray that comes to the ground at w has met them, m; way — how far it goes aside for a metre down. g — their slope there */
-float printLift(vec2 w, vec2 way, float fp, out vec2 g){
-  float k, h = 0.0, t = 7.0;
-  g = vec2(0.0);
-  int l = printMap(w, fp, 0, k);
-  if (l < 0 || l > 3) return 0.0;
-  for (int i = 0; i < 5; i++){   /* from the highest ones down; between the last two steps along a straight line */
-    float a = printHigh(w - way * t, l), n = t - 1.4;
-    if (a >= t) break;
-    float b = printHigh(w - way * n, l);
-    if (b >= n){
-      float u = t, v = n;   /* over it and in it: in the finest map a step is many texels, there it is halved to the place */
-      if (l < 2) for (int j = 0; j < 3; j++){ float c = 0.5 * (u + v), q = printHigh(w - way * c, l); if (q >= c){ v = c; b = q; } else { u = c; a = q; } }
-      h = v + (u - v) * clamp((b - v) / max(b - v + u - a, 1e-3), 0.0, 1.0); break;
-    }
-    t = n;
-  }
-  if (h <= 0.05) return 0.0;
-  float e = 1.0 / (1024.0 * uPrint[l].w);
-  vec2 q = w - way * h;
-  g = clamp(vec2(printHigh(q + vec2(e, 0.0), l) - printHigh(q - vec2(e, 0.0), l), printHigh(q + vec2(0.0, e), l) - printHigh(q - vec2(0.0, e), l)) / (2.0 * e), -1.5, 1.5);
-  return h * k;
-}
-vec3 floorColorFar(vec3 p, vec3 S, vec4 lie){
-  float depth = max(-p.y, 0.0);
+bool gPlain = false;   /* the floor for the picture that the water looks into (js/scene/ground.js): its colour in the light above it, without what the water takes and without the veins of light: the water adds them */
+vec3 floorColorFar(vec3 p, vec3 S){
+  float depth = gPlain ? 0.0 : max(-p.y, 0.0);
   /* floor irradiance: sun and sky that entered the water, attenuated by Kd (Lee's Kd already accounts for the sun
      angle); radiance — albedo · E / π */
   vec3 E = (uSunE * max(S.y, 0.0) * 0.97 * (1.0 - uSurfLoss) * uScatK + waterEdSky(S))
          * exp(-ABSORB * depth);
-  return (floorAlbMean() * lie.a + lie.rgb) * E * 0.31831;
+  return floorAlbMean() * E * 0.31831;
 }
 
 /* Floor blur factor by the water body, m of blur per metre of underwater ray path.
@@ -330,7 +271,7 @@ vec3 gFlN, gFlAlb;
    lite — reduced computation for the top view and distance: without fine ripples, grain and leaf stripes,
    which are blurred by the water body there and not visible.
    f — floor point (floorAt: height, slope, albedo parameters from the floor tile, coral head share), q — its xz. */
-vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool lite, vec4 lie){
+vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool lite){
   vec3 p = vec3(q.x, f.h, q.y);
   q += uOrg;   /* p — local, for the waves above; q — in the world, for the pattern of the floor */
   float fpEff = max(fp, blur);   /* blur by water scattering adds to the pixel size */
@@ -346,7 +287,7 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
     vec3 fine = uFloorLook.y * floorDetail(q, fpEff);
 #ifdef FLOOR_SAND
     /* the ripples end where pieces of corals lie: on the open clean sand they are whole */
-    fine *= 1.0 - uRubble * max(0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1)), gFoot);
+    fine *= 1.0 - uRubble * 0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1));
 #endif
     d0 = fine.x;
     Nf = normalize(vec3(-gH.x - fine.y, 1.0, -gH.y - fine.z));
@@ -396,10 +337,9 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
     }
   }
 
-  alb = alb * lie.a + lie.rgb;   /* what stands there, as its print (groundPrint) */
   gFlN = Nf; gFlAlb = alb;
   /* light: under water the sun shines along the refracted ray */
-  float depth = max(-p.y, 0.0);
+  float depth = gPlain ? 0.0 : max(-p.y, 0.0);
   /* Floor irradiance: sun along the refracted ray Tr — horizontal irradiance E_sun·S.y·0.97 (Fresnel at
      entry), on a tilted facet ·(Nf·(−Tr))/(−Tr.y), with caustics; sky — irradiance of the entering sky, on
      a tilted facet (0.5 + 0.5·Nf.y). Attenuation with depth by Kd (Lee: the sun angle is already in it).
@@ -407,7 +347,7 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   vec3 Esun = vec3(0.0);
   if (S.y > 0.0){
     vec3 Tr = refract(-S, vec3(0.0, 1.0, 0.0), 0.75);
-    float c = mix(waveCaustic(p, Tr, blur), 1.0, 0.6 * uStorm);    /* under clouds the light is diffuse, the pattern weaker */
+    float c = gPlain ? 1.0 : mix(waveCaustic(p, Tr, blur), 1.0, 0.6 * uStorm);    /* under clouds the light is diffuse, the pattern weaker */
     Esun = uSunE * S.y * 0.97 * (1.0 - uSurfLoss) * uScatK   /* «Light in water» */
          * max(dot(Nf, -Tr), 0.0) / max(-Tr.y, 0.05) * c;
   }
@@ -426,7 +366,8 @@ vec3 airFog(vec3 col, vec3 cam, vec3 p, vec3 dir, float dist){
 }
 /* An object of the host, lit as in air (col), at point p, z metres under the water: the light fades on the way down, and the waves gather it into veins, as on
    the floor. The facet is not known here, so the veins are softer than on the floor (0.6, by eye) */
-vec3 underLit(vec3 col, vec3 p, float z, float blur){
-  float c = uSun.y > 0.0 ? mix(1.0, waveCaustic(p, refract(-uSun, vec3(0.0, 1.0, 0.0), 0.75), blur), 0.6 * (1.0 - 0.6 * uStorm)) : 1.0;
+/* keep — share of the contrast of the veins of light that the water leaves on the way to the eye (imageKeep), where no later pass takes it; the mean light stays */
+vec3 underLit(vec3 col, vec3 p, float z, float blur, float keep){
+  float c = uSun.y > 0.0 ? mix(1.0, waveCaustic(p, refract(-uSun, vec3(0.0, 1.0, 0.0), 0.75), blur), 0.6 * (1.0 - 0.6 * uStorm) * keep) : 1.0;
   return col * c * exp(-uKdT * z);
 }

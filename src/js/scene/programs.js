@@ -10,15 +10,15 @@ const WATER_OBJECTS = 'const bool WATER_OBJECTS = true;';
 if (!WATER_FS.includes(WATER_OBJECTS)) fail('watersurface.glsl: WATER_OBJECTS');
 const NOISE_LAYER = '#define NOISE_LAYER 0';
 if (!WATER_FS.includes(NOISE_LAYER)) fail('noise.glsl: NOISE_LAYER');
-const WATER_PRINTS = 'const bool WATER_PRINTS = true;';
-if (!WATER_FS.includes(WATER_PRINTS)) fail('watersurface.glsl: WATER_PRINTS');
-const waterBare = fs => fs.replace(WATER_OBJECTS, WATER_OBJECTS.replace('true', 'false')), waterText = fs => host.engine ? fs : waterBare(fs).replace(WATER_PRINTS, WATER_PRINTS.replace('true', 'false'));
+const waterBare = fs => fs.replace(WATER_OBJECTS, WATER_OBJECTS.replace('true', 'false')), waterText = fs => host.engine ? fs : waterBare(fs);
 const progWater = program('water', SKY_VS, waterText(WATER_FS).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')).replace(WATER_GLOW, WATER_GLOW.replace('true', 'false')));
 yield;   /* a step of the start: here a page may show how far it is (createOceanSteps, build.py) */
-/* With a host too the search is not in the program while there is no object to be found in the water: with it the water by day takes 100 registers, without it 96, and from 97 on a card counts 8 groups of points at once in place of 10 */
+/* With a host too most of the water is drawn without the search: only the cells that may show an object (scene/mirror.frag) are left to the program that has it, and while there is none, not even those: with it the water by day takes 100 registers, without it 96, and from 97 on a card counts 8 groups of points at once in place of 10 */
 const progWaterBare = host.engine ? program('water, bare', SKY_VS, waterBare(progWater.src.fs)) : null;
 yield;
 const progWaterGlow = program('water, glow', SKY_VS, waterText(WATER_FS).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')));
+yield;
+const progWaterGlowBare = host.engine ? program('water, glow, bare', SKY_VS, waterBare(progWaterGlow.src.fs)) : null;
 yield;
 const progWaterPlace = program('water: place', WATERPLACE_VS, WATERPLACE_FS), progWaterNodes = program('water: nodes', FS_VS, WATERNODES_FS);
 const PLACE_NEAR = '#define PLACE_NEAR 0';
@@ -37,7 +37,7 @@ const WATER_LAMPS = '#define WATER_LAMPS 0';
 if (!WATER_FS.includes(WATER_LAMPS)) fail('watersurface.glsl: WATER_LAMPS');
 const waterLit = host.engine ? new Map([progWater, progWaterGlow, progWaterBelow].map(p =>
   [p, program(p.label + ', lamps', p.src.vs, p.src.fs.replace(WATER_LAMPS, WATER_LAMPS.replace('0', '1') + LAMPS_COMMON))]))  : null;
-if (waterLit){ waterLit.set(progWaterBare, waterLit.get(progWater)); waterLit.set(progWaterBelowBare, waterLit.get(progWaterBelow)); }
+if (waterLit){ waterLit.set(progWaterBare, waterLit.get(progWater)); waterLit.set(progWaterGlowBare, waterLit.get(progWaterGlow)); waterLit.set(progWaterBelowBare, waterLit.get(progWaterBelow)); }
 
 yield;
 const progWaterMap = program('watermap', FANROWS_VS, WATERMAP_FS);   /* map of the water in the frame */
@@ -48,8 +48,13 @@ const LAMPMARK_LAMPS = '#define LAMPMARK_LAMPS';
 if (!LAMPMARK_FS.includes(LAMPMARK_LAMPS)) fail('lampmark.frag: LAMPMARK_LAMPS');
 const progLampMark = waterLit ? program('lampmark', FS_VS, LAMPMARK_FS.replace(LAMPMARK_LAMPS, BEND + LAMPS_COMMON)) : null;   /* at which of them the light of lamps is seen */
 const progFloor = program('floor',   FLOOR_VS, FLOOR_FS);
+/* The same floor for the picture that the water looks into (js/scene/ground.js) */
+const FLOOR_PICTURE = '#define FLOOR_PICTURE 0';
+if (!FLOOR_FS.includes(FLOOR_PICTURE) || !FLOOR_VS.includes(FLOOR_PICTURE)) fail('floor: FLOOR_PICTURE');
+const pictured = (s, more = '') => s.replace(FLOOR_PICTURE, FLOOR_PICTURE.replace('0', '1') + '\n' + more), progGround = program('ground', pictured(FLOOR_VS, BEND), pictured(FLOOR_FS));
 const FLOOR_LAMPS = '#define FLOOR_LAMPS 0';
 if (!FLOOR_FS.includes(FLOOR_LAMPS)) fail('floor.frag: FLOOR_LAMPS');
+if (waterLit) waterLit.set(progGround, program('ground, lamps', progGround.src.vs, progGround.src.fs.replace(FLOOR_LAMPS, FLOOR_LAMPS.replace('0', '1') + '\n' + BEND + LAMPS_COMMON)));
 if (waterLit) waterLit.set(progFloor, program('floor, lamps', FLOOR_VS, FLOOR_FS.replace(FLOOR_LAMPS, FLOOR_LAMPS.replace('0', '1') + '\n' + BEND + LAMPS_COMMON)));
 yield;
 const progSky   = program('sky',     SKY_VS, SKY_FS);
@@ -69,7 +74,7 @@ const OBJSEE_LAMPS = '#define OBJSEE_LAMPS';
 if (!OBJSEE_FS.includes(OBJSEE_LAMPS)) fail('objsee.frag: OBJSEE_LAMPS');
 const progObjSee = host.engine ? program('objsee', FS_VS, OBJSEE_FS.replace(OBJSEE_LAMPS, BEND + LAMPS_COMMON)) : null;
 const progMirror = host.engine ? program('mirror', FS_VS, MIRROR_FS) : null;
-const progObjPack = host.engine ? program('objpack', SKY_VS, OBJPACK_FS) : null, progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
+const progObjPack = program('objpack', SKY_VS, OBJPACK_FS), progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
 const OBJECT_LAMPS = '#define OBJECT_LAMPS 0';
 if (!OBJECTS_FS.includes(OBJECT_LAMPS)) fail('objects.frag: OBJECT_LAMPS');
 if (waterLit) waterLit.set(progObjects, program('objects, lamps', SKY_VS, OBJECTS_FS.replace(OBJECT_LAMPS, OBJECT_LAMPS.replace('0', '1') + '\n' + BEND + LAMPS_COMMON)));

@@ -6,7 +6,6 @@ uniform vec4 uSandO;               /* the origin of the local coordinates in bot
 const mat2 SAND_R1 = mat2(0.8021, 0.5972, -0.5972, 0.8021), SAND_R2 = mat2(0.6216, -0.7833, 0.7833, 0.6216);   /* turns, the same in floortex.js */
 const float SAND_K2 = 0.59;        /* the second laying is so much finer in its coordinates, 1.7 times larger */
 vec2 gFloorX, gFloorY;             /* steps of the place on the floor to the next pixels, m: derivatives, taken before any branch */
-float gFoot = 0.0;                 /* how near the foot of a rock is, 0…1 (groundPrint) */
 /* One laying: slope and tint of the sand get the pieces that are seen where it is as rich as d */
 void sandLay(vec2 u, mat2 R, float k, float d, inout vec2 slope, inout vec3 tint, inout float bare){
   vec2 dx = R * gFloorX * k, dy = R * gFloorY * k;
@@ -23,7 +22,7 @@ void sandLay(vec2 u, mat2 R, float k, float d, inout vec2 slope, inout vec3 tint
 void coralSand(vec2 p, vec2 q, float px, inout vec2 slope, inout vec3 alb){
   float show = uRubble * (1.0 - smoothstep(0.03, 0.11, px));
   if (show <= 0.0) return;
-  float open = smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1)), d = min(mix(0.07, 0.40, open) + 0.6 * gFoot, 0.9), bare = 0.7;
+  float open = smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1)), d = mix(0.07, 0.40, open), bare = 0.7;
   vec2 s = vec2(0.0);
   vec3 tint = vec3(1.0);
   sandLay((SAND_R1 * p) / SAND_SIDE + uSandO.xy, SAND_R1, 1.0 / SAND_SIDE, d, s, tint, bare);

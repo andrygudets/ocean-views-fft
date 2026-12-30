@@ -23,9 +23,9 @@ void main(){
     float deep = max(uCamDepth - d.y * dist, 0.0);
     underInit();
 #if OBJECT_LAMPS
-    col *= lampsReal(p, max(deep, 1e-3), uWhiteA, underLit(vec3(1.0), p, deep, FLOOR_BLUR_K * dist));
+    col *= lampsReal(p, max(deep, 1e-3), uWhiteA, underLit(vec3(1.0), p, deep, FLOOR_BLUR_K * dist, 1.0));
 #else
-    col = underLit(col, p, deep, FLOOR_BLUR_K * dist);
+    col = underLit(col, p, deep, FLOOR_BLUR_K * dist, 1.0);
 #endif
     col = underFog(col, d, dist);
   } else col = airFog(col, uCam, p, d, dist);   /* in the air as three.js has lit it: a lamp in the water lights an object from below, and from here its other sides are seen, on which lampsReal would dim the light of the sky */

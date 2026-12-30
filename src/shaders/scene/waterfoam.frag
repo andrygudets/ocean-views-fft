@@ -224,12 +224,14 @@ vec2 raft(vec2 p, float fp, vec3 Hl){
   vec2 a = raftLayer(p, 0.004, fp, Hl), b = raftLayer(p + vec2(1.3, 2.9), 0.009, fp, Hl);
   return vec2(a.x + b.x, max(a.y, b.y));
 }
+uniform float uBrkLow;   /* the mask of breaking of even water, 0 but in light wind (js/ocean/ocean.js) */
 void main(){
   frag = 0u;
+  if ((texelFetch(uPlace, ivec2(gl_FragCoord.xy), 0).g & 0x4000u) == 0u) return;   /* no foam in the whole cell (scene/waterplace.vert) */
   if (!fromMesh(gl_FragCoord.xy)) return;
   /* A first look, a little beside the exact point: neither foam nor a breaking crest about. Most of the sea leaves here, or below: what comes after costs ten times more */
   float fp0 = length(abs(gX) + abs(gY));
-  if (uFoamAmt * textureLod(uFoamTex, vRest / TILE1_M, max(log2(fp0) + 0.5, 1.5)).r < 0.004 && !(uBreak > 0.0 && textureLod(uJac, vRest / TILE1_M, max(log2(fp0 / 3.9) + 1.0, 2.0)).a > 0.001) && uJacMip > 0.5) return;
+  if (uFoamAmt * textureLod(uFoamTex, vRest / TILE1_M, max(log2(fp0) + 0.5, 1.5)).r < 0.004 && !(uBreak > 0.0 && textureLod(uJac, vRest / TILE1_M, max(log2(fp0 / 3.9) + 1.0, 2.0)).a > max(uBrkLow, 0.001)) && uJacMip > 0.5) return;
   FOUR = NOISE_SIDE >> 7;
   dust = min(hash21(gl_FragCoord.xy), 0.999);
   S = uSun;
@@ -251,7 +253,7 @@ void main(){
   }
 
   /* neither foam to be seen nor a breaking crest: before the waves are counted */
-  if (fPers <= 0.03 && !(uBreak > 0.0 && (uJacMip < 0.5 || uBreak * textureLod(uJac, rest / TILE1_M, max(log2(fpx / 3.9) + 1.0, 2.0)).a > 0.001))) return;
+  if (fPers <= 0.03 && !(uBreak > 0.0 && (uJacMip < 0.5 || uBreak * textureLod(uJac, rest / TILE1_M, max(log2(fpx / 3.9) + 1.0, 2.0)).a > max(uBreak * uBrkLow, 0.001)))) return;
   wavesAt(vWorld, false);
 
   /* Foam from the accumulated texture: born on the crest, melts behind it.

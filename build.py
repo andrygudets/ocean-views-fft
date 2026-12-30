@@ -763,7 +763,11 @@ SCRIPT = re.compile(r"<script( data-lib)?>\n(.*?)</script>\n", re.S)
 WAIT = '<script type="text/plain"'
 LOADER = """<script>
 (async () => {
-  const bar = document.getElementById('loadBar'), box = document.getElementById('err');
+  const bar = document.getElementById('loadBar'), box = document.getElementById('err'), text = document.getElementById('loadText');
+  let ru = false;
+  try { ru = localStorage.getItem('oceanLang') === 'ru'; } catch (_) {}
+  text.dataset.i18n = 'loadOcean';
+  text.textContent = ru ? '\\u0413\\u043e\\u0442\\u043e\\u0432\\u043b\\u044e \\u043e\\u043a\\u0435\\u0430\\u043d' : 'Preparing the ocean';
   const paint = () => new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r); }); });
   const all = [...document.querySelectorAll('script[type="text/plain"]')];
   let made = false;

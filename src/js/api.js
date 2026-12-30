@@ -58,21 +58,21 @@ const API = {
   view: sceneView,
   lampsMax: LAMPS_MAX,   /* how many lamps at most stand in F.lamps */
   prepare: (view, P, time, lamps = []) => scenePrepare(view, env, P, time, lamps),
-  prints: printsOf,       /* (source) — what stands on the floor and is seen from afar by its print there (js/scene/imprint.js), null — nothing; in every frame, before prepare */
-  printOnly, printsLeast, printsCount,   /* (F, box) — it is drawn by its print alone; () — pixels a thing with a print has to have to be drawn as geometry; (n) — so many are drawn */
   /* Deeper than this under the water nothing on the floor is seen from where the eye is, m: the host makes nothing there */
-  get seenDeep(){ return prints.deep; },
+  get seenDeep(){ return thingsDeep; },
   pictureEnd: RAD_RMAX,   /* so far from the eye the picture ends, m: nothing is drawn beyond */
-  get printed(){ return prints.full; },   /* the two nearest maps of the prints are whole */
-  parts: sceneParts,      /* (F, objects) — with solid objects of the host among them */
+  parts: sceneParts,      /* (F, objects, ground) — with solid objects of the host among them; ground — { picA, panel } or null */
+  /* What lies in the water seen from the air (js/scene/ground.js): is there a picture of it in this frame; the floor as its part; the sides of the pictures of the objects, once a frame */
+  groundOn, groundParts: F => lampParts(F, groundPart(F)), pictureSize,
   /* js/scene/objects.js. nearObject(F, box, keep, size) — may anything in the box { lo, hi }, local coordinates, be seen and noticed; keep — it holds something that gives light: only the camera is asked about; size — when it is a group of separate
      things: the square of the greatest extent of the largest one, m² */
-  nearObject: objectNear, objectRests, planObjects: objectsPlan, packObjects: objectsPack,
+  /* reach(size) — so far from the eye a thing of size m in the water takes a pixel, m: farther it need not be made; packObjects(F, objects, which) — a picture of them for the shaders that look for them */
+  nearObject: objectNear, reach: objectsReach, objectRests, planObjects: objectsPlan, packObjects: objectsPack,
   tile: gpuTile, dropTile: t => gpuDrop('Texture', t),   /* (data, n, layers, grazing) — a texture that never changes, compressed (js/engine/pack.js): a sampler2DArray of two channels */
   bend: BEND,             /* GLSL: vec3 oceanBend(vec3 v, float h), where the objects of the picture for the refracted rays are drawn (common/bend.glsl) */
   /* The outlines of far things seen from the water (js/scene/soften.js), for a host that draws itself: on(F); late — names of the parts that are drawn after it; steps — in this order; size(step, W, H); part(F, step, textures) */
   objectsPart,   /* (F, { plan: { rect }, color, depth }) — the solid objects of the host as a part of the frame: for its first use, before the first dive */
-  soft: { get rate(){ return softRate; }, most: SOFT_COARSE,   /* fine detail of a thing s metres away keeps exp(−rate·s) of its contrast: a texture of it may be read so many times coarser, up to most */
+  soft: { get rate(){ return softRate; }, most: SOFT_COARSE, get through(){ return throughCoarse; },   /* fine detail of a thing s metres away keeps exp(−rate·s) of its contrast: a texture of it may be read so many times coarser, up to most; for an eye in the air, that sees it through the waves, — through times coarser */
     on: softOn, late: SOFT_LATE, steps: SOFT_STEPS, size: softSize, part: softPart },
   edges: progAA.src,   /* shaders of the last pass, which smooths the edges of the finished frame (scene/aa.frag) */
   draw(view, P, time, target = null){ return sceneDraw(scenePrepare(view, env, P, time), target); },   /* returns F; F.names — names of the pictures of the debug view (P.debug) */

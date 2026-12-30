@@ -36,11 +36,11 @@ uniform vec4 uOver;     /* 1 / (half of Hs + 0.3 m); 1 / (0.25 of Hs of the wind
 uniform float uFoamN;   /* side of the foam texture (FOAM_N) */
 uniform vec2 uGlow;      /* crest glow: strength (0 — off); height it starts from: 0 — mean level, 1 — half of Hs, −1 — trough */
 uniform vec4 uBub;       /* bubbles: backscattering of a fresh cloud, 1/m; depth of the lower layer, m; stretch along the wind; unevenness */
-/* Objects of the host seen through the surface and in it. uShaft then holds their pictures (scene/objpack.frag): panel 0 — for the refracted ray, 1 — for the reflected one; their cameras */
+/* Objects of the host seen through the surface and in it: their pictures (scene/objpack.frag), uPicA — for the refracted ray, uPicB — for the reflected one; their cameras */
 uniform float uObjOn;
 const float FOAM_SHADE = 2.5;      /* the largest shade of the foam in its pass (scene/waterfoam.frag) */
-const bool WATER_PRINTS = true;    /* false on a page without a host: nothing stands on its floor (js/scene/imprint.js) */
 const bool WATER_OBJECTS = true;   /* false on a page without a host: the search for objects is not in the program at all (js/scene/programs.js) */
+uniform sampler2D uPicA, uPicB;
 uniform mat4 uVPa, uVPb;
 uniform vec3 uEyeB;
 uniform vec3 uCam;
@@ -382,7 +382,7 @@ vec3 lampsOn(vec3 p, vec3 V, vec3 N, bool under, float varU, float aPx, vec2 x, 
 }
 uniform vec3 uWhiteA;            /* brightness of a white matte object in the air */
 /* underLit with the light of the lamps on the object */
-vec3 objLit(vec3 col, vec3 p, float z, float blur){ return col * lampsReal(p, max(z, 1e-3), uWhiteA, underLit(vec3(1.0), p, z, blur)); }
+vec3 objLit(vec3 col, vec3 p, float z, float blur, float keep){ return col * lampsReal(p, max(z, 1e-3), uWhiteA, underLit(vec3(1.0), p, z, blur, keep)); }
 #else
 #define objLit underLit
 #endif
@@ -434,47 +434,60 @@ vec3 pathGo(float s){
   vec4 q = s < pathK.x ? path0 + s * (path1 + vec4(0.0, 0.0, 0.0, s)) : path2 + u * (path3 + u * path4);
   return vec3(q.z > 0.0 ? 0.5 + 0.5 * q.xy / q.z : vec2(-1.0), sqrt(max(q.w, 0.0)));
 }
-float objGap(vec3 q, int panel){   /* how far a place of the ray is behind the object at its pixel, m; −1e4 — there is none */
-  if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThanEqual(q.xy, vec2(1.0)))) return -1e4;
-  float w = texelFetch(uShaft, ivec2(q.xy * uObjP.xy) + ivec2(panel, 0), 0).a;
-  return w > 0.0 ? q.z - 1.0 / w : -1e4;
-}
-/* The ray from point p along d is followed over the picture between the metres r: where it goes behind the surface seen there, it has met it. xyz — colour of the object, w — how much of
-   the pixel it covers; hit — path to it, m */
-vec4 objMeet(vec3 p, vec3 d, vec2 r, bool up, out float hit){
-  hit = 0.0;
+uniform vec4 uSeen[3];                       /* how far anything of the host is noticed through the water at all (sightThings, js/scene/sight.js): by brightness and as another tint, B, c, K of a limit, w of the first — by an eye in the water,
+                                                m; the third: x — scattering of the mean water, 1/m, y — size of the largest details of the floor, m */
+/* The farthest place of a ray worth looking at, m; y — its vertical part in the water. By the clearest water of the frame and half of the threshold: what is nearer is judged thing by thing (scene/objsee.frag) */
+float seenEnd(float y){ return max(uSeen[0].x / (uSeen[0].y + uSeen[0].z * y), uSeen[1].x / (uSeen[1].y + uSeen[1].z * y)); }
+/* What the water scatters on s metres: x — the share of the light that comes from around, 0.3 of it from so near that it blurs nothing, y — from how wide a spot, m: half of the contrast of a detail of that size is left by imageKeep (common/lighting.glsl), by the same law */
+vec2 softOf(float s){ float t = uSeen[2].x * s; return vec2(0.7 * (1.0 - exp(-t)), 0.12 * s * sqrt(max(t, 3.0) / 3.0)); }
+/* The ray from point p along d meets what is in the picture between the metres r of it. The picture shows the things as through flat water, and a wave only shifts them: so nothing is searched step by step. At a place of the ray the picture tells
+   how far the thing seen there is, and the ray goes on to that distance, a few times; first from the place first, for what stands right under the surface, then from the end, where the ray meets the ground. If the ray has gone behind a thing, the thing is taken:
+   what the picture hides there is not known. px — m that a pixel takes at the surface and by how much it grows with every metre: what is blurred is read from the mips; soft — of the way in the water too. Returns the colour, a — how much of
+   the pixel it covers; hit — the way to it, m */
+int gHit;   /* objMeet: 0 — the ray has met a thing; else hit is only a guess by the places around, at a low angle wrong by tens of metres: 1 — at a ledge, 2 — where the picture has nothing at all, over the ground that is the edge of its picture */
+vec4 objMeet(vec3 p, vec3 d, vec2 r, float first, vec2 px, bool soft, bool up, out float hit){
+  hit = r.y; gHit = 0;
   if (r.x >= r.y) return vec4(0.0);
   pathOf(p, d, r, up);
-  int panel = up ? int(uObjP.x) : 0, N = int(clamp(0.5 * length((pathGo(r.y) - pathGo(r.x)).xy * uObjP.xy), 4.0, 16.0));
-  float was = -1e4, s = r.x, s0 = r.x;
+  float w = 0.0, z = 1.0, s = first;
   bool met = false;
-  for (int i = 0; i <= N; i++){
-    s0 = s;
-    s = float(i) / float(N); s = r.x + (r.y - r.x) * s * (0.4 + 0.6 * s);   /* finer near the surface: a hull goes only decimetres down */
-    float g = objGap(pathGo(s), panel);
-    bool a = was > -1e3, b = g > -1e3;   /* the picture has an object at the previous point, at this one */
-    if (i > 0 ? (a && was < 0.0 && (g > 0.0 || !b)) || (!a && g > 0.0) : g > 0.0 && g < 0.15){
-      /* The ray went behind the surface, or crossed the edge of an object: the step is halved to the place. Over the edge it has met the object if just there it is hardly behind it */
-      float lo = s0, hi = s, gh = g;
-      if (i > 0) for (int k = 0; k < FOUR + 2; k++){
-        float m = 0.5 * (lo + hi), gm = objGap(pathGo(m), panel);
-        if (gm > 0.0 || (a && gm < -1e3)){ hi = m; gh = gm; } else { lo = m; if (gm > -1e3) a = true; }
-      }
-      /* both pictures have each thing at its place: what is far before the ray only covers it from the eye. The surface may fall away by several pixels of the picture within one */
-      if (gh > 0.0 && gh < 0.6 * (hi - lo) + 6.0 * uObjP.z * pathGo(hi).z){ s = hi; met = true; break; }
-    }
-    was = g;
+  for (int i = 0; i < 2 * FOUR - 1 && !met; i++){
+    if (i == FOUR - 1) s = r.y;
+    vec3 q = pathGo(s);
+    ivec2 at = ivec2(clamp(q.xy, 0.0, 0.9999) * uObjP.xy);
+    w = up ? texelFetch(uPicB, at, 0).a : texelFetch(uPicA, at, 0).a;
+    z = q.z;
+    if (w <= 0.0){ if (i < FOUR - 1) i = FOUR - 2; else { gHit = 2; break; } continue; }   /* nothing here: from the end, or nothing at all */
+    float g = z - 1.0 / w;                                                    /* so far behind the thing the ray is here, m */
+    gHit = abs(g) < 0.1 + 2.0 * uObjP.z * z ? 0 : 1;
+    met = gHit == 0 || (i == 2 * FOUR - 2 && s - g < r.y + 0.3);   /* the last time — also at a ledge, where the ray goes to and fro between two distances */
+    hit = clamp(s - g, r.x, r.y);
+    if (!met) s = hit;
   }
-  if (!met) return vec4(0.0);
-  vec2 uv = clamp(pathGo(s).xy, 0.5 / uObjP.xy, 1.0 - 0.5 / uObjP.xy);
-  float w = texelFetch(uShaft, ivec2(uv * uObjP.xy) + ivec2(panel, 0), 0).a;
-  vec4 c = textureLod(uShaft, (uv * uObjP.xy + vec2(float(panel), 0.0)) / vec2(textureSize(uShaft, 0)), 0.0);
-  float k = clamp(c.a / max(w, 1e-6), 0.0, 1.0);
-  if (w <= 0.0 || k < 0.02) return vec4(0.0);
-  hit = s;
-  return vec4(c.rgb / k, k);
+  if (!met) hit = r.y;
+  vec3 q = pathGo(s);
+  float t = z * uObjP.z, l = max(log2((px.x + px.y * s) / t), 0.0);           /* t — a texel there, m */
+  vec4 c = met && l < 0.5 ? (up ? textureLod(uPicB, q.xy, 0.0) : textureLod(uPicA, q.xy, 0.0)) : (up ? textureLod(uPicB, q.xy, l) : textureLod(uPicA, q.xy, l));
+  if (soft){
+    vec2 b = softOf(s);
+    float l2 = max(log2(b.y / t), l);
+    c = mix(c, up ? textureLod(uPicB, q.xy, l2) : textureLod(uPicA, q.xy, l2), b.x);
+  }
+  if (c.a * z < 0.02) return vec4(0.0);
+  if (!met){   /* the ray has met none, but the blurred picture brings the edge of one: how far it is the nearest places around tell that have it */
+    float o = max(exp2(ceil(l)), 1.0);
+    w = 0.0;
+    for (int i = 0; i < 2 * FOUR; i++){
+      vec2 e = o * (i < FOUR ? 1.0 : 3.0) * vec2((i & 1) == 0 ? 1.0 : -1.0, (i & 2) == 0 ? 1.0 : -1.0);
+      ivec2 at = ivec2(clamp(q.xy * uObjP.xy + e, vec2(0.0), uObjP.xy - 1.0));
+      w = max(w, up ? texelFetch(uPicB, at, 0).a : texelFetch(uPicA, at, 0).a);
+    }
+    if (w <= 0.0) w = 1.0 / z;
+    hit = clamp(s - z + 1.0 / w, r.x, r.y);
+  }
+  float k = c.a / w;   /* the presence is that of a thing by 1 / its distance */
+  return k < 0.02 ? vec4(0.0) : vec4(c.rgb / k, min(k, 1.0));
 }
-
 /* The rest point of the pixel: rest0, lip0 — rest point and shift of the lip between the nodes of the mesh */
 void restAt(vec2 rest0, vec2 lip0){
   /* Exact rest point of the pixel. The lip shifts vertices unevenly at cell scale, and the rest point rest0,

@@ -4,17 +4,17 @@
 const bumpsOf = (count, wide, rnd) => Array.from({ length: count }, (_, k) => { const y = 1 - (k + 0.5) / count, a = GOLD * k + 0.9 * rnd(), s = Math.sqrt(1 - y * y), w = wide * (0.8 + 0.5 * rnd()); return [s * Math.cos(a), y, s * Math.sin(a), w, Math.cos(w)]; });
 const bumpAt = (all, d) => { let h = 0; for (const l of all){ const c = dot(d, l); if (c > l[4]){ const g = Math.acos(Math.min(c, 1)) / l[3]; h = Math.max(h, 1 - g * g); } } return Math.sqrt(h); };
 /* A massive colony, a fractal of bumps: a dome of lobes, on every lobe smaller ones, on those smaller ones again, as many generations as gens; each has four times as many, half as wide and 0.28 as high, and they grow on the tops, not in
-   the hollows. fine — how much finer its skin is than usual; lobes — number of the first ones, deep — how far the hollows between them go in, wide — half their width, rad. Porites lutea has many, brain corals few. The finer the bumps, the
+   the hollows. fine — how much finer its skin is than usual; flesh — that skin is one of large thick folds (below 1 of fine), with a small one of its own near by (onFlesh, build.js), and a mesh twice as dense at the finest level; lobes — number of the first ones, deep — how far the hollows between them go in, wide — half their width, rad. Porites lutea has many, brain corals few. The finer the bumps, the
    finer is the mesh near by; from the second level of detail on there are only the lobes */
 const LEVEL_DOME = [[24, 11], [15, 7], [9, 5], [6, 3]];
-function dome(m, level, { R, H, colour, skin, lobes, deep, wide, fine = 1, gens = 1 }, rnd){
+function dome(m, level, { R, H, colour, skin, lobes, deep, wide, fine = 1, gens = 1, flesh = false }, rnd){
   const G = Array.from({ length: gens }, (_, k) => bumpsOf(lobes * 4 ** k, wide / 2 ** k, rnd)), lean = 0.25 * (rnd() - 0.5), oval = 0.85 + 0.3 * rnd(), ox = rnd(), oy = rnd();   /* ox, oy — its place on the skin, m */
-  const cols = Math.max(24, Math.round(1.15 * TAU / (wide / 2 ** (gens - 1)))), last = level ? 1 : gens;
+  const cols = Math.max(24, Math.round(1.15 * TAU / (wide / 2 ** (gens - 1)))) * (flesh ? 2 : 1), last = level ? 1 : gens;
   m.around(...(level || gens < 2 ? LEVEL_DOME[level] : [cols, Math.round(0.45 * cols)]), (v, a) => {
     const q = 1.8 * v, s = Math.sin(q), d = [s * Math.cos(a), Math.cos(q), s * Math.sin(a)];
     let h = bumpAt(G[0], d), r = 1 - deep + deep * h, tone = 0.55 + 0.5 * h;
     for (let k = 1, high = 0.28 * deep; k < last; k++, high *= 0.28){ const b = bumpAt(G[k], d); r += high * h * (b - 0.6); tone *= 0.8 + 0.3 * b; h *= b; }
-    return { p: [R * r * d[0] * oval + lean * H * d[1], H * r * d[1], R * r * d[2] / oval], c: lit(colour, tone * (1 - 0.5 * smooth(0.55, 1, v))), skin: onSkin(skin, ox + fine * R * q * Math.cos(a), oy + fine * R * q * Math.sin(a)) };
+    return { p: [R * r * d[0] * oval + lean * H * d[1], H * r * d[1], R * r * d[2] / oval], c: lit(colour, tone * (1 - 0.5 * smooth(0.55, 1, v))), skin: (flesh ? onFlesh : onSkin)(skin, ox + fine * R * q * Math.cos(a), oy + fine * R * q * Math.sin(a), fine) };
   });
 }
 
@@ -154,8 +154,8 @@ const KINDS = {
   staghorn:    { r: [0.45, 0.9], up: 0.7, build: (m, l, R, q, s) => bush(m, l, { R, H: R * (0.75 + 0.25 * q()), ...hue(s, 'acropora', q), n: [9, 3, 3], spread: 1.35, flat: 0.6, thick: 0.042, ragged: 0.4 }, q) },
   table:       { r: [0.5, 1.2], up: 0.95,  build: (m, l, R, q, s) => table(m, l, { R, H: R * (0.4 + 0.25 * q()), ...hue(s, 'acropora', q) }, q) },
   cauliflower: { r: [0.15, 0.35], up: 0.3, build: (m, l, R, q, s) => cauliflower(m, l, { R, H: 0.85 * R, ...hue(s, 'pocillopora', q) }, q) },
-  giant:       { r: [0.4, 1.1], up: 0.2,  build: (m, l, R, q, s) => dome(m, l, { R, H: R * (0.65 + 0.2 * q()), ...hue(s, 'giant', q), skin: CELLS, lobes: 3, deep: 0.14, wide: 1.2, fine: 0.5, gens: 3 }, q) },
-  lobes:       { r: [0.2, 0.55], up: 0.2, build: (m, l, R, q, s) => dome(m, l, { R, H: R * (0.55 + 0.25 * q()), ...hue(s, 'lobes', q), skin: MAZE, lobes: 17, deep: 0.36, wide: 0.44, fine: 0.35, gens: 2 }, q) },
+  giant:       { r: [0.4, 1.1], up: 0.2,  build: (m, l, R, q, s) => dome(m, l, { R, H: R * (0.65 + 0.2 * q()), ...hue(s, 'giant', q), skin: CELLS, lobes: 3, deep: 0.14, wide: 1.2, fine: 0.5, gens: 3, flesh: true }, q) },
+  lobes:       { r: [0.2, 0.55], up: 0.2, build: (m, l, R, q, s) => dome(m, l, { R, H: R * (0.55 + 0.25 * q()), ...hue(s, 'lobes', q), skin: MAZE, lobes: 17, deep: 0.36, wide: 0.44, fine: 0.35, gens: 2, flesh: true }, q) },
   crust:       { r: [0.25, 0.8], up: 0, build: (m, l, R, q, s) => dome(m, l, { R, H: 0.16 * R, ...hue(s, 'crust', q), skin: q() < 0.5 ? CELLS : DOTS, lobes: 11, deep: 0.3, wide: 0.5, gens: 2 }, q) },
   columns:     { r: [0.3, 0.8], up: 0.8,  build: (m, l, R, q, s) => { const c = hue(s, 'columns', q); fingers(m, l, { R, H: R * (0.9 + 0.5 * q()), ...c, count: 15, thick: 0.13, out: 0.35, club: 1.15, uneven: 0.45, top: c.tip, shoots: 3 }, q); } },
   digits:      { r: [0.2, 0.45], up: 0.6, build: (m, l, R, q, s) => { const c = hue(s, 'digits', q); fingers(m, l, { R, H: 0.7 * R, ...c, count: 24, thick: 0.095, out: 0.75, club: 0.85, uneven: 0.2, top: c.tip, shoots: 1 }, q); } },

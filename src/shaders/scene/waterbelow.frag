@@ -26,16 +26,12 @@ vec3 skyThrough(vec3 I, vec3 N, float sig, vec3 body){
   }
   return body + c;
 }
-/* What a ray d meets that the surface throws down again: the water and the floor with what stands there, by its prints (js/scene/imprint.js): the picture is torn by the waves, and things themselves would show no more. wide — spread of the rays, rad */
-vec3 mirrored(vec3 d, float wide){
+/* What a ray d meets that the surface throws down again: the water and the floor, by its mean colour, for the picture is torn by the waves. What stands there is laid over it below, by their picture */
+vec3 mirrored(vec3 d){
   float ty = -d.y, z = uFloorHere + vWorld.y, t = z / max(ty, 1e-3);
   vec3 c = waterCt(0.5);
-  if (!WATER_PRINTS || uBottom < 0.5 || uPrintK.y < 0.5 || ty < 0.02 || min(c.r, min(c.g, c.b)) * t > 5.0) return underBody(d, 0.0);
-  vec2 way = d.xz / ty, w = vWorld.xz + uOrg + way * z, g;
-  float fp = max(wide, 0.002) * t, dark, h = printLift(w, way, fp, g);
-  t -= h / ty;
-  vec4 lie = groundPrint(w - way * h, fp, 1e5, dark);
-  return underIn(d, 0.0, t) + (floorAlbMean() * lie.a + lie.rgb) * (1.0 - dark) * uEdUp * exp(-uKdT * (z - h) - c * t) * 0.31831;
+  if (uBottom < 0.5 || ty < 0.02 || min(c.r, min(c.g, c.b)) * t > 5.0) return underBody(d, 0.0);
+  return underIn(d, 0.0, t) + floorAlbMean() * uEdUp * exp(-uKdT * z - c * t) * 0.31831;
 }
 void main(){
   /* The other side of the lens. A pixel of it is counted on up to the last derivative if its quad of 2 × 2 has a pixel of this side */
@@ -84,28 +80,24 @@ void main(){
   if (cE < 2.0 * cL) nM = normalize(nM + I * (cL + cB * cB / (4.0 * cL) - cE));
   vec3 dR = reflect(I, -nM);
   dR.y = -max(abs(dR.y), 0.02);
-  vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), mirrored(normalize(dR), 2.0 * sqrt(0.5 * vM)));
-  vec2 lookU = uObjOn > 0.5 ? vLook.zw : vec2(1.0, 0.0), lookR = uObjOn > 0.5 ? vLook.xy : vec2(1.0, 0.0);
-  if (WATER_OBJECTS && uObjOn > 0.5 && (lookU.x < lookU.y || lookR.x < lookR.y)){
+  vec3 mir = mirrored(normalize(dR)), cU = skyThrough(I, nM, sqrt(0.5 * vM), mir);
+  if (WATER_OBJECTS && uObjOn > 0.5 && (vLook.x < vLook.y || vLook.z < vLook.w)){
     /* Objects by the two rays of this side: refracted — in the air above, reflected — in the water. They are solid: the blur of the surface (sharp) does not mix them with it */
-    float ci = max(dot(nM, I), 0.0), c2 = 1.0 - 1.7689 * (1.0 - ci * ci), ct = sqrt(max(c2, 0.0)), sO, x5 = 1.0 - ct, open;
+    float ci = max(dot(nM, I), 0.0), c2 = 1.0 - 1.7689 * (1.0 - ci * ci), ct = sqrt(max(c2, 0.0)), sO, x5 = 1.0 - ct, open, turn = sqrt(0.5 * vM);
     x5 *= x5 * x5 * x5 * x5;
     open = c2 > 0.0 ? 0.98 - 0.98 * x5 : 0.0;
-    if (lookU.x < lookU.y && open > 0.0){
+    if (vLook.z < vLook.w && open > 0.0){
       vec3 dU = normalize(1.33 * I + (ct - 1.33 * ci) * nM);
-      vec4 ob = objMeet(vWorld, dU, lookU, false, sO);
+      vec4 ob = objMeet(vWorld, dU, vLook.zw, vLook.z, vec2(fpx, fpx / dist + turn), false, false, sO);
 #if WATER_LAMPS
       if (ob.a > 0.0) ob.rgb *= lampsReal(vWorld + dU * sO, min(-dU.y * sO, -1e-3), uWhiteA, vec3(1.0));
 #endif
       cU = mix(cU, ob.rgb * 1.7689 * open + cU * (1.0 - open), ob.a);
     }
-    if (lookR.x < lookR.y){
+    if (vLook.x < vLook.y){
       vec3 dD = normalize(dR);
-      vec4 ob = objMeet(vWorld, dD, lookR, true, sO);
-      if (ob.a > 0.0){
-        vec3 cO = objLit(ob.rgb, vWorld + dD * sO, -dD.y * sO, FLOOR_BLUR_K * sO);
-        cU += ob.a * (1.0 - open) * (cO * exp(-waterCt(0.5) * sO) + underIn(dD, 0.0, sO) - underBody(dD, 0.0));
-      }
+      vec4 ob = objMeet(vWorld, dD, vec2(vLook.x, min(vLook.y, max(uSeen[0].w - dist, 0.0))), vLook.x, vec2(fpx, fpx / dist + 2.0 * turn), true, true, sO);
+      if (ob.a > 0.0) cU += ob.a * (1.0 - open) * (objLit(ob.rgb, vWorld + dD * sO, -dD.y * sO, FLOOR_BLUR_K * sO, 1.0) * exp(-waterCt(0.5) * sO) + underIn(dD, 0.0, sO) - mir);
     }
   }
   /* The sun through the rough surface: refraction by the facets the pixel does not show (Walter et al. 2007, eq. 21), with the same blurred

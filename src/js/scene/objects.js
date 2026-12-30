@@ -68,10 +68,17 @@ let plannedAt = -2;   /* number of the last frame with objects that passed the c
 const objectsLately = () => plannedAt >= sceneFrameNo - 1;   /* in this frame or in the one before */
 const known = new Map();   /* by the id of an object: { n — answers, used — frame it was last asked for, down, up, direct: { score — times above the threshold, share — contrast, dist, miss }, rest — the frame until which it is not asked for again, back — it has been left out: its
    next answer is taken as it is, not led there from the one before } */
-let seeAsked = null;
+let seeAsked = null, seeWater = true;   /* seeWater — there was water in the frame of the question (F.sees, js/scene/render.js) */
+/* The smallest details of the objects, by which their levels are chosen, change slowly: they are asked for once in FINE_EACH frames. At once — when an object is new or has just come into sight, when the light, the water, the waves or the height of the eye have
+   changed by SIEVE_MOVED (fineBy — sieve.by of the last time), while the time stands and when the eye jumps */
+const FINE_EACH = 6;
+let fineAt = -FINE_EACH, fineBy = null;
 /* An object that the card has found far from noticeable, below REST_BELOW of the threshold in every way, is left out for REST frames and a few more, so that they do not all come back at once: nearly all the objects of a deep place
    are such. Not while the time stands or the eye jumps: then every object is asked for in every frame (F.sieve.calm) */
-const REST = 10, REST_BELOW = 0.5, restWas = { time: -1, under: false, x: 0, y: 0, z: 0 };
+const REST = 10, REST_BELOW = 0.5, restWas = { time: -1, under: false, sees: true, x: 0, y: 0, z: 0 };
+/* How many times coarser than by the pixels of their picture the textures of what lies in the water may be read for an eye in the air: the waves and the water blur more than that picture. By the finest detail that is noticed on any thing seen there now
+   (fine, scene/objsee.frag), two texels to it; no more than SOFT_COARSE. It goes over in some frames; 1 — nothing is known yet, or the eye is at the water */
+let throughCoarse = 1;
 function objectRests(F, id){ const q = F.sieve.calm ? known.get(id) : null; return !!q && q.rest > sceneFrameNo; }
 
 /* How many times wider the cameras of the pictures of the objects see than the frame: a ray bent at its edge meets objects outside it (numpy: 1.1 times at 60 m above the water, 2.1 times at 0.7 m) */
@@ -133,7 +140,8 @@ function sieveOf(F){
     if (!sieve.by || sightMoved(by, sieve.by, SIEVE_MOVED)){ sieveDepths(s, h, wave, sig, env.haze); sieve.by = by; }
   }
   const w = restWas, [x, y, z] = v.eye, calm = F.time !== w.time && F.under === w.under && Math.abs(x - w.x) + Math.abs(y - w.y) + Math.abs(z - w.z) < 1;
-  Object.assign(w, { time: F.time, under: F.under, x, y, z });
+  if (F.sees && !w.sees) for (const q of known.values()) q.rest = 0;   /* the water comes into the frame: what rested was not asked about it */
+  Object.assign(w, { time: F.time, under: F.under, sees: F.sees, x, y, z });
   const [tx, ty] = F.views.wide, end = dry ? RAD_RMAX : F.range;
   return { low: -wave, px: px * px, dry, wet: F.under || F.nearSurf, side: s.side * s.side, end: end * end, calm, dropped: 0, tx, ty, kx: Math.hypot(1, tx), ky: Math.hypot(1, ty) };
 }
@@ -178,6 +186,21 @@ function meanWater(env, P){
   return { uLoss: loss, uAhead: body.map((v, i) => sightRay(a[i], bp[i], bbp[i], WATER_BW[i], K[i]) * env.edUp[i] / Math.max(1.7689 * v, 1e-9)) };
 }
 
+/* So far from the eye, m, a thing of size m that lies in the water takes a pixel of the height of the frame, by the view of the last frame: farther the host need not make it */
+let viewWas = null, thingsDeep = 0;
+function objectsReach(size){ return viewWas ? Math.min(viewWas.under ? viewWas.range : Math.sqrt(size * Math.max(viewWas.y, 2) / viewWas.px), RAD_RMAX) : 0; }
+/* How deep a thing on the floor is noticed from the air (sightStand, js/scene/sight.js), a tenth more, and by so much more as the eye is under the water: seenDeep of js/api.js. Without a count of the sight there is no floor, and nothing to make */
+function objectsDeep(sight, depth){ thingsDeep = sight ? 1.1 * sight.stand + depth : 0; }
+const OUTLINE_PART = 0.06;   /* a detail of this share of the size of an object is always kept while the object is twice above the threshold or more: coarser, its outline is that of a box; by eye */
+const THROUGH_LEAST = 0.13;   /* finer than so much, m, nothing is drawn for the view through the surface and in it, however near it is: by eye */
+/* May the box { lo, hi } be in the frame of the camera itself: is it not wholly beyond one of the planes of its pyramid, VP — its matrix */
+function boxInFrame(VP, { lo, hi }){
+  for (let k = 0; k < 5; k++){   /* left, right, below, above, behind */
+    const r = k >> 1, s = k & 1 ? -1 : 1, p = c => k < 4 ? VP[4 * c + 3] + s * VP[4 * c + r] : VP[4 * c + 3], a = p(0), b = p(1), c = p(2);
+    if (a * (a > 0 ? hi : lo)[0] + b * (b > 0 ? hi : lo)[1] + c * (c > 0 ? hi : lo)[2] + p(3) < 0) return false;
+  }
+  return true;
+}
 /* items — the objects that passed the coarse test: { id, lo, hi, glow — its own brightness, linear, if it glows; thin — its thickness, m, if it is a rope or a mast; sides — six times [r, g, b, fill], in the order of boxTex: the share of light
      that a side reflects, linear, and the share of its box that the object fills, seen from there; without them color, white if not given, is that of all the sides, and they are full; form — its measured
      shape, if known (js/three/solids.js): axis and half sizes along it and across, an oval seen from above; lamp — the lamp of the host whose lens it is:
@@ -192,27 +215,35 @@ function objectsPlan(F, items){
     items.sort((a, b) => far(a) - far(b)); items.length = OBJ_MAX;   /* the nearest ones */
   }
   objectsRoom(items.length);
+  viewWas = { px: 2 * th / H, y: eye[1] + wave, under: F.under, range: F.range };
   /* the newest answer */
   if (seeAsked && seeRead.poll(seeOut)){
     seeAsked.forEach((id, i) => {
       const q = known.get(id), a = 4 * (i % OBJ_ROW + 2 * OBJ_ROW * Math.floor(i / OBJ_ROW)), b = a + 4 * OBJ_ROW;
       if (!q) return;
       q.n++;
-      for (const [w, score, dist, share] of [[q.down, seeOut[a], seeOut[a + 1], seeOut[b + 1]], [q.up, seeOut[a + 2], seeOut[a + 3], seeOut[b + 2]], [q.direct, seeOut[b], 0, 1]]){
+      for (const [w, score, dist, fine] of [[q.down, seeOut[a], seeOut[a + 1], seeOut[b + 1]], [q.up, seeOut[a + 2], seeOut[a + 3], seeOut[b + 2]], [q.direct, seeOut[b], 0, seeOut[b + 3]]]){
+        /* no water was in the frame: nothing was asked about what is seen in it and through it; when it comes back all of that is drawn until the first answer */
+        if (!seeWater && w !== q.direct){ w.miss = 0; w.score = Math.max(w.score, 1.5); if (w.fine >= 1e3) w.fine = -1; continue; }
         w.score = score;
-        if (score >= 1){ w.share = share; w.dist = dist; w.miss = 0; } else w.miss++;
+        if (score < 1) w.fine = 1e3;   /* until it is dropped it is drawn as coarse as can be */
+        else if (fine >= 0) w.fine = fine;
+        else if (w.fine < 0 || w.fine >= 1e3) fineAt = -FINE_EACH;   /* it has come into sight, its detail is not known yet */
+        if (score >= 1){ w.dist = dist; w.miss = 0; } else w.miss++;
       }
-      q.back = q.down.miss >= SEE_MISS && q.up.miss >= SEE_MISS && q.direct.miss >= SEE_MISS && Math.max(q.down.score, q.up.score, q.direct.score) < REST_BELOW;
+      q.back = (seeWater ? q.down.miss >= SEE_MISS && q.up.miss >= SEE_MISS && Math.max(q.down.score, q.up.score) < REST_BELOW : !F.sees) && q.direct.miss >= SEE_MISS && q.direct.score < REST_BELOW;
       q.rest = q.back ? sceneFrameNo + REST + i % 5 : 0;
     });
     seeAsked = null;
   }
   /* the question of this frame. objsee.frag reads the map of the water: scenePrepare (js/scene/render.js) counts it when there were objects in the last frame, for the first of them it is counted here */
-  if (items.length){ plannedAt = sceneFrameNo; F.waterMap.draw(); }
+  if (items.length){ plannedAt = sceneFrameNo; if (F.sees || F.under) F.waterMap.draw(); }
   const light = sideLight(API.light());
-  const d = boxData;
+  const d = boxData, asks = !seeAsked && items.length > 0;
+  let news = false;
   for (let i = 0; i < items.length; i++){
     const q = items[i], k = known.get(q.id), was = k && k.n > 0 && !k.back, f = q.form, o = 4 * BOX_W * i;
+    if (!k || !k.n) news = true;
     for (let c = 0; c < 3; c++){ d[o + c] = q.lo[c]; d[o + 4 + c] = q.hi[c]; }
     d[o + 3] = q.glow || 0; d[o + 7] = q.thin || 0;
     d[o + 8] = f ? f.axis[0] : 1; d[o + 9] = f ? f.axis[1] : 0; d[o + 10] = f ? f.half[0] : 0; d[o + 11] = f ? f.half[1] : 0;
@@ -224,25 +255,28 @@ function objectsPlan(F, items){
     }
   }
   if (items.length) gpuDataSet(boxTex, BOX_W * OBJ_ROW, Math.ceil(items.length / OBJ_ROW), boxData);   /* the shaders read nothing beyond uBoxN, uTreeN */
-  const uni = { ...F.fan, uCam: eye, uPixAng: 2 * th / H, uRipR: rippleRest(P), uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar), uBoxN: GPU.i(items.length) };
-  gpuPass({ prog: progObjSee, target: seeFB, tex: { uBoxes: boxTex, uNodeP: nodeTex[0], uSkyMap: skyMapTex, ...wmRead, uHeights: ocean.heights, uPlume: ocean.plume },
-    uni: { ...uni, ...lampUni(F, F.sources), ...whites(env), uSideL: GPU.v4a(light.flatMap(e => [...e, 0])), ...meanWater(env, P), uKdT: env.kdT, uSun: env.sun, uSunB: env.sky.sunB, uSpark: P.glint * (1 - env.storm), uFloorC: env.floorMean, uTan: [th * v.asp, th], uBottom: F.uni.uBottom, uFloorY: 2 - env.floorDepth - env.floorDrop, uFloorMapH: F.uni.uFloorMapH, uMist: env.mist, uHaze: env.haze,
+  const uni = { ...F.fan, uScatB: env.waterBp[1] + env.plkBp[1], uCam: eye, uPixAng: 2 * th / H, uRipR: rippleRest(P), uLostK: LOST_K, uLostVar: GPU.fv(ocean.lostVar), uBoxN: GPU.i(items.length) };
+  const fine = asks && (news || !(F.sieve || (F.sieve = sieveOf(F))).calm || sieve.by !== fineBy || sceneFrameNo - fineAt >= FINE_EACH);
+  if (fine){ fineAt = sceneFrameNo; fineBy = sieve.by; }
+  /* the second pixels are only for the answer that is read; the nodes of this frame (scene/mirror.frag) take the first ones */
+  gpuPass({ prog: progObjSee, target: seeFB, scissor: asks ? undefined : [0, 0, OBJ_ROW, objRows], tex: { uBoxes: boxTex, uNodeP: nodeTex[0], uSkyMap: skyMapTex, ...wmRead, uHeights: ocean.heights, uPlume: ocean.plume },
+    uni: { ...uni, uFine: fine ? 1 : 0, ...lampUni(F, F.sources), ...whites(env), uSideL: GPU.v4a(light.flatMap(e => [...e, 0])), ...meanWater(env, P), uKdT: env.kdT, uSun: env.sun, uSunB: env.sky.sunB, uSpark: P.glint * (1 - env.storm), uFloorC: env.floorMean, uTan: [th * v.asp, th], uBottom: F.uni.uBottom, uFloorY: 2 - env.floorDepth - env.floorDrop, uFloorMapH: F.uni.uFloorMapH, uMist: env.mist, uHaze: env.haze,
            uSprayOn: F.spray ? 1 : 0, uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: ocean.hs,
-           uSide: F.nearSurf ? 2 : F.under ? 1 : 0, uVP: GPU.m4(VP) } });
-  if (!seeAsked && items.length){ seeRead.request(); seeAsked = items.map(q => q.id); }
-  const looks = [], out = [], px = 2 * th / H, dot2 = 1.2 * px / (F.picture || 0.6), slope = Math.sqrt(0.003 + 0.00512 * Math.min(P.U, 14)), rip = rippleRest(P), cMin = Math.min(...env.waterA.map((a, i) => a + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924)));
-  /* An object of a set vanishes smoothly, but it is never transparent: it shrinks while its image goes down to the threshold of the eye; in the air — while it is down to a pixel and a half. One that leaves its print on the ground (print, js/scene/imprint.js) need not */
+           uSide: F.nearSurf ? 2 : F.sees ? (F.under ? 1 : 0) : F.under ? 3 : -1, uVP: GPU.m4(VP) } });
+  if (asks){ seeRead.request(); seeAsked = items.map(q => q.id); seeWater = F.sees; }
+  const looks = [], out = [], px = 2 * th / H, dot2 = 1.2 * px / F.picture, cMin = Math.min(...env.waterA.map((a, i) => a + env.plkA[i] + WATER_BW[i] + (env.waterBp[i] + env.plkBp[i]) * (1 - 0.924)));
+  /* An object of a set vanishes smoothly, but it is never transparent: it shrinks while its image goes down to the threshold of the eye; in the air — while it is down to a pixel and a half. */
   const fade = w => q => q.n === 0 ? 1 : 0.4 + 0.6 * smooth(1, 1.5, q[w].score);
   let rect = null, water = false;
-  for (const { id, lo, hi, lamp, print } of items){
+  for (const { id, lo, hi, lamp } of items){
     let q = known.get(id);
-    if (!q){ const w = () => ({ score: 1, share: 1, dist: 0, miss: 0 }); q = { n: 0, used: 0, rest: 0, back: false, down: w(), up: w(), direct: w() }; known.set(id, q); }
+    if (!q){ const w = () => ({ score: 1, fine: -1, dist: 0, miss: 0 }); q = { n: 0, used: 0, rest: 0, back: false, down: w(), up: w(), direct: w() }; known.set(id, q); }
     q.used = sceneFrameNo;
     const seen = w => q.n === 0 || w.miss < SEE_MISS;
     const near = Math.max(Math.hypot(Math.max(lo[0] - eye[0], eye[0] - hi[0], 0), Math.max(lo[1] - eye[1], eye[1] - hi[1], 0), Math.max(lo[2] - eye[2], eye[2] - hi[2], 0)), 0.1);
-    const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), sticks = hi[1] > -wave, look = { direct: 0, refracted: 0, reflected: 0, fade: { direct: sticks || print ? 1 : fade('direct')(q), refracted: print ? 1 : fade('down')(q), reflected: print ? 1 : fade('up')(q) } };
+    const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), sticks = hi[1] > -wave, look = { direct: 0, refracted: 0, reflected: 0, fade: { direct: sticks ? 1 : fade('direct')(q), refracted: fade('down')(q), reflected: fade('up')(q) } };
     /* directly: it may rise above a trough, or the camera is in the water */
-    if (size / near > 1.5 * px && (sticks || (wet && near < F.range && seen(q.direct)))){
+    if (size / near > 1.5 * px && boxInFrame(VP, { lo, hi }) && (sticks || (wet && near < F.range && seen(q.direct)))){
       const r = [9, 9, -9, -9];
       for (let k = 0; k < 8; k++){
         const x = k & 1 ? hi[0] : lo[0], y = k & 2 ? hi[1] : lo[1], z = k & 4 ? hi[2] : lo[2], w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15];
@@ -253,24 +287,25 @@ function objectsPlan(F, items){
       const c = [Math.max(r[0], -1), Math.max(r[1], -1), Math.min(r[2], 1), Math.min(r[3], 1)];
       if (c[0] < c[2] && c[1] < c[3]){
         look.direct = px * near / Math.sqrt(F.under ? Math.max(Math.exp(-cMin * near), 0.03) : 1) * softCoarse(near);   /* what is blurred by the water needs fewer triangles */
+        if (!sticks) look.direct = Math.max(look.direct, q.direct.score >= 2 ? Math.min(q.direct.fine, OUTLINE_PART * size) : q.direct.fine);   /* what the eye tells there, scene/objsee.frag */
         rect = rect ? [Math.min(rect[0], c[0]), Math.min(rect[1], c[1]), Math.max(rect[2], c[2]), Math.max(rect[3], c[3])] : c;
       }
     }
-    /* Through and in the surface. A detail is worth drawing if it is larger than 1.2 pixels of the picture (F.picture — its side by that of the canvas, js/three/adapter.js) on the way of the ray and than what the surface blurs. The waves that the pixel shows break the picture and do not blur it: only
-       the slopes it hides count, a quarter of them times the way in the water, so straight down more is seen than aside. And a detail stands out less than the whole thing: the nearer that is to the threshold of the eye (score: the reflection,
-       the glints, the haze, the spray, the foam and what drifts in the water are in it), the coarser it may be */
-    const under = lo[1] < wave, deep = Math.max(-hi[1], 0), high = Math.max(hi[1], 0);
-    const shines = !!lamp && F.lamps.some(q => q.of === lamp);
-    const far = w => w.dist || near, high0 = Math.max(Math.abs(eye[1]), 0.1), steep = w => Math.min(Math.max(high0 / Math.max(far(w) - deep, high0), 0.05), 1);   /* sine of the angle to the water */
-    const hidden = w => Math.sqrt(sightLost(2 * px * far(w) / steep(w)) + rip * smooth(0.01, 0.3, 2 * px * far(w) / steep(w)));
-    const blurred = w => 0.25 * hidden(w) * deep / (1 - (1 - steep(w) ** 2) / 1.7689), way = (w, blur) => Math.max(dot2 * far(w), blur) * Math.min(Math.max(8 / Math.max(w.score, 0.1), 1), 6);
-    if (!shines && !print && seen(q.down) && ((dry && under) || (wet && sticks))) look.refracted = way(q.down, blurred(q.down));
-    if (REFLECTED && !shines && seen(q.up) && !print && (F.under ? under : sticks)) look.reflected = way(q.up, slope * (F.under ? deep : high));   /* the picture is of one side, that of the camera (scene/objpack.frag) */
+    /* Through and in the surface: a detail is worth drawing if it is larger than 1.2 pixels of the picture (F.picture — its side by that of the canvas, js/three/adapter.js) and is noticed there at all (fine, scene/objsee.frag) */
+    const under = lo[1] < wave, shines = !!lamp && F.lamps.some(q => q.of === lamp), coarse = w => w.score >= 2 ? Math.min(w.fine, OUTLINE_PART * size) : w.fine, way = w => Math.max(dot2 * (w.dist || near), w.fine >= 0 ? coarse(w) : 0.25 * size, THROUGH_LEAST);   /* the first frames, without an answer, by its size */
+    if (F.sees && !shines && seen(q.down) && ((dry && under) || (wet && sticks))) look.refracted = way(q.down);
+    if (F.sees && REFLECTED && !shines && seen(q.up) && (F.under ? under : sticks)) look.reflected = F.under ? Math.max(size, way(q.up)) : way(q.up);   /* from the water always the coarsest level: the waves tear this image anyway */   /* the picture is of one side, that of the camera (scene/objpack.frag) */
     if (look.refracted > 0 || look.reflected > 0) water = true;
     looks.push(look); out.push(sticks);
   }
+  if (dry && !wet && F.sees){
+    const dot = 2 * F.views.wide[1] / (F.picture * H);   /* angle of a pixel of the picture */
+    let least = Infinity;
+    looks.forEach((l, i) => { const { fine, dist } = known.get(items[i].id).down; if (l.refracted > 0 && fine >= 0 && dist > 0) least = Math.min(least, 0.5 * fine / (dot * dist)); });
+    throughCoarse += 0.15 * (Math.min(Math.max(least < Infinity ? least : 1, 1), SOFT_COARSE) - throughCoarse);
+  } else throughCoarse = 1;
   /* where the waves of this frame may show the objects: marks for both rays at the nodes of the water */
-  {
+  if (F.sees){
     const { w, h } = nodeFB, entries = objectsTree(items, looks);
     if (entries) gpuDataSet(treeTex, TREE_W * OBJ_ROW, Math.ceil(entries / OBJ_ROW), treeData);
     if (mirrorFB && (mirrorFB.w !== w || mirrorFB.h !== h)){ gpuFree(mirrorFB); mirrorFB = null; }
@@ -283,12 +318,12 @@ function objectsPlan(F, items){
 }
 
 /* Passes and parts. o: { color, depth } — picture of the objects for objects.frag; { colorA, depthA, colorB, depthB } — for the refracted and the reflected rays, by the cameras of
-   objectViews; packed — target of three panels side by side, four 16-bit floats, for objectsPack, drawn before the frame; panel — size of a panel; plan — of objectsPlan */
+   objectViews; picA, picB — the same made ready for the shaders by objectsPack, which (0, 1, scene/objpack.frag), 16-bit floats with mips; panel — size of picA and of picB; plan — of objectsPlan */
 function objectsUni(F){ const p = F.v.projection; return { ...F.uni, uF: F.v.Fw, uR: F.camR, uU: F.camU, uCam: F.v.eye, uObjQ: [p[10], p[14]] }; }
-function objectsPack(F, o){
-  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWide: F.views.wide, uPanel: o.panel, ...F.fan, uSide: F.under ? -1 : 1 },
-    rects: [[-1, -1, F.under || F.nearSurf ? 1 : 1 / 3, 1]],   /* the third panel is the light under water: from the air nobody reads it */
-    tex: { uNodeP: nodeTex[0], uObjA: o.colorA, uDepA: o.depthA, uObjB: o.colorB, uDepB: o.depthB, uShaft: F.shaftTex } };
+function objectsPack(F, o, which){
+  const [color, depth] = [[o.colorA, o.depthA], [o.colorB, o.depthB]][which];
+  return { name: 'pack', prog: progObjPack, state: { depthMask: false }, uni: { ...objectsUni(F), uWhich: GPU.i(which), uWide: F.views.wide, uPanel: o.panel, ...F.fan, uSide: F.under ? -1 : 1 },
+    tex: { uNodeP: nodeTex[0], uObjA: color, uDepA: depth } };
 }
 function objectsPart(F, o){   /* rects: the part of the frame it covers */
   return { name: 'objects', prog: progObjects, state: { depth: true }, uni: objectsUni(F), rects: [o.plan.rect],

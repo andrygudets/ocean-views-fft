@@ -18,11 +18,15 @@ vec3 g1, g2, gN; float g11, g12, g22;
 vec2 gShare(vec3 s){ float h1 = dot(s, g1), h2 = dot(s, g2); return vec2(g22 * h1 - g12 * h2, g11 * h2 - g12 * h1) / max(g11 * g22 - g12 * g12, 1e-12); }
 /* The way to the next pixel in the same triangle, as the card itself continues it over its edge: d — to the point, dd — how the ray of the neighbour differs */
 vec2 gStep(vec3 d, vec3 dd){ float a = dot(gN, d), b = dot(gN, d + dd); return gShare((d + dd) * (abs(b) > 0.1 * abs(a) && a * b > 0.0 ? a / b : 10.0) - d); }
-/* 1 — the cells where the light of lamps may be seen are marked in this frame (scene/lampmark.frag): the program with lamps draws only them, the usual one all the others; 0 — the usual one draws all */
+/* 1 — the cells where the light of lamps may be seen are marked in this frame (scene/lampmark.frag): the program with lamps draws only them; + 2 — those that may show an object are (scene/mirror.frag): the program with the search for
+   objects draws them, the one without it all the others. 0 — one program draws all */
 uniform float uMarks;
 ivec2 gCell;   /* column and row of the cell */
 bool gMine = true;   /* the pixel belongs to this program */
-bool mineAt(uint g){ return g >= 0x8000u && ((g & 0x4000u) != 0u) == (WATER_LAMPS > 0); }   /* scene/waterplace.frag */
+bool mineAt(uvec2 g){   /* scene/waterplace.frag */
+  bool lamp = mod(uMarks, 2.0) > 0.5 && (g.r & 0x4000u) != 0u;
+  return g.r >= 0x8000u && lamp == (WATER_LAMPS > 0) && (lamp || uMarks < 1.5 || (g.g >= 0x8000u) == WATER_OBJECTS);
+}
 /* What the vertices give the pixel in the other variant. false — there is no water here, or another program draws it */
 /* px — the pixel, its middle: that of this point, or for the bubbles (scene/waterbubbles.frag) one of 4 × 4 */
 bool fromMesh(vec2 px){
@@ -31,8 +35,8 @@ bool fromMesh(vec2 px){
   if (uMarks > 0.5){
     /* A pixel of the other program is counted on up to the last derivative if it stands in one quad of 2 × 2 with a pixel of this one: else the edge of the marks would show. Each pixel looks at itself and across the
        quad, so the two of a row know all four. No more fetches and no waiting for one after another: all the pixels of the screen come here twice */
-    uint h4 = texelFetch(uPlace, at ^ 1, 0).r;
-    gMine = mineAt(g4.r);
+    uvec2 h4 = texelFetch(uPlace, at ^ 1, 0).rg;
+    gMine = mineAt(g4);
     float quad = float(gMine) + float(mineAt(h4));
     if (quad + abs(dFdx(quad)) < 0.5) return false;
   }
@@ -55,7 +59,7 @@ bool fromMesh(vec2 px){
   vec3 k = vec3(1.0 - f.x - f.y, f);
   vec4 P4 = k.x * pA + k.y * pB + k.z * pC, R4 = k.x * rA + k.y * rB + k.z * rC, H4 = k.x * nodeP(A, 3) + k.y * nodeP(B, 3) + k.z * nodeP(C, 3);
   vLook = vec4(1.0, 0.0, 1.0, 0.0);
-  if (WATER_OBJECTS && uObjOn > 0.5) vLook = k.x * nodeP(A, 2) + k.y * nodeP(B, 2) + k.z * nodeP(C, 2);
+  if (uObjOn > 0.5) vLook = k.x * nodeP(A, 2) + k.y * nodeP(B, 2) + k.z * nodeP(C, 2);
   if (uPlkQ.z > 0.5) gPlk = exp(dot(k, vec3(nodeP(A, 4).x, nodeP(B, 4).x, nodeP(C, 4).x)));   /* its clouds, seen through the surface */
   vWorld = P4.xyz; vFloorY = P4.w; vRest = R4.xy; vLip = R4.zw; vHaze = H4.xyz; vSee = H4.w;
   vec3 d = vWorld - uCam;

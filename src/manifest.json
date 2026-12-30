@@ -20,6 +20,7 @@
     "js/ocean/settings.js",
     "js/ocean/medium.js",
     "js/ocean/simulate.js",
+    "js/ocean/sprayseek.js",
     "js/ocean/boat.js",
     "js/ocean/ocean.js",
     "js/ocean/heights.js",
@@ -29,7 +30,6 @@
     "js/scene/radial.js",
     "js/scene/floortex.js",
     "js/scene/floormesh.js",
-    "js/scene/imprint.js",
     "js/scene/celestial.js",
     "js/scene/env.js",
     "js/scene/lamps.js",
@@ -39,6 +39,7 @@
     "js/scene/underwater.js",
     "js/scene/nodes.js",
     "js/scene/objects.js",
+    "js/scene/ground.js",
     "js/scene/soften.js",
     "js/scene/render.js",
     "js/scene/debug.js",
@@ -216,6 +217,16 @@
       "about": "Components of the smoothed Jacobian (A, B, C) of the coarse and middle cascades on the coarse cascade tile: once per frame for foam, breaking and lip.",
       "prepend": [
         "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SPRAYSEEK_FS",
+      "file": "shaders/simulation/sprayseek.frag",
+      "about": "Where there is any flying spray or a breaking crest: 32 x 32 cells of the sea, read back, so that the spray fog is drawn only where it may be seen.",
+      "prepend": [
+        "HDR",
+        "PLUME_COMMON"
       ],
       "trailingNewline": false
     },
@@ -619,54 +630,9 @@
       "trailingNewline": false
     },
     {
-      "name": "PRINTPIC_VS",
-      "file": "shaders/scene/printpic.vert",
-      "about": "Picture of a thing of the floor from above: its mesh.",
-      "prepend": [
-        "HDR"
-      ],
-      "trailingNewline": false
-    },
-    {
-      "name": "PRINTSHADE_FS",
-      "file": "shaders/scene/printshade.frag",
-      "about": "The shade that a thing of the floor throws on itself, in its picture from above.",
-      "prepend": [
-        "HDR"
-      ],
-      "trailingNewline": false
-    },
-    {
       "name": "PACK_FS",
       "file": "shaders/scene/pack.frag",
       "about": "Blocks of a compressed texture, for what never changes.",
-      "prepend": [
-        "HDR"
-      ],
-      "trailingNewline": false
-    },
-    {
-      "name": "PRINTPIC_FS",
-      "file": "shaders/scene/printpic.frag",
-      "about": "Picture of a thing of the floor from above: colour and height.",
-      "prepend": [
-        "HDR"
-      ],
-      "trailingNewline": false
-    },
-    {
-      "name": "PRINT_VS",
-      "file": "shaders/scene/print.vert",
-      "about": "Print of a thing on the ground: a patch around it in a block of the map.",
-      "prepend": [
-        "HDR"
-      ],
-      "trailingNewline": false
-    },
-    {
-      "name": "PRINT_FS",
-      "file": "shaders/scene/print.frag",
-      "about": "Print of a thing on the ground: its colour, or its height and its shade.",
       "prepend": [
         "HDR"
       ],

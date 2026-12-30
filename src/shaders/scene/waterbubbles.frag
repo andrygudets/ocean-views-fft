@@ -15,7 +15,7 @@ void main(){
   int side = (frame.x + 3) >> 2;
   vec2 px = min(vec2(4 * ivec2(at.x % side, 4 * at.y + at.x / side)) + 2.5, vec2(frame) - 0.5);
   frag = 0u;
-  if (!fromMesh(px)) return;
+  if ((texelFetch(uPlace, ivec2(px), 0).g & 0x4000u) == 0u || !fromMesh(px)) return;
   float far = length(uCam - vWorld);
   frag = uint(clamp((log2(far) + 4.0) / 20.0, 0.0, 1.0) * 255.0 + 0.5) << 24;
   FOUR = NOISE_SIDE >> 7;

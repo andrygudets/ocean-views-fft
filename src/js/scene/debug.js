@@ -8,9 +8,9 @@ const dbgRgb = k => ({ rows: DBG_RGB.map(r => r.map(v => v * k)) });
 
 /* List of the pictures: name [en, ru], tex, on — counted in this frame, and how to show it. objects — of the host, as for sceneParts */
 function debugList(F, objects){
-  const { P, env } = F, hs = ocean.hs + 0.2, eng = !!host.engine, plan = objects && objects.plan, sees = !!(plan && plan.water), g = F.fan.uGrid;
+  const { P, env } = F, hs = ocean.hs + 0.2, eng = !!host.engine, plan = objects && objects.plan, sees = !!(plan && plan.water), through = sees && plan.looks.some(l => l.refracted > 0), g = F.fan.uGrid;
   const floor = F.uni.uBottom > 0;   /* the passes of this frame look for the floor: not if there is none or it is too deep to be noticed (floorLost, js/scene/render.js) */
-  const net = [0, 0, (g[0] + 1) / nodeFB.w, (g[1] + 1) / nodeFB.h], panel = k => sees ? [k / 3, 0, 1 / 3, 1] : [0, 0, 1, 1], slopes = { rows: [[1.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, 0]], add: 0.5 };
+  const net = [0, 0, (g[0] + 1) / nodeFB.w, (g[1] + 1) / nodeFB.h], slopes = { rows: [[1.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, 0]], add: 0.5 };
   const list = [
     { by: ['fft-first', 'fft', 'fft-last'], name: ['waves longer than 25 m: height', 'волны длиннее 25 м: высота'], tex: ocean.disp1, ...dbgBoth(1, 0.8 * hs) },
     { by: 0, name: ['waves 7–25 m: height', 'волны 7–25 м: высота'], tex: ocean.disp2, ...dbgBoth(1, 0.5 * hs) },
@@ -21,8 +21,8 @@ function debugList(F, objects){
     { by: ['foam'], name: ['foam on the water', 'пена на воде'], tex: ocean.foam, ...dbgUp(0, 1) },
     { by: 0, name: ['bubbles under the water', 'пузыри под водой'], tex: ocean.foam, ...dbgUp(1, 1) },
     { by: ['plume'], name: ['spray over the sea, from above', 'брызги над морем, сверху'], tex: ocean.plume, on: F.spray, ...dbgUp(0, 1) },
-    { by: ['sprayfog', 'fogcomp'], name: ['spray in the frame', 'брызги в кадре'], tex: fogFB ? fogFB.tex[0] : cloudTex, on: !!(F.spray && fogFB), ...dbgRgb(1) },
-    { by: ['ripmap'], name: ['ripples: slope', 'мелкая рябь: наклон'], arr: ripTex, tex: cloudTex, on: true, ...dbgRgb(1) },
+    { by: ['sprayfog', 'fogcomp', 'sprayseek'], name: ['spray in the frame', 'брызги в кадре'], tex: fogFB ? fogFB.tex[0] : cloudTex, on: !!(F.spray && fogFB), ...dbgRgb(1) },
+    { by: ['ripmap'], name: ['ripples: slope', 'мелкая рябь: наклон'], arr: ripTex, tex: cloudTex, on: F.sees, ...dbgRgb(1) },
     { by: ['clouds', 'skymap'], name: ['sky for the reflections', 'небо для отражений'], tex: skyMapTex, ...dbgRgb(0.7) },
     { by: ['floortex', 'floor'], name: ['floor: relief', 'дно: рельеф'], arr: F.floorTex[0], tex: cloudTex, on: floor, ...dbgUp(0, 1) },
     { by: 0, name: ['floor: pattern', 'дно: рисунок'], tex: F.floorTex[1], on: floor, ...dbgRgb(1) },
@@ -30,19 +30,18 @@ function debugList(F, objects){
     { by: 0, name: ['turbidity in the depth', 'муть в глубине'], tex: wmRead.uWmD, on: F.waterMap.on, ...dbgRgb(2) },
     { by: 0, name: ['colour of the water itself', 'собственный цвет воды'], tex: wmRead.uWmL, on: F.waterMap.on, ...dbgRgb(0.5 / Math.max(...env.lsea, 1e-6)) },
     { by: 0, name: ['water hidden by foam and bubbles', 'вода, закрытая пеной и пузырями'], tex: wmRead.uWmU, on: F.waterMap.on, ...dbgUp(3, 1) },
-    { by: ['nodes'], name: ['mesh of the water: height', 'сетка воды: высота'], tex: nodeTex[0], part: net, ...dbgBoth(1, hs) },
-    { by: 0, name: ['is the floor seen (green: its pattern, yellow: only its tone, red: no)', 'видно ли дно (зелёное: рисунок, жёлтое: только тон, красное: нет)'], tex: nodeTex[2], part: net, mode: 1, on: floor && !F.under, ...dbgUp(2, 1) },
+    { by: ['nodes'], name: ['mesh of the water: height', 'сетка воды: высота'], tex: nodeTex[0], on: F.sees, part: net, ...dbgBoth(1, hs) },
+    { by: 0, name: ['is the floor seen (green: yes, yellow: hardly, red: no)', 'видно ли дно (зелёное: да, жёлтое: едва, красное: нет)'], tex: nodeTex[2], part: net, mode: 1, on: floor && F.sees && !F.under, ...dbgUp(2, 1) },
     { by: ['waterline'], name: ['lens over or under the water', 'объектив над водой или под ней'], tex: wlTex, on: F.nearSurf, ...dbgBoth(0, 0.5) },
     { by: ['sunmap', 'undershaft'], name: ['shafts of light in the water', 'лучи света в воде'], tex: F.shaftTex, on: F.shaftTex !== cloudTex && F.wet, ...dbgUp(0, 2) },
   ];
   if (eng) list.push(
-    { by: ['objsee'], name: ['objects noticeable through the water', 'предметы, заметные сквозь воду'], tex: sees ? objects.packed : cloudTex, part: panel(0), mode: 3, on: !!plan, rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]],
-      note: plan ? plan.looks.filter(l => l.refracted > 0).length + L(' of ', ' из ') + plan.looks.length + (F.sieve ? L(', boxes dropped before: ', ', отсеяно заранее коробок: ') + F.sieve.dropped : '') : '' },   /* a box may hold a whole object or a group (objectNear, js/scene/objects.js) */
-    { by: ['mirror'], name: ['where to look for objects in the water', 'где искать предметы в воде'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.refracted > 0), rows: [[0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0]] },
+    { by: ['ground', 'ground, lamps', 'picture: refracted', 'objpack'], name: ['floor and objects through the water', 'дно и предметы сквозь воду'], tex: F.ground ? F.ground.picA : through ? objects.picA : cloudTex, on: !!F.ground || !!plan, ...(F.ground || through ? dbgRgb(4) : { rows: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] }),
+      note: plan ? L('objects noticeable: ', 'заметных предметов: ') + plan.looks.filter(l => l.refracted > 0).length + L(' of ', ' из ') + plan.looks.length + (F.sieve ? L(', boxes dropped before: ', ', отсеяно заранее коробок: ') + F.sieve.dropped : '') : '' },   /* a box may hold a whole object or a group (objectNear, js/scene/objects.js) */
+    { by: ['mirror', 'objsee'], name: ['where to look for objects in the water', 'где искать предметы в воде'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.refracted > 0), rows: [[0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0]] },
     { by: 0, name: ['where to look for reflections', 'где искать отражения предметов'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.reflected > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },
     { by: ['picture: direct', 'objects'], name: ['objects seen directly', 'предметы, видимые напрямую'], tex: plan && plan.rect ? objects.color : cloudTex, only: plan && plan.rect && plan.rect.map(v => 0.5 * v + 0.5), on: !!(plan && plan.rect), ...dbgRgb(4) },
-    { by: ['picture: refracted', 'objpack'], name: ['objects through the water', 'предметы сквозь воду'], tex: sees ? objects.packed : cloudTex, part: panel(0), on: sees && plan.looks.some(l => l.refracted > 0), ...dbgRgb(4) },
-    { by: ['picture: reflected'], name: ['reflections of objects', 'отражения предметов'], tex: sees ? objects.packed : cloudTex, part: panel(1), on: sees && plan.looks.some(l => l.reflected > 0), ...dbgRgb(4) });
+    { by: ['picture: reflected'], name: ['reflections of objects', 'отражения предметов'], tex: sees && objects.picB || cloudTex, on: sees && plan.looks.some(l => l.reflected > 0), ...dbgRgb(4) });
   /* Shares of the time of the card. Pictures of one stage: the first carries the time of all, by 0 — the others. What has no picture of its own stands in one line */
   const ms = gpuClock.ms, all = ms ? Object.values(ms).reduce((a, b) => a + b, 0) : 0, taken = new Set();
   let total = '';

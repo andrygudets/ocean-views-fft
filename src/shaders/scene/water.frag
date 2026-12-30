@@ -9,6 +9,7 @@ vec3 reflSky(vec3 d, vec3 Lsea){
   float F2 = d.y < 0.0 ? 0.02 + 0.98 * x22 * x22 * x2 : 1.0;
   return skyOf(d).rgb * F2 + Lsea * (1.0 - F2);   /* no disc: the sun on the water is the glint */
 }
+uniform float uGround;   /* 1 — the floor is in the picture that the refracted rays look into (js/scene/ground.js) */
 uniform highp usampler2D uFoamDrawn;   /* the foam of the frame (scene/waterfoam.frag) and over it the bubbles (scene/waterbubbles.frag) */
 out vec4 frag;
 /* The foam is drawn without the ripples, and they rock it here: it is taken from the pixel whose water they have brought. d — where from, m on the water at rest. The answer — the step to that pixel, up to 31 each way.
@@ -134,96 +135,44 @@ void main(){
   Linf += waterRad(T, lampE, massT) / (1.7689 * (1.0 - 1.7 * waterRrs(massT)));   /* as waterLinf */
 #endif
   vec3 under = Linf;
-  float lenF = 1e4;   /* path to the floor, m */
-  /* Floor above the surface (the floor is at -35 m and below, so practically never): the point is treated as water without
-     a visible floor. No discard: a discard in the shader may make the driver test depth after the shader. */
-  if (hFloor > 0.0 && !hid && vSee > 0.0){   /* else it is not seen here through the water and the reflection */
-    float ty = max(-T.y, 0.1);
-    float len = hFloor / ty;
-    float pat = clamp(vSee - 1.0, 0.0, 1.0), away = smoothstep(150.0, 400.0, dist), wFar = max(away, 1.0 - pat);   /* pat — how much of the pattern of the floor is seen; where only its even tone is left the pattern is not counted */
-    /* The finest detail of the floor worth reading, m, by the first path estimate: a pixel on it; the blur by the scattering of the water; the blur by the ripples the pixel does not show
-       (a facet turns the refracted ray by a quarter of its slope seen from above, by nearly all of it at a low angle; the shown ones break the picture and do not blur it); all the coarser the less of the pattern is left */
-    float fpF = max(max(fpx * (1.0 + len / dist), FLOOR_BLUR_K * len), (1.0 - 0.75 * clamp(dot(N, V), 0.0, 1.0) / ty) * sqrt(0.5 * varU) * len) / sqrt(clamp(pat, 0.1, 1.0));
-    /* two search steps (beyond 400 m — one): the floor point shift against the exact one is centimetres, while waves shift
-       its image by decimetres; at relief edges up to 32 steps, p99 — 0 (numpy). Without the pattern the height comes from the nodes, but not over a map of heights: on its slopes the ray meets the ground
-       far from the place under the pixel, and the even tone taken there would be up to 15 of 255 too light */
-    int nSteps = (uFloorMapH.w > 0.5 ? away : wFar) >= 1.0 ? 0 : dist > 400.0 ? 1 : 2;
-    if (uFloorMapH.w > 0.5){
-      /* On the slopes of a map, up to 45°, those steps do not converge: here the secant goes through the last two points of the ray, and where it leaves the gap between the last point over the floor (a) and
-         the last one under it (b), the middle of the gap is taken. Up to 5 steps, 2–3 on the mean: the way is within 2 % for 99.6 % of the rays on slopes, hills and pits of 45° (numpy).
-         g — height of the point over the floor. The bound of the loop the compiler does not know (FOUR) */
-      float a = 0.0, b = (vWorld.y + floorDeep() + 1.0) / ty, len0 = 0.0, g0 = hFloor;
-      for (int i = 0; i <= FOUR && nSteps > 0; i++){
-        vec3 q = vWorld + T * len;
-        float g = vWorld.y - ty * len - mix(floorHc(q.xz, fpF), vFloorY, away);
-        if (abs(g) < 0.003 * ty * len) break;
-        if (g > 0.0) a = len; else b = len;
-        float to = len + g * (len - len0) / (abs(g0 - g) > 1e-6 ? g0 - g : 1e-6);
-        len0 = len; g0 = g;
-        len = to >= a && to <= b ? to : 0.5 * (a + b);
-      }
-    } else for (int i = 0; i < nSteps; i++){
-      vec3 q = vWorld + T * len;
-      len = (vWorld.y - mix(floorHc(q.xz, fpF), vFloorY, wFar)) / ty;
+  float sigV = sqrt(0.5 * varU);   /* spread of the slopes that the pixel does not show, along one axis */
+  /* What lies in the water: the floor and the objects of a host stand in one picture as they are seen through flat water (js/scene/ground.js), and the ray turned by the waves takes its point from it. The water adds the rest: the light that is
+     left at that depth with the veins of the waves, and what it takes and gives on the way to the eye, by the same law as underFog (common/underwater.glsl). On the way out into the air the radiance drops by n² = 1.7689, like that of the
+     body (Linf already has it). vSee — what the eye notices of the floor there (scene/nodes.frag); where an object may be met, the floor beside it is never faded */
+  bool things = uObjOn > 0.5 && vLook.z < vLook.w, floorHere = hFloor > 0.0 && vSee > 0.0;
+  if (!hid && (floorHere || things)){
+    /* len — the way to the floor by the nodes, near — the nearest place where the ray may meet anything: a thing (scene/mirror.frag) or the floor */
+    float ty = max(-T.y, 0.1), sO = 0.0, show = things ? 1.0 : vSee, len = hFloor > 0.0 ? hFloor / ty : 1e5, near = things ? min(vLook.z, len) : len;
+    gHit = 0;
+    vec4 ob = uGround < 0.5 && !things ? vec4(0.0) : objMeet(vWorld, T, vec2(0.0, uBottom > 0.5 ? (vWorld.y + floorDeep() + 1.0) / ty : min(vLook.w, seenEnd(ty))), near,
+                      vec2(fpx, max(fpx / dist, (1.0 - 0.75 * clamp(dot(N, V), 0.0, 1.0) / ty) * sigV)), true, false, sO);
+    /* where the ray has met nothing for sure, the floor lies as deep as the nodes say; nothing is nearer than near. By the guess of objMeet alone far sand comes up to the surface and shines through */
+    if (hFloor > 0.0) sO = gHit > 1 || (gHit > 0 && !things) ? len : things ? max(sO, near) : sO;
+    if (floorHere && ob.a < 0.99){   /* beyond the picture: the mean colour of the floor */
+      vec3 p = vWorld + T * len;
+      under = mix(Linf, floorColorFar(p, S) / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len)), vSee);
     }
-    vec3 p = vWorld + T * len;
-    vec3 fc;
-    float ground = len;   /* the way to the ground itself */
-    /* What stands on the floor, by its print: where the ray meets it over the ground, and its colour there */
-    float dark = 0.0;
-    vec4 lie = vec4(0.0, 0.0, 0.0, 1.0);
-    vec2 gP = vec2(0.0);
-    if (WATER_PRINTS && uPrintK.y > 0.5){
-      float up = printLift(p.xz + uOrg, T.xz / ty, fpF, gP);
-      p -= T * (up / ty); len -= up / ty;
-      lie = groundPrint(p.xz + uOrg, fpF, 1e5, dark);   /* at any distance: from the air nothing of it is drawn itself */
-    }
-    if (wFar >= 1.0) fc = floorColorFar(p, S, lie);
-    else {
-      FloorPt fP = floorAt(p.xz, fpF);
-      if (lie.a > 0.99) fP.h = p.y = mix(fP.h, p.y, wFar);
-      else { fP.h = p.y; fP.g = mix(gP, fP.g, lie.a); }   /* on a thing the ray has met: its height and its slope */
-      len = length(p - vWorld);
-      fc = floorColor(fP, p.xz, S, uTime, fpF, FLOOR_BLUR_K * len, true, lie);
-#if WATER_LAMPS
-      fc += gFlAlb * lampsMatte(p, gFlN, max(-p.y, 1e-3)) * 0.31831;
-#endif
-      if (wFar > 0.0) fc = mix(fc, floorColorFar(p, S, lie), wFar);
-    }
-    fc *= 1.0 - dark;
-    /* the floor image is attenuated along the path, scattered light of the water body grows with the path — as in underFog (common/underwater.glsl).
-       On the way out into air the radiance of the floor drops by n² = 1.7689, like that of the body (Linf already has it) */
-    /* the light of the body fades with depth itself: on the way down it adds up with c + Kd */
-    under = fc / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len));
-    under = mix(Linf, under, min(vSee, 1.0));   /* it melts away before it is dropped */
-    lenF = min(lenF, max(ground, len));   /* the things are looked for down to the ground: a print may stand a little higher than the thing itself and must not hide it */
+    if (ob.a > 0.0) under = mix(under, objLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO, imageKeep(uSeen[2].x, sO, KEEP_PATTERN)) / 1.7689 * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a * show);
   }
-  /* The refracted ray (k = 0) and the four reflected ones by one loop: the search for objects stands in the code once.
-     Objects may be met also where a reflected ray goes down: on a steep wave it still meets what stands lower. */
-  /* the sun disc is removed from the reflection: the sun on the water is the glint below, with roughness alpha2.
+  /* The four reflected rays. The sun disc is removed from the reflection: the sun on the water is the glint below, with roughness alpha2.
      A ray reflected below the horizon meets the water again (as Bruneton et al. say: otherwise at grazing
      view there is extra light): it reflects the sky once more by Fresnel, the rest — dark water body. Formerly such a ray took
-     the sky at the very horizon — the brightest — and the water looking away from the sun turned dull. */
+     the sky at the very horizon — the brightest — and the water looking away from the sun turned dull.
+     Objects may be met also where such a ray goes down: on a steep wave it still meets what stands lower. */
   /* Four fetches always: as σ → 0 they converge to one. Switching from one fetch to four by a σ threshold gave
      a contour (up to 13 levels) where ripples fade with pixel size. */
-  float sigV = sqrt(0.5 * varU), dz = 1.41421 * sigV;
+  float dz = 1.41421 * sigV;
   vec3 refl = vec3(0.0);
-  for (int k = 0; k <= FOUR && !hid; k++){
-    bool up = k > 0;
-    vec3 R = T;
-    if (up){ vec2 z = vec2(k == 1 ? dz : k == 2 ? -dz : 0.0, k == 3 ? dz : k == 4 ? -dz : 0.0); R = reflect(-V, normalize(N - vec3(z.x, 0.0, z.y))); }
-    vec2 look = WATER_OBJECTS && uObjOn > 0.5 ? (up ? vLook.xy : vec2(vLook.z, min(vLook.w, lenF))) : vec2(1.0, 0.0);
+  for (int k = 1; k <= FOUR && !hid; k++){
+    vec2 z = vec2(k == 1 ? dz : k == 2 ? -dz : 0.0, k == 3 ? dz : k == 4 ? -dz : 0.0);
+    vec3 R = reflect(-V, normalize(N - vec3(z.x, 0.0, z.y)));
     float sO = 0.0;
     vec4 ob = vec4(0.0);
-    if (look.x < look.y) ob = objMeet(vWorld, R, look, up, sO);
+    if (WATER_OBJECTS && uObjOn > 0.5 && vLook.x < vLook.y) ob = objMeet(vWorld, R, vLook.xy, vLook.x, vec2(fpx, fpx / dist + 2.0 * sigV), false, true, sO);
 #if WATER_LAMPS
-    if (up && ob.a > 0.0) ob.rgb *= lampsReal(vWorld + R * sO, min(-R.y * sO, -1e-3), uWhiteA, vec3(1.0));
+    if (ob.a > 0.0) ob.rgb *= lampsReal(vWorld + R * sO, min(-R.y * sO, -1e-3), uWhiteA, vec3(1.0));
 #endif
-    if (up) refl += mix(reflSky(R, uLsea), ob.rgb, ob.a);
-    else if (ob.a > 0.0){
-      vec3 cO = objLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO) / 1.7689;
-      under = mix(under, cO * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a);
-    }
+    refl += mix(reflSky(R, uLsea), ob.rgb, ob.a);
   }
   refl *= 0.25;
 

@@ -33,6 +33,10 @@ const ocean = {
   get hs(){ return hs; },                     /* significant wave height, m */
   get hsWind(){ return hsWind; },             /* the same without the swell: size of the breakers and of the bubble clouds */
   get jT(){ return jFoam; },                  /* Jacobian threshold of foam birth and breaking */
+  sprayRect,                                  /* where in the frame the flying spray may be seen (js/ocean/sprayseek.js) */
+  get foams(){ return foamLive; },             /* there is foam or spray, or crests may break: else nobody has to look for them */
+  /* From what value of the mask of breaking (4th channel of jac) on a crest may break there: in light wind the soft edge of its threshold (simulation/jac.frag) reaches the even water, whose value is a */
+  get breakLow(){ const t = Math.min(Math.max((1 - jFoam + 0.15) / 0.17, 0), 1), a = 1 - t * t * (3 - 2 * t); return Math.min(1.6 * a, 0.025); },
   get foamAmt(){ return foamAmt; },           /* gain on the displayed foam density */
   get drift(){ return [driftPosX, driftPosZ]; },     /* accumulated current drift D, m: by the wind and by the own current of the sea */
   get ownDrift(){ return [ownPosX, ownPosZ]; },      /* the part of the own current in it, C, m */

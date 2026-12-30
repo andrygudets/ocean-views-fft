@@ -1,24 +1,25 @@
 /* Where the rocks with corals stand. Every tile of the floor, 128 m, has its own places by its number, so nothing repeats and nothing of the world is kept but what is around the camera. They gather in masses with sand between them. The
    ground there is asked for from the graphics card, some places in a frame: first a few points of the tile, for one that lies deeper than anything may be seen is passed over; then the height of every place, and only where it is shallow
-   enough stands a rock: so much its print needs (js/scene/imprint.js); near the camera three points around it, so that the rock itself leans with the slope. In the world; heights — above the depth of the waves */
-const SORTS = 3, SHAPES = SORTS * SIZES.length, ERRORS = [0.005, 0.018, 0.06, 0.18];   /* SORTS — of the stands of a sea; SHAPES — each sort in each size; ERRORS — how far a level seems to be from the finest one, m: by eye, less than it is, for the skin hides the difference */
-const TILE = 128, NEAR = 4, ASK = 3072, AROUND = [1.6, 2.6, 4], UP = new THREE.Vector3(0, 1, 0);   /* NEAR — tiles to each side of the camera whose rocks may be drawn as geometry; ASK — points of one question; AROUND — how far from the middle of a rock its three points lie, m, by its size */
+   enough stands a rock. Then three points around it, so that the rock itself leans with the slope. In the world; heights — above the depth of the waves */
+const SORTS = 3, SHAPES = SORTS * SIZES.length, ERRORS = [0.005, 0.03, 0.1, 0.22], MERGED = [0.7, 1.2, 2.2], ROUGH = MERGED.map(v => 0.6 * v);   /* SORTS — of the stands of a sea; SHAPES — each sort in each size; MERGED — the coarsest levels, for what is far or badly seen: the sides of the cells they are made with, m (coarser, build.js), ROUGH — how far they are from the finest one, by eye; ERRORS — how far a level seems to be from the finest one, m: by eye, less than it is, for the skin hides the difference */
+const TILE = 128, NEAR = 4, ASK = 3072, FAR = 24, AROUND = [1.6, 2.6, 4], UP = new THREE.Vector3(0, 1, 0);   /* NEAR — tiles to each side of the camera whose rocks have their place in the world, at least; from high above up to FAR of them, as far as the largest rock takes a pixel (reach, js/api.js); ASK — points of one question; AROUND — how far from the middle of a rock its three points lie, m, by its size */
 const HILL = 20;   /* so much higher than the nine points of a tile its ground may rise between them, m */
 
 function create({ sea, per, deep, clear }, id){
   const n = Math.ceil(Math.sqrt(per)), skin = skinTexture(), sway = swayStill(), flow = [0, 1].map(() => ({ late: [0, 0], later: [0, 0] })), floors = core.medium.floor(ASK), max = Math.max((2 * NEAR + 1) ** 2 * per, 1), v = new THREE.Vector3();
   const rocks = Array.from({ length: SHAPES }, (_, k) => reefRock(sea, k, k % SORTS, Math.floor(k / SORTS), ERRORS.length));
+  for (const { levels } of rocks) levels.push(...MERGED.map(v => coarser(levels[ERRORS.length - 1], v)));
   const tiles = new Map();   /* 'i,j' → { i, j, used — the last frame it was asked for, top — the highest its ground may be, undefined — not known; spots — its places; list — those where a rock stands, null — not known yet; near — they have
                                 their matrices; skipped — not 0: something was left out there, for it lies deeper than so much, m }. A place: { id, x, z, size, kind, turn, scale, y — the ground, form — its shape; matrix, solid — of the geometry } */
-  const corals = new SolidSet(THREE, { shapes: rocks.map(q => q.levels), errors: ERRORS, max, color: [0.13, 0.1, 0.055], material: skinMaterial(skin.texture, sway), prints: { tile: TILE, places: (i, j) => { const t = tileOf(i, j); want(t); return t.list; } } });
+  const corals = new SolidSet(THREE, { shapes: rocks.map(q => q.levels), errors: [...ERRORS, ...ROUGH], max, color: [0.13, 0.1, 0.055], material: skinMaterial(skin.texture, sway) });
   /* the true sizes: what of a shape is over the sand, in its own axes, and by the turn and the scale of a rock in the world */
   const boxes = rocks.map(({ levels }) => {
     const p = levels[1].attributes.position, lo = [1e9, 0, 1e9], hi = [-1e9, 0, -1e9];
     for (let k = 0; k < p.count; k++) if (p.getY(k) > -0.3) for (const c of [0, 1, 2]){ const a = p.getComponent(k, c); if (c !== 1) lo[c] = Math.min(lo[c], a); hi[c] = Math.max(hi[c], a); }
     return { at: [0.5 * (lo[0] + hi[0]), 0.5 * (lo[2] + hi[2])], half: [0.53 * (hi[0] - lo[0]), 0.53 * (hi[2] - lo[2])], high: hi[1] };   /* a little more than half: it leans */
   });
-  corals.prints.small = 0.8 * Math.min(...boxes.map(q => 2 * Math.hypot(...q.half, 0.5 * q.high)));
-  let frame = 0, asked = null, answered = null, laid = '', ground = '', limit = 0, wanted = [], full = false;
+  const largest = 1.2 * Math.max(...boxes.map(q => 2 * Math.max(...q.half) + q.high));   /* its extent on the ground and its height, m, at the largest scale */
+  let wide = NEAR, frame = 0, asked = null, answered = null, laid = '', ground = '', limit = 0, wanted = [], full = false;
 
   /* The water of this frame for what is soft (SWAY_MAIN, build.js): its shift by the long and by the short waves, those of the particles around the camera, and the same about a quarter of a period ago: late, and later again */
   function swayStep(P, time, dt, { at, long, short }){
@@ -92,7 +93,7 @@ function create({ sea, per, deep, clear }, id){
     take(P);
     if (asked) return;
     const points = [], jobs = [], put = (job, list) => { if (points.length + list.length > ASK) return false; jobs.push(job); points.push(...list); return true; };
-    full = near.every(t => t.near) && core.printed;
+    full = near.every(t => t.near);
     for (const t of near) if (t.list && !t.near && !put(['near', t, t.list], t.list.filter(q => !q.matrix).flatMap(({ x, z, size }) => { const r = AROUND[size]; return [[x + r, z], [x - 0.5 * r, z + 0.866 * r], [x - 0.5 * r, z - 0.866 * r]]; }))) break;
     for (const t of wanted){
       if (t.list) continue;
@@ -114,15 +115,16 @@ function create({ sea, per, deep, clear }, id){
       frame++;
       /* under high waves the ground of a map bends lower: then it is another one, and all is asked about anew */
       const now = P.floor.kind + (P.floor.map ? Math.round(4 * Math.min(P.floor.map.top, P.floor.map.high + 4)) : '');
-      if (now !== ground){ ground = now; tiles.clear(); wanted = []; laid = ''; corals.prints.version++; if (asked) asked.moved = true; }
+      if (now !== ground){ ground = now; tiles.clear(); wanted = []; laid = ''; if (asked) asked.moved = true; }
       /* deeper is seen now: the tiles that were passed over are looked at again */
       const sees = 4 * Math.ceil(Math.min(seen, 400) / 4);
-      if (sees > limit){ limit = sees; let some = false; for (const t of tiles.values()) if (t.skipped && t.skipped < limit && P.floor.depth - t.top <= Math.min(deep, limit)){ t.list = null; t.near = false; t.skipped = 0; some = true; } if (some) corals.prints.version++; }
+      if (sees > limit){ limit = sees; for (const t of tiles.values()) if (t.skipped && t.skipped < limit && P.floor.depth - t.top <= Math.min(deep, limit)){ t.list = null; t.near = false; t.skipped = 0; } }
       else if (sees < limit - 8) limit = sees;
-      const ci = Math.round(eye[0] / TILE), cj = Math.round(eye[2] / TILE), near = [];
-      for (let j = -NEAR; j <= NEAR; j++) for (let i = -NEAR; i <= NEAR; i++) near.push([Math.hypot(i, j), i, j]);
+      const ci = Math.round(eye[0] / TILE), cj = Math.round(eye[2] / TILE), near = [], reach = Math.min(core.reach(largest) / TILE, FAR);
+      if (reach > wide || reach < wide - 2) wide = Math.max(Math.ceil(reach), NEAR);
+      for (let j = -wide; j <= wide; j++) for (let i = -wide; i <= wide; i++) if (wide <= NEAR || Math.hypot(i, j) <= wide + 0.5) near.push([Math.hypot(i, j), i, j]);
       near.sort((a, b) => a[0] - b[0]);
-      const list = near.map(([, i, j]) => tileOf(ci + i, cj + j)), here = ci + ',' + cj;
+      const list = near.map(([, i, j]) => tileOf(ci + i, cj + j)), here = ci + ',' + cj + ',' + wide;
       wanted = [...list.filter(t => !t.list), ...wanted.filter(t => !t.list && !list.includes(t))];
       for (const t of list) t.used = frame;
       ask(P, list);
@@ -135,7 +137,7 @@ function create({ sea, per, deep, clear }, id){
       }
       corals.lift(-P.depth);
       swayStep(P, time, dt, water);
-      sway.skinSoft.value.set(core.soft.rate, core.soft.most);
+      sway.skinSoft.value.set(core.soft.rate, core.soft.most, core.soft.through);
     },
     ready: () => full,
     solid([x, y, z]){
