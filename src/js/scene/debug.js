@@ -49,7 +49,7 @@ function debugList(F, objects){
   if (all > 0){
     const share = names => names.reduce((a, n) => { taken.add(n); return a + (ms[n] || 0); }, 0) / all, text = v => (v > 0 && v < 0.001 ? '< 0.1' : (100 * v).toFixed(1)) + ' %';
     for (const q of list) if (q.by) q.time = (q.note ? q.note + ', ' : '') + text(share(q.by)); else if (q.by === 0) q.time = L('counted with the previous one', 'считается вместе с предыдущей');
-    const parts = [[L('water', 'вода'), ['water', 'water, plankton', 'water, full', 'water: place', 'water: nodes']], [L('sky', 'небо'), ['sky']], [L('edge smoothing', 'сглаживание краёв'), ['aa']]].map(([n, p]) => n + ' ' + text(share(p)));
+    const parts = [[L('water', 'вода'), ['water', 'water, bare', 'water, glow', 'water: place', 'water: nodes']], [L('sky', 'небо'), ['sky']], [L('edge smoothing', 'сглаживание краёв'), ['aa']]].map(([n, p]) => n + ' ' + text(share(p)));
     total = L('graphics card ', 'видеокарта ') + all.toFixed(1) + L(' ms', ' мс') + ': ' + [...parts, L('other', 'прочее') + ' ' + text(Math.max(1 - [...taken].reduce((a, n) => a + (ms[n] || 0), 0) / all, 0))].join(', ');
   } else total = ms ? '' : L('no timer of the graphics card', 'нет таймера видеокарты');
   return { list: list.filter(q => q.on === undefined || q.on), total };   /* what was not counted in this frame is not shown */

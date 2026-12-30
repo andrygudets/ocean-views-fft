@@ -5,6 +5,8 @@ const scene = new THREE.Scene(), camera3 = new THREE.PerspectiveCamera();
 scene.add(sea.object, sea.lights);
 /* What the scene lists in its objects (js/three/stage.js), its lines in the panel (js/app/objectspanel.js). changed: on pause the frame is drawn anew (js/app/main.js) */
 const stage = new SeaStage(THREE, sea, scene, OBJECT_MODULES, { fail: showError, changed(){ still.view = 'changed'; } }), objectLines = objectsPanel(stage, OBJECT_MODULES);
+/* The same as in page-ready.js: make(list) — by steps what the objects of a scene need; choose(list) — they are those of the scene now; ready() — they stand where they should; walk(a, b, r) — the way of the camera among them */
+const sceneObjects = { make: list => stage.make(list), choose: list => objectLines.choose(list), ready: () => stage.ready(), walk: (a, b, r) => stage.walk(a, b, r) };
 camera3.matrixAutoUpdate = false;
 
 /* The frame: linear brightness and depth. The tone mapping is our own curve, so that both pages show the same colours (toneCurve, shaders/common/tone.glsl);
@@ -22,7 +24,7 @@ const WIRE_BACK = new THREE.Color().setRGB(0.0008, 0.0018, 0.0047), BLACK = new 
 
 const ocean = Object.create(sea.core, Object.getOwnPropertyDescriptors({
   update: sea.update, floorLimit: sea.floorLimit,
-  view: (projection, view, W, H, sway) => ({ projection, view, W, H, sway }),
+  view: (projection, view, W, H, sway, water) => ({ projection, view, W, H, sway, water }),   /* water — for the objects (stage.js) and the particles */
   draw(v, P, time){
     renderer.getDrawingBufferSize(draw.size);
     if (draw.size.x !== v.W || draw.size.y !== v.H) renderer.setSize(v.W, v.H, false);
@@ -33,9 +35,9 @@ const ocean = Object.create(sea.core, Object.getOwnPropertyDescriptors({
     camera3.matrix.elements[12] += sea.core.origin.ox; camera3.matrix.elements[14] += sea.core.origin.oz;
     camera3.updateMatrixWorld(true);
     stage.set(P.objects);
-    stage.update(P, time, camera3);
+    stage.update(P, time, camera3, v.water);
     objectLines.update();
-    sea.prepare(camera3, P, time, { sway: v.sway });
+    sea.prepare(camera3, P, time, { sway: v.sway, water: v.water });
     if (frameRT.width !== v.W || frameRT.height !== v.H) frameRT.setSize(v.W, v.H);
     renderer.setClearColor(P.wire ? WIRE_BACK : BLACK, 1);
     sea.render(scene, camera3, frameRT);

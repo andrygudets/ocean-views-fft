@@ -56,12 +56,12 @@ vec3 waterBb(float t){ return 0.5 * uWaterBw + WATER_BBP * (uWaterBp + gSilt) * 
 vec3 waterCt(float t){ return waterA(t) + uWaterBw + waterBp(t) * (1.0 - WATER_GP); }
 /* Share of the contrast of a detail D metres large against what is around it that s metres of water leave; b — scattering of the particles, 1/m, that of green for all the colours, or details would take a tint.
    For the waves seen from below only. The floor and what stands in the water are drawn as they are, behind the haze of the water: mixed with what is around it a solid thing looks transparent.
-   What is not scattered stays, and of the light scattered forward what turns by less than half the angular size of the detail: the cumulative function of Henyey and Greenstein; every further scattering widens the angle.
+   What is not scattered stays, and of the light scattered forward what turns by less than half the angular size of the detail: its share by the law of Fournier and Forand
+   with the backward share of Petzold's particles, fitted within 0.03. That of Henyey and Greenstein will not do here: it has 0.17 of the light within 3° in place of 0.45, and the waves came out woolly. Every further scattering widens the angle.
    The limits of sight of the floor and of things (js/scene/sight.js) know nothing of it, as the picture: they go by waterCt alone */
 float imageKeep(float b, float s, float D){
-  const float g = WATER_GP;
   float t = max(b * s, 1e-6), sharp = exp(-t), th = min(atan(0.5 * D, s) * sqrt(3.0 / max(t, 1.0)), 3.14159265);
-  return sharp + (1.0 - sharp) * (1.0 - g * g) / (2.0 * g) * (1.0 / (1.0 - g) - inversesqrt(1.0 + g * g - 2.0 * g * cos(th)));
+  return sharp + (1.0 - sharp) / (1.0 + pow(0.06 / th, 0.9));
 }
 /* The size for it, m: of the waves of the surface seen from below */
 const float KEEP_PATTERN = 1.0;
@@ -226,20 +226,21 @@ vec3 floorDetail(vec2 p, float fp){
   /* bent place w with its derivatives over p.x, p.y; ang — direction of the ridges, ga — its slope */
   vec3 bx = sandN(p * 0.18), by = sandN(p * 0.18 + 7.7), n = sandN(p * 0.07 + 3.0);
   vec2 w = p + 2.0 * vec2(bx.x, by.x), wx = vec2(1.0 + 0.36 * bx.y, 0.36 * by.y), wy = vec2(0.36 * bx.z, 1.0 + 0.36 * by.z);
-  float ang = 0.9 * (n.x - 0.5);
-  vec2 ga = 0.063 * n.yz, dir = vec2(cos(ang), sin(ang)), g = vec2(dot(wx, dir), dot(wy, dir)) + dot(w, vec2(-dir.y, dir.x)) * ga;
+  /* The ridges have one direction, the slow noise n in their phase bends them by up to ~25°. A direction that itself changes from place to place would multiply with the distance from the zero of the world: a kilometre away the
+     ripples were five times shorter, six kilometres away finer than a pixel */
+  const vec2 dir = vec2(1.0, 0.0), e = vec2(0.4536, 0.8912);
+  vec2 g = vec2(dot(wx, dir), dot(wy, dir));
   /* ridges: (1 − |sin|)² × 0.45…1 */
   vec3 a = sandN(w * 0.5), b = sandN(w * 0.35 + 4.0);
-  float ph = dot(w, dir) * 3.5 + 2.2 * a.x, s = sin(ph), r = 1.0 - abs(s), q = 0.45 + 0.55 * b.x, r1 = r * r * q;
-  vec2 gp = 3.5 * g + 1.1 * vec2(dot(a.yz, wx), dot(a.yz, wy));
+  float ph = dot(w, dir) * 3.5 + 25.0 * n.x + 2.2 * a.x, s = sin(ph), r = 1.0 - abs(s), q = 0.45 + 0.55 * b.x, r1 = r * r * q;
+  vec2 gp = 3.5 * g + 1.75 * n.yz + 1.1 * vec2(dot(a.yz, wx), dot(a.yz, wy));
   /* the crest is rounded over ~4 cm: it is seen as a thin line */
   vec2 g1 = -2.0 * r * q * clamp(14.0 * s, -1.0, 1.0) * cos(ph) * gp + r * r * 0.1925 * vec2(dot(b.yz, wx), dot(b.yz, wy));
   vec3 o = 0.07 * w1 * vec3(r1, g1);
   if (w2 > 0.0){   /* fine ripples — visible only up close */
     vec3 c = sandN(p * 1.5);
-    vec2 e = vec2(cos(ang + 1.1), sin(ang + 1.1));
-    float u = dot(w, e) * 26.0 + 4.0 * c.x + 5.0 * r1;
-    vec2 gu = 26.0 * (vec2(dot(wx, e), dot(wy, e)) + dot(w, vec2(-e.y, e.x)) * ga) + 6.0 * c.yz + 5.0 * g1;
+    float u = dot(w, e) * 26.0 + 185.0 * n.x + 4.0 * c.x + 5.0 * r1;
+    vec2 gu = 26.0 * vec2(dot(wx, e), dot(wy, e)) + 12.95 * n.yz + 6.0 * c.yz + 5.0 * g1;
     o += 0.008 * w2 * vec3(0.5 + 0.5 * sin(u), 0.5 * cos(u) * gu);
   }
   return o;
@@ -247,13 +248,73 @@ vec3 floorDetail(vec2 p, float fp){
 
 /* Distant floor: its mean colour under the same light, without detail and caustics. Cheap and without a tone jump:
    with distance only details disappear, not the floor itself. */
-vec3 floorColorFar(vec3 p, vec3 S){
+/* The prints of what stands on the floor (js/scene/imprint.js), three maps, the finest first. uPrint — of each: its middle in the world, m, half the side of the square where it is right, 1 / its side; uPrintK: x — up to this distance from
+   the eye everything is drawn as geometry, and of its print only the shade is left; y — 1: there are prints */
+uniform sampler2DArray uPrintC, uPrintH;
+uniform vec4 uPrint[5];
+uniform vec2 uPrintK;
+/* The finest map that reaches w, in the world, and is not finer than fp, m, by much: its number and, x, how far it counts there: at its edge the next one takes over */
+int printMap(vec2 w, float fp, int from, out float k){
+  k = 0.0;
+  for (int l = from; l < 5; l++){
+    vec2 d = abs(w - uPrint[l].xy);
+    float e = uPrint[l].z - max(d.x, d.y);
+    if (e > 0.0 && (l == 4 || fp * uPrint[l].w < 0.0025)){ k = smoothstep(0.0, 0.15 * uPrint[l].z, e); return l; }
+  }
+  return -1;
+}
+/* What lies on the ground at w: rgb — the light that the things reflect, for that of the ground; a — how much of the ground is left between them; dark — what they take of its light. dist — from the eye, m */
+vec4 groundPrint(vec2 w, float fp, float dist, out float dark){
+  vec4 c = vec4(0.0, 0.0, 0.0, 1.0);
+  dark = 0.0;
+  if (uPrintK.y < 0.5) return c;
+  float k, k2, seen = smoothstep(uPrintK.x, 1.25 * uPrintK.x, dist);
+  int l = printMap(w, fp, 0, k), m;
+  if (l < 0) return c;
+  vec4 q = textureLod(uPrintC, vec3(w * uPrint[l].w, float(l)), 0.0);
+  float d = textureLod(uPrintH, vec3(w * uPrint[l].w, float(l)), 0.0).g;
+  if (k < 1.0){
+    vec4 q2 = c; float d2 = 0.0;
+    if (l < 4 && (m = printMap(w, fp, l + 1, k2)) > 0){
+      q2 = mix(c, textureLod(uPrintC, vec3(w * uPrint[m].w, float(m)), 0.0), k2); d2 = k2 * textureLod(uPrintH, vec3(w * uPrint[m].w, float(m)), 0.0).g;
+    }
+    q = mix(q2, q, k); d = mix(d2, d, k);
+  }
+  c = mix(c, vec4(0.5 * q.rgb, q.a), seen);
+  dark = d * c.a;   /* the shade lies on the ground, not on the thing that throws it */
+  return c;
+}
+float printHigh(vec2 w, int l){ return 8.0 * textureLod(uPrintH, vec3(w * uPrint[l].w, float(l)), 0.0).r; }   /* 8 — PRINT_HIGH */
+/* The height of the things in the prints at which a ray that comes to the ground at w has met them, m; way — how far it goes aside for a metre down. g — their slope there */
+float printLift(vec2 w, vec2 way, float fp, out vec2 g){
+  float k, h = 0.0, t = 7.0;
+  g = vec2(0.0);
+  int l = printMap(w, fp, 0, k);
+  if (l < 0 || l > 3) return 0.0;
+  for (int i = 0; i < 5; i++){   /* from the highest ones down; between the last two steps along a straight line */
+    float a = printHigh(w - way * t, l), n = t - 1.4;
+    if (a >= t) break;
+    float b = printHigh(w - way * n, l);
+    if (b >= n){
+      float u = t, v = n;   /* over it and in it: in the finest map a step is many texels, there it is halved to the place */
+      if (l < 2) for (int j = 0; j < 3; j++){ float c = 0.5 * (u + v), q = printHigh(w - way * c, l); if (q >= c){ v = c; b = q; } else { u = c; a = q; } }
+      h = v + (u - v) * clamp((b - v) / max(b - v + u - a, 1e-3), 0.0, 1.0); break;
+    }
+    t = n;
+  }
+  if (h <= 0.05) return 0.0;
+  float e = 1.0 / (1024.0 * uPrint[l].w);
+  vec2 q = w - way * h;
+  g = clamp(vec2(printHigh(q + vec2(e, 0.0), l) - printHigh(q - vec2(e, 0.0), l), printHigh(q + vec2(0.0, e), l) - printHigh(q - vec2(0.0, e), l)) / (2.0 * e), -1.5, 1.5);
+  return h * k;
+}
+vec3 floorColorFar(vec3 p, vec3 S, vec4 lie){
   float depth = max(-p.y, 0.0);
   /* floor irradiance: sun and sky that entered the water, attenuated by Kd (Lee's Kd already accounts for the sun
      angle); radiance — albedo · E / π */
   vec3 E = (uSunE * max(S.y, 0.0) * 0.97 * (1.0 - uSurfLoss) * uScatK + waterEdSky(S))
          * exp(-ABSORB * depth);
-  return floorAlbMean() * E * 0.31831;
+  return (floorAlbMean() * lie.a + lie.rgb) * E * 0.31831;
 }
 
 /* Floor blur factor by the water body, m of blur per metre of underwater ray path.
@@ -269,7 +330,7 @@ vec3 gFlN, gFlAlb;
    lite — reduced computation for the top view and distance: without fine ripples, grain and leaf stripes,
    which are blurred by the water body there and not visible.
    f — floor point (floorAt: height, slope, albedo parameters from the floor tile, coral head share), q — its xz. */
-vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool lite){
+vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool lite, vec4 lie){
   vec3 p = vec3(q.x, f.h, q.y);
   q += uOrg;   /* p — local, for the waves above; q — in the world, for the pattern of the floor */
   float fpEff = max(fp, blur);   /* blur by water scattering adds to the pixel size */
@@ -283,6 +344,10 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
     Nf = normalize(vec3(-gH.x, 1.0, -gH.y));
   } else {
     vec3 fine = uFloorLook.y * floorDetail(q, fpEff);
+#ifdef FLOOR_SAND
+    /* the ripples end where pieces of corals lie: on the open clean sand they are whole */
+    fine *= 1.0 - uRubble * max(0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1)), gFoot);
+#endif
     d0 = fine.x;
     Nf = normalize(vec3(-gH.x - fine.y, 1.0, -gH.y - fine.z));
   }
@@ -296,6 +361,11 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
   if (!lite){
     alb *= 0.92 + 0.16 * clamp(d0 / 0.07, 0.0, 1.0);
     if (wMid > 0.0) alb *= 1.0 + (wGrain > 0.0 ? wGrain * 0.16 * (vnoise(q * 60.0) - 0.5) : 0.0) + wMid * 0.10 * (vnoise(q * 11.0) - 0.5);
+#ifdef FLOOR_SAND
+    vec2 near = vec2(0.0);
+    coralSand(p.xz, q, fpEff, near, alb);
+    Nf = normalize(Nf / Nf.y - vec3(near.x, 0.0, near.y));
+#endif
   }
 
   /* soft seagrass meadows: patches of two scales, leaf stripes only up close */
@@ -326,6 +396,7 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
     }
   }
 
+  alb = alb * lie.a + lie.rgb;   /* what stands there, as its print (groundPrint) */
   gFlN = Nf; gFlAlb = alb;
   /* light: under water the sun shines along the refracted ray */
   float depth = max(-p.y, 0.0);

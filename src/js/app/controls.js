@@ -1,8 +1,35 @@
 /* Camera, mouse, touch gestures, sliders and labels. */
-/* The orbit around the point trip.x, trip.z (main.js). Zooming in past the nearest distance lowers its centre under the water: sinkTo — the depth asked for, m, sink — the smoothed one (main.js) */
-const cam = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45, sink: 0, sinkTo: 0 };
-const CAM_DIST0 = 1.5, SINK_MAX = 10, SINK_RATE = 8;   /* nearest distance, m; deepest point; metres per e times of zoom */
-const boatCam = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 };   /* on the boat: we look downwind (+x) */
+/* The camera circles the point (trip.x, cam.y, trip.z) at the distance dist, m; trip is in main.js, zoom — how many times narrower the angle of view is than the widest one. The mouse turns it around that point; whatever moves the eye
+   counts the point anew by camTo: it lies where the gaze meets the water. As the gaze rises from the tilt of the start to the horizon, the point comes to the eye, and above the horizon and in the water it is the eye itself, so the
+   camera turns on the spot: around a point far away it would be carried off, and around one before the eye the particles nearer than that point would go over the picture the wrong way */
+const CAM_START = { yaw: -Math.PI / 2, pitch: 0.28, dist: 45, y: 0, zoom: 1 }, cam = { ...CAM_START };
+const CAM_LOW = -10, CAM_FAR = 300, CAM_AIR = 0.5, ZOOM_MAX = 2;   /* the lowest place of the eye; how far along the gaze the water may be; how near to the water the mouse brings the eye, m */
+/* The highest place of the eye, m: the water along its gaze is CAM_FAR away, 83 m up with the tilt of the start and with a flatter gaze, 300 m straight down. Higher up with a flat gaze the edge of the water mesh would be seen */
+const camTop = () => CAM_FAR * Math.sin(Math.max(cam.pitch, CAM_START.pitch));
+const camEye = () => [trip.x + cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw), cam.y + cam.dist * Math.sin(cam.pitch), trip.z + cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
+/* The way it looks */
+const camGaze = () => [-Math.cos(cam.pitch) * Math.sin(cam.yaw), -Math.sin(cam.pitch), -Math.cos(cam.pitch) * Math.cos(cam.yaw)];
+/* How far what it looks at is, for the eye at the height y, m: the water along the gaze, a gaze flatter than that of the start counts as that one */
+const camReach = y => Math.min(CAM_FAR, Math.max(y, 0) / Math.sin(Math.max(cam.pitch, CAM_START.pitch)));
+/* The eye goes to the place e and looks where it looked */
+function camTo([x, y, z]){
+  const d = cam.dist = camReach(y) * Math.min(1, Math.max(0, cam.pitch / CAM_START.pitch));
+  cam.y = y - d * Math.sin(cam.pitch);
+  trip.x = x - d * Math.cos(cam.pitch) * Math.sin(cam.yaw); trip.z = z - d * Math.cos(cam.pitch) * Math.cos(cam.yaw);
+}
+/* The mouse turns it. On its way, while a key holds it there, on the spot, or it would be carried aside; at rest around its point, and over the water the eye does not come nearer to it than CAM_AIR, or than it is already */
+function camTurn(yaw, pitch){
+  if (heldKeys.size || stick.id !== null || trip.goal){
+    const e = camEye();
+    cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-1.5, cam.pitch + pitch));
+    camTo([e[0], Math.min(e[1], camTop()), e[2]]);
+    return;
+  }
+  const low = cam.dist > 0 ? Math.asin(Math.min(1, Math.max(-1, (Math.min(CAM_AIR, camEye()[1]) - cam.y) / cam.dist))) : -1.5;
+  cam.yaw += yaw; cam.pitch = Math.min(1.5, Math.max(-1.5, low, cam.pitch + pitch));
+}
+const BOAT_START = { yaw: Math.PI / 2, pitch: 0.0, eyeH: 3 }, boatCam = { ...BOAT_START };   /* on the boat: we look downwind (+x) */
+const EYE_H = [2, 12];   /* the lowest and the highest eye on the boat, m over the water */
 
 
 const pointers = new Map();
@@ -18,15 +45,7 @@ function pinchDistance(){
   return p ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0;
 }
 function zoomBy(factor){
-  if (!(factor > 0) || !isFinite(factor)) return;
-  if (ui.boat.checked) boatCam.eyeH = Math.min(12, Math.max(2, boatCam.eyeH / factor));
-  else {
-    /* one path of the zoom: ln of the distance above the water, then the depth */
-    let s = Math.log(cam.dist / CAM_DIST0) - cam.sinkTo / SINK_RATE - Math.log(factor);
-    s = Math.min(Math.log(300 / CAM_DIST0), Math.max(-SINK_MAX / SINK_RATE, s));
-    cam.dist = CAM_DIST0 * Math.exp(Math.max(s, 0));
-    cam.sinkTo = Math.max(-s, 0) * SINK_RATE;
-  }
+  if (factor > 0 && isFinite(factor)) cam.zoom = Math.min(ZOOM_MAX, Math.max(1, cam.zoom * factor));
 }
 
 canvas.addEventListener('pointerdown', e => {
@@ -48,21 +67,18 @@ canvas.addEventListener('pointermove', e => {
   if (!p) return;
   p.x = e.clientX; p.y = e.clientY;
   if (pointers.size >= 2){
-    /* two fingers: the distance between them scales the camera */
+    /* two fingers: the distance between them is the zoom */
     const d = pinchDistance();
     if (pinchDist > 0 && d > 0) zoomBy(d / pinchDist);
     pinchDist = d;
     return;
   }
   if (!dragging) return;
-  const dx = e.clientX - lx, dy = e.clientY - ly;
+  const k = 0.005 / cam.zoom, dx = k * (e.clientX - lx), dy = k * (e.clientY - ly);
   if (ui.boat.checked){
-    boatCam.yaw  -= dx * 0.005;
-    boatCam.pitch = Math.min(1.2, Math.max(-1.2, boatCam.pitch - dy * 0.005));
-  } else {
-    cam.yaw   -= dx * 0.005;
-    cam.pitch += dy * 0.005;
-  }
+    boatCam.yaw  -= dx;
+    boatCam.pitch = Math.min(1.2, Math.max(-1.2, boatCam.pitch - dy));
+  } else camTurn(-dx, dy);
   lx = e.clientX; ly = e.clientY;
 });
 function endPointer(e){
@@ -81,14 +97,17 @@ canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('lostpointercapture', endPointer);
 
-/* Movement: W A S D or the arrows, by the place of the key, so that it works in any layout. They always belong to the camera, also when
-   a slider or a list of the panel has the focus: otherwise the arrows seem broken after any touch of the settings. */
-const MOVE_KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+/* Movement: W A S D or the arrows, up and down by Q and E or Page Up and Page Down, by the place of the key, so that it works in any layout: [to the right, along the gaze, up]. Home and End take the eye to its highest and
+   its lowest place. They always belong to the camera, also when a slider or a list of the panel has the focus: otherwise the arrows seem broken after any touch of the settings. */
+const MOVE_KEYS = { KeyW: [0, 1, 0], ArrowUp: [0, 1, 0], KeyS: [0, -1, 0], ArrowDown: [0, -1, 0], KeyA: [-1, 0, 0], ArrowLeft: [-1, 0, 0], KeyD: [1, 0, 0], ArrowRight: [1, 0, 0],
+  KeyQ: [0, 0, 1], PageUp: [0, 0, 1], KeyE: [0, 0, -1], PageDown: [0, 0, -1] }, END_KEYS = { Home: 1, End: 0 };
+const isMoveKey = e => e.code in MOVE_KEYS || e.code in END_KEYS;
 const heldKeys = new Set();
 window.addEventListener('keydown', e => {
-  if (!(e.code in MOVE_KEYS) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!isMoveKey(e) || e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();   /* no scrolling, no move of a slider, no choice in a list */
-  heldKeys.add(e.code);
+  if (e.code in MOVE_KEYS) heldKeys.add(e.code);
+  else if (!e.repeat) trip.goal = { y: (ui.boat.checked ? EYE_H : [CAM_LOW, camTop()])[END_KEYS[e.code]], t: 0 };
 });
 window.addEventListener('keyup', e => heldKeys.delete(e.code));
 window.addEventListener('blur', () => heldKeys.clear());   /* the release of a key does not reach a page without the focus */
@@ -121,22 +140,21 @@ stickEl.addEventListener('pointerdown', e => {
 stickEl.addEventListener('pointermove', e => { if (e.pointerId === stick.id) stickTo(e); });
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(n, stickEnd);
 
-/* Velocity asked for, m/s: [x, z]. Forward is where the camera looks. The higher the camera the faster: 0.6 of its distance per second */
-const BOAT_SPEED = 8;
+/* Velocity asked for, m/s: [x, y, z]. Forward is where the camera looks, on the boat along the water. The farther what it looks at, the faster: 0.6 of that way per second; up and down — by the height, in a second as much again */
+const BOAT_SPEED = 8, EYE_SPEED = 3;
 function moveWish(){
-  let r = 0, f = 0;
-  for (const k of heldKeys){ r += MOVE_KEYS[k][0]; f += MOVE_KEYS[k][1]; }
-  r = Math.sign(r); f = Math.sign(f);
+  let r = 0, f = 0, u = 0;
+  for (const k of heldKeys){ r += MOVE_KEYS[k][0]; f += MOVE_KEYS[k][1]; u += MOVE_KEYS[k][2]; }
+  r = Math.sign(r); f = Math.sign(f); u = Math.sign(u);
   let p = 1;   /* share of the full speed: the square of the tilt of the stick, for slow movement near the water; a tenth of the tilt is idle */
   if (r === 0 && f === 0){
     r = stick.r; f = stick.f;
     const t = Math.hypot(r, f);
-    if (t < 0.1) return [0, 0];
-    p = Math.pow((t - 0.1) / 0.9, 2);
+    if (t < 0.1) r = f = 0; else p = Math.pow((t - 0.1) / 0.9, 2);
   }
-  const yaw = ui.boat.checked ? boatCam.yaw : cam.yaw + Math.PI, fx = Math.sin(yaw), fz = Math.cos(yaw);
-  const v = p * (ui.boat.checked ? BOAT_SPEED : Math.min(150, Math.max(3, 0.6 * cam.dist))) / Math.hypot(r, f);
-  return [(fx * f - fz * r) * v, (fz * f + fx * r) * v];
+  const boat = ui.boat.checked, high = camEye()[1], yaw = boat ? boatCam.yaw : cam.yaw + Math.PI, fx = Math.sin(yaw), fz = Math.cos(yaw), g = boat ? [fx, 0, fz] : camGaze();
+  const v = p * (boat ? BOAT_SPEED : Math.min(150, Math.max(3, 0.6 * camReach(high)))) / (Math.hypot(r, f) || 1), up = u * (boat ? EYE_SPEED : Math.min(150, Math.max(3, high)));
+  return [(g[0] * f - fz * r) * v, g[1] * f * v + up, (g[2] * f + fx * r) * v];
 }
 
 canvas.addEventListener('wheel', e => {
@@ -145,7 +163,7 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','bottom','auto','wire','debug'].forEach(id => ui[id] = document.getElementById(id));
+['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','hints','bottom','auto','wire','debug'].forEach(id => ui[id] = document.getElementById(id));
 const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
 /* Which field of the description of a scene (js/ocean/scenes.js) a control of the panel shows; the time is in clock */
 const FIELDS = {
@@ -164,6 +182,7 @@ function absent(k){ return ocean.lacks(seaNow, ...FIELDS[k]) || (k in PART_OF &&
 /* The lines of what the sea has; the silt only while the floor is on */
 function showLines(){
   for (const k in FIELDS) ui[k].closest('.row').style.display = absent(k) || (k === 'silt' && !ui.bottom.checked) ? 'none' : '';
+  ui.hints.closest('.row').style.display = ocean.places({ ...seaNow, floor: { ...seaNow.floor, on: true } }).length ? '' : 'none';   /* also while the floor is switched off */
   showGroups();
 }
 /* A group without a visible line is hidden with its title. The lines of the objects come and go by themselves (js/app/objectspanel.js) */
@@ -186,7 +205,7 @@ for (const { name, title } of ocean.scenes){
   ui.sea.append(o);
 }
 /* The panel is filled from the description of a scene, the markup has only the ranges; the sea at the start, the view toggles and the speed of time belong to the page */
-const PAGE_SETTINGS = { sea: 'pacific', boat: false, wire: false, debug: false, auto: true, speed: 8 };
+const PAGE_SETTINGS = { sea: 'surin', boat: false, hints: false, wire: false, debug: false, auto: true, speed: 8 };
 function fill(S, keep = []){
   for (const k in ui) if (k in S && !keep.includes(k)) ui[k][ui[k].type === 'checkbox' ? 'checked' : 'value'] = S[k];
 }
@@ -250,13 +269,13 @@ function readSettings(){
   seaNow.time.hour = clock.hour; seaNow.time.day = clock.day;
   return seaNow;
 }
-/* Choosing a sea loads its description (scenes.js): a typical summer day there, what it does not name returns to the
-   defaults of the root. Kept are the time, its speed, the moon and the view toggles (boat camera, moving sun, wire). The camera turns to the light, 25° aside from the
-   sun (or the moon at night), so that every sea opens with the same light. */
-const SEA_KEEP = ['sea', 'hour', 'speed', 'moon', 'moonH', 'moonPh', 'boat', 'auto', 'wire', 'debug'];
+/* Choosing a sea loads its description (scenes.js): a typical day there, what it does not name returns to the defaults of the root. Nothing of the sea before is kept, neither the time and the moon nor the view: every sea opens
+   as if the page had just been opened with it, only the language stays. The camera turns to the light, 25° aside from the sun (or the moon at night). */
 function applySea(){
   seaNow = ocean.scene(ui.sea.value);
-  fill(panelOf(seaNow), SEA_KEEP);
+  clock.hour = seaNow.time.hour; clock.day = seaNow.time.day;
+  fill({ ...panelOf(seaNow), ...PAGE_SETTINGS, hour: clock.hour }, ['sea']);
+  Object.assign(cam, CAM_START); Object.assign(boatCam, BOAT_START);
   const c = skyNow();
   const b = c.sun[1] > -0.1 ? c.sun : (c.moon[1] > 0 ? c.moon : null);
   if (b){
@@ -266,12 +285,17 @@ function applySea(){
   }
   refreshLabels();
 }
-ui.sea.addEventListener('change', applySea);
+ui.sea.addEventListener('change', () => {   /* under the cover: what stands in the scene is made first, by steps (loading.js) */
+  const { objects } = ocean.scene(ui.sea.value);
+  loading.change(sceneObjects.make(objects), () => { sceneObjects.choose(objects); applySea(); startAnew(); });
+});
 ui.hour.addEventListener('input', () => { clock.hour = Math.min(parseFloat(ui.hour.value), 23.999); });
 for (const k of ['moonH', 'moonPh']) ui[k].addEventListener('input', () => { ui.moon.value = 'manual'; });   /* before refreshLabels: by the calendar it would take the value back */
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
 applySea();
+/* What stands in the first sea is made by steps too, at the end of the bar of the start */
+loading.change(sceneObjects.make(seaNow.objects), () => sceneObjects.choose(seaNow.objects), 0.9);
 
 /* A short list of the formats and options the graphics card picked, at the bottom of the expanded panel;
    in the current language. */
@@ -353,6 +377,12 @@ for (const b of document.querySelectorAll('[data-lang]')) b.addEventListener('cl
 /* Pause: waves, foam, spray, clouds and the time of day stand still, the camera and the settings stay live (main.js) */
 let paused = false;
 const pauseBtn = document.getElementById('pause');
+/* The space bar pauses and goes on, whatever has the focus: a button in focus is not pressed by it */
+for (const n of ['keydown', 'keyup']) window.addEventListener(n, e => {
+  if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  if (n === 'keydown' && !e.repeat) pauseBtn.click();
+});
 pauseBtn.addEventListener('click', () => {
   paused = !paused;
   pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');

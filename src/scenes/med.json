@@ -3,7 +3,7 @@
   "format": 1,
   "from": "sea",
   "title": { "en": "Mediterranean Sea", "ru": "Средиземное море" },
-  "order": 20,
+  "order": 40,
   "about": "The open east of the Mediterranean Sea on a typical summer day.",
 
   "place": { "lat": 35, "doy": 200 },

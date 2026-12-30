@@ -1,11 +1,11 @@
-/* The objects of a scene in three.js. A scene lists them, [{ id, use, title, tip, params }] (src/scenes/scene.schema.json): use — the module that makes the object; title, tip — its own in the panel, in place of those
+/* The objects of a scene in three.js. A scene lists them, [{ id, use, panel, title, tip, params }] (src/scenes/scene.schema.json): use — the module that makes the object; title, tip — its own in the panel, in place of those
    of the module; the stage makes them and puts them into the water, it knows none by name. An object lives as long as a scene names it: with the first frame of a scene that does not, it leaves the water and the
    memory; if a scene names it again later, it is made anew. A host that takes the ocean out of its page calls free() of the stage first, then free() of the ocean (js/three/adapter.js).
 
    A MODULE is a folder src/objects/<use>: the manifest module.json (its format — src/objects/module.schema.json), scripts, and shaders and assets if it has any. The build joins the
    scripts of a module, in the order of the manifest, into the body of one function make(kit) and lays the modules that a scene names into the page as OBJECT_MODULES (the entry "@objects" of src/manifest.json). So the
    names in the scripts are seen by nobody else and may be the same in two modules; the scripts need no import and no export. They see kit and the functions of js/engine/math.js, nothing else of the page is theirs to use.
-     kit — { THREE — the module of three.js; SeaObject (js/three/seaobject.js) — an object in the water, simple or made of parts; SolidSet (js/three/solids.js) — a set of many; core — the ocean, its medium above
+     kit — { THREE — the module of three.js; SeaObject (js/three/seaobject.js) — an object in the water, simple or made of parts; SolidSet (js/three/solids.js) — a set of many; tile(data, n, layers, grazing) — a compressed texture from bytes (js/three/adapter.js); core — the ocean, its medium above
        all (js/api.js); L(en, ru) — a text in the language of the page;
        shaders — { NAME: text } and assets — { name: THREE.Texture or, of the type data, Uint8Array }: those of the manifest of this module, nobody else sees them. An asset is made when it is first asked for and
        is then the same for all objects of the module. A texture is there at once and gets its picture a moment later, as always in three.js; while the module has no object, it is not on the graphics card, and it
@@ -16,9 +16,12 @@
    object may keep them; id — the name of the object, its own in the scene. Two objects of one module share the names at the top of its scripts, so what changes stands inside create. It returns
      trees — [SeaObject], sets — [SolidSet], empty where there are none: the stage adds them to the scene of three.js and to the ocean;
      update(world, on) — once a frame, after the step of the ocean and before the frame is drawn, while the scene has the object: it brings trees and sets to this frame. world — { P — frame parameters
-       (js/ocean/settings.js); time, dt — s; eye — the camera, world coordinates, m; light — the light of the frame, light() (js/api.js) }; on — it stands in the water now: the user has not switched it off, and the scene
+       (js/ocean/settings.js); time, dt — s; eye — the camera, world coordinates, m; light — the light of the frame, light() (js/api.js); water — { at — [x, z], world, m; long, short — [x, y, z], m: how far the waves longer and shorter than 25 m have moved the water aside there, at its surface; how much of it is left at a depth
+       tells core.medium.orbits(P) }, by the same count as the particles in the water go; deep — so deep under the water something on the floor may be seen from where the camera is, m (seenDeep, js/api.js) }; on — it stands in the water now: the user has not switched it off, and the scene
        has what the module needs. With on false it hides itself and rests: SeaObject.update(world, on) does that for a tree, for a set it is set.on = set.object.visible = on. When another scene is chosen that has no
        such object, update comes once more, with on false, and then nothing but free;
+     ready() — optional: is everything in its place? While it is not, the page keeps its cover, for some seconds at most: for an object that waits for answers of the graphics card, as the height of the floor;
+     solid([x, y, z]) — optional: about how far it is from this place in the world to its nearest surface, m, below 0 inside: the camera does not go through it (walk);
      free() — optional: the object is not needed any more; it lets go of what it holds besides trees and sets: probes, targets, textures of its own. After it the stage disposes of all geometries and materials under
        trees and sets. One that other objects of the module share may be disposed of too: three.js puts it on the graphics card again when it is next drawn;
      rows — its lines in the panel under its checkbox (js/app/objectspanel.js), [] — none: [{ key — name of the line, that of the param it changes, if it changes one; type — 'checkbox' or 'range', min, max, step — of a
@@ -29,11 +32,11 @@ class SeaStage {
 
   /* sea — createThreeOcean (js/three/adapter.js), scene — of three.js, modules — OBJECT_MODULES, host — { fail(text) — shows an error, the stage throws right after it; changed() — a picture of a texture has
      come: a page that stands still has to draw its frame anew }.
-     items — the objects of the scene now, in its order: { id, module — its name, title, tip — { en, ru } of this scene, undefined — those of the module, object — what create has returned, may — it may stand there now,
+     items — the objects of the scene now, in its order: { id, module — its name, title, tip — { en, ru } of this scene, undefined — those of the module, panel — false: it has no lines in the panel, object — what create has returned, may — it may stand there now,
      on — the switch of the user } */
   constructor(THREE, sea, scene, modules, host){
     Object.assign(this, { sea, scene, modules, host, items: [] });
-    this.kit = { THREE, SeaObject, SolidSet, core: sea.core, L };
+    this.kit = { THREE, SeaObject, SolidSet, core: sea.core, tile: sea.tile, L };
     this.makers = new Map();   /* name of a module → its create */
     this.assets = new Map();   /* name of a module → its assets made so far, by name */
     this.made = new Map();     /* id, module and params → item: those of the scene and those of gone */
@@ -49,13 +52,38 @@ class SeaStage {
     if (list === this.list) return;
     this.list = list;
     const was = new Set(this.items);
-    this.items = list.filter(q => Object.hasOwn(this.modules, q.use)).map(q => Object.assign(this.#item(q), { title: q.title, tip: q.tip }));
+    this.items = list.filter(q => Object.hasOwn(this.modules, q.use)).map(q => Object.assign(this.#item(q), { title: q.title, tip: q.tip, panel: q.panel }));
     for (const item of this.items){
-      if (!was.delete(item)) item.on = true;
+      if (!was.has(item)) item.on = true;
       this.gone.delete(item);
     }
-    for (const item of was){ item.on = item.may = false; this.gone.add(item); }
+    for (const item of this.made.values()) if (!this.items.includes(item)){ item.on = item.may = false; this.gone.add(item); }   /* also one that make has made for a scene that did not come */
   }
+  /* Makes the objects of the list that are not there yet, one a step: a generator, each step yields how much is ready, 0…1. A page that shows how far it is goes through it before set(list); set makes what is left */
+  *make(list){
+    const todo = list.filter(q => Object.hasOwn(this.modules, q.use));
+    for (const [i, q] of todo.entries()){ this.#item(q); yield (i + 1) / todo.length; }
+  }
+  /* Where a ball of the radius r comes that goes from a to b, [x, y, z] in the world: by short steps, and what is solid pushes it out, so it slides along. A jump of more than 5 m is no way: there it is only pushed out */
+  walk(a, b, r){
+    const all = this.items.filter(q => q.on && q.object.solid), far = p => all.reduce((s, q) => Math.min(s, q.object.solid(p)), Infinity), way = Math.hypot(...sub(b, a)), jump = way > 5;
+    if (!all.length) return b;
+    let p = jump ? b : a;
+    for (let n = jump ? 1 : Math.ceil(2 * way / r) || 1; n > 0; n--){
+      const d = sub(b, p), k = Math.min(1 / n, 0.5 * r / (Math.hypot(...d) || 1));
+      p = p.map((v, i) => v + k * d[i]);
+      for (let t = 0; t < 6; t++){
+        const s = far(p);
+        if (s >= r) break;
+        const g = [0, 1, 2].map(i => far(p.map((v, j) => j === i ? v + 0.05 : v)) - s), l = Math.hypot(...g);
+        if (!(l > 0)) break;
+        p = p.map((v, i) => v + g[i] / l * (r - s));
+      }
+    }
+    return p;
+  }
+  /* Is everything that is switched on in its place? */
+  ready(){ return this.items.every(q => !q.on || !q.object.ready || q.object.ready()); }
   #item({ id, use, params }){
     const module = this.modules[use], own = structuredClone({ ...module.params, ...params }), key = JSON.stringify([id, use, own]);
     if (!this.made.has(key)){
@@ -105,11 +133,11 @@ class SeaStage {
   }
 
   /* One frame: after the step of the ocean, before sea.prepare */
-  update(P, time, camera){
+  update(P, time, camera, water = { at: [0, 0], long: [0, 0, 0], short: [0, 0, 0] }){
     if (this.wrong){ this.host.fail(this.wrong); throw new Error(this.wrong); }
     const e = camera.matrixWorld.elements, dt = Math.min(Math.max(time - this.last, 0), 0.05);
     this.last = time;
-    const world = this.world = { P, time, dt, eye: [e[12], e[13], e[14]], light: this.sea.core.light() };
+    const world = this.world = { P, time, dt, eye: [e[12], e[13], e[14]], light: this.sea.core.light(), deep: this.sea.core.seenDeep, water };
     for (const item of this.gone){ item.object.update(world, false); this.#free(item); }
     this.gone.clear();
     for (const item of this.items){

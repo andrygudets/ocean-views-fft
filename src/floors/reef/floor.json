@@ -1,0 +1,15 @@
+{
+  "$schema": "../floor.schema.json",
+  "format": 1,
+  "about": "Five coral reefs, each of its own form, with 900 to 1200 m of deep sand between neighbours, 3 to 4 times their length: humps with its top 7–11 m under the water, winding grooves in its rim and a slope down to deep sand all around. Corals of the Surin Islands grow from 1 to 22 m of depth; the shape is made up after the look of such reefs, not after a survey, the heights are chosen by eye, less than 1 % of the ground is steeper than 45°. The ground is sand, the rocks and the corals on it are objects (src/objects/corals): its colour is, a little lighter and whiter as on photographs of such sand, the measured albedo of coral sand (Maritorena, Morel, Gentili 1994, fig. 6; HydroLight/OSOAA data); the ridges, the speed and the amount of the silt are chosen by eye.",
+  "look": {
+    "ground": [0.56, 0.51, 0.41],
+    "dunes": 0.6,
+    "ripples": 1,
+    "meadows": 0,
+    "heads": false,
+    "rubble": 1,
+    "silt": { "speed": 0.25, "amount": 0.12 }
+  },
+  "map": { "file": "reef.frag", "prepend": ["NOISE"], "title": { "en": "Home reef", "ru": "Первый риф" }, "side": 768, "at": [30, -20], "more": [{ "at": [1320, 302], "title": { "en": "Horseshoe", "ru": "Подкова" }, "form": 1 }, { "at": [390, 1323], "title": { "en": "Ring", "ru": "Кольцо" }, "form": 2 }, { "at": [-1006, 980], "title": { "en": "Chain", "ru": "Цепь" }, "form": 3 }, { "at": [-1268, -392], "title": { "en": "Peak", "ru": "Вершина" }, "form": 4 }], "low": -30, "high": 1.5 }
+}

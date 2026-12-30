@@ -9,6 +9,7 @@
     "js/engine/draw.js",
     "js/engine/probe.js",
     "js/engine/gpu.js",
+    "js/engine/pack.js",
     "js/ocean/programs.js",
     "js/ocean/targets.js",
     "js/ocean/spectrum.js",
@@ -28,6 +29,7 @@
     "js/scene/radial.js",
     "js/scene/floortex.js",
     "js/scene/floormesh.js",
+    "js/scene/imprint.js",
     "js/scene/celestial.js",
     "js/scene/env.js",
     "js/scene/lamps.js",
@@ -37,6 +39,7 @@
     "js/scene/underwater.js",
     "js/scene/nodes.js",
     "js/scene/objects.js",
+    "js/scene/soften.js",
     "js/scene/render.js",
     "js/scene/debug.js",
     "js/api.js"
@@ -56,6 +59,8 @@
         "@wait",
         "js/app/page-ready.js",
         "js/app/controls.js",
+        "js/app/flight.js",
+        "js/app/marks.js",
         "js/app/main.js"
       ]
     },
@@ -81,6 +86,8 @@
         "@wait",
         "js/app/page-three-ready.js",
         "js/app/controls.js",
+        "js/app/flight.js",
+        "js/app/marks.js",
         "js/app/main.js"
       ]
     }
@@ -122,6 +129,12 @@
       "name": "RANDOM",
       "file": "shaders/common/random.glsl",
       "about": "pcg2d generator for the initial spectrum.",
+      "trailingNewline": false
+    },
+    {
+      "name": "SAND",
+      "file": "shaders/common/sand.glsl",
+      "about": "Coral sand near by for the floor pass: the tile of rubble.frag laid in the world.",
       "trailingNewline": false
     },
     {
@@ -558,6 +571,16 @@
       ]
     },
     {
+      "name": "RUBBLE_FS",
+      "file": "shaders/scene/rubble.frag",
+      "about": "Coral sand near by: pieces of dead corals and coarse sand in a tile, drawn once for a floor that has them.",
+      "prepend": [
+        "HDR",
+        "NOISE"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "FLOORMAP_FS",
       "file": "shaders/scene/floormap.frag",
       "about": "Map of heights of a floor into its texture, drawn once when such a floor appears; the core puts the header and the heights before it (js/scene/floortex.js)."
@@ -596,6 +619,60 @@
       "trailingNewline": false
     },
     {
+      "name": "PRINTPIC_VS",
+      "file": "shaders/scene/printpic.vert",
+      "about": "Picture of a thing of the floor from above: its mesh.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PRINTSHADE_FS",
+      "file": "shaders/scene/printshade.frag",
+      "about": "The shade that a thing of the floor throws on itself, in its picture from above.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PACK_FS",
+      "file": "shaders/scene/pack.frag",
+      "about": "Blocks of a compressed texture, for what never changes.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PRINTPIC_FS",
+      "file": "shaders/scene/printpic.frag",
+      "about": "Picture of a thing of the floor from above: colour and height.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PRINT_VS",
+      "file": "shaders/scene/print.vert",
+      "about": "Print of a thing on the ground: a patch around it in a block of the map.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "PRINT_FS",
+      "file": "shaders/scene/print.frag",
+      "about": "Print of a thing on the ground: its colour, or its height and its shade.",
+      "prepend": [
+        "HDR"
+      ],
+      "trailingNewline": false
+    },
+    {
       "name": "FLOOR_FS",
       "file": "shaders/scene/floor.frag",
       "about": "Floor: colour and light.",
@@ -604,6 +681,7 @@
         "NOISE",
         "SCENE",
         "TONE",
+        "SAND",
         "LIGHTING",
         "UNDERWATER",
         "WATERLINE"
@@ -775,6 +853,71 @@
         "TONE",
         "LIGHTING",
         "WATERLINE"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFT_COMMON",
+      "file": "shaders/common/soft.glsl",
+      "about": "How much of the light of a place was scattered on its way through the water.",
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFTSHARE_FS",
+      "file": "shaders/scene/softshare.frag",
+      "about": "Share of a pixel that the water spreads.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE",
+        "SOFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFTSMALL_FS",
+      "file": "shaders/scene/softsmall.frag",
+      "about": "The scattered light of the frame at a quarter of its size.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE",
+        "SOFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFTWIDE_FS",
+      "file": "shaders/scene/softwide.frag",
+      "about": "The scattered light spread over the screen.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "SCENE",
+        "TONE",
+        "LIGHTING",
+        "UNDERWATER",
+        "WATERLINE",
+        "SOFT_COMMON"
+      ],
+      "trailingNewline": false
+    },
+    {
+      "name": "SOFTLAY_FS",
+      "file": "shaders/scene/softlay.frag",
+      "about": "The spread light laid into the frame.",
+      "prepend": [
+        "HDR",
+        "NOISE",
+        "TONE"
       ],
       "trailingNewline": false
     },

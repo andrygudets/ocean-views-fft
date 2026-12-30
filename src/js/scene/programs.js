@@ -10,9 +10,14 @@ const WATER_OBJECTS = 'const bool WATER_OBJECTS = true;';
 if (!WATER_FS.includes(WATER_OBJECTS)) fail('watersurface.glsl: WATER_OBJECTS');
 const NOISE_LAYER = '#define NOISE_LAYER 0';
 if (!WATER_FS.includes(NOISE_LAYER)) fail('noise.glsl: NOISE_LAYER');
-const waterText = fs => host.engine ? fs : fs.replace(WATER_OBJECTS, WATER_OBJECTS.replace('true', 'false'));
+const WATER_PRINTS = 'const bool WATER_PRINTS = true;';
+if (!WATER_FS.includes(WATER_PRINTS)) fail('watersurface.glsl: WATER_PRINTS');
+const waterBare = fs => fs.replace(WATER_OBJECTS, WATER_OBJECTS.replace('true', 'false')), waterText = fs => host.engine ? fs : waterBare(fs).replace(WATER_PRINTS, WATER_PRINTS.replace('true', 'false'));
 const progWater = program('water', SKY_VS, waterText(WATER_FS).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')).replace(WATER_GLOW, WATER_GLOW.replace('true', 'false')));
 yield;   /* a step of the start: here a page may show how far it is (createOceanSteps, build.py) */
+/* With a host too the search is not in the program while there is no object to be found in the water: with it the water by day takes 100 registers, without it 96, and from 97 on a card counts 8 groups of points at once in place of 10 */
+const progWaterBare = host.engine ? program('water, bare', SKY_VS, waterBare(progWater.src.fs)) : null;
+yield;
 const progWaterGlow = program('water, glow', SKY_VS, waterText(WATER_FS).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')));
 yield;
 const progWaterPlace = program('water: place', WATERPLACE_VS, WATERPLACE_FS), progWaterNodes = program('water: nodes', FS_VS, WATERNODES_FS);
@@ -23,7 +28,7 @@ const progWaterPlaceNear = program('water: place, near', WATERPLACE_VS, WATERPLA
 const progWaterFoam = program('water: foam', FS_VS, waterText(WATERFOAM_FS));
 yield;
 const progWaterBubbles = program('water: bubbles', FS_VS, waterText(WATERBUBBLES_FS));   /* under it, a point for 4 × 4 pixels */
-const progWaterBelow = program('water, below', WATER_VS, waterText(WATERBELOW_FS)), progWaterWire = program('water, wire', WATER_VS, WATERWIRE_FS);
+const progWaterBelow = program('water, below', WATER_VS, waterText(WATERBELOW_FS)), progWaterWire = program('water, wire', WATER_VS, WATERWIRE_FS), progWaterBelowBare = host.engine ? program('water, below, bare', WATER_VS, waterBare(WATERBELOW_FS)) : null;
 yield;
 /* The same three with the light of the lamps of a host (common/lamps.glsl), by the usual program, which knows nothing of lamps. Over the screen both draw while a lamp shines, each its own cells of the mesh: the heavier
    one those where the light may be seen, by the marks at the nodes (progLampMark). By the triangles it stands in place of the usual one. A page that draws alone has none.
@@ -31,7 +36,8 @@ yield;
 const WATER_LAMPS = '#define WATER_LAMPS 0';
 if (!WATER_FS.includes(WATER_LAMPS)) fail('watersurface.glsl: WATER_LAMPS');
 const waterLit = host.engine ? new Map([progWater, progWaterGlow, progWaterBelow].map(p =>
-  [p, program(p.label + ', lamps', p.src.vs, p.src.fs.replace(WATER_LAMPS, WATER_LAMPS.replace('0', '1') + LAMPS_COMMON))])) : null;
+  [p, program(p.label + ', lamps', p.src.vs, p.src.fs.replace(WATER_LAMPS, WATER_LAMPS.replace('0', '1') + LAMPS_COMMON))]))  : null;
+if (waterLit){ waterLit.set(progWaterBare, waterLit.get(progWater)); waterLit.set(progWaterBelowBare, waterLit.get(progWaterBelow)); }
 
 yield;
 const progWaterMap = program('watermap', FANROWS_VS, WATERMAP_FS);   /* map of the water in the frame */

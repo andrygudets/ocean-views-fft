@@ -1,6 +1,7 @@
 uniform sampler2D uFrame;    /* finished frame: after tone mapping, RGBA8, or linear for an engine (TONE_OUT 0) */
 uniform highp sampler2D uDepthT;   /* its depth. highp: a sampler is lowp by default, and some drivers then read 16 bits: too few to tell a far crest from the water behind it */
 uniform float uAll;          /* 1 — smooth every contrast edge (wire mode), 0 — only the edges of the geometry */
+uniform float uHue;          /* 0…1: how far to keep the hue: under water, by day */
 out vec4 frag;
 /* Edge smoothing of the finished frame, once per frame, only where the geometry has an edge — a crest against the water behind it or the sky. Edges come from the depth: 1 − d is proportional to
    1/z and is linear over any plane on the screen, so its second difference is zero on a surface and jumps at an edge. Elsewhere the pixel is copied: sun glitter, ripples and foam texture keep their
@@ -42,7 +43,15 @@ vec2 edgeShare(ivec2 p, ivec2 side, ivec2 m){
   float len = l.x + r.x, off = l.y * r.y > 0.0 ? l.y * max(1.0 - 2.0 * min(l.x, r.x) / len, 0.0) : mix(l.y, r.y, l.x / len);
   return vec2(max(jump > 0.0 ? -off : off, 0.0), len);
 }
-void main(){
+/* The curve goes over every colour by itself and presses the weak ones down: the blue of the water, a tenth of which is green, came out violet, with half of that green. Here the curve goes over the strongest colour, and the others keep their
+   shares of it; what is bright passes to the curve by colours, or the sun would not get white. c — the colour as it stands in the frame */
+vec3 keepHue(vec3 c){
+  vec3 x = TONE_OUT > 0.5 ? toneBack(c) : toneSafe(c);
+  float m = max(max(x.r, x.g), max(x.b, 1e-6));
+  vec3 y = mix(c = seen(c), toneCurve(vec3(m)) * pow(x / m, vec3(1.0 / 2.2)), uHue * (1.0 - smoothstep(0.6, 4.0, m)));
+  return toneOf(y);
+}
+void smoothed(){
   ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uFrame, 0) - 1;
   vec3 c = texelFetch(uFrame, p, 0).rgb;
   frag = vec4(c, 1.0);
@@ -70,4 +79,8 @@ void main(){
   vec3 B = 0.5 * A + 0.25 * (at(uv - 0.5 * d) + at(uv + 0.5 * d));
   float lb = luma(B);
   frag.rgb = toneOf((lb < lo || lb > hi) ? A : B);
+}
+void main(){
+  smoothed();
+  if (uHue > 0.0 && uAll < 0.5) frag.rgb = keepHue(frag.rgb);
 }

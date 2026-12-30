@@ -1,6 +1,7 @@
 /* Water surface probe: displacement and slopes under the boat and surface height above the camera.
    Probe: 3×1 RGBA32F, read asynchronously (gpuReadback), without stopping the GPU.
-   Pixel 0 — displacement under the boat, 1 — slopes under the boat, 2 — surface height above the camera. */
+   Pixel 0 — displacement under the boat, 1 — slopes under the boat, 2 — surface height above the camera.
+   In what is left of them: the shift of the water by the long waves and by the short ones (probe.frag). */
 const probeTex = gpuTex('rgba32f', { filter: 'nearest', size: [3, 1] });
 const probeFB = gpuTarget([probeTex], 3, 1);
 const probeRead = gpuReadback(probeFB, 3, 1);

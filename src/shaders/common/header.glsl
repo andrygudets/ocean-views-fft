@@ -12,3 +12,4 @@ const float TONE_OUT = ${TONE_OUT.toFixed(1)};
 #define REFLECTED ${REFLECTED}
 #define NODE_SLOPES ${NODE_SLOPES}
 const float FT_N = ${FT_N.toFixed(1)}, FT_T = ${FT_T.toFixed(1)};
+const float SAND_N = ${SAND_N.toFixed(1)}, SAND_SIDE = ${SAND_SIDE.toFixed(3)};

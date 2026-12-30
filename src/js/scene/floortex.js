@@ -19,17 +19,23 @@
 
    Floor tile: one repeating FT_N x FT_N texture per FT_T m period (js/config.js).
    Drawn once — when the floor is enabled and when it becomes another floor, then mip levels; moving the camera costs it nothing.
-   With the floor off, the textures are freed. Memory: FT_N² · 8 bytes · 4/3 (mip) — 2.8 MB at 512²; a map is one layer more in the texture of the relief, 1.4 MB. */
+   With the floor off, the textures are freed. Memory: FT_N² · 5 bytes · 4/3 (mip) — 1.7 MB at 512²; a map is one layer more in the texture of the relief, 1.4 MB, every place of it (more). */
 if ((FT_N & (FT_N - 1)) !== 0) fail(L('FT_N must be a power of 2: ', 'FT_N должно быть степенью двойки: ') + FT_N);
 const progFloorTex = program('floortex', FS_VS, FLOORTEX_FS);
 const ftNone = [gpuTexArray(1, 1, false), gpuTex('rgba8', { size: 1 })];   /* floor off: substituted for the tile, shaders do not read it */
-let ftFB = null;   /* target of the tile: relief and slope (RGB10_A2, layer 0 of an array; layer 1 — the map), albedo fields (RGBA8) */
+let ftFB = null;   /* target of the tile: relief and slope (RGB10_A2, layer 0 of an array; layer 1 — the map), albedo fields (packed) */
 let ftKind = '';   /* name of the floor for which the tile is drawn */
 
-/* What the shaders get of a floor, P.floor, besides its depth and its colours: uFloorLook, uFloorMap, uFloorMapH (common/scene.glsl) */
+/* What the shaders get of a floor, P.floor, besides its depth and its colours: uFloorLook, uFloorMap, uFloorMapH, uFloorAt, uFloorPlaces (common/scene.glsl) */
+const FT_PLACES = 8;   /* maps of a floor at most, the same in common/scene.glsl; most of more in src/floors/floor.schema.json is one less */
+function ftPlaces(map){
+  const at = new Float32Array(2 * FT_PLACES);
+  if (map) [map.at, ...map.more.map(q => q.at)].forEach((q, i) => at.set(q, 2 * i));
+  return at;
+}
 function floorUni({ look, map }){
   return { uFloorLook: [look.dunes, look.ripples, look.meadows, look.heads ? 1 : 0],
-           uFloorMap: map ? [...map.at, 1 / map.side[0], 1 / map.side[1]] : [0, 0, 0, 0], uFloorMapH: map ? [map.low, map.high - map.low, map.top, 1] : [0, 0, 0, 0] };
+           uFloorMap: map ? [...map.at, 1 / map.side[0], 1 / map.side[1]] : [0, 0, 0, 0], uFloorMapH: map ? [map.low, map.high - map.low, map.top, 1] : [0, 0, 0, 0], uFloorAt: GPU.v2a(ftPlaces(map)), uFloorPlaces: GPU.i(map ? 1 + map.more.length : 0) };
 }
 /* Between which heights the ground lies, [low, high], m, for the environment of a frame (sceneEnv): where an estimate will do. The relief of the tile is ~2 m high on the mean; without a map both are its level */
 function floorSpan({ floor: { map }, floorDepth, floorDrop }){
@@ -45,33 +51,58 @@ function floorTexProg(kind){
 /* Program of the map of the floor kind: its own shader or the points of a picture, in either case with scene/floormap.frag. Built when such a floor first appears */
 const ftMapProgs = {};
 function floorMapProg(kind){
-  return ftMapProgs[kind] || (ftMapProgs[kind] = program('floormap, ' + kind, FS_VS, HDR + (FLOORS[kind].map.shader || MAPPOINTS) + FLOORMAP_FS));
+  return ftMapProgs[kind] || (ftMapProgs[kind] = program('floormap, ' + kind, FS_VS, HDR + 'uniform int uMapForm;\n' + (FLOORS[kind].map.shader || MAPPOINTS) + FLOORMAP_FS));
 }
-/* The map of the floor kind into layer 1 of the array. The points of a picture are on the graphics card only for this pass */
+/* The maps of the floor kind into the layers of the array from 1 on, one a place: the first, then those of more, each of its own form (uMapForm). The points of a picture are on the graphics card only for this pass */
 function floorMapDraw(kind, array){
-  const { points, data, side, low, high } = FLOORS[kind].map, target = gpuTarget([gpuLayer(array, 1)], FT_N, FT_N);
+  const { points, data, side, low, high, more } = FLOORS[kind].map;
   let nums = null;
   if (data){
     const s = atob(data), b = new Uint8Array(s.length);
     for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i);
     nums = gpuWords(...points, new Uint16Array(b.buffer));
   }
-  gpuPass({ prog: floorMapProg(kind), target, tex: nums ? { uMapT: nums } : {}, uni: { uMapK: [...side, high - low] } });
-  gpuFree({ fb: target.fb, tex: nums ? [nums] : [] });   /* the array stays */
+  [0, ...more.map(q => q.form)].forEach((form, i) => {
+    const target = gpuTarget([gpuLayer(array, 1 + i)], FT_N, FT_N);
+    gpuPass({ prog: floorMapProg(kind), target, tex: nums ? { uMapT: nums } : {}, uni: { uMapK: [...side, high - low], uMapForm: GPU.i(form) } });
+    gpuFree({ fb: target.fb, tex: [] });   /* the array stays */
+  });
+  if (nums) gpuDrop('Texture', nums);
 }
 /* Tile, and the map if there is one, for a floor of a frame (P.floor): drawn only if it is absent or the floor has become another one. Result — textures [relief, albedo]. */
 function floorTexUpdate(floor){
-  const { kind, map } = floor, layers = map ? 2 : 1;
+  const { kind, map } = floor, layers = map ? 2 + map.more.length : 1;
   if (ftFB && ftFB.tex[0].layers !== layers) floorTexDrop();
-  if (!ftFB) ftFB = gpuTarget([gpuLayer(gpuTexArray(FT_N, layers, true, false), 0), gpuTexTile('rgba8', FT_N)], FT_N, FT_N);
   if (kind !== ftKind){
+    const relief = ftFB ? ftFB.tex[0] : gpuTexArray(FT_N, layers, true, false), fields = gpuTexPlanes('rgba8', FT_N, 1, true);
+    if (ftFB) gpuFree({ fb: ftFB.fb, tex: [ftFB.tex[1]] });
+    ftFB = gpuTarget([gpuLayer(relief, 0), gpuLayer(fields, 0)], FT_N, FT_N);
     gpuPass({ prog: floorTexProg(kind), target: ftFB, uni: floorUni(floor) });
     if (map) floorMapDraw(kind, ftFB.tex[0]);
     gpuMips(ftFB.tex[0]);
-    gpuMips(ftFB.tex[1]);
+    gpuMips(fields);
+    ftFB.tex[1] = gpuPack(fields, FT_N, 'bc7', { flat: true });   /* the relief stays as it is: a ray is stopped by it */
     ftKind = kind;
   }
   return ftFB.tex;
+}
+/* The coral sand near by, for a floor with rubble in its look: the tile of scene/rubble.frag, 5 MB packed, made when such a floor appears. What the floor pass gets of it: { tex, uni } (common/sand.glsl) */
+const SAND_TURNS = [[0.8021, 0.5972, 1 / SAND_SIDE], [0.6216, -0.7833, 0.59 / SAND_SIDE]];   /* cosine and sine of both layings, shares of the tile in a metre */
+let progRubble = null, sandTex = null;
+function floorSand(look){
+  const much = look && look.rubble || 0;
+  if (!(much > 0)){ if (sandTex) gpuDrop('Texture', sandTex); sandTex = null; return { tex: { uSandT: ftNone[0] }, uni: { uRubble: 0, uSandO: [0, 0, 0, 0] } }; }
+  if (!sandTex){
+    progRubble = progRubble || program('rubble', FS_VS, RUBBLE_FS);
+    sandTex = gpuTexPlanes('rg8', SAND_N, 4, true, true);
+    const t = gpuTarget([0, 1, 2, 3].map(l => gpuLayer(sandTex, l)), SAND_N, SAND_N);
+    gpuPass({ prog: progRubble, target: t, uni: {} });
+    gpuFree({ fb: t.fb, tex: [] });
+    gpuMips(sandTex);
+    sandTex = gpuPack(sandTex, SAND_N, 'bc5', { grazing: GPU_ANISO });   /* seen near by, under water: the gentle one */
+  }
+  const { ox, oz } = world, part = v => v - Math.floor(v);
+  return { tex: { uSandT: sandTex }, uni: { uRubble: much, uSandO: SAND_TURNS.flatMap(([c, s, k]) => [part((c * ox - s * oz) * k), part((s * ox + c * oz) * k)]) } };
 }
 /* Floor off: the tile is freed; when enabled it will be drawn again. Result — stubs for binding. */
 function floorTexDrop(){

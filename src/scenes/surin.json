@@ -3,7 +3,7 @@
   "format": 1,
   "from": "shallow",
   "title": { "en": "Surin (Andaman Sea)", "ru": "Сурин (Андаманское море)" },
-  "order": 50,
+  "order": 10,
   "about": "The coral reefs of the Surin Islands in the Andaman Sea at the height of the season, the end of February and the beginning of March, in one of its clearest weeks.",
 
   "place": { "lat": 9.4, "doy": 60 },
@@ -28,8 +28,10 @@
   },
   "foam": { "amount": 0.012, "texture": 0.6, "breakup": 0.5, "decay": 0.8, "spray": 0.05 },
   "life": { "chl": 0.15, "patches": 1, "chalk": 0, "glow": 1, "sparks": 0.6 },
-  "floor": { "on": true, "kind": "coral", "depth": 10, "silt": 1 },
-  "objects": [],
+  "floor": { "on": true, "kind": "reef", "depth": 10, "silt": 1 },
+  "objects": [
+    { "id": "corals", "use": "corals", "params": { "per": 196, "deep": 15 } }
+  ],
 
   "sources": {
     "place.doy": "The height of the season, 1 March: dry weather before the storms. All the means below are for 20 February – 10 March or for these two months.",
@@ -48,6 +50,7 @@
     "waves.chop": "An estimate.",
     "waves.brk": "An estimate.",
     "foam": "An estimate.",
+    "floor.kind": "Corals grow there from 1 to 22 m of depth, on sandy ground; the shape of the reef, a hump that falls to deep water all around, is made up, not surveyed (src/floors/reef).",
     "life.chl": "The clearest weeks at the Similan Islands, 18 February – 5 March 2008–2021, by satellite (MODIS-Aqua): 0.13–0.16 mg/m³; the median of these weeks is 0.20.",
     "life.glow": "An estimate: no measurements found.",
     "life.sparks": "An estimate: no measurements found."

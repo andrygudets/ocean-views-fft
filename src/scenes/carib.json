@@ -3,7 +3,7 @@
   "format": 1,
   "from": "shallow",
   "title": { "en": "Caribbean Sea", "ru": "Карибский бассейн" },
-  "order": 40,
+  "order": 20,
   "about": "Shallow water over a bank of white sand in the Caribbean Sea off the Cayman Islands, near its edge, in April, the height of the season: dry, calm, the water at its clearest. The shape of the bank is made up.",
 
   "place": { "lat": 19.5, "doy": 105 },
@@ -51,15 +51,79 @@
       }
     },
     {
-      "id": "rocks", "use": "rocks",
+      "id": "bank 1 red", "use": "buoy", "panel": false,
       "params": {
-        "per": 14,
-        "stones": [
-          { "at": [9, -7], "size": [3.2, 2.6, 2.4], "turn": 0.4, "shape": 0 },
-          { "at": [14.5, -10.5], "size": [1.7, 1.6, 1.5], "turn": 2.1, "shape": 1 }
-        ]
+        "at": [6209, 960],
+        "paint": [0.57758, 0.021219, 0.011612],
+        "lantern": "flash", "reach": 1,
+        "color": [1, 0.06, 0.03], "power": 30, "period": 4, "flash": 1
       }
-    }
+    },
+    {
+      "id": "bank 1 green", "use": "buoy", "panel": false,
+      "params": {
+        "at": [7409, 740],
+        "paint": [0.02, 0.2, 0.06],
+        "lantern": "flash", "reach": 1,
+        "color": [0.05, 1, 0.25], "power": 40, "period": 5, "flash": 1
+      }
+    },
+    {
+      "id": "bank 2 red", "use": "buoy", "panel": false,
+      "params": {
+        "at": [3211, 5301],
+        "paint": [0.57758, 0.021219, 0.011612],
+        "lantern": "flash", "reach": 1,
+        "color": [1, 0.06, 0.03], "power": 30, "period": 3.5, "flash": 1
+      }
+    },
+    {
+      "id": "bank 2 green", "use": "buoy", "panel": false,
+      "params": {
+        "at": [3721, 5971],
+        "paint": [0.02, 0.2, 0.06],
+        "lantern": "flash", "reach": 1,
+        "color": [0.05, 1, 0.25], "power": 40, "period": 4.5, "flash": 1
+      }
+    },
+    {
+      "id": "bank 3 red", "use": "buoy", "panel": false,
+      "params": {
+        "at": [-3517, 4828],
+        "paint": [0.57758, 0.021219, 0.011612],
+        "lantern": "flash", "reach": 1,
+        "color": [1, 0.06, 0.03], "power": 30, "period": 4.2, "flash": 1
+      }
+    },
+    {
+      "id": "bank 3 green", "use": "buoy", "panel": false,
+      "params": {
+        "at": [-2877, 5658],
+        "paint": [0.02, 0.2, 0.06],
+        "lantern": "flash", "reach": 1,
+        "color": [0.05, 1, 0.25], "power": 40, "period": 5.5, "flash": 1
+      }
+    },
+    {
+      "id": "bank 4 red", "use": "buoy", "panel": false,
+      "params": {
+        "at": [-6221, -330],
+        "paint": [0.57758, 0.021219, 0.011612],
+        "lantern": "flash", "reach": 1,
+        "color": [1, 0.06, 0.03], "power": 30, "period": 3.8, "flash": 1
+      }
+    },
+    {
+      "id": "bank 4 green", "use": "buoy", "panel": false,
+      "params": {
+        "at": [-5591, -230],
+        "paint": [0.02, 0.2, 0.06],
+        "lantern": "flash", "reach": 1,
+        "color": [0.05, 1, 0.25], "power": 40, "period": 4.8, "flash": 1
+      }
+    },
+    { "id": "corals", "use": "corals", "params": { "sea": "caribbean", "per": 42, "deep": 15, "clear": [{ "at": [0, 0], "r": 5 }, { "at": [26, 7], "r": 4 },
+      { "at": [6209, 960], "r": 5 }, { "at": [7409, 740], "r": 5 }, { "at": [3211, 5301], "r": 5 }, { "at": [3721, 5971], "r": 5 }, { "at": [-3517, 4828], "r": 5 }, { "at": [-2877, 5658], "r": 5 }, { "at": [-6221, -330], "r": 5 }, { "at": [-5591, -230], "r": 5 }] } }
   ],
 
   "sources": {

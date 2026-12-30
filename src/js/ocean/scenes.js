@@ -43,6 +43,11 @@ function floorOf(kind){
   if (!Object.hasOwn(FLOORS, kind)) fail(L('Unknown floor: ', 'Неизвестное дно: ') + kind);
   return FLOORS[kind];
 }
+/* The named places on the maps of the floor of a description D, the first one where its map stands: [{ at — middle, [x, z] in the world, m, title — [en, ru] }], [] — none */
+function placesOf({ floor }){
+  const { map } = floorOf(floor.kind);
+  return map && floor.on ? [map, ...map.more].filter(q => q.title).map(({ at, title }) => ({ at, title: [title.en, title.ru] })) : [];
+}
 /* Complete description of a scene, a new one that the caller may edit: the parts of its world, without title and order. d — name of a scene or a description of the host's own:
    { from: 'carib', air: { wind: 20 }, floor: null }, without from — on top of the root; it may be the whole content of a file as those of src/scenes. lacks — what the scene has not,
    ['floor', 'waves.swell'], a part or a part.field; a scene that has everything is without lacks. water.holds — [chlorophyll, chalk], the plankton of the scene, in which its Secchi depth is

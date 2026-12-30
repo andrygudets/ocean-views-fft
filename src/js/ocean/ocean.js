@@ -8,12 +8,12 @@ const ocean = {
     if (!still) simulate(time, dt, P);
     probeSurface(at, probeCam, time, P.wind, P.brk);
   },
-  /* Fresh sample under the boat, if one arrived since the previous call: point (x, y, z), slopes (sx, sz) and the
+  /* Fresh sample under the boat, if one arrived since the previous call: point (x, y, z), shift of the water by the waves longer than 25 m and by those of 25–7 m (long, short: [x, y, z]), slopes (sx, sz) and the
      sample request time, s; null otherwise. */
   takeSample(){
     if (!probeFresh) return null;
     probeFresh = false;
-    return { x: probeOut[0], y: probeOut[1], z: probeOut[2], sx: probeOut[4], sz: probeOut[5], time: probeTime };
+    return { x: probeOut[0], y: probeOut[1], z: probeOut[2], long: [probeOut[6], probeOut[3], probeOut[7]], short: [probeOut[9], probeOut[10], probeOut[11]], sx: probeOut[4], sz: probeOut[5], time: probeTime };
   },
   get camSurfY(){ return camSurfY; },   /* surface height above the probe camera, m */
 

@@ -3,7 +3,7 @@
   "format": 1,
   "from": "sea",
   "title": { "en": "Black Sea", "ru": "Чёрное море" },
-  "order": 30,
+  "order": 50,
   "about": "The west of the Black Sea on a typical summer day.",
 
   "place": { "lat": 43.5, "doy": 200 },

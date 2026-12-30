@@ -30,3 +30,4 @@ const NODE_SLOPES = host.engine ? 1 : 0;   /* the nodes keep their normals too: 
 /* Floor tile (scene/floortex.js, scene/floortex.frag): FT_N x FT_N cells per period of FT_T m (cell 25 cm),
    repeats across the world and is read at three scales (common/scene.glsl). FT_N is a power of two. */
 const FT_N = 512, FT_T = 128;
+const SAND_N = 1024, SAND_SIDE = 1.5;   /* the tile of the coral sand near by (scene/rubble.frag): texels along a side, a power of two; its side, m */

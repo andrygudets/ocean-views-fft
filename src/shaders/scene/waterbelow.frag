@@ -26,6 +26,17 @@ vec3 skyThrough(vec3 I, vec3 N, float sig, vec3 body){
   }
   return body + c;
 }
+/* What a ray d meets that the surface throws down again: the water and the floor with what stands there, by its prints (js/scene/imprint.js): the picture is torn by the waves, and things themselves would show no more. wide — spread of the rays, rad */
+vec3 mirrored(vec3 d, float wide){
+  float ty = -d.y, z = uFloorHere + vWorld.y, t = z / max(ty, 1e-3);
+  vec3 c = waterCt(0.5);
+  if (!WATER_PRINTS || uBottom < 0.5 || uPrintK.y < 0.5 || ty < 0.02 || min(c.r, min(c.g, c.b)) * t > 5.0) return underBody(d, 0.0);
+  vec2 way = d.xz / ty, w = vWorld.xz + uOrg + way * z, g;
+  float fp = max(wide, 0.002) * t, dark, h = printLift(w, way, fp, g);
+  t -= h / ty;
+  vec4 lie = groundPrint(w - way * h, fp, 1e5, dark);
+  return underIn(d, 0.0, t) + (floorAlbMean() * lie.a + lie.rgb) * (1.0 - dark) * uEdUp * exp(-uKdT * (z - h) - c * t) * 0.31831;
+}
 void main(){
   /* The other side of the lens. A pixel of it is counted on up to the last derivative if its quad of 2 × 2 has a pixel of this side */
   bool mine = pixelStartsUnder(uPxS);
@@ -57,9 +68,7 @@ void main(){
      share sharp of the picture stays clear, that of the waves a metre long (imageKeep); the rest is seen as from a spot of size foot: waves shorter than it are not
      seen, their slopes go into the roughness, as with the size of a pixel. The spot is ~0.07 rad wide and grows as a root of the number of scatterings, of which 0.6 count: the others
      turn the light by less than ~2° (an estimate by the forward peak of Petzold's functions) */
-  /* Beyond nature, by eye: the square of the distance over 25 m softens the far surface in the clear seas too, near the camera it changes nothing */
-  float soft = dist * dist / 625.0, sharp = imageKeep(waterBp(0.5).g, dist, KEEP_PATTERN) * exp(-soft);
-  float foot = max(dist * min(0.07 * sqrt(1.0 + 0.6 * beamB().g * dist + soft), 0.5), fpR);
+  float sharp = imageKeep(waterBp(0.5).g, dist, KEEP_PATTERN), foot = max(dist * min(0.07 * sqrt(1.0 + 0.6 * beamB().g * dist), 0.5), fpR);
   vec3 lF = log2(max(foot / vec3(tC1, tC2, tC3), 1.0));
   vec2 sF = textureLod(uWaves, vec3(uv1, 0.0), lF.x).xy + textureLod(uWaves, vec3(uv2, 1.0), lF.y).xy + textureLod(uWaves, vec3(uv3, 2.0), lF.z).xy;
   float lf = clamp(log2(foot / 0.05), 0.0, 15.0);
@@ -75,7 +84,7 @@ void main(){
   if (cE < 2.0 * cL) nM = normalize(nM + I * (cL + cB * cB / (4.0 * cL) - cE));
   vec3 dR = reflect(I, -nM);
   dR.y = -max(abs(dR.y), 0.02);
-  vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), underBody(normalize(dR), 0.0));
+  vec3 cU = skyThrough(I, nM, sqrt(0.5 * vM), mirrored(normalize(dR), 2.0 * sqrt(0.5 * vM)));
   vec2 lookU = uObjOn > 0.5 ? vLook.zw : vec2(1.0, 0.0), lookR = uObjOn > 0.5 ? vLook.xy : vec2(1.0, 0.0);
   if (WATER_OBJECTS && uObjOn > 0.5 && (lookU.x < lookU.y || lookR.x < lookR.y)){
     /* Objects by the two rays of this side: refracted — in the air above, reflected — in the water. They are solid: the blur of the surface (sharp) does not mix them with it */
@@ -100,19 +109,13 @@ void main(){
     }
   }
   /* The sun through the rough surface: refraction by the facets the pixel does not show (Walter et al. 2007, eq. 21), with the same blurred
-     slope and roughness as the sky: with its own sharp one it strewed the horizon with white pixels. What particles scatter out of the beam is the glow around it (sunIn) */
-  float bt = throughOf(S, -I, nM, 1.0, 1.33, vM);
+     slope and roughness as the sky: with its own sharp one it strewed the horizon with white pixels. Water turns a ray by no more than 41°, that is as far from the sun as it is seen, by whatever wave. What particles scatter out of the beam is the glow around it (sunIn) */
+  float bt = smoothstep(1.0 / 1.33, 1.0 / 1.33 + 0.08, dot(S, I)) * throughOf(S, -I, nM, 1.0, 1.33, vM);
   if (bt > 0.0) cU += uSunB * uScatK * bt * exp(-beamB() * 0.924 * dist);
 #if WATER_LAMPS
   vec3 lampF;
   cU += lampsOn(vWorld, -I, -nM, true, vM, aPx, qB - ripOff, lampF) * exp(-beamB() * 0.924 * dist);
 #endif
-  /* Crests glow from inside against the sun, as from above (uGlow) */
-  float hU = vWorld.y * uOver.x;
-  if (uScatK > 0.0 && uGlow.x > 0.0 && hU > uGlow.y){
-    float xS = max(dot(I, S), 0.0);
-    cU += uSunE * uScatK * uGlow.x * (hU - uGlow.y) * uOver.w * xS * xS * xS * exp(-waterMuD(0.5) * 3.0);
-  }
   /* Foam and bubbles hide the sky and let diffuse light through: darker than the sky overhead, brighter than the dark mirror outside the cone */
   vec2 fb = mix(textureLod(uFoamTex, rest / TILE1_M, max(log2(foot / tx1), 0.0)).rg, textureLod(uFoamTex, rest / TILE1_M, max(log2(fpx / tx1), 0.0)).rg, sharp);
   vec3 lit = uEdUp * 0.31831;

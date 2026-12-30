@@ -582,7 +582,15 @@ def floor_map(name, entry, chunks, wrong):
     path = file_of(f"floors/{name}", rel, "map.file", wrong)
     if entry["low"] >= entry["high"]:
         wrong("map.low", f'стоит {entry["low"]}, а нужно меньше, чем map.high, где стоит {entry["high"]}')
-    out = {"side": side if isinstance(side, list) else [side, side], "at": entry.get("at", [0, 0]), "low": entry["low"], "high": entry["high"]}
+    sides, more = side if isinstance(side, list) else [side, side], entry.get("more", [])
+    places = [entry.get("at", [0, 0])] + [q["at"] for q in more]
+    for i, a in enumerate(places):
+        for k in range(i):
+            if all(abs(a[c] - places[k][c]) < sides[c] for c in (0, 1)):
+                wrong(f"map.more[{i - 1}].at", "карта этого места налезает на другую")
+    if more and Path(rel).suffix.lower() != ".frag":
+        wrong("map.more", "это поле бывает только у карты, которую рисует шейдер (.frag)")
+    out = {"title": entry.get("title"), "side": sides, "more": more, "at": entry.get("at", [0, 0]), "low": entry["low"], "high": entry["high"]}
     kind = Path(rel).suffix.lower()
     if kind == ".frag":
         text = shader_text(path)

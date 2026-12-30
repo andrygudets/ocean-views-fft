@@ -1,5 +1,5 @@
 /* What only a camera under water sees: focusing of the light by the waves (scene/sunmap.frag), shafts of light and plankton along the rays
-   (scene/undershaft.frag, half the frame), particles in the water (scene/snow.vert). None of it runs while the camera is in the air. */
+   (scene/undershaft.frag, a third of the width and height of the frame), particles in the water (scene/snow.vert). None of it runs while the camera is in the air. */
 const SUNMAP_N = 256, SUNMAP_R = 40;   /* texels; half of the window, m: a texel is 0.31 m, as in the finest cascade */
 const progSunMap = program('sunmap', FS_VS, SUNMAP_FS);
 const progShaft = program('undershaft', SKY_VS, UNDERSHAFT_FS);
@@ -12,10 +12,11 @@ const sunMapTex = gpuTexTile('rgba8', SUNMAP_N), sunMapFB = gpuTarget([sunMapTex
 const snowPoints = gpuPoints();
 const SNOW_BOX_JS = 6, BIO_BOX_JS = 26;   /* same as SNOW_BOX and BIO_BOX in snow.vert */
 
-/* Half the frame, two numbers per pixel: RG16F, 4.7 MB at 2880×1620; recreated on resize */
+/* A third of the width and height of the frame, two numbers per pixel: RG16F, 2.1 MB at 2880×1620; recreated on resize */
+const SHAFT_PART = 3;
 let shaftFB = null;
 /* For the glow of the water around the lamps of a host (F.rays, js/scene/lamps.js), made when a lamp first needs them: a target of the texture of shaftFB with a second one, the light of the glow (progShaftLit,
-   js/scene/programs.js), RGBA16F, 9.3 MB at 2880×1620, and for a lamp over the water a map of what the waves gather of its light, as sunMapTex. raysFree — no lamp needs them */
+   js/scene/programs.js), RGBA16F, 4.1 MB at 2880×1620, and for a lamp over the water a map of what the waves gather of its light, as sunMapTex. raysFree — no lamp needs them */
 let lampMapFB = null, raysFB = null;
 function raysFree(){
   if (raysFB){ gpuFree({ fb: raysFB.fb, tex: raysFB.tex.slice(1) }); raysFB = null; }   /* the first texture is that of shaftFB */
@@ -24,7 +25,7 @@ function raysFree(){
 const raysTarget = shaft => gpuTarget([shaft.tex[0], gpuTex(mipRGBAKey, { size: [shaft.w, shaft.h], clamp: true })], shaft.w, shaft.h);
 const shaftFmt = pickFmt(['rg16f', 'rgba16f', 'rgba32f'], true, true);
 function shaftTarget(W, H){
-  const w = Math.max(1, W >> 1), h = Math.max(1, H >> 1);
+  const w = Math.max(1, Math.round(W / SHAFT_PART)), h = Math.max(1, Math.round(H / SHAFT_PART));
   if (shaftFB && w === shaftFB.w && h === shaftFB.h) return;
   if (shaftFB) gpuFree(shaftFB);
   if (raysFB){ gpuFree(raysFB); raysFB = null; }
@@ -87,13 +88,15 @@ function bioPoints(env, U){
   const often = 2e-4 * (0.04 + 0.96 * smooth(3, 14, U));
   return Math.min(Math.ceil(env.bioN * Math.pow(BIO_BOX_JS, 3) * often * 7), 40000);
 }
-/* Particles, after the whole scene: a part of the frame (sceneParts, js/scene/render.js). sway — orbital shift of the water by the waves at the camera, m */
+/* Particles, after the whole scene: a part of the frame (sceneParts, js/scene/render.js). sway — orbital shift of the water by the waves at the camera, m; water — its parts (sceneView) */
 function underSnow(o, env, P){
   const nSnow = Math.min(Math.round(60000 * P.snow * (1 + 0.1 * P.plk)), 100000), nBio = env.bio > 0 ? bioPoints(env, P.U) : 0;
   if (nSnow + nBio === 0) return null;
   const dr = plk.slow, off = B => [dr[0] - world.ox, 0, dr[1] - world.oz].map((v, i) => { const x = (v + o.sway[i] - o.eye[i]) / B; return x - Math.floor(x); });
+  /* the shift at the surface by the long and by the short waves, xyz, over 1 − exp(−2kh), and k: from them the particle takes the shift at its own depth in place of that at the camera */
+  const w = o.water, orb = orbitsAt(P).map(({ k }, n) => { const g = w ? w.pull / (1 - Math.exp(-2 * k * P.depth)) : 0, s = w ? (n ? w.short : w.long) : [0, 0, 0]; return [g * s[0] / P.chop, g * s[1], g * s[2] / P.chop, k]; });
   return { name: 'snow', prog: progSnow, state: { blend: 'premul', depth: true, depthMask: false },
     tex: { uShaft: shaftFB.tex[0], uWaterline: wlTex },
-    uni: Object.assign({}, o.uni, { uVP: GPU.m4(o.VP), uCam: o.eye, uSnowO: off(SNOW_BOX_JS), uBioO: off(BIO_BOX_JS), uPixAng: o.pix, uSnowN: nSnow, uBio: env.bioK, uBioC: env.bioP, uBioH: 0.5 + 0.5 * ocean.hsWind }),
+    uni: Object.assign({}, o.uni, { uVP: GPU.m4(o.VP), uCam: o.eye, uOrb1: orb[0], uOrb2: orb[1], uOrbC: w ? o.sway : [0, 0, 0], uOrbH: 2 * P.depth, uSnowO: off(SNOW_BOX_JS), uBioO: off(BIO_BOX_JS), uPixAng: o.pix, uSnowN: nSnow, uBio: env.bioK, uBioC: env.bioP, uBioH: 0.5 + 0.5 * ocean.hsWind }),
     mesh: snowPoints.of(nSnow + nBio) };
 }

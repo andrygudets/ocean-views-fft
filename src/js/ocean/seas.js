@@ -50,11 +50,12 @@ function secchiIOP(a, bp, bbPlk = [0, 0, 0]){
    waves more strongly: counted by the full spectrum with the curves of the eye, red fades by 0.34–0.37 1/m over the first 2–5 m, against 0.25 at 600 nm alone. This is the absorption of
    the water itself, so it is the same for all types and any clarity. The tables above stay as published */
 const RED_MORE = [0.09, 0, 0];
-/* Water properties of type t with impurity factor k: a = a_w + k·(a − a_w), in red RED_MORE on top, b_p = k·b_p; water scattering b_w stays the same */
+/* Water properties of type t with impurity factor k: a = a_w + k·(a − a_w), in red RED_MORE on top, b_p = k·b_p; water scattering b_w stays the same. What is more than the type has, k above 1, is of the kind that makes water turbid, as in type II:
+   the impurities of the clear types hardly scatter, and with many times more of them the water only got dark, but not turbid */
 function waterIOP(t, k){
-  const J = JERLOV[t];
-  return { a: J.a.map((v, i) => WATER_AW[i] + RED_MORE[i] + k * Math.max(v - WATER_AW[i], 0)),
-           bp: J.b.map((v, i) => k * Math.max(v - WATER_BW[i], 0)) };
+  const J = JERLOV[t], M = t === 'III' ? J : JERLOV.II, own = Math.min(k, 1), more = Math.max(k - 1, 0);
+  return { a: J.a.map((v, i) => WATER_AW[i] + RED_MORE[i] + own * Math.max(v - WATER_AW[i], 0) + more * Math.max(M.a[i] - WATER_AW[i], 0)),
+           bp: J.b.map((v, i) => own * Math.max(v - WATER_BW[i], 0) + more * Math.max(M.b[i] - WATER_BW[i], 0)) };
 }
 /* Disc visibility of the type as published, m, without plankton */
 function secchiOf(t){ const w = waterIOP(t, 1); return secchiIOP(w.a, w.bp); }

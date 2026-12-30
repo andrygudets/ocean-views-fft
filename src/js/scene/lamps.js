@@ -75,7 +75,8 @@ function lampsOf(list, env, P, { v, range: sight, under, nearSurf }){
   const { uWhiteA, uWhiteW } = whites(env), air = lampStep(uWhiteA.map(v => LAMP_WHITE * v)), answer = seaAnswer(P.U), deep = under && !nearSurf;
   const cam = { v, wide: wideView(v), far: deep ? sight : RAD_RMAX, deep, glow: (under || nearSurf) && P.scat > 0 ? glowWater(env, P, ocean.camSurfY - eye[1]) : null };
   const all = on.map(q => {
-    const { at: [x, y, z], color, power, peak = 0, reach = 1, of = q } = q, at = [x - world.ox, y, z - world.oz], level = w.levels.get(of) ?? 0, wet = y < level;
+    const color = q.color.map((v, i) => v * eyes.hue[i]);   /* as the eye that has got used to the water sees it (js/scene/env.js) */
+    const { at: [x, y, z], power, peak = 0, reach = 1, of = q } = q, at = [x - world.ox, y, z - world.oz], level = w.levels.get(of) ?? 0, wet = y < level;
     const step = wet ? lampStep(uWhiteW.map((v, i) => LAMP_WHITE * v * Math.exp(-env.kdT[i] * (level - y)))) : air, kd = wet ? env.kdT : [0, 0, 0];
     const by = power => { const [range, glint] = [power, answer * power].map(p => reach * lampRange(color, p, kd, step)); return { at, color, power, range, glint, wet, level, reach, of }; };
     const full = by(Math.max(power, peak));

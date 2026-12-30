@@ -5,6 +5,7 @@ const API = {
      params(D, view) — frame parameters P of a description D, view — { wire, debug, debugBig } (js/ocean/settings.js). P goes to every call below */
   scene: sceneOf, lacks: sceneLacks, params: frameParams,
   scenes: sceneList(),   /* the scenes to choose from, in the order of the list: [{ name, title: [en, ru] }]; those that only serve as a base for others are not here */
+  places: placesOf,      /* (D) — the named places of its floor, worth a visit: [{ at: [x, z], m, title: [en, ru] }] */
   floors: Object.keys(FLOORS),   /* names of the floors in the page, for floor.kind of a description of the host's own: those that its scenes name (src/floors) */
   /* Sun and moon of a description D: unit directions, lit — lit share of the moon */
   sky(D){
@@ -17,14 +18,20 @@ const API = {
   place: worldPlace,
   origin: world,   /* ox, oz */
 
-  /* One step: time, s, dt, s, at — rest point of the boat [x, z], cam — the camera [x, y, z], both local; still — the world stands, only the probes go on */
-  update(time, dt, P, at, cam, still){
+  /* One step: time, s, dt, s, at — rest point of the boat [x, z], cam — the camera [x, y, z], both local; still — the world stands, only the probes go on; dtCam — s, time of the camera, that goes on
+     while the world stands: the eyes get used to the light in it */
+  update(time, dt, P, at, cam, still, dtCam = dt){
     gpuClock.start(!!P.debug);
-    env = sceneEnv(P, time);   /* before the simulation step: the floor drop uses the Hs of the previous frame */
+    gpuReadsNext();
+    env = sceneEnv(P, time, ocean.camSurfY - cam[1], dtCam);   /* before the simulation step: the floor drop uses the Hs of the previous frame */
     ocean.update(time, dt, P, at, cam, still);
     probesAsk(P, time);
   },
+  /* Another scene begins as if the ocean had just been made: no foam, bubbles, spray or its plumes are left, nothing has drifted yet, the eyes are used to the light at once. Between two frames */
+  restart(){ simRestart(); worldRestart(); planktonRestart(); eyes.k = 0; },
   takeSample: ocean.takeSample,
+  get eyesHue(){ return eyes.hue; },   /* and by how much more of each channel: they get used to the colour of the water too */
+  get eyes(){ return eyes.k; },   /* how much brighter than in the air by day the eyes see now (js/scene/env.js) */
   get hs(){ return ocean.hs; },   /* significant wave height, m */
   /* The lowest height a camera may have at the local point (x, z), m */
   floorLimit: (P, x, z) => P.bottom ? -P.depth + floorUnder(x, z, P.floor) + FLOOR_CLEAR : -Infinity,
@@ -37,8 +44,9 @@ const API = {
      after every at() and only while it is on. There may be any number of probes.
      point() — the water at one moving body between those answers, for anything that floats: height, slopes and velocity of the water now (js/ocean/waterpoint.js).
      current(P, depth) — [vx, vz], m/s, at depth m under the surface: the drift by the wind and the own current of the sea together;
+     orbits(P) — how the motion of the water by the waves falls with the depth, for the long and for the short ones (js/ocean/medium.js);
      wind(P) — [vx, vz], m/s; airRho — density of the air, kg/m³; gravity — m/s² */
-  medium: { water: waterProbe, floor: floorProbe, point: () => new WaterPoint(), current: currentAt, wind: windAt, airRho: AIR_RHO, gravity: G },
+  medium: { water: waterProbe, floor: floorProbe, point: () => new WaterPoint(), current: currentAt, orbits: orbitsAt, wind: windAt, airRho: AIR_RHO, gravity: G },
 
   /* The frame. view — the camera by the matrices of the host. draw — all by our own means. Or: prepare returns the frame F, parts(F) — descriptions of its parts
      (js/scene/render.js), which the host draws itself. lamps — sources of light of the host besides the sun and the moon: [{ at, color, power, peak, reach, of }], at — [x, y, z], world, m;
@@ -50,11 +58,22 @@ const API = {
   view: sceneView,
   lampsMax: LAMPS_MAX,   /* how many lamps at most stand in F.lamps */
   prepare: (view, P, time, lamps = []) => scenePrepare(view, env, P, time, lamps),
+  prints: printsOf,       /* (source) — what stands on the floor and is seen from afar by its print there (js/scene/imprint.js), null — nothing; in every frame, before prepare */
+  printOnly, printsLeast, printsCount,   /* (F, box) — it is drawn by its print alone; () — pixels a thing with a print has to have to be drawn as geometry; (n) — so many are drawn */
+  /* Deeper than this under the water nothing on the floor is seen from where the eye is, m: the host makes nothing there */
+  get seenDeep(){ return prints.deep; },
+  pictureEnd: RAD_RMAX,   /* so far from the eye the picture ends, m: nothing is drawn beyond */
+  get printed(){ return prints.full; },   /* the two nearest maps of the prints are whole */
   parts: sceneParts,      /* (F, objects) — with solid objects of the host among them */
   /* js/scene/objects.js. nearObject(F, box, keep, size) — may anything in the box { lo, hi }, local coordinates, be seen and noticed; keep — it holds something that gives light: only the camera is asked about; size — when it is a group of separate
      things: the square of the greatest extent of the largest one, m² */
   nearObject: objectNear, objectRests, planObjects: objectsPlan, packObjects: objectsPack,
+  tile: gpuTile, dropTile: t => gpuDrop('Texture', t),   /* (data, n, layers, grazing) — a texture that never changes, compressed (js/engine/pack.js): a sampler2DArray of two channels */
   bend: BEND,             /* GLSL: vec3 oceanBend(vec3 v, float h), where the objects of the picture for the refracted rays are drawn (common/bend.glsl) */
+  /* The outlines of far things seen from the water (js/scene/soften.js), for a host that draws itself: on(F); late — names of the parts that are drawn after it; steps — in this order; size(step, W, H); part(F, step, textures) */
+  objectsPart,   /* (F, { plan: { rect }, color, depth }) — the solid objects of the host as a part of the frame: for its first use, before the first dive */
+  soft: { get rate(){ return softRate; }, most: SOFT_COARSE,   /* fine detail of a thing s metres away keeps exp(−rate·s) of its contrast: a texture of it may be read so many times coarser, up to most */
+    on: softOn, late: SOFT_LATE, steps: SOFT_STEPS, size: softSize, part: softPart },
   edges: progAA.src,   /* shaders of the last pass, which smooths the edges of the finished frame (scene/aa.frag) */
   draw(view, P, time, target = null){ return sceneDraw(scenePrepare(view, env, P, time), target); },   /* returns F; F.names — names of the pictures of the debug view (P.debug) */
   debug: debugPart,       /* (F, objects) — the same for a host that draws itself: { part, names } (js/scene/debug.js) */

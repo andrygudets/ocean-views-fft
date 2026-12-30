@@ -68,7 +68,7 @@ function buoyAnchor(THREE, paint){
 
 /* The buoy as an object in the water: its shapes, its tree of parts, and what moves them; its lines in the panel — the state of the lantern and, while it is not off, the reach of its lamp (js/scene/lamps.js) */
 function create(params, id){
-  const { THREE, SeaObject, core: { medium } } = kit;
+  const { THREE, SeaObject, core } = kit, { medium } = core;
   const paint = (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness }), group = name => Object.assign(new THREE.Group(), { name });
   const coat = paint(new THREE.Color().setRGB(...params.paint), 0.45), white = paint(0xe8e6e0, 0.5), steel = paint(0x50565c, 0.6), R = BuoyPhysics.R;
   /* a can with a mast and a top mark; zero of the hull is the waterline */
@@ -111,7 +111,9 @@ function create(params, id){
       new SeaObject({ object: anchor }),
     ]),
   ] });
-  return { trees: [buoy], sets: [], update(world, on){ buoy.update(world, on); }, free(){ body.free(); }, rows: [
+  return { trees: [buoy], sets: [], 
+    /* beyond the end of the picture it is out of the water: there its physics would be counted for nobody, and it starts anew when the eye comes back */
+    update(world, on){ buoy.update(world, on && Math.hypot(world.eye[0] - params.at[0], world.eye[2] - params.at[1]) < core.pictureEnd); }, free(){ body.free(); }, rows: [
     { key: 'lantern', type: 'range', min: 0, max: 2, step: 1, names: [['off', 'выкл'], ['flashes', 'мигает'], ['steady', 'горит']],   /* in the order of Lantern.STATES */
       title: ['Lantern', 'Фонарь'], tip: ['Light on the buoy: off, flashes, burns steadily', 'Огонь на буе: выключен, мигает, горит постоянно'],
       get: () => Lantern.STATES.indexOf(lantern.state), set(v){ lantern.state = Lantern.STATES[v]; }, shown: () => true },

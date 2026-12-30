@@ -25,6 +25,7 @@ function worldPlace(x, z, vx, vz){
   if (Math.abs(z - w.oz) > 0.75 * L1) w.oz = Math.round(z / L1) * L1;
 }
 
+function worldRestart(){ for (const k in worldAcc) worldAcc[k] = [0, 0]; }
 /* Shifts of the patterns for this frame, after the movement and the simulation step. D — drift of the current, m; C — the part of the own
    current of the sea in it, m; gustPos — path of the gusts, m */
 function worldShift(wind, D, C, gustPos){

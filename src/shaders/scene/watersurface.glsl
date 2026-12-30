@@ -39,6 +39,7 @@ uniform vec4 uBub;       /* bubbles: backscattering of a fresh cloud, 1/m; depth
 /* Objects of the host seen through the surface and in it. uShaft then holds their pictures (scene/objpack.frag): panel 0 — for the refracted ray, 1 — for the reflected one; their cameras */
 uniform float uObjOn;
 const float FOAM_SHADE = 2.5;      /* the largest shade of the foam in its pass (scene/waterfoam.frag) */
+const bool WATER_PRINTS = true;    /* false on a page without a host: nothing stands on its floor (js/scene/imprint.js) */
 const bool WATER_OBJECTS = true;   /* false on a page without a host: the search for objects is not in the program at all (js/scene/programs.js) */
 uniform mat4 uVPa, uVPb;
 uniform vec3 uEyeB;

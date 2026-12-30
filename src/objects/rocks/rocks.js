@@ -90,6 +90,17 @@ function create({ per, stones }, id){
       if (on){ lay(eye[0], eye[2]); rocks.lift(-P.depth); measure(P); }
       rocks.on = rocks.object.visible = on;
     },
+    solid([x, y, z]){   /* a rock counts as an ellipsoid in its measured box */
+      let s = Infinity;
+      for (const { form: f } of rocks.all){
+        if (!f || f.buried) continue;
+        const dx = x - 0.5 * (f.lo[0] + f.hi[0]), dz = z - 0.5 * (f.lo[2] + f.hi[2]), h = [f.half[0], 0.5 * (f.hi[1] - f.lo[1]), f.half[1]];
+        if (Math.hypot(dx, dz) > h[0] + h[2] + 2) continue;
+        const v = [dx * f.axis[0] + dz * f.axis[1], y - rocks.y - f.lo[1] - h[1], dz * f.axis[0] - dx * f.axis[1]], k = Math.hypot(...v.map((a, i) => a / h[i])), g = Math.hypot(...v.map((a, i) => a / h[i] ** 2));
+        s = Math.min(s, g > 1e-6 ? k * (k - 1) / g : -Math.min(...h));
+      }
+      return s;
+    },
     free(){ floors.free(); },
   };
 }

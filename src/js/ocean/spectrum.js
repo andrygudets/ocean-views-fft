@@ -72,13 +72,22 @@ function swellOf(H, T, dir, h){
 const LOST_N = 16, LOST_FP0 = 0.05;
 const lostVarTab = new Float32Array(LOST_N);
 let slopeVarFFT = 0;   /* total slope variance of all cascades */
-/* Height variance and Σk²S for each cascade (depends on the spectrum only) */
+/* How far the water goes under a wave of the wave number k, 1/m, in a sea h metres deep, as a share of the height of the wave: across — cosh(k(h − d))/sinh(kh), up and down — sinh(k(h − d))/sinh(kh), linear waves. Its speed
+   falls with the depth d in the same way. Long waves reach the floor, short ones die out at the surface. Its copies are SWAY_MAIN (src/objects/corals/build.js), for the soft corals, and orbitAt (shaders/scene/snow.vert), for the particles: change them together */
+function orbitShare(k, d, h){
+  const a = Math.exp(-k * d), b = Math.exp(-k * Math.max(2 * h - d, h)), c = 1 - Math.exp(-2 * k * h);
+  return [(a + b) / c, (a - b) / c];
+}
+const ORBIT_D = 6;   /* m: here the one wave that stands for a cascade (orbit) moves the water exactly as far as all its waves together, in the rms */
+/* Height variance and Σk²S for each cascade (depends on the spectrum only); orbit — one wave in place of all of the cascade for the water under the surface: { k — by which its motion falls with the depth, x, z — its mean wave vector there, 1/m,
+   w — its frequency, 1/s } */
 function spectrumStats(U, F, wang, depth, sw){
   const hist = new Float64Array(LOST_N + 1);
   let sLight = 0;
   for (const c of cascades){
     const dk = 2 * Math.PI / c.L, [ta, tb] = c.tile, u = 2 * Math.PI / L1;
-    let s0 = 0, s2 = 0, s2l = 0;
+    const dO = Math.min(ORBIT_D, 0.6 * depth);
+    let s0 = 0, s2 = 0, s2l = 0, sO = 0, ox = 0, oz = 0;
     for (let j = 0; j < N; j++){
       if (j === N / 2) continue;
       const mj = j < N / 2 ? j : j - N;
@@ -89,6 +98,7 @@ function spectrumStats(U, F, wang, depth, sw){
         const S = spectrumJS(kx, kz, U, F, wang, c.kmin, c.kmax, depth) + (c === cascades[0] ? swellJS(kx, kz, sw, c.kmin, c.kmax, depth) : 0);
         if (S > 0){
           s0 += S; s2 += (kx * kx + kz * kz) * S;
+          if (c !== cascades[2]){ const e = S * orbitShare(Math.hypot(kx, kz), dO, depth)[0] ** 2; sO += e; ox += e * kx; oz += e * kz; }
           /* the wave is lost when fp_m > π/k: the first such m goes into the histogram bucket */
           const k2 = kx * kx + kz * kz, lt = c === cascades[2] ? 1 - shortShare(Math.sqrt(k2)) : 1;
           sLight += k2 * S * lt * dk * dk;
@@ -103,6 +113,9 @@ function spectrumStats(U, F, wang, depth, sw){
       }
     }
     c.var = s0 * dk * dk;
+    let lo = 1e-3, hi = 10;
+    if (sO > 0) for (let i = 0; i < 40; i++){ const m = Math.sqrt(lo * hi); if (orbitShare(m, dO, depth)[0] ** 2 * s0 > sO) lo = m; else hi = m; }
+    c.orbit = sO > 0 ? { k: lo, x: ox / sO, z: oz / sO, w: omegaJS(Math.hypot(ox, oz) / sO, depth) } : { k: 1, x: 0, z: 0, w: 1 };
     c.k2sum = Math.sqrt(s2) * dk;
     c.k2low = Math.sqrt(s2l) * dk;
   }

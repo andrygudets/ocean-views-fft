@@ -18,6 +18,8 @@ function plkBear(g){
 }
 for (const l of plk.life) l.gen.forEach(plkBear);
 
+/* The paths of the drift begin anew (simRestart, js/ocean/simulate.js) */
+function planktonRestart(){ plk.D = [0, 0]; plk.C = [0, 0]; plk.slow = [0, 0]; for (const l of plk.life) l.gen.forEach(plkBear); }
 /* One frame. time, s; D — accumulated drift of the surface by the wind alone, m, C — path of the own current, m (simulate.js); U — wind, m/s; depth of the camera, m */
 function planktonStep(time, D, C, U, depth){
   const p = plk, dt = p.time === null ? 0 : Math.min(Math.max(time - p.time, 0), 0.5), dD = [D[0] - p.D[0], D[1] - p.D[1]], dC = [C[0] - p.C[0], C[1] - p.C[1]];

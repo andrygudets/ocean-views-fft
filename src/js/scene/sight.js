@@ -112,13 +112,19 @@ function sightSide(w, white, part){
    count twice */
 function sightFloor(env, P, waves){ const w = sightWater(env, P, false); return { pattern: sightPattern(w, env, P, waves), even: sightEven(w, env, P, false), tint: sightEven(w, env, P, true) }; }
 
+/* How deep a dark thing of STAND_SIDE m that stands on the floor is noticed against its ground, m, by its luminance or as another tint: deeper nothing is made there (js/scene/imprint.js) */
+const STAND_SIDE = 5, STAND_ALBEDO = 0.1;
+function sightStand(env, P, waves){
+  const w = sightWater(env, P, false), thing = sightLit(env, [0, 0, 0].fill(STAND_ALBEDO)), ground = sightLit(env, P.floor.look.ground), blur = 2 * Math.PI * 0.0625 * 0.5 * (waves.rip + waves.lost(STAND_SIDE)) / (STAND_SIDE * STAND_SIDE);
+  return Math.max(...[false, true].map(tint => sightLimit(w, thing, ground, { blur, tint }).z));
+}
 /* Deeper than this, m, no floor is noticed anywhere in the frame: by its tone in the clearest water at SIGHT_SIEVE of the threshold; a dark floor stands out more in the mean water, which is brighter: its limits, mean, count too */
 function sightDeep(env, P, mean){
   const w = sightWater(env, P, true);
   return Math.max(...[mean.pattern, mean.even, mean.tint, sightEven(w, env, P, false, SIGHT_SIEVE), sightEven(w, env, P, true, SIGHT_SIEVE)].map(l => l.z));
 }
 
-/* The limits of the frame, F.sight = { mean — sightFloor, deep — sightDeep, of the last count, for the sieve }, null without a floor: only what the picture uses is counted. They are counted anew when something they depend on has moved by SIGHT_MOVED of itself or SIGHT_EVERY s
+/* The limits of the frame, F.sight = { mean — sightFloor, deep — sightDeep, stand — sightStand, both of the last count }, null without a floor: only what the picture uses is counted. They are counted anew when something they depend on has moved by SIGHT_MOVED of itself or SIGHT_EVERY s
    have passed; between the counts they go to the new values at the rate SIGHT_RATE, 1/s: 95 % of the way in 0.3 s. While the time stands, on pause, the last ones stay, but after any change of what they depend on, that is of a
    setting, they are counted anew and taken at once: nothing would bring them there later. time — of the frame, s */
 const SIGHT_MOVED = 0.05, SIGHT_EVERY = 0.25, SIGHT_RATE = 10;
@@ -133,13 +139,13 @@ function sightFrame(env, P, waves, time){
   if (!P.bottom) return w.goal = w.sight = null;
   const { look } = P.floor, D = sightDetail(look), by = [...sightBy(env, P), ...env.floorMean, ...look.ground, waves.rip, waves.lost(D), D];
   const anew = !w.goal || (stands ? sightMoved(by, w.last, 1e-6) : sightMoved(by, w.by, SIGHT_MOVED) || Math.abs(time - w.at) >= SIGHT_EVERY);
-  if (anew){ const mean = sightFloor(env, P, waves); w.goal = { mean, deep: sightDeep(env, P, mean) }; w.by = by; w.at = time; }
+  if (anew){ const mean = sightFloor(env, P, waves); w.goal = { mean, deep: sightDeep(env, P, mean), stand: sightStand(env, P, waves) }; w.by = by; w.at = time; }
   if (!w.sight || (stands && anew)) w.sight = w.goal;
   else if (!stands){
     const f = 1 - Math.exp(-SIGHT_RATE * dt), to = (p, q) => p + (q - p) * f;
     const limit = (p, q) => { const c = to(p.c, q.c), K = to(p.K, q.K), z = to(p.z, q.z); return { B: z * (c + K), c, K, z, by: p.by.map((v, i) => to(v, q.by[i])) }; };
     const set = (p, q) => ({ pattern: limit(p.pattern, q.pattern), even: limit(p.even, q.even), tint: limit(p.tint, q.tint) });
-    w.sight = { mean: set(w.sight.mean, w.goal.mean), deep: w.goal.deep };
+    w.sight = { mean: set(w.sight.mean, w.goal.mean), deep: w.goal.deep, stand: w.goal.stand };
   }
   w.last = by;
   return w.sight;

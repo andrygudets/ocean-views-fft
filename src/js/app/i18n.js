@@ -13,6 +13,7 @@ const I18N = {
   settings:    ['Settings', 'Настройки'],
   hidePanel:   ['Hide the panel', 'Спрятать панель'],
   loadOcean:   ['Preparing the ocean', 'Готовлю океан'],
+  loadScene:   ['Loading the sea', 'Загружаю море'],
   loadFrame:   ['Drawing the first frame', 'Рисую первый кадр'],
   collapse:    ['Collapse', 'Свернуть'],
   head:        ['Ocean', 'Океан'],
@@ -29,6 +30,8 @@ const I18N = {
   swellTip:       ['Height of the waves that came from afar', 'Высота волн, пришедших издалека'],
   secView:        ['Camera and view', 'Камера и вид'],
   boat:           ['Camera on a boat', 'Камера на лодке'],
+  hints:          ['Hints', 'Подсказки'],
+  hintsTip:       ['A yellow mark over every reef, with its name and the distance: where to fly', 'Жёлтая метка над каждым рифом, с названием и расстоянием: куда лететь'],
   wire:           ['Wireframe', 'Сетка (wireframe)'],
   debug:          ['Debug view', 'Отладка'],
   debugT:         ['Working textures of the engine in the right half of the frame, only those counted in this frame; percent — share of the frame time of the graphics card. A click on a picture enlarges it, a second one returns it', 'Рабочие текстуры движка в правой части кадра, только те, что считались в этом кадре; проценты — доля времени кадра на видеокарте. Клик по плитке увеличивает её, второй возвращает'],
@@ -89,14 +92,16 @@ const I18N = {
   moonHTip:       ['Above the horizon; moving it switches the moon to manual', 'Над горизонтом; если сдвинуть, луна перейдёт в ручной режим'],
   moonPh:         ['Phase', 'Фаза'],
   moonPhTip:      ['0 — new moon, 1 — full; moving it switches the moon to manual', '0 — новолуние, 1 — полнолуние; если сдвинуть, луна перейдёт в ручной режим'],
-  hint:        ['Keys: W A S D or the arrows move the camera or the boat, faster from higher up. Mouse: drag to rotate the camera, wheel to zoom; zooming in further takes the camera under water, ' +
-                'down to 10 m, where it can look up. On the boat: mouse looks around, wheel sets the eye ' +
-                'height above the water. Touch: the stick at the bottom left moves, one finger on the water rotates, two zoom in or out. A short fetch gives a young, steep ' +
-                'storm sea, a long one gives developed long swells. Foam and spray appear where a crest collapses.',
-                'Клавиши: W A S D или стрелки — двигать камеру или лодку, с высоты быстрее. Мышь: вращать камеру, колесо — приблизить; дальше камера уходит под воду, ' +
-                'до 10 м, и там может смотреть вверх. На лодке: мышь — смотреть по сторонам, колесо — высота глаз ' +
-                'над водой. Тач: джойстик слева внизу — двигаться, один палец по воде — вращать, два — приблизить или отдалить. Короткий разгон даёт молодое крутое ' +
-                'штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются там, где гребень схлопывается.'],
+  hint:        ['Keys: W S or the up and down arrows move the camera where it looks and back, A D or the left and right arrows aside, faster from higher up; Q E or ' +
+                'Page Up and Page Down — up and down, Home and End — to the very top and to 10 m under the water; the space bar — pause. Mouse: drag to rotate the ' +
+                'camera, wheel to zoom, up to twice. On the boat: the same keys move it over the water and set the eye height above it, the mouse looks around. Touch: ' +
+                'the stick at the bottom left moves, one finger on the water rotates, two zoom. A short fetch gives a young, steep storm sea, a long one gives ' +
+                'developed long swells. Foam and spray appear where a crest collapses.',
+                'Клавиши: W S или стрелки вверх и вниз — двигать камеру туда, куда она смотрит, и обратно, A D или стрелки влево и вправо — вбок, с высоты быстрее; Q E ' +
+                'или Page Up и Page Down — вверх и вниз, Home и End — на самый верх и на 10 м под воду; пробел — пауза. Мышь: вращать камеру, колесо — зум до двух ' +
+                'раз. На лодке: те же клавиши ведут её по воде и меняют высоту глаз над ней, мышь — смотреть по сторонам. Тач: джойстик слева внизу — двигаться, один ' +
+                'палец по воде — вращать, два — зум. Короткий разгон даёт молодое крутое штормовое море, длинный даёт развитые длинные валы. Пена и брызги появляются ' +
+                'там, где гребень схлопывается.'],
   lang:        ['Language', 'Язык'],
 };
 

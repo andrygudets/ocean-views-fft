@@ -5,6 +5,7 @@ canvas:active { cursor: grabbing; }
 [hidden] { display: none !important; }
 
 #panel {
+  z-index: 3;
   display: flex; flex-direction: column; position: fixed; top: 12px; left: 12px;
   width: min(340px, calc(100vw - 24px));
   max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
@@ -120,14 +121,25 @@ body.phone #fps { top: auto; bottom: 8px; right: 8px; }
 #dbg span { position: absolute; padding: 2px 5px; font-size: 12px; line-height: 15px; color: #fff; background: rgba(0, 0, 0, .55); white-space: pre-wrap; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
 #dbg:not(:empty) ~ #fps { top: auto; bottom: 8px; right: auto; left: 12px; }   /* the frame rate makes room for them */
 
-/* The cover of the page while it starts (js/app/loading.js). The light that runs along the bar moves on the compositor: it goes on while a step keeps the script busy */
+/* The cover of the page while it starts and while the scene changes (js/app/loading.js). It comes at once and fades away. The light that runs along the bar moves on the compositor: it goes on while a step keeps the script busy */
 #load {
   position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-  background: linear-gradient(#0b2233, #04121d); color: #cfe6f3; font-size: 13px; transition: opacity .5s;
+  background: linear-gradient(#0b2233, #04121d); color: #cfe6f3; font-size: 13px;
 }
-#load.gone { opacity: 0; pointer-events: none; }
+#load.gone { opacity: 0; pointer-events: none; transition: opacity .5s; }
+#load[hidden] { display: none; }
 .load-track { position: relative; width: min(280px, 60vw); height: 4px; overflow: hidden; border-radius: 2px; background: rgba(190, 225, 245, .18); }
 #loadBar { height: 100%; background: #4aa3df; transform: scaleX(0); transform-origin: left; transition: transform .15s linear; }
 .load-run { position: absolute; inset: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .45), transparent); animation: load-run 1.4s linear infinite; }
 @keyframes load-run { from { transform: translateX(-100%); } to { transform: translateX(390%); } }
 #loadText { min-height: 1.3em; opacity: .8; }
+/* marks of the places worth a visit (js/app/marks.js): over the picture, under the panel */
+#marks { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #ffd83a; font-size: 13px; }
+#marks button, #marks i, #marks b { position: absolute; left: 0; top: 0; }
+#marks button {
+  height: 20px; padding: 0 7px; border: 0; border-radius: 5px; background: rgba(10, 20, 30, .55); color: inherit; font: inherit; font-weight: 600; line-height: 20px; white-space: nowrap;
+  cursor: pointer; pointer-events: auto; touch-action: manipulation;
+}
+#marks button:hover { background: rgba(10, 20, 30, .85); }
+#marks i { width: 2px; margin-left: -1px; background: currentColor; opacity: .8; }
+#marks b { width: 24px; height: 12px; margin: -6px 0 0 -24px; transform-origin: 24px 6px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%, 26% 50%); }

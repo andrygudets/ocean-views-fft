@@ -26,16 +26,16 @@ function frameParams(D, view = {}){
     type: water.type, clar: water.secchi, held: water.holds,   /* Jerlov type; Secchi depth, m; the plankton it was measured with, [chlorophyll, chalk] (sceneOf) */
     rho: waterDensity(water.salt, water.temp),   /* density of the water, kg/m³ (medium.js) */
     current: [Math.cos, Math.sin].map(f => water.current * f(water.currentDir * Math.PI / 180)),   /* own current of the sea at the surface, [vx, vz], m/s, without the drift by the wind (medium.js) */
-    /* kind — name of the floor, look — what lies there (src/floors); depth — of the sea itself, the one above is the depth the waves are computed for; map — place of its map of heights, m, and top, the limit of the
+    /* kind — name of the floor, look — what lies there (src/floors); depth — of the sea itself, the one above is the depth the waves are computed for; map — place of its map of heights, m, more — the other places, each with a map of its own form, [{ at, form }], and top, the limit of the
        ground under the waves, m over that depth of the waves; null — the floor has no map */
-    floor: { kind: floor.kind, look, depth: floor.depth, map: map ? { at: map.at, side: map.side, low: map.low, high: map.high, top: depth + floorTopAt(...sea) } : null }, silt: floor.silt,
+    floor: { kind: floor.kind, look, depth: floor.depth, map: map ? { at: map.at, side: map.side, more: map.more, low: map.low, high: map.high, top: depth + floorTopAt(...sea) } : null }, silt: floor.silt,
     moon: { mode: sky.moon, h: sky.moonH, lit: sky.moonPh },
     hour: time.hour, day: time.day,           /* local solar time: sun, moon and stars (scene/celestial.js) */
     cloud: air.cloud, mist: air.mist,
     haze: 3.91 / (1000 * air.visibility),     /* what clear air takes from the light, 1/m, by Koschmieder: at the visibility 2 % of a contrast is left, 3.91 ≈ ln 50 */
     sky: { zenith: sky.zenith, horizon: sky.horizon, sunset: sky.sunset, night: sky.night },   /* colours of the clear sky, brightness of the night (skyState, scene/celestial.js) */
     rays: water.rays > 0 ? 1 + 2 * water.rays : 1 + water.rays,   /* shafts of light under water: −1 — none, 0 — by the light, 1 — three times stronger */
-    snow: water.snow,                         /* particles in the water: share of the scattering of its impurities (sceneEnv, js/scene/env.js) and of the points seen under water */
+    snow: water.snow,                         /* particles in the water: share of the scattering of all of them, the plankton too (sceneEnv, js/scene/env.js) and of the points seen under water */
     plk: life.chl, plkVar: life.patches, cocco: life.chalk, bio: life.glow, sparks: life.sparks,   /* plankton: chlorophyll, patches, chalk bloom, night glow, cells/ml, share of its large sparks */
     objects: D.objects,                       /* objects of the host that stand in the scene, as it lists them: [{ id, use, params }] */
     bottom: floor.on, wire: !!view.wire, debug: !!view.debug, debugBig: view.debugBig || '',

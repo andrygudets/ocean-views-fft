@@ -1,4 +1,4 @@
-/* Along each view ray under water, at half the frame size: how much more or less light of the direct beam there is than on the mean (shafts of light
+/* Along each view ray under water, at a third of the width and height of the frame: how much more or less light of the direct beam there is than on the mean (shafts of light
    from the waves, scene/sunmap.frag) and how much plankton. The ray goes to the flat surface, to the floor or to the range of sight:
    the values are smooth, the exact distance is taken by the passes that read them (common/underwater.glsl).
    With the lamps of a host: how the water that they light glows, as light that is laid over the frame (scene/shaftcomp.frag). */

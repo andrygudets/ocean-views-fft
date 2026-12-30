@@ -20,6 +20,7 @@
         "ripples": { "type": "number", "minimum": 0, "maximum": 2, "description": "Strength of the fine ridges and ripples of the sand, 0.9 and 0.24 m from crest to crest, seen near the camera: 0 — none, 1 — as on open sand." },
         "meadows": { "type": "number", "minimum": 0, "maximum": 1, "description": "Seagrass: 0 — none, 1 — soft meadows; between them the same meadows, thinner. In the mean colour of the floor the full ones count as 0.3 of it." },
         "heads": { "type": "boolean", "description": "Coral heads, 0.3–1.2 m high and 1.2–3.6 m wide. In the mean colour of the floor they count as 0.35 of it." },
+        "rubble": { "type": "number", "minimum": 0, "maximum": 1, "description": "Pieces of dead corals and coarse grains in the sand, seen by an eye in the water from near by: 0 or not given — none, 1 — from clean sand in the open to a bed of rubble at the feet of the rocks. 11 MB of memory." },
         "silt": {
           "type": "object",
           "description": "Silt that the waves raise (siltWaves and siltAt, src/js/ocean/seas.js).",
@@ -64,6 +65,40 @@
             { "type": "number", "minimum": 10, "maximum": 100000 },
             { "type": "array", "items": { "type": "number", "minimum": 10, "maximum": 100000 }, "minItems": 2, "maxItems": 2 }
           ]
+        },
+        "title": {
+          "type": "object",
+          "description": "Name of what the map shows, for the mark over it (hints of the page, src/js/app/marks.js). Without it the place has no mark.",
+          "required": ["en", "ru"],
+          "additionalProperties": false,
+          "properties": {
+            "en": { "type": "string", "minLength": 1, "description": "In English." },
+            "ru": { "type": "string", "minLength": 1, "description": "In Russian." }
+          }
+        },
+        "more": {
+          "type": "array",
+          "maxItems": 7,
+          "description": "Only with a shader: other places of the same size, each with a map of a form of its own, 1.4 MB of memory a place. They may not overlap; the borders of all have to be even and at one height, that is the ground between them.",
+          "items": {
+            "type": "object",
+            "required": ["at", "form"],
+            "additionalProperties": false,
+            "properties": {
+              "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Its middle in the world, [x, z], m." },
+              "title": {
+                "type": "object",
+                "description": "Name of the place, as title of the map.",
+                "required": ["en", "ru"],
+                "additionalProperties": false,
+                "properties": {
+                  "en": { "type": "string", "minLength": 1, "description": "In English." },
+                  "ru": { "type": "string", "minLength": 1, "description": "In Russian." }
+                }
+              },
+              "form": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "What the shader gets as uMapForm, an int that stands before its text: by it mapHeight tells the forms apart. The place of at has 0." }
+            }
+          }
         },
         "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Middle of the map in the world, [x, z], m; [0, 0] when not given, where the camera of the page starts." },
         "low": { "type": "number", "minimum": -11000, "maximum": 11000, "description": "Height of black, m, counted from the depth of the sea (floor.depth of the scene), up: the ground there lies so much higher, below 0 — lower. A tile adds its relief, about 2 m on the mean." },

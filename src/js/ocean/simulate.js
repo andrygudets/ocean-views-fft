@@ -9,6 +9,13 @@ let driftPosX = 0, driftPosZ = 0, ownPosX = 0, ownPosZ = 0;
 /* Path of the gusts along the wind, m, modulo the period of their pattern (watersurface.glsl, gustK): gusts run over the water at 0.4 of the wind speed */
 const GUST_PER = 17280;
 let gustPos = 0;
+/* Nothing is left of the sea so far: neither the foam with the bubbles, the spray and its plumes, nor the paths */
+function simRestart(){
+  for (const t of [...foamFB, ...plumeFB]) gpuClear(t, [0, 0, 0, 0]);
+  foamTex.forEach(gpuMips);
+  foamLive = plumeLive = false;
+  driftPosX = driftPosZ = ownPosX = ownPosZ = gustPos = 0;
+}
 
 /* The FFT runs in radix-4 passes: N must be a power of four (and match const int N in fft.frag,
    fft_last.frag and spectrum.glsl) */

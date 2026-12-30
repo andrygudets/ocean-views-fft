@@ -38,12 +38,14 @@ function gpuUniform(p, name, v){
 }
 
 /* Pass state. What is not set takes its default: no blending, no depth test, depth writes
-   enabled, depth range [0, 1]. blend: 'alpha' — normal transparency, 'premul' — premultiplied alpha.
+   enabled, depth range [0, 1]. blend: 'alpha' — normal transparency, 'premul' — premultiplied alpha, 'cover' — premultiplied, alpha is what is left
+   of the things below, and the target keeps their product, 'most' — the larger of the two.
    depth: LEQUAL test. */
-const GPU_BLEND = { alpha: () => [gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA], premul: () => [gl.ONE, gl.ONE_MINUS_SRC_ALPHA] };
+const GPU_BLEND = { alpha: () => [gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA], premul: () => [gl.ONE, gl.ONE_MINUS_SRC_ALPHA],
+  cover: () => [gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.SRC_ALPHA], most: () => [gl.ONE, gl.ONE, gl.ONE, gl.ONE, gl.MAX] };
 function gpuState(s){
   s = s || {};
-  if (s.blend){ gl.enable(gl.BLEND); const f = GPU_BLEND[s.blend](); gl.blendFunc(f[0], f[1]); }
+  if (s.blend){ gl.enable(gl.BLEND); const f = GPU_BLEND[s.blend](); gl.blendEquation(f[4] || gl.FUNC_ADD); gl.blendFuncSeparate(f[0], f[1], f[2] ?? f[0], f[3] ?? f[1]); }
   else gl.disable(gl.BLEND);
   if (s.depth){ gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); }
   else gl.disable(gl.DEPTH_TEST);
@@ -65,9 +67,9 @@ function gpuTex(key, o){
 /* Render target from textures of the same size w × h (several textures — several fragment shader outputs). In place of a texture may stand one layer of an array, gpuLayer(array, number); .tex then holds the array */
 function gpuTarget(texs, w, h){ return { fb: makeFB(texs), tex: texs.map(t => t.array || t), w, h }; }
 const gpuLayer = (array, layer) => ({ array, layer });
-/* Target with one colour texture tex and a depth texture (24 bits, read with texelFetch): .depth */
+/* Target with the colour texture tex, or several, and a depth texture (24 bits, read with texelFetch): .depth */
 function gpuTargetDepth(tex, w, h){
-  const t = gpuTarget([tex], w, h);
+  const t = gpuTarget([].concat(tex), w, h);
   t.depth = gpuNew('Texture');
   gl.bindTexture(gl.TEXTURE_2D, t.depth);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h);
@@ -144,6 +146,18 @@ function gpuTexLayers(key, n, layers, mips = true){
   texInfo.set(t, { mips: !!mip });
   return t;
 }
+/* Array of layers n × n of bytes, 'rgba8' or 'rg8', repeat at the edges, linear filter; mips — with a full mip chain, grazing — and with the anisotropic filter */
+function gpuTexPlanes(key, n, layers, mips = false, grazing = false){
+  const t = gpuNew('Texture'), A = gl.TEXTURE_2D_ARRAY;
+  t.layers = layers;
+  gl.bindTexture(A, t);
+  gl.texStorage3D(A, mips ? Math.round(Math.log2(n)) + 1 : 1, { rgba8: gl.RGBA8, rg8: gl.RG8 }[key], n, n, layers);
+  gl.texParameteri(A, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texParameteri(A, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(A, w, gl.REPEAT);
+  if (mips && grazing && aniso) gl.texParameterf(A, aniso.TEXTURE_MAX_ANISOTROPY_EXT, GPU_ANISO);
+  return t;
+}
 /* Target of all layers of an array at once: layer i — fragment shader output i (WebGL2 promises 4) */
 function gpuTargetLayers(tex, n, layers){
   const fb = gpuNew('Framebuffer'), at = [];
@@ -191,10 +205,10 @@ function gpuTexTile(key, n){
   return t;
 }
 
-/* Clear a target (null — the frame) to colour rgba; depth — the depth buffer too. */
-function gpuClear(target, rgba, depth){
+/* Clear a target (null — the frame) to colour rgba; depth — the depth buffer too; rect — [x, y, w, h], only there. */
+function gpuClear(target, rgba, depth, rect){
   gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
-  gl.disable(gl.SCISSOR_TEST);
+  if (rect){ gl.enable(gl.SCISSOR_TEST); gl.scissor(...rect); } else gl.disable(gl.SCISSOR_TEST);
   if (target && target.words){
     gl.clearBufferuiv(gl.COLOR, 0, new Uint32Array(rgba));
     if (depth){ gl.depthMask(true); gl.clearBufferfv(gl.DEPTH, 0, [1]); }
@@ -285,43 +299,74 @@ function gpuReadNow(target, w, h, out){
   gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, out);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
-/* Asynchronous readback of a float target w × h through a PBO and a fence, without stopping the GPU.
+/* Asynchronous readback of a float target w × h through a buffer and a fence, without stopping the GPU.
    request() — queue the read after the commands already submitted; poll(out) — true if read
    (data in out), false — the GPU has not got there yet or there was no read;
-   free() — the readback is not needed any more, nor is a read on its way. */
+   free() — the readback is not needed any more, nor is a read on its way.
+   Every fetch of data stops the page for 0.5–0.8 ms, so the reads of one frame lie side by side in one buffer, a batch, and are fetched at once, by the first who asks when the last of them is done. Reads of two
+   frames never share a buffer: the fetch would wait for those that the GPU has not done yet. gpuReadsNext() — a new frame begins: what is asked for from now on goes to another batch */
+const READ_ROOM = 65536;   /* bytes of a batch; a larger read gets one of its own size */
+const reads = { open: null, spare: [] };
+function gpuReadsNext(){ reads.open = null; }
+function readBatch(size){
+  let b = reads.open;
+  if (b && b.used + size <= b.room) return b;
+  const i = reads.spare.findIndex(q => q.room >= size);
+  if (i >= 0) b = reads.spare.splice(i, 1)[0];
+  else {
+    const room = Math.max(size, READ_ROOM);
+    b = { room, pbo: gpuNew('Buffer'), raw: new Float32Array(room / 4) };
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b.pbo);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, room, gl.STREAM_READ);
+  }
+  return reads.open = Object.assign(b, { used: 0, left: 0, fence: null, state: '' });   /* left — reads not handed out yet; state — '' on its way, 'read' or 'lost' */
+}
+/* One read of the batch is handed out or given up; after the last one the batch waits for another frame */
+function readDone(b){
+  if (--b.left) return;
+  if (b.fence){ gpuDrop('Sync', b.fence); b.fence = null; }
+  if (reads.open === b) reads.open = null;
+  reads.spare.push(b);
+}
 function gpuReadback(target, w, h){
-  const pbo = gpuNew('Buffer');
-  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-  gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 16, gl.STREAM_READ);
-  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-  let fence = null;
+  const n = w * h * 4;
+  let batch = null, at = 0;   /* the batch of the read on its way and its place there, numbers */
+  const drop = () => { const b = batch; batch = null; readDone(b); };
   return {
-    pending: () => fence !== null,
+    pending: () => batch !== null,
     poll(out){
-      if (!fence) return false;
-      const st = gl.clientWaitSync(fence, 0, 0);
-      if (st === gl.TIMEOUT_EXPIRED) return false;
-      gpuDrop('Sync', fence);
-      fence = null;
-      if (st === gl.WAIT_FAILED) return false;
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      return true;
+      if (!batch) return false;
+      const b = batch;
+      if (!b.state){
+        const st = gl.clientWaitSync(b.fence, 0, 0);
+        if (st === gl.TIMEOUT_EXPIRED) return false;
+        if (reads.open === b) reads.open = null;   /* what has been fetched takes no more reads */
+        b.state = st === gl.WAIT_FAILED ? 'lost' : 'read';
+        if (b.state === 'read'){
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b.pbo);
+          gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, b.raw, 0, b.used / 4);
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        }
+      }
+      const good = b.state === 'read';
+      if (good) out.set(b.raw.subarray(at, at + n));
+      drop();
+      return good;
     },
     request(){
+      if (batch) drop();   /* the read before is not wanted any more */
+      batch = readBatch(4 * n);
+      at = batch.used / 4;
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, batch.pbo);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, batch.used);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      fence = gpuNew('Sync');
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      batch.used += 4 * n; batch.left++;
+      if (batch.fence) gpuDrop('Sync', batch.fence);   /* one fence, after the last read */
+      batch.fence = gpuNew('Sync');
     },
-    free(){
-      gpuDrop('Buffer', pbo);
-      if (fence) gpuDrop('Sync', fence);
-      fence = null;
-    }
+    free(){ if (batch) drop(); }
   };
 }
 

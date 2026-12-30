@@ -1,4 +1,4 @@
-/* The glow of the water around the lamps (scene/undershaft.frag, half the frame), laid over the frame of a host with an engine: it is linear brightness, so the light is added */
+/* The glow of the water around the lamps (scene/undershaft.frag, a third of the width and height of the frame), laid over the frame of a host with an engine: it is linear brightness, so the light is added */
 uniform sampler2D uRayT;         /* light; the way, m, on which half of it is gathered */
 uniform highp sampler2D uObjD;   /* depth of the objects of the host alone (scene/objects.frag) */
 uniform vec4 uObjR;              /* the part of the frame where it is drawn, x0, y0, x1, y1 from −1 to 1; empty — there are none */

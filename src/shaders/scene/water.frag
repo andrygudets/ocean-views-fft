@@ -168,23 +168,35 @@ void main(){
     }
     vec3 p = vWorld + T * len;
     vec3 fc;
-    if (wFar >= 1.0) fc = floorColorFar(p, S);
+    float ground = len;   /* the way to the ground itself */
+    /* What stands on the floor, by its print: where the ray meets it over the ground, and its colour there */
+    float dark = 0.0;
+    vec4 lie = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2 gP = vec2(0.0);
+    if (WATER_PRINTS && uPrintK.y > 0.5){
+      float up = printLift(p.xz + uOrg, T.xz / ty, fpF, gP);
+      p -= T * (up / ty); len -= up / ty;
+      lie = groundPrint(p.xz + uOrg, fpF, 1e5, dark);   /* at any distance: from the air nothing of it is drawn itself */
+    }
+    if (wFar >= 1.0) fc = floorColorFar(p, S, lie);
     else {
       FloorPt fP = floorAt(p.xz, fpF);
-      fP.h = p.y = mix(fP.h, p.y, wFar);
+      if (lie.a > 0.99) fP.h = p.y = mix(fP.h, p.y, wFar);
+      else { fP.h = p.y; fP.g = mix(gP, fP.g, lie.a); }   /* on a thing the ray has met: its height and its slope */
       len = length(p - vWorld);
-      fc = floorColor(fP, p.xz, S, uTime, fpF, FLOOR_BLUR_K * len, true);
+      fc = floorColor(fP, p.xz, S, uTime, fpF, FLOOR_BLUR_K * len, true, lie);
 #if WATER_LAMPS
       fc += gFlAlb * lampsMatte(p, gFlN, max(-p.y, 1e-3)) * 0.31831;
 #endif
-      if (wFar > 0.0) fc = mix(fc, floorColorFar(p, S), wFar);
+      if (wFar > 0.0) fc = mix(fc, floorColorFar(p, S, lie), wFar);
     }
+    fc *= 1.0 - dark;
     /* the floor image is attenuated along the path, scattered light of the water body grows with the path — as in underFog (common/underwater.glsl).
        On the way out into air the radiance of the floor drops by n² = 1.7689, like that of the body (Linf already has it) */
     /* the light of the body fades with depth itself: on the way down it adds up with c + Kd */
     under = fc / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len));
     under = mix(Linf, under, min(vSee, 1.0));   /* it melts away before it is dropped */
-    lenF = min(lenF, len);
+    lenF = min(lenF, max(ground, len));   /* the things are looked for down to the ground: a print may stand a little higher than the thing itself and must not hide it */
   }
   /* The refracted ray (k = 0) and the four reflected ones by one loop: the search for objects stands in the code once.
      Objects may be met also where a reflected ray goes down: on a steep wave it still meets what stands lower. */

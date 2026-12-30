@@ -106,7 +106,7 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
      means nothing; the camera of three.js and all other objects stand at their true place in the world.
      ORDER — renderOrder: the floor among the solid objects of the scene (0), the water and the sky after them — covered pixels are not counted; then
      the transparent objects of the scene, then the spray, the particles and the glow of the water around the lamps: laid under the particles it had dark specks */
-  const ORDER = { tile: 0, pack: 0, floor: 0, objects: 0.5, water: 1, sky: 2, spray: 1000, snow: 1001, rays: 1001.5, debug: 0 };
+  const ORDER = { tile: 0, pack: 0, floor: 0, objects: 0.5, water: 1, sky: 2, spray: 1000, snow: 1001, rays: 1001.5, soft: 0, debug: 0 };
   const group = new THREE.Group(), pool = {};
   group.name = 'ocean';
   function objectOf(kind, type, i){
@@ -236,26 +236,39 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
     });
     return out;
   }
+  /* Side of the pictures seen through the water and in it, by that of the canvas: PICTURE. Whole for an eye low over the water that looks steeply down: there the surface hides the least. steep — the sine of its tilt and the height, m, at
+     which it comes, then those at which it goes again: the pictures are made anew each time */
+  const PICTURE = 0.6, steep = [[0.8, 35], [0.7, 45]];
+  let whole1 = false;
+  function pictureOf(F){
+    const view = F.views.refracted.view, [s, h] = steep[whole1 ? 1 : 0];   /* its third row looks back from the scene */
+    whole1 = !F.under && !F.nearSurf && view[6] > s && F.v.eye[1] < h;
+    return whole1 ? 1 : PICTURE;
+  }
   let planned = null;   /* the last plan, for the debug view: also when there is nothing to draw */
   function solidPlan(F, W, H){
+    const dt = Math.min(Math.max(F.time - (solidPlan.time ?? F.time), 0), 0.1);   /* 0 — the world stands */
+    solidPlan.time = F.time;
     planned = null;
     water.at([]);   /* nothing sticks out, until it is found below */
     const { ox, oz } = core.origin, items = [], local = b => ({ lo: [b.lo[0] - ox, b.lo[1], b.lo[2] - oz], hi: [b.hi[0] - ox, b.hi[1], b.hi[2] - oz] });
-    const near = (b, keep, size) => core.nearObject(F, local(b), keep, size);
+    const near = (b, keep, size, least) => core.nearObject(F, local(b), keep, size, least), least = core.printsLeast();
     const parts = [];
     for (const o of trees) o.gather(near, parts);   /* measured in prepare */
     for (const o of parts){
       const sides = sidesOf(o);
       items.push({ id: o.id, ...o.box, glow: o.glow, thin: o.thin, sides, color: sides ? null : o.color || colorOf(o.object), lamp: o.lampOf, of: o });
     }
-    for (const s of sets) if (s.on !== false) s.gather(near, items, cubes, id => core.objectRests(F, id));
+    for (const s of sets) if (s.on !== false) s.gather(near, items, cubes, id => core.objectRests(F, id), least, b => core.printOnly(F, local(b)));
+    core.printsCount(items.reduce((n, q) => n + (q.of.prints ? 1 : 0), 0));
     if (!items.length) return null;
-    const mine = items.map(q => ({ id: q.id, ...local(q), glow: q.glow, thin: q.thin, sides: q.sides, color: q.color, form: q.form, lamp: q.lamp, level: q.q ? 0 : q.of.level, item: q })), plan = ours(() => core.planObjects(F, mine));
+    F.picture = pictureOf(F);
+    const mine = items.map(q => ({ id: q.id, ...local(q), glow: q.glow, thin: q.thin, sides: q.sides, color: q.color, form: q.form, lamp: q.lamp, print: !!q.of.prints, level: q.q ? 0 : q.of.level, item: q })), plan = ours(() => core.planObjects(F, mine));
     planned = plan;
     if (!plan.rect && !plan.water) return null;
-    const w = Math.max(1, Math.ceil(0.6 * W)), h = Math.max(1, Math.ceil(0.6 * H));
+    const w = Math.max(1, Math.ceil(F.picture * W)), h = Math.max(1, Math.ceil(F.picture * H));
     if (!rts) rts = { full: targetOf(true), a: targetOf(true), b: targetOf(true), packed: targetOf(false) };
-    if (rts.full.width !== W || rts.full.height !== H){ rts.full.setSize(W, H); rts.a.setSize(w, h); if (plan.reflected) rts.b.setSize(w, h); rts.packed.setSize(3 * w, h); }
+    if (rts.full.width !== W || rts.full.height !== H || rts.a.width !== w || rts.a.height !== h){ rts.full.setSize(W, H); rts.a.setSize(w, h); if (plan.reflected) rts.b.setSize(w, h); rts.packed.setSize(3 * w, h); }
     if (plan.rect){   /* only this part of the target is cleared and drawn */
       const [x0, y0, x1, y1] = plan.rect, x = Math.floor((x0 * 0.5 + 0.5) * W), y = Math.floor((y0 * 0.5 + 0.5) * H);
       rts.full.scissorTest = true;
@@ -267,7 +280,7 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
     water.at(points);
     const a = water.read();
     if (a && a !== solidPlan.last){ solidPlan.last = a; asked.get(a.points).forEach((o, i) => { o.level = a.y[i]; }); }
-    return { F, plan, items: mine.map((q, i) => ({ item: q.item, look: plan.looks[i], out: plan.out[i] })), color: rts.full.texture, depth: rts.full.depthTexture,
+    return { F, dt, plan, items: mine.map((q, i) => ({ item: q.item, look: plan.looks[i], out: plan.out[i] })), color: rts.full.texture, depth: rts.full.depthTexture,
              colorA: rts.a.texture, depthA: rts.a.depthTexture, colorB: rts.b.texture, depthB: rts.b.depthTexture, packed: rts.packed.texture, panel: [w, h] };
   }
   /* After the host has taken an object out of the water: the last answer about the water holds the objects it was asked for, so it is forgotten. With the last object the pictures go too, each with its
@@ -293,7 +306,7 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
     renderer.autoClear = true;
     if (keep) renderer.clippingPlanes = [level];
     core.clock.begin('picture: ' + kind);
-    for (const s of sets) s.show(list.filter(q => q.item.of === s).map(q => ({ q: q.item.q, detail: q.look[kind], size: q.look.fade[kind] })));
+    for (const s of sets) s.show(list.filter(q => q.item.of === s).map(q => ({ q: q.item.q, detail: q.look[kind], size: q.look.fade[kind] })), kind, objects.dt);
     singles.forEach(o => { o.object.visible = list.some(q => q.item.of === o && !(keep && q.out)); });
     render(-keep * ALL);   /* nothing to cut */
     for (const s of sets) s.object.visible = false;
@@ -316,6 +329,26 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
     side.matrix.copy(side.matrixWorld);
     side.matrixWorldInverse.copy(side.matrixWorld).invert();
     return side;
+  }
+  /* What stands in the water is drawn once, into a target of one pixel, when it has just come: seen from the air it may be only a print on the ground, and at the first dive its geometry and its program would be a hitch */
+  const warmed = new WeakSet();
+  function warmSolids(scene, camera){
+    const ones = singles.filter(o => !warmed.has(o)), many = sets.filter(s => s.on !== false && !warmed.has(s));
+    if (!ones.length && !many.length) return;
+    const rt = targetOf(true), mask = camera.layers.mask, shown = singles.map(o => o.object.visible), seen = sets.map(s => s.object.visible);
+    scene.traverse(o => { if (o.isLight) o.layers.enable(SOLID_LAYER); });
+    singles.forEach(o => { o.object.visible = ones.includes(o); });
+    for (const s of sets) s.object.visible = false;
+    const ends = many.map(s => s.warm(cubes));
+    camera.layers.set(SOLID_LAYER);
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    camera.layers.mask = mask;
+    warmUp([core.objectsPart(frame, { plan: { rect: [-1, -1, 1, 1] }, color: rt.texture, depth: rt.depthTexture })]);
+    for (const end of ends) end();
+    singles.forEach((o, i) => { o.object.visible = shown[i]; }); sets.forEach((s, i) => { s.object.visible = seen[i]; });
+    rt.dispose();
+    for (const q of [...ones, ...many]) warmed.add(q);
   }
   function drawSolids(scene, camera){
     const { F, plan } = objects, V = F.views, under = F.under;
@@ -407,12 +440,36 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
   }
 
   /* The last pass: edges of the finished frame (scene/aa.frag), then the tone mapping and the colour space of the renderer */
+  /* The outlines of far things seen from the water (js/scene/soften.js): after the scene, before the parts that float before the lens; they are drawn here too, into the same target */
+  let soft = null, softs = null;   /* soft — the late parts of this frame, null — there is no such pass now; softs — its targets */
+  const softScene = new THREE.Scene(), lateScene = new THREE.Scene();
+  function softDrop(){ if (softs) for (const k in softs) softs[k].dispose(); softs = null; }
+  function softDraw(target){
+    const clear = renderer.autoClear, { steps, size, part } = core.soft;
+    renderer.autoClear = false;
+    if (target && target.depthTexture){
+      if (!softs){
+        const of = o => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
+        softs = { share: of({ type: THREE.UnsignedByteType, format: THREE.RedFormat }), small: of({ generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), wide: of() };
+      }
+      const t = { frame: target.texture, depth: target.depthTexture, share: softs.share.texture, small: softs.small.texture, wide: softs.wide.texture };
+      for (const step of steps){
+        if (softs[step]) softs[step].setSize(...size(step, target.width, target.height));
+        show([part(frame, step, t)], softScene);
+        renderer.setRenderTarget(softs[step] || target);
+        renderer.render(softScene, packCamera);
+      }
+    }
+    if (soft.length){ show(soft, lateScene); renderer.setRenderTarget(target); renderer.render(lateScene, packCamera); }
+    renderer.autoClear = clear;
+  }
+
   let edges = null, wire = false;
   function edgesNew(){
     const { vs, fs } = core.edges, main = 'void main(){';
     if (fs.split(main).length !== 2) throw new Error('aa.frag: main');
     const material = new THREE.ShaderMaterial({ name: 'ocean: edges', glslVersion: THREE.GLSL3, vertexShader: cut(vs), depthTest: false, depthWrite: false,
-      uniforms: { uFrame: { value: null }, uDepthT: { value: null }, uAll: { value: 0 } },
+      uniforms: { uFrame: { value: null }, uDepthT: { value: null }, uAll: { value: 0 }, uHue: { value: 0 } },
       fragmentShader: '#define gl_FragColor frag\n' + cut(fs).replace(main, 'void smoothEdges(){') + '\nvoid main(){\n  smoothEdges();\n  #include <tonemapping_fragment>\n  #include <colorspace_fragment>\n}\n' });
     const scene = new THREE.Scene(), mesh = new THREE.Mesh(geometryOf(null), material);
     mesh.frustumCulled = false;
@@ -421,10 +478,10 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
   }
 
   /* Camera of three.js in the local coordinates of the core: the view matrix with the origin moved back in, in doubles */
-  function viewOf(camera, W, H, sway){
+  function viewOf(camera, W, H, sway, water){
     const m = [...camera.matrixWorldInverse.elements], { ox, oz } = core.origin;
     for (let i = 0; i < 3; i++) m[12 + i] += m[i] * ox + m[8 + i] * oz;
-    return core.view(camera.projectionMatrix.elements, m, W, H, sway);
+    return core.view(camera.projectionMatrix.elements, m, W, H, sway, water);
   }
 
   const size = new THREE.Vector2();
@@ -445,30 +502,38 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
     removeObject(node){ without(trees, node); node.each(n => without(singles, n)); solidsLess(); },
     removeSolids(s){ without(sets, s); solidsLess(); },
     textureOf,
+    /* A texture of a module that never changes, from bytes: layers of n × n texels of two channels, sampler2DArray, compressed where the card can do it. free() — not needed any more */
+    tile(data, n, layers, grazing = 1){ const t = ours(() => core.tile(data, n, layers, grazing)); return { texture: textureOf(t), free: () => core.dropTile(t) }; },
     update: (...a) => ours(() => core.update(...a)),
     floorLimit: (...a) => ours(() => core.floorLimit(...a)),
     /* The frame for a camera, after update and before render. The matrices of the camera must be up to date (camera.updateMatrixWorld).
        W, H — size of the frame, pixels: by default that of the renderer. Returns the frame of the core */
-    prepare(camera, P, time, { W, H, sway } = {}){
+    prepare(camera, P, time, { W, H, sway, water } = {}){
       if (!W){ renderer.getDrawingBufferSize(size); W = size.x; H = size.y; }
+      core.prints(sets.find(s => s.on !== false && s.prints)?.prints || null);   /* what of them is seen from afar by its print on the ground (js/scene/imprint.js) */
       for (const o of trees) o.measure(boxOf);   /* before the core: the lamps take the matrices of this frame */
-      const view = viewOf(camera, W, H, sway), lamps = lampsNow(), F = ours(() => core.prepare(view, P, time, lamps));
+      const view = viewOf(camera, W, H, sway, water), lamps = lampsNow(), F = ours(() => core.prepare(view, P, time, lamps));
       objects = solidPlan(F, W, H);
       shine(camera);
       shineLamps(F);
       const parts = ours(() => core.parts(F, F.wire ? null : objects)), warm = parts.filter(p => p.scissor);
       if (warm.length) warmUp(warm);
-      show(parts.filter(p => !p.scissor), group);
+      const now = parts.filter(p => !p.scissor), late = p => core.soft.late.includes(p.name);
+      soft = core.soft.on(F) ? now.filter(late) : null;
+      if (!F.wet) softDrop();
+      show(soft ? now.filter(p => !late(p)) : now, group);
       if (objects && objects.plan.water)show([core.packObjects(F, objects)], packScene);
       wire = F.wire; frame = F;
       return F;
     },
     /* The frame into a target (null — the canvas): renderer.render, and before it the solid objects */
     render(scene, camera, target){
+      warmSolids(scene, camera);
       if (objects) drawSolids(scene, camera);
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
       if (objects && wire) drawWires(scene, camera, target);
+      if (soft) softDraw(target);
     },
     /* The frame is linear brightness, with highlights far above 1: render the scene into a target of HalfFloatType with a depthTexture, then
        smoothEdges(target) writes it to the current target with smooth edges, renderer.toneMapping and the colour space. A host with passes of its own
@@ -485,7 +550,7 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
     smoothEdges(target){
       if (!edges) edges = edgesNew();
       const u = edges.material.uniforms;
-      u.uFrame.value = target.texture; u.uDepthT.value = target.depthTexture; u.uAll.value = wire ? 1 : 0;
+      u.uFrame.value = target.texture; u.uDepthT.value = target.depthTexture; u.uAll.value = wire ? 1 : 0; u.uHue.value = frame.env.hue;
       core.clock.begin('aa');
       renderer.render(edges.scene, edges.camera);
       core.clock.end();
@@ -503,7 +568,7 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
       for (const kinds of geometries.values()) for (const k in kinds) kinds[k].dispose();
       for (const k in rts) rts[k].dispose();
       if (edges) edges.material.dispose();   /* its geometry is one of geometries */
-      cubes.free();
+      cubes.free(); softDrop();
       if (wires) for (const q of [wires.lines.geometry, wires.lines.material, wires.mesh, wires.body]) q.dispose();
       ours(() => core.free());
     },

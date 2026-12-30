@@ -151,6 +151,7 @@
         "properties": {
           "id": { "type": "string", "minLength": 1, "description": "Name of the object, its own in the scene." },
           "use": { "type": "string", "minLength": 1, "description": "Name of the module that makes the object: a folder of src/objects." },
+          "panel": { "type": "boolean", "description": "false — the object has no lines in the panel, it always stands there. Not given — it has them." },
           "title": {
             "type": "object",
             "description": "Name of the object in the panel, in place of the title of its module: two objects of one module need different ones.",

@@ -1,5 +1,5 @@
-/* Is an object of the host seen at all? A pixel is an object (x). Row 0: how many times its image is above the threshold of the eye — through the surface (x) and in it (z), below 1 it is not seen; the way of
-   the light from it to the eye, m (y, w). Row 1: the same for the object seen directly in the water; the contrast through the surface and in it; size of the first image, pixels.
+/* Is an object of the host seen at all? Two pixels an object, the first ones of OBJ_ROW objects, then their second ones, row by row. The first: how many times its image is above the threshold of the eye — through the surface (x) and in it (z), below 1 it is not seen; the way of
+   the light from it to the eye, m (y, w). The second: the same for the object seen directly in the water; the contrast through the surface and in it; size of the first image, pixels.
      contrast — by how much the sides of the object that the eye sees, each in the light it is drawn in (sideLight, js/scene/objects.js) and in that of the lamps of the host, differ from what is behind it there, after the real water
        along the ray (scene/watermap.frag), by the law of the picture; over all the light that comes from that place: the reflected sky, the water, the haze, the flying spray;
      smear — the slopes finer than the image spread an image of size W over S, S² = W² + 2π·smear², and it pales as many times as its area grows. The scattering in the water does not: neither does it in the picture;
@@ -9,6 +9,8 @@
    The sea is taken flat here with the mean reflection of its waves; where exactly the rays meet the object is found by the nodes */
 uniform highp sampler2D uBoxes, uNodeP;
 uniform int uBoxN;
+const int OBJ_ROW = 128, BOX_W = 10;           /* as in js/scene/objects.js */
+vec4 boxOf(int i, int k){ return texelFetch(uBoxes, ivec2((i % OBJ_ROW) * BOX_W + k, i / OBJ_ROW), 0); }   /* texel k of object i */
 uniform vec3 uCam, uWhiteW, uWhiteA, uFloorC;
 uniform vec4 uSideL[6];                      /* brightness of a white side turned along +x, −x, +y, −y, +z, −z, as in uBoxes */
 uniform vec3 uLoss, uAhead;                  /* the mean water, for an eye in it: attenuation of the image, 1/m; how many times brighter it is along a horizontal ray than straight down */
@@ -66,7 +68,7 @@ Sides sidesOf(int i, vec3 v){
   o.part = v * v; o.fill = 0.0;
   for (int k = 0; k < 3; k++){
     int n = 2 * k + (v[k] < 0.0 ? 1 : 0);
-    vec4 q = texelFetch(uBoxes, ivec2(4 + n, i), 0);
+    vec4 q = boxOf(i, 4 + n);
     o.lit[k] = q.rgb; o.own[k] = q.rgb / max(uSideL[n].rgb, vec3(1e-9)); o.fill += o.part[k] * q.a;
   }
   return o;
@@ -234,11 +236,12 @@ float direct(int i, vec3 lo, vec3 hi, float glow, float thin){
   return max(a, judge(unlike(o, lit, lamp, glow, ground) * e, max(ground * e + water * (1.0 - e), vec3(1e-7)), q, vec3(0.0)));
 }
 void main(){
-  int i = int(gl_FragCoord.x);
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  int i = at.x % OBJ_ROW + at.y * OBJ_ROW;
   frag = vec4(0.0);
   if (i >= uBoxN) return;
-  vec4 A = texelFetch(uBoxes, ivec2(0, i), 0), B = texelFetch(uBoxes, ivec2(1, i), 0);
-  vec4 form = texelFetch(uBoxes, ivec2(2, i), 0);
+  vec4 A = boxOf(i, 0), B = boxOf(i, 1);
+  vec4 form = boxOf(i, 2);
   vec4 a = vec4(0.0), r = vec4(0.0);
   for (int k = 0; k < 2; k++){
     if (uSide != 2.0 && uSide != float(k)) continue;
@@ -246,8 +249,8 @@ void main(){
     if (p.x > a.x) a = p;
     if (q.x > r.x) r = q;
   }
-  vec2 was = texelFetch(uBoxes, ivec2(3, i), 0).xy;   /* the last answer, 0 — none */
+  vec2 was = boxOf(i, 3).xy;   /* the last answer, 0 — none */
   if (was.x > 0.0 && a.x > 0.0) a.x = mix(was.x, a.x, STEP);
   if (was.y > 0.0 && r.x > 0.0) r.x = mix(was.y, r.x, STEP);
-  frag = gl_FragCoord.y < 1.0 ? vec4(a.xy, r.xy) : vec4(uSide > 0.5 ? direct(i, A.xyz, B.xyz, A.w, B.w) : 0.0, a.z, r.z, a.w);
+  frag = at.x < OBJ_ROW ? vec4(a.xy, r.xy) : vec4(uSide > 0.5 ? direct(i, A.xyz, B.xyz, A.w, B.w) : 0.0, a.z, r.z, a.w);
 }

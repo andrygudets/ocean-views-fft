@@ -3,7 +3,7 @@
   "format": 1,
   "from": "sea",
   "title": { "en": "Pacific Ocean (open)", "ru": "Тихий океан (открытый)" },
-  "order": 10,
+  "order": 30,
   "about": "The open South Pacific on a typical summer day.",
 
   "place": { "lat": -26, "doy": 20 },

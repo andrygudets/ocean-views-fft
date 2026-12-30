@@ -25,5 +25,10 @@ function currentAt(P, depth = 0){
   const v = driftSpeed(P.U) * driftShare(depth), own = Math.pow(Math.max(1 - depth / P.depth, 0), 1 / 7);
   return [v * Math.cos(P.wind) + own * P.current[0], v * Math.sin(P.wind) + own * P.current[1]];
 }
+/* The motion of the water by the waves under the surface, for the waves longer than 25 m and for the shorter ones (takeSample, ocean.js): one wave stands for each, { k, x, z, w } (spectrumStats, spectrum.js), and
+   share(d) — how far the water goes at the depth d, m: [across, up], shares of its drawn shift at the surface */
+function orbitsAt(P){
+  return [0, 1].map(i => { const o = cascades[i].orbit; return { ...o, share: d => { const [a, b] = orbitShare(o.k, d, P.depth); return [a / P.chop, b]; } }; });
+}
 /* Wind [vx, vz], m/s */
 function windAt(P){ return [P.U * Math.cos(P.wind), P.U * Math.sin(P.wind)]; }

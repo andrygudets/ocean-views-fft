@@ -10,6 +10,9 @@ uniform vec4 uFloorLook;     /* what lies there (look, src/floors/floor.schema.j
 /* The map of heights of the floor (map in src/floors/floor.schema.json, js/scene/floortex.js). uFloorMap: its middle in the world, m; 1 / its sides, 1/m. uFloorMapH: height of its lowest place over the depth of the
    sea, m; from there to its highest one, m; the limit under the waves, m over that depth as well, above which no ground stands; 1 — there is a map, 0 — none, and all the rest is 0 too */
 uniform vec4 uFloorMap, uFloorMapH;
+const int FT_PLACES = 8;                /* as in js/scene/floortex.js */
+uniform vec2 uFloorAt[FT_PLACES];       /* middles of the maps of the floor in the world, m, all of one size; the first is that of uFloorMap */
+uniform int uFloorPlaces;               /* how many there are */
 uniform float uFloorHere;    /* how deep the ground lies about the camera, m: without a map the depth of the sea (floorHere, js/scene/floortex.js) */
 const int CORAL_N = int(FT_T / 4.0);   /* the heads repeat after the period of the floor tile: the mesh of the floor is built of ready pieces (js/scene/floormesh.js,
                                           which has a copy of this function) */
@@ -39,7 +42,7 @@ vec4 coralHeads(vec2 p){
   return r;
 }
 /* Floor — one repeating tile FT_N x FT_N with period FT_T m (scene/floortex.js, scene/floortex.frag), drawn
-   once when the floor is enabled. uFloorA: rgb — relief and its slope, layer 0 — of the tile, layer 1 — of the map, only in a floor that has one; uFloorB: sand tone, seagrass field, coral
+   once when the floor is enabled. uFloorA: rgb — relief and its slope, layer 0 — of the tile, layers from 1 on — of its maps, one a place, only in a floor that has them; uFloorB: sand tone, seagrass field, coral
    colony colour, colony roughness. The tile is read at three scales with a rotation between them:
    ×1 — dunes and patches; ×8 (period 1 km) — large basins; ×1/8 (period 16 m) — small hummocks near the camera.
    Rotation and different scales break the tile repetition. Waves, light, sea depth and coral heads — per pixel.
@@ -85,10 +88,17 @@ const float FT_SOFT = 2.0;   /* the ground bends to the limit under the waves so
 vec3 floorGround(vec2 p, float fp){
   vec3 r = floorRelief(p, fp);
   if (uFloorMapH.w > 0.5){
+    /* On which map the place lies: they do not overlap. On none — beyond the edge of the first one, where the height of its border goes on, the same for all */
+    vec2 q = p - uFloorMap.xy;
+    float layer = 1.0;
+    for (int i = 1; i < uFloorPlaces; i++){
+      vec2 d = p - uFloorAt[i];
+      if (all(lessThan(abs(d) * uFloorMap.zw, vec2(0.5)))){ q = d; layer = float(i + 1); }
+    }
     /* The texture repeats, the map does not: a cell of the level read is left out at its edges. Beyond them the heights go on, so the slope across an edge is none */
-    vec2 u = (p - uFloorMap.xy) * uFloorMap.zw + 0.5;
+    vec2 u = q * uFloorMap.zw + 0.5;
     float lod = max(log2(max(fp, 1e-4) * max(uFloorMap.z, uFloorMap.w) * FT_N), 0.0), e = min(exp2(lod) / FT_N, 0.5);
-    vec4 a = textureLod(uFloorA, vec3(clamp(u, e, 1.0 - e), 1.0), lod);
+    vec4 a = textureLod(uFloorA, vec3(clamp(u, e, 1.0 - e), layer), lod);
     r.x += uFloorMapH.x + uFloorMapH.y * a.r;
     r.yz += (a.gb * 1023.0 - 512.0) / 511.0 * vec2(lessThan(abs(u - 0.5), vec2(0.5)));
     /* the smooth minimum of the ground and the limit, a polynomial; w is its derivative by the height of the ground */

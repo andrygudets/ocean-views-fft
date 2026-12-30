@@ -3,6 +3,9 @@
    Points after uSnowN are plankton that is seen only by its flashes at night. */
 uniform mat4 uVP;
 uniform vec3 uCam, uSnowO, uBioO;   /* uSnowO, uBioO — shift of the water minus the camera, in shares of the cube of the particles and of the flashes (js/scene/underwater.js) */
+uniform vec4 uOrb1, uOrb2;        /* shift of the water at the surface by the long and by the short waves, xyz, m, over 1 − exp(−2kh); k (js/scene/underwater.js) */
+uniform vec3 uOrbC;               /* shift at the camera: uSnowO and uBioO have it */
+uniform float uOrbH;              /* twice the depth of the sea, m */
 uniform float uPixAng, uSnowN, uBio;
 uniform float uBioH;             /* depth over which the shear of the waves fades, m */
 out vec3 vRel;
@@ -13,6 +16,11 @@ out vec3 vK;                     /* cover; flash; brightness of the particle */
 flat out vec3 vLamp;             /* light of the lamps at the particle, with its share scattered to the eye */
 #endif
 const float SNOW_BOX = 6.0, BIO_BOX = 26.0;   /* the flashes of large plankton are seen farther than the particles: to 8–12 m */
+/* Shift of the water by one of them at the height y ≤ 0: a copy of orbitShare (js/ocean/spectrum.js) */
+vec3 orbitAt(vec4 o, float y){
+  float a = exp(o.w * y), b = exp(-o.w * max(uOrbH + y, 0.5 * uOrbH));
+  return o.xyz * vec3(a + b, a - b, a + b);
+}
 void main(){
   uint id = uint(gl_VertexID);
   vec2 a = hash22Q(uvec2(id * HK1, id * HK2 + 77u)), b = hash22Q(uvec2(id * HK2 + 1234567u, id * HK1 + 991u));
@@ -25,10 +33,13 @@ void main(){
   }
   vec3 sw = 0.004 * sin(uTime * vec3(0.5, 0.37, 0.43) + 6.2832 * vec3(b.x, a.y, b.y) * 3.0);   /* slow wandering */
   vec3 rel = (fract(vec3(a, b.x) + (fly > 0.5 ? uBioO : uSnowO) + sw) - 0.5) * box;
+  float far = length(rel) / box;   /* by the place before the shift: a point changes its copy of the cube where it is not seen */
+  float y = min(uCam.y + rel.y, 0.0);
+  rel += orbitAt(uOrb1, y) + orbitAt(uOrb2, y) - uOrbC;   /* every particle goes as the water at its own depth does */
   float dist = length(rel), z = uCamDepth - rel.y;
   float rad = 0.0004 + 0.0018 * b.y * b.y * b.y;                 /* radius 0.4–2.2 mm, most are small */
   float px = rad / (max(dist, 0.05) * uPixAng), size = max(px, 0.9);
-  float fade = smoothstep(0.15, 0.4, dist) * (1.0 - smoothstep(0.32, 0.48, dist / box)) * smoothstep(0.02, 0.2, z);
+  float fade = smoothstep(0.15, 0.4, dist) * (1.0 - smoothstep(0.32, 0.48, far)) * smoothstep(0.02, 0.2, z);
   float fl = 0.0;
   if (fly > 0.5){
     /* Dim organisms and bright ones, up to 12 times apart; the bright flash longer, 0.1–0.6 s, all rise in 44 ms at most */

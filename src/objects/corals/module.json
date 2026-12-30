@@ -1,0 +1,36 @@
+{
+  "$schema": "../module.schema.json",
+  "format": 1,
+  "kind": "object",
+  "hosts": ["three"],
+  "title": { "en": "Corals", "ru": "Кораллы" },
+  "tip": { "en": "On the reef, only with the floor on", "ru": "На рифе, только с включённым дном" },
+  "about": "Corals wherever the ground is shallow enough: rocks of old reef 1 to 5 m high, with ledges, crevices and passages, overgrown on top and on the walls with corals, sponges, anemones, feather stars and clams of thirty-nine kinds.",
+  "needs": ["floor"],
+  "scripts": ["build.js", "rock.js", "colours.js", "kinds.js", "life.js", "corals.js"],
+  "params": {
+    "sea": { "type": "string", "enum": ["andaman", "caribbean"], "default": "andaman", "description": "Whose reef it is: which corals grow together and what colours the rock has." },
+    "per": { "type": "integer", "minimum": 0, "maximum": 400, "default": 196, "description": "Rocks in a tile of the floor, 128 × 128 m, if all of it is shallow enough and they stand thick everywhere; where they are is chosen by the number of the tile." },
+    "deep": { "type": "number", "minimum": 1, "maximum": 40, "default": 15, "description": "Depth of the ground, m, below which no coral grows, counted in calm water." },
+    "clear": {
+      "type": "array",
+      "default": [],
+      "description": "Places kept free of rocks, for other things of the scene.",
+      "items": {
+        "type": "object",
+        "description": "A circle.",
+        "required": ["at", "r"],
+        "properties": {
+          "at": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "type": "number", "description": "East or south, m." },
+            "description": "Its middle in the world, m to the east and to the south."
+          },
+          "r": { "type": "number", "minimum": 0, "description": "Its radius, m." }
+        }
+      }
+    }
+  }
+}
