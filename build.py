@@ -772,7 +772,7 @@ def build():
     core = ("function* createOceanSteps(gl, host){\n" + core + "\nreturn API;\n}\n" + f"createOceanSteps.count = {steps};\n"
             + "function createOcean(gl, host){ const s = createOceanSteps(gl, host); for (;;){ const r = s.next(); if (r.done) return r.value; } }\n")
     gpu = manifest["webgpu"]
-    gpu_core = joined("webgpu.core", gpu["core"], {"@shaders": shader_constants(gpu["shaders"])[0]}, "\nyield;\n")
+    gpu_core = joined("webgpu.core", gpu["core"], {"@shaders": shader_constants(gpu["shaders"])[0], "@floors": f"const FLOORS = {page_json(floors)};\n", "@scenes": scenes}, "\nyield;\n")
     steps = len(re.findall(r"^yield;", gpu_core, re.M)) + 1
     gpu_core = "async function* createOceanSteps(device, host){\n" + gpu_core + "\nreturn API;\n}\n" + f"createOceanSteps.count = {steps};\n"
     pages = []

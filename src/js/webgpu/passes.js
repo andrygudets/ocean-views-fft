@@ -3,6 +3,8 @@ let gpuList = null;
 function gpuBegin(){ gpuList = device.createCommandEncoder({ label: 'frame' }); }
 function gpuEnd(){ device.queue.submit([gpuList.finish()]); gpuList = null; }
 
+/* What the shaders know by one and the same name in every pass (wgsl/common/header.wgsl): the numbers, the samplers, the textures of the frame. A pass names only what it reads otherwise and what it writes */
+const gpuThings = {};
 /* What stands behind a name. A texture with mips is written at one level only: at the first, if no view of another one is given */
 function gpuBound(p, n, o){
   if (o.sampler) return o.sampler;
@@ -11,9 +13,9 @@ function gpuBound(p, n, o){
 }
 /* The group of bindings of program p. The same things give the same group: it is made once */
 function gpuGroup(p, bind = {}){
-  const key = p.names.map(n => { if (!bind[n]) fail(`${p.label}: ${L('nothing is given for ', 'ничего не дано для ')}${n}`); return bind[n].id; }).join();
+  const given = p.names.map(n => bind[n] || gpuThings[n] || fail(`${p.label}: ${L('nothing is given for ', 'ничего не дано для ')}${n}`)), key = given.map(o => o.id).join();
   if (!p.groups.has(key)) p.groups.set(key, device.createBindGroup({ label: p.label, layout: p.layout,
-    entries: p.names.map((n, binding) => ({ binding, resource: gpuBound(p, n, bind[n]) })) }));
+    entries: p.names.map((n, binding) => ({ binding, resource: gpuBound(p, n, given[binding]) })) }));
   return p.groups.get(key);
 }
 

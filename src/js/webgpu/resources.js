@@ -28,6 +28,12 @@ function gpuView(t, level = 0, layer = 0){
     view: t.tex.createView({ label: t.label + ' ' + key, baseMipLevel: level, mipLevelCount: 1, ...(layer < 0 ? { dimension: '2d-array' } : { dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1 }) }) });
   return t.views.get(key);
 }
+/* One layer of an array with all its levels, as a plain texture */
+function gpuLayer(t, layer){
+  const key = 'all,' + layer;
+  if (!t.views.has(key)) t.views.set(key, { id: ++gpuIds, label: t.label, format: t.format, w: t.w, h: t.h, view: t.tex.createView({ label: t.label + ' ' + key, dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1 }) });
+  return t.views.get(key);
+}
 /* A texture of the host, as that of its canvas: a target for one frame, nothing of it is kept */
 const gpuOutside = tex => ({ id: 0, label: 'outside', format: tex.format, w: tex.width, h: tex.height, view: tex.createView() });
 

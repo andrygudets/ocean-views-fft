@@ -5,6 +5,29 @@
    The programs are built all at once, in the background: gpuBuilt() waits for them and stops at the first shader that does not compile */
 const gpuPrograms = new Set();
 let gpuBuilding = [];
+/* The shared chunks declare all that a shader may use. A program keeps only what its entries reach: functions, constants, variables, structures and with them the bindings; so it needs nothing that it does not read, and compiles faster.
+   code — without comments (build.py) */
+function gpuReach(code, entries){
+  const parts = [], known = new Map();
+  for (let i = 0, from = 0, deep = 0; i < code.length; i++){
+    const c = code[i];
+    if (c === '{') deep++;
+    if (c === '}') deep--;
+    if (deep || (c !== ';' && c !== '}')) continue;
+    const text = code.slice(from, i + 1), name = /^(?:\s|;|@\w+(?:\([^)]*\))?)*(?:fn|struct|const|alias|var(?:<[^>]*>)?)\s+(\w+)/.exec(text);
+    const part = { text, kept: !name && /\w/.test(text) };
+    parts.push(part);
+    if (name) known.set(name[1], part);
+    from = i + 1;
+  }
+  const next = entries.map(n => known.get(n) || fail(L('No entry in the shader: ', 'В шейдере нет входа: ') + n));
+  for (const p of next){
+    if (p.kept) continue;
+    p.kept = true;
+    for (const w of p.text.match(/(?<![\w.])[A-Za-z_]\w*\b(?!\s*:)/g)){ const q = known.get(w); if (q && !q.kept) next.push(q); }
+  }
+  return parts.filter(p => p.kept).map(p => p.text).join('');
+}
 const BINDING = /@group\(0\)\s*@binding\(AUTO\)\s*var(?:<([^>]*)>)?\s+(\w+)\s*:\s*([^;]+);/g;
 
 /* One line of the layout. kind — what stands in var<…>, type — of the variable */
@@ -20,11 +43,12 @@ function gpuEntry(label, code, name, kind, type){
     return { storageTexture: { format, viewDimension, access: { write: 'write-only', read: 'read-only', read_write: 'read-write' }[access] || wrong() } };
   }
   if (base.startsWith('texture_depth_')) return { texture: { sampleType: 'depth', viewDimension } };
-  /* 32-bit textures cannot be filtered everywhere: one that is only read by textureLoad does not ask for it */
-  const filtered = new RegExp(`textureSample\\w*\\(\\s*${name}\\b`).test(code);
+  /* 32-bit textures cannot be filtered everywhere: one that is only read by textureLoad does not ask for it. A texture handed to a function may be filtered there */
+  const filtered = code.replace(BINDING, '').replace(new RegExp(`texture(Load|Dimensions)\\(\\s*${name}\\b`, 'g'), '').search(new RegExp(`\\b${name}\\b`)) >= 0;
   return { texture: { sampleType: { f32: filtered ? 'float' : 'unfilterable-float', u32: 'uint', i32: 'sint' }[inside] || wrong(), viewDimension } };
 }
-function gpuProgram(label, code, compute, build){
+function gpuProgram(label, source, reached, compute, build){
+  const code = (compute ? '' : 'diagnostic(off, derivative_uniformity);\n') + gpuReach(source.replace(/\w+_STORE\b/g, w => STORES[w] || w), reached);   /* some pixels leave a shader early: the others do with what the quad gives */
   const names = [], entries = [], stored = new Set();   /* stored — names of the textures that it writes by textureStore */
   const text = code.replace(BINDING, (line, kind, name, type) => {
     const entry = gpuEntry(label, code, name, kind, type.trim()), written = entry.storageTexture || (entry.buffer && entry.buffer.type === 'storage');
@@ -52,7 +76,7 @@ async function gpuBuilt(){
 }
 
 const gpuCompute = (label, code, entryPoint = 'main') =>
-  gpuProgram(label, code, true, (module, layout) => device.createComputePipelineAsync({ label, layout, compute: { module, entryPoint } }));
+  gpuProgram(label, code, [entryPoint], true, (module, layout) => device.createComputePipelineAsync({ label, layout, compute: { module, entryPoint } }));
 
 /* A program that draws. targets — formats of the colours, or { format, blend }: 'alpha' — normal transparency, 'premul' — premultiplied, 'most' — the larger of the two; depth — null, or { format, write, compare }; the
    vertices have no buffers, a shader reads them itself by their number; vs, fs — names of the entries, fs null — depth only */
@@ -63,7 +87,7 @@ function gpuRender(label, code, { targets = [], depth = null, topology = 'triang
     const [srcFactor, dstFactor, operation] = PROGRAM_BLEND[t.blend], part = { srcFactor, dstFactor, operation };
     return { format: t.format, blend: { color: part, alpha: part } };
   };
-  return gpuProgram(label, code, false, (module, layout) => device.createRenderPipelineAsync({ label, layout, vertex: { module, entryPoint: vs }, primitive: { topology, cullMode: cull },
+  return gpuProgram(label, code, fs ? [vs, fs] : [vs], false, (module, layout) => device.createRenderPipelineAsync({ label, layout, vertex: { module, entryPoint: vs }, primitive: { topology, cullMode: cull },
     ...(fs ? { fragment: { module, entryPoint: fs, targets: targets.map(colour) } } : {}),
     ...(depth ? { depthStencil: { format: depth.format || 'depth32float', depthWriteEnabled: depth.write !== false, depthCompare: depth.compare || 'less-equal' } } : {}) }));
 }

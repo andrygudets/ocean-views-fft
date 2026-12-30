@@ -1,0 +1,57 @@
+/* What every shader of the ocean may use: the numbers of js/config.js, the numbers of the frame (js/webgpu/numbers.js), the textures and the samplers. A program keeps only what it reads (js/webgpu/programs.js), so all of them stand here.
+   In the frames and in the maps the row 0 is the lowest one of the picture, as the shaders count from the bottom to the top; the last pass turns the frame over (scene/aa.wgsl) */
+const LODJ: f32 = ${FOAM_LOD.toFixed(1)};   /* level of the second cascade that foam, breaking and spray read */
+const TILE1_M: f32 = ${L1.toFixed(1)};
+const TILE2_M: f32 = ${TILE_M[1].toFixed(6)};
+const TILE3_M: f32 = ${TILE_M[2].toFixed(6)};
+/* A point of the water in the tiles of the second and of the third cascade, turned against each other */
+fn tile2(p: vec2f) -> vec2f { return vec2f(dot(p, vec2f(${TILES[1][0].toFixed(1)}, ${TILES[1][1].toFixed(1)})), dot(p, vec2f(${(-TILES[1][1]).toFixed(1)}, ${TILES[1][0].toFixed(1)}))) / TILE1_M; }
+fn tile3(p: vec2f) -> vec2f { return vec2f(dot(p, vec2f(${TILES[2][0].toFixed(1)}, ${TILES[2][1].toFixed(1)})), dot(p, vec2f(${(-TILES[2][1]).toFixed(1)}, ${TILES[2][0].toFixed(1)}))) / TILE1_M; }
+const TEX_N: f32 = ${N.toFixed(1)};         /* side of the textures of the waves */
+const TONE_OUT: f32 = ${TONE_OUT.toFixed(1)};
+const FT_N: f32 = ${FT_N.toFixed(1)};
+const FT_T: f32 = ${FT_T.toFixed(1)};
+/* The rest of a division that is never negative; % of WGSL takes the sign of a */
+fn mod1(a: f32, b: f32) -> f32 { return a - b * floor(a / b); }
+fn mod2(a: vec2f, b: vec2f) -> vec2f { return a - b * floor(a / b); }
+fn mod3(a: vec3f, b: vec3f) -> vec3f { return a - b * floor(a / b); }
+
+var<private> pixel: vec4f;   /* middle of the pixel or of the texel that is counted; each entry sets it */
+
+@group(0) @binding(AUTO) var<uniform> sea: Sea;
+@group(0) @binding(AUTO) var<uniform> cam: Cam;
+/* Single numbers in a uniform buffer stand by fours */
+fn lostVar(i: i32) -> f32 { return sea.lostVar[i >> 2][i & 3]; }
+fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
+
+@group(0) @binding(AUTO) var wrapS: sampler;     /* the texture repeats */
+@group(0) @binding(AUTO) var clampS: sampler;    /* its edge goes on */
+@group(0) @binding(AUTO) var grazeS: sampler;    /* repeats, anisotropic */
+
+/* The waves: displacement of the cascades, xyz, m, and λJxz; slopes, λJxx, λJzz, a layer per cascade; λJxz and the height again; the Jacobian smoothed, with the mask of breaking */
+@group(0) @binding(AUTO) var disp1T: texture_2d<f32>;
+@group(0) @binding(AUTO) var disp2T: texture_2d<f32>;
+@group(0) @binding(AUTO) var disp3T: texture_2d<f32>;
+@group(0) @binding(AUTO) var wavesT: texture_2d_array<f32>;
+@group(0) @binding(AUTO) var heightsT: texture_2d_array<f32>;
+@group(0) @binding(AUTO) var jacT: texture_2d<f32>;
+@group(0) @binding(AUTO) var foamT: texture_2d<f32>;      /* R — foam, G — bubbles */
+@group(0) @binding(AUTO) var sprayT: texture_2d<f32>;     /* where spray is torn off */
+@group(0) @binding(AUTO) var plumeT: texture_2d<f32>;     /* plumes: R — density, G — age, s */
+@group(0) @binding(AUTO) var ripMT: texture_2d_array<f32>;   /* the ripples of the frame, a layer per tile, and their capillaries */
+@group(0) @binding(AUTO) var noiseT: texture_2d<f32>;
+@group(0) @binding(AUTO) var cloudT: texture_2d<f32>;
+@group(0) @binding(AUTO) var skyMapT: texture_2d<f32>;
+@group(0) @binding(AUTO) var floorAT: texture_2d_array<f32>;
+@group(0) @binding(AUTO) var floorBT: texture_2d<f32>;
+@group(0) @binding(AUTO) var waterlineT: texture_2d<f32>;
+@group(0) @binding(AUTO) var shaftT: texture_2d<f32>;
+@group(0) @binding(AUTO) var picAT: texture_2d<f32>;
+@group(0) @binding(AUTO) var picBT: texture_2d<f32>;
+@group(0) @binding(AUTO) var placeT: texture_2d<u32>;     /* cell and triangle of the mesh of the water at the pixel (scene/place.wgsl) */
+@group(0) @binding(AUTO) var foamDrawnT: texture_2d<u32>;
+@group(0) @binding(AUTO) var frameT: texture_2d<f32>;
+@group(0) @binding(AUTO) var depthT: texture_2d<f32>;
+/* The nodes of the mesh, five for each (scene/nodes.wgsl), and what is known of its cells (scene/cells.wgsl) */
+@group(0) @binding(AUTO) var<storage, read> nodes: array<vec4f>;
+@group(0) @binding(AUTO) var<storage, read> cells: array<u32>;
