@@ -52,5 +52,14 @@ fn glintHere(V: vec3f, N: vec3f, a0: f32) -> vec3f {
   var m = log(clamp(show * sea.seeMean.y / leastOver(dot(LUMA, there)), 1e-6, 1.0)); var k = dot(LUMA, loss) / sea.seeMean.x;
   let far = max(seenTo(sea.seePattern, m, k, T.y), seenTo(sea.seeTone, m, k, T.y));
   m = log(clamp(show * sea.tintMean.y / tintOver(dot(sea.tintBy, there)), 1e-6, 1.0)); k = dot(sea.tintBy, loss) / sea.tintMean.x;
-  nodesOut[o + 3u].w = seenAt(way, max(far, seenTo(sea.seeTint, m, k, T.y)));
+  var shown = seenAt(way, max(far, seenTo(sea.seeTint, m, k, T.y)));
+  /* What the lamps light, at the end of the ray, or over a map of heights in the brightest place between the highest and the lowest level; at their full power, also those dark now: a flash must not switch the floor on and off */
+  lampFrom = LAMPS_MAX;
+  if (lampN() > 0){
+    let ends = max(vec2f(P.y + sea.floorDepth + sea.floorDrop - 2.0) - min(vec2f(sea.floorMapH.x + sea.floorMapH.y, sea.floorMapH.x), vec2f(sea.floorMapH.z)), vec2f(0.0)) / ty; var sum = vec3f(0.0); var l: vec3f;
+    for (var i = 0; i < lampN(); i++) { let end = P + T * clamp(dot(lampP(i).xyz - P, T), ends.x, max(ends.x, ends.y)); sum += 0.31831 * lampTo(i, end, max(-end.y, 1e-3), &l); }
+    let x = show * sea.floorMean / 1.7689 * sum * exp(-loss * way);
+    shown = max(shown, smoothstep(1.0, 2.0, min(dot(LUMA, x) / (SEE_MIN * dot(LUMA, there)), dot(LUMA, toneCurve(there + x) - toneCurve(there)) / SEE_STEP)));
+  }
+  nodesOut[o + 3u].w = shown;
 }

@@ -51,3 +51,79 @@ fn paint() {
   }
 }
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f { pixel = at; vUV = 2.0 * at.xy / sea.shaftN - 1.0; paint(); return frag; }
+/* The glow of the water around the lamps (lampFrom), into a target of its own: light to be laid over the frame (scene/shaftcomp.wgsl), a — the way on which half of it is gathered, m */
+@group(0) @binding(AUTO) var lampT: texture_2d<f32>;   /* the light gathered by the waves around the eye, as sunT, for the lamps over the water */
+const LAMP_STEPS: i32 = 12;
+const LAMP_LENS: f32 = 0.15;    /* size of a lantern, m: a ray that passes nearer to a lamp in the water gets the light of one that passes so near, or a single pixel would flash */
+/* Light that was scattered goes on and is scattered again, and the sum counts it anew at every such place: so it is divided by 1 + LAMP_AGAIN·b·way. Fitted to a Monte Carlo of a point lamp in even water, Henyey — Greenstein
+   0.924, a, b_p and b_w of the Caribbean and of Surin, 5 and 15 m from the eye, 5°–60° off the lamp: green and blue within a factor of 1.4, without it up to 4 times too bright. Red is right at 5 m and about half at 15 m:
+   sea.kdT takes more of it than the way of a beam does */
+const LAMP_AGAIN: f32 = 0.4;
+/* Light of lamp j that the water along the ray d scatters to the eye, up to tE metres of the way. mean — of the map lampT; plk — there are clouds of plankton; mid — the way on which half of that light is gathered, m.
+   The steps are even in the angle at the point Q where the ray passes nearest to the lamp, or, under a lamp over the water, to the place on the surface below it: the light grows there as 1/r². The square puts more of them
+   on the side of the eye, where the light comes toward it and the particles scatter the most. Between the steps the light is a straight line, so that the jitter of the steps does not show as grain */
+fn lampGlow(j: i32, d: vec3f, tE: f32, jit: f32, mean: vec4f, plk: bool, mid: ptr<function, f32>) -> vec3f {
+  let wet = lampC(j).a > 0.0; let waves = !wet && sea.rays > 0.0;
+  let c = waterCt(0.5); let Q = (select(vec3f(lampP(j).x, cam.eye.y + cam.depth, lampP(j).z), lampP(j).xyz, wet)) - cam.eye; var sum = vec3f(0.0);
+  let b = beamB().g; let t0 = dot(Q, d); let h = max(length(Q - d * t0), LAMP_LENS); let a0 = atan(-t0 / h); let a1 = atan((tE - t0) / h); var sS = 0.0; var sC = 0.0; var got: array<f32, LAMP_STEPS>;
+  for (var i = 0; i < LAMP_STEPS; i++){
+    let u = (f32(i) + jit) / f32(LAMP_STEPS); let s = h * tan(a0 + (a1 - a0) * u * u); let t = max(t0 + s, 0.0); let r2 = h * h + s * s; let dt = 2.0 * u * (a1 - a0) * r2 / (h * f32(LAMP_STEPS));
+    let p = cam.eye + d * t; var l: vec3f; var E: vec3f;
+    let D = max(cam.depth - d.y * t, 1e-3); var C = 1.0; var way: f32;   /* way — of the light in the water */
+    if (wet){
+      let v = lampP(j).xyz - p;
+      E = lampRayBy(j, p, D, 0.0, &l, &way) * min(max(dot(v, v), 1e-4) / r2, 1.0);
+      l = d * (-s / sqrt(r2));   /* only the angle to the ray counts below */
+    } else {
+      /* the beam of a lamp is broken at flat water: x — its horizontal way in the air, ci, ct — its cosines in the air and in the water */
+      let v = p.xz - lampP(j).xz;
+      let A = max(-lampC(j).a, 0.01); let z = max(D, 0.01); let L = length(v); let x = bendAir(L, A, z); let ci = A / sqrt(x * x + A * A); let ct = sqrt(1.0 - 0.5625 * (1.0 - ci * ci)); var far: f32;
+      E = lampRayBy(j, p, D, x, &l, &far);
+      way = z / ct;
+      if (waves){
+        /* The bundle spreads: from the surface to the depth wide times along the beam's own plane and 1 / k times across it; x / L has a limit under the lamp. The map is of parallel light that comes from above: the
+           spread makes the depth for it less, the tilt of the beam more, for the waves turn it by 1 − 0.75·ci/ct and not by 0.25 */
+        let r = ci / ct; let wide = 1.0 + 0.75 * z / A * r * r * r; let k = select(1.0 / (1.0 + 0.75 * z / A), x / L, L > 0.01);
+        let e = v / max(L, 1e-4); let go = vec2f((dot(d.xz, e) + d.y * sqrt(1.0 - ct * ct) / ct) / wide, (d.x * e.y - d.z * e.x) * k);   /* the entry moves so per metre of the ray */
+        C = waveFocus(lampT, cam.lampWin, mean, lampP(j).xz + v * k, z * sqrt(k / wide) * (1.0 - 0.75 * r) / (0.25 * ct), D, way, 0.5 * dt * length(go), b, t);
+      }
+    }
+    /* the density of the clouds, as in the sum of main: change them together */
+    if (plk) { gPlk = plkField(p.xz - cam.sway.xz, D, 0.1 * t) * mix(1.0, 0.3 + 1.4 * vnoise3(vec3f((p.xz - cam.sway.xz - sea.plkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(sea.plkQ.x, 1.0)); }
+    let tau = b * (t + way);
+    let w = dt * exp(-c * t) * beamB() * beamPhase(d, -l, tau) / (1.0 + LAMP_AGAIN * tau) * E;   /* without the window of the range: that is for a matte surface */
+    got[i] = dot(w, vec3f(1.0));   /* all the colours together: a lamp may have no green */
+    let part = select(select(1.0, 1.5 - jit, i == LAMP_STEPS - 1), 0.5 + 0.5 * jit, i == 0);   /* the ends of the ray belong to the first and to the last step */
+    sum += w * part; sS += got[i] * part; sC += got[i] * part * C;
+  }
+  gPlk = 1.0;
+  var n = 0.0; var g = 0.0; var last = 0.0;
+  for (var i = 0; i <= LAMP_STEPS; i++){   /* from step to step, first from the eye and at last to the end of the ray */
+    let next = got[min(i, LAMP_STEPS - 1)]; let wide = select(select(1.0, 1.0 - jit, i == LAMP_STEPS), jit, i == 0); let q = 0.5 * (last + next) * wide;
+    if (q > 0.0 && g + q >= 0.5 * sS){ n += wide * (0.5 * sS - g) / q; break; }
+    g += q; n += wide; last = next;
+  }
+  n /= f32(LAMP_STEPS);
+  (*mid) = max(t0 + h * tan(a0 + (a1 - a0) * n * n), 0.0);
+  /* the waves only shift the light: with the slider of the shafts at −1, and on a flat sea, the even part stays */
+  let r = select(1.0, clamp(1.0 + (sC / max(sS, 1e-20) - 1.0) * SHAFT_GAIN, 0.0, 3.0), waves);
+  return sum * max(1.0 + (r - 1.0) * min(sea.rays, 1.0), 0.0);
+}
+@fragment fn fsGlow(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  pixel = at; vUV = 2.0 * at.xy / sea.shaftN - 1.0; lampFrom = 2 * LAMPS_MAX;
+  let d = normalize(cam.fwd + cam.right * vUV.x + cam.up * vUV.y); var fragL = vec4f(0.0);
+  if (!rayStartsUnder(d)) { return fragL; }
+  let plk = sea.plkQ.x > 0.0; let jit = fract(52.9829189 * fract(dot(at.xy, vec2f(0.06711056, 0.00583715)))); var tE = sea.range;
+  if (d.y > 0.0) { tE = min(tE, cam.depth / max(d.y, 1e-4)); } else if (sea.bottom > 0.5) { tE = min(tE, max(cam.floorHere - cam.depth, 0.1) / max(-d.y, 1e-3)); }
+  var meanL: vec4f; if (sea.rays > 0.0) { meanL = max(textureSampleLevel(lampT, wrapS, vec2f(0.5), 8.0), vec4f(0.02)); } else { meanL = vec4f(1.0); }
+  var sum = vec3f(0.0);
+  var whole = 0.0; var way = 0.0;   /* of several lamps the way is the mean by their light */
+  for (var j = 0; j < lampN(); j++){
+    var mid: f32;
+    let L = lampGlow(j, d, tE, jit, meanL, plk, &mid);
+    let w = dot(L, vec3f(1.0));
+    sum += L; whole += w; way += w * mid;
+  }
+  fragL = vec4f(sum * sea.scatK, way / max(whole, 1e-20));
+  return fragL;
+}

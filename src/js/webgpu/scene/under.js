@@ -4,8 +4,11 @@ const SUN_N = 256, SUN_R = 40, SHAFT_PART = 3;   /* the map of the light under t
 const sunTex = gpuTexture('light under the waves', 'rgba8unorm', { size: SUN_N, mips: true, use: 'sample target store' });
 gpuThings.sunT = sunTex;
 const WET = NUMBERS + NOISE + SCENE + TONE + LIGHTING, progSunMap = gpuRender('light under the waves', WET + FULL_VS + SUNMAP_FS, { targets: ['rgba8unorm'] }), shaftFormat = STORES.FOAM_STORE;
-const progShaft = gpuRender('shafts', WET + PLANKTON + UNDERWATER + WATERLINE + FULL_VS + UNDERSHAFT_FS, { targets: [shaftFormat] });
-const progSnow = gpuRender('particles', WET + UNDERWATER + WATERLINE + SNOW_VS + SNOW_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }], depth: { write: false } });
+const SHAFTS = WET + PLANKTON + UNDERWATER + WATERLINE + BEND + LAMPS_COMMON + FULL_VS + UNDERSHAFT_FS, progShaft = gpuRender('shafts', SHAFTS, { targets: [shaftFormat] });
+/* The glow of the water around the lamps, and the map of the waves for it, around the eye */
+const progGlow = gpuRender('glow of the lamps', SHAFTS, { targets: ['rgba16float'], fs: 'fsGlow' }), progGlowMap = gpuRender('light under the waves, lamps', (WET + FULL_VS + SUNMAP_FS).replaceAll('cam.sunWin', 'cam.lampWin'), { targets: ['rgba8unorm'] });
+const progGlowLaid = gpuRender('glow of the lamps, laid', WET + UNDERWATER + WATERLINE + BEND + LAMPS_COMMON + FULL_VS + SHAFTCOMP_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] });
+const progSnow = gpuRenderBoth('particles', WET + UNDERWATER + WATERLINE + BEND + LAMPS_COMMON + SNOW_VS + SNOW_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }], depth: { write: false } });
 const SOFTEN = WET + UNDERWATER + WATERLINE + SOFT_COMMON + FULL_VS;
 const progSoft = { share: gpuRender('soft: share', SOFTEN + SOFTSHARE_FS, { targets: ['r8unorm'] }), small: gpuRender('soft: small', SOFTEN + SOFTSMALL_FS, { targets: ['rgba16float'] }), wide: gpuRender('soft: wide', SOFTEN + SOFTWIDE_FS, { targets: ['rgba16float'] }),
   lay: gpuRender('soft: lay', NUMBERS + NOISE + TONE + FULL_VS + SOFTLAY_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] }) };
@@ -18,7 +21,7 @@ const troughs = () => 0.75 * hs + 0.3;   /* how far under the mean level the sur
 const BIO_BOX = 26;
 function underNumbers(env, P, W, H, th){
   const snowN = Math.min(Math.round(60000 * P.snow * (1 + 0.1 * P.plk)), 100000), bio = env.bio > 0 ? Math.min(Math.ceil(env.bioN * Math.pow(BIO_BOX, 3) * 2e-4 * (0.04 + 0.96 * smooth(3, 14, P.U)) * 7), 40000) : 0;
-  return { range: underRange(env), rays: P.rays, shaftK: [1 / W, 1 / H], shaftN: shaftSize(W, H), sunR: SUN_R, orbK: [0, 1].map(i => cascades[i].orbit.k), orbH: 2 * P.depth, plkSlow: [plk.slow[0] - world.ox, plk.slow[1] - world.oz],
+  return { range: underRange(env), rays: P.rays, shaftK: [1 / W, 1 / H], shaftN: shaftSize(W, H), sunR: SUN_R, orbK: [0, 1].map(i => cascades[i].orbit.k), orbW: [0, 1].map(i => cascades[i].orbit.w), orbH: 2 * P.depth, plkSlow: [plk.slow[0] - world.ox, plk.slow[1] - world.oz],
     snowN, specks: snowN + bio, bioH: 0.5 + 0.5 * hsWind, flash: env.bioK, flashC: env.bioP, texels: H / (8 * th), softTop: -troughs() };
 }
 const shaftSize = (W, H) => [W, H].map(n => Math.max(1, Math.round(n / SHAFT_PART)));
@@ -47,4 +50,27 @@ function underSoft(wet){
   gpuMips(T.smallT);
   gpuPass('soft: wide', { targets: [{ to: T.wideT, clear: none }], draws: [{ prog: progSoft.wide, from: wet }] });
   gpuPass('soft: lay', { targets: [T.frameT], draws: [{ prog: progSoft.lay, from: wet }] });
+}
+/* The glow of the lamps rays: counted before the picture, laid on it after the particles. Its textures are there while some lamp has it */
+let glowTex = null, glowMap = null, solidTex = null;
+function underGlow(rays, P, wet){
+  if (!rays.length) return;
+  const [w, h] = [gpuThings.shaftT.w, gpuThings.shaftT.h], waves = P.rays > 0 && rays.some(q => !q.wet);
+  if (glowTex && (glowTex.w !== w || glowTex.h !== h)){ gpuDrop(glowTex); glowTex = null; }
+  glowTex = glowTex || gpuTexture('glow of the lamps', 'rgba16float', { size: [w, h] });
+  if (waves){
+    glowMap = glowMap || gpuTexture('light under the waves, lamps', 'rgba8unorm', { size: SUN_N, mips: true, use: 'sample target store' });
+    gpuPass('light under the waves, lamps', { targets: [{ to: gpuView(glowMap, 0, 0), clear: [0, 0, 0, 0] }], draws: [{ prog: progGlowMap, from: wet }] });
+    gpuMips(glowMap);
+  }
+  gpuPass('glow of the lamps', { targets: [{ to: glowTex, clear: [0, 0, 0, 0] }], draws: [{ prog: progGlow, from: wet, bind: { lampT: glowMap || sunTex } }] });
+}
+/* solids — the calls that mark the things in the frame: before them a part of the glow is hidden */
+function underGlowLaid(rays, wet, solids){
+  if (!rays.length) return;
+  const { w, h } = gpuThings.frameT;
+  if (solidTex && (solidTex.w !== w || solidTex.h !== h)){ gpuDrop(solidTex); solidTex = null; }
+  solidTex = solidTex || gpuTexture('things in the frame', 'r8unorm', { size: [w, h] });
+  gpuPass('things in the frame', { targets: [{ to: solidTex, clear: [0, 0, 0, 0] }], depth: gpuThings.depthT, draws: solids });
+  gpuPass('glow of the lamps, laid', { targets: [gpuThings.frameT], draws: [{ prog: progGlowLaid, from: wet, bind: { glowT: glowTex, solidT: solidTex } }] });
 }

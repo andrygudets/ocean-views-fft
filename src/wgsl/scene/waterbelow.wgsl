@@ -103,9 +103,11 @@ fn paint() {
   if (bt > 0.0) { cU += sea.sunB * sea.scatK * bt * exp(-beamB() * 0.924 * dist); }
   /* Foam and bubbles hide the sky and let diffuse light through: darker than the sky overhead, brighter than the dark mirror outside the cone */
   let fb = mix(textureSampleLevel(foamT, wrapS, rest / TILE1_M, max(log2(foot / tx1), 0.0)).rg, textureSampleLevel(foamT, wrapS, rest / TILE1_M, max(log2(fpx / tx1), 0.0)).rg, sharp);
+  var lampF = vec3f(0.0);
+  if (LAMPS) { cU += lampsOn(vWorld, -I, -nM, true, vM, fpx * fpx, qB - ripOff, &lampF) * exp(-beamB() * 0.924 * dist); }
   let lit = sea.edUp * 0.31831;
   cU = mix(cU, lit * vec3f(0.75, 0.9, 0.93), (1.0 - exp(-14.0 * sea.bub.x * fb.g)) * sea.foamK);
-  cU = mix(cU, lit * 0.6, 0.85 * smoothstep(0.15, 0.8, sea.foamAmt * fb.r) * sea.foamK);
+  cU = mix(cU, (lit + lampF) * 0.6, 0.85 * smoothstep(0.15, 0.8, sea.foamAmt * fb.r) * sea.foamK);
   cU += bioL;
   frag = vec4f(tone(underFog(cU, I, dist)), 1.0);
 }

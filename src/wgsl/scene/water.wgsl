@@ -125,7 +125,8 @@ fn paint() {
      irradiance. The facet sets only the direction of the refracted ray T and the transmittance 1 − F. Irradiance by N·S
      coloured the water body like a matte object — the slope toward the sun lighter — and that ripple damped the ripple of the sky reflection: the water
      up close looked matte. The «Light in water» slider — a multiplier of the sun part. */
-  let Linf = waterLinf(T, massT);
+  var Linf = waterLinf(T, massT); var lampF = vec3f(0.0);
+  if (LAMPS) { Linf += waterRad(T, lampsIn(vWorld), massT) / (1.7689 * (1.0 - 1.7 * waterRrs(massT))); }   /* the glints of the lamps — below, with that of the sun */
   var under = Linf;
   let sigV = sqrt(0.5 * varU);   /* spread of the slopes that the pixel does not show, along one axis */
   /* What lies in the water: the floor and the objects of a host stand in one picture as they are seen through flat water (js/scene/ground.js), and the ray turned by the waves takes its point from it. The water adds the rest: the light that is
@@ -196,6 +197,7 @@ fn paint() {
 
   /* Sun glint. Irradiance of the direct beam — sea.sunB, one light that enters the water body (waterEd) and lights foam: one light unit for the whole shader */
   col += sea.sunB * glintOf(S, V, N, alpha2, varU, aPx, qB - ripOff, S.y > -0.05 && !hid, sea.storm, false, true);
+  if (LAMPS && !hid) { col += lampsOn(vWorld, V, N, false, varU, aPx, qB - ripOff, &lampF); }
 
   /* Foam, drawn before the water (scene/waterfoam.wgsl): how much of it is here and how white. The light falls on it here.
      Matte foam: scatters light almost equally across the visible range, no specular glint. Colour = albedo × irradiance, almost colourless (slightly cooler).
@@ -203,7 +205,7 @@ fn paint() {
   let foam = f32((foamAt >> 12) & 255u) / 255.0;   /* its opacity */
   if (foam > 0.0){
     let fd = textureLoad(foamDrawnT, foamPx(foamAt), 0).r;
-    let lightF = sea.sunE * 0.55 * clamp((dot(N, S) + 0.4) / 1.4, 0.0, 1.0) + sea.skyAnti * 0.6;
+    let lightF = sea.sunE * 0.55 * clamp((dot(N, S) + 0.4) / 1.4, 0.0, 1.0) + sea.skyAnti * 0.6 + lampF;
     let foamCol = f32(fd >> 25) * (FOAM_SHADE / 127.0) * f32((foamAt >> 20) & 31u) / 31.0 * vec3f(0.97, 0.99, 1.0) * mix(vec3f(1.0), vec3f(0.84, 0.92, 0.97), 0.8 - 0.8 / 15.0 * f32((fd >> 11) & 15u)) * lightF;
     col = mix(col, foamCol, foam);
   }

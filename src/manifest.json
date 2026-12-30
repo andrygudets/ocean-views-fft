@@ -55,6 +55,7 @@
       "js/webgpu/params.js",
       "js/webgpu/programs.js",
       "js/webgpu/mips.js",
+      "js/webgpu/pack.js",
       "js/webgpu/numbers.js",
       "js/webgpu/ocean/targets.js",
       "js/ocean/spectrum.js",
@@ -65,6 +66,8 @@
       "js/ocean/settings.js",
       "js/ocean/medium.js",
       "js/webgpu/ocean/simulate.js",
+      "js/webgpu/ocean/heights.js",
+      "js/ocean/waterpoint.js",
       "js/scene/world.js",
       "js/scene/radial.js",
       "js/scene/celestial.js",
@@ -76,6 +79,7 @@
       "js/webgpu/scene/ripples.js",
       "js/webgpu/scene/floor.js",
       "js/webgpu/scene/under.js",
+      "js/webgpu/scene/objects.js",
       "js/webgpu/scene/frame.js",
       "js/webgpu/api.js"
     ],
@@ -84,6 +88,7 @@
       { "name": "FARTHEST_VS", "file": "wgsl/farthest.wgsl", "about": "The same at the far end of the depth." },
       { "name": "MIPS_FS", "file": "wgsl/mips.wgsl", "about": "A level of a texture from the one above it, drawn." },
       { "name": "MIPS_CS", "file": "wgsl/mipsdown.wgsl", "about": "A level of all the layers of a texture from the one above it, counted." },
+      { "name": "PACK_CS", "file": "wgsl/scene/pack.wgsl", "about": "Compresses a texture into blocks." },
       { "name": "HEAD", "file": "wgsl/common/header.wgsl", "about": "Constants, numbers, textures and samplers that all shaders share.", "template": true },
       { "name": "NOISE", "file": "wgsl/common/noise.wgsl", "about": "Noise without tables, and noise from its tile." },
       { "name": "RANDOM", "file": "wgsl/common/random.wgsl", "about": "Random numbers for the spectra." },
@@ -154,6 +159,13 @@
       { "name": "SOFTLAY_FS", "file": "wgsl/scene/softlay.wgsl", "about": "Soft outlines: laid on the frame." },
       { "name": "SPRAYFOG_FS", "file": "wgsl/scene/sprayfog.wgsl", "about": "Flying spray." },
       { "name": "FOGCOMP_FS", "file": "wgsl/scene/fogcomp.wgsl", "about": "Flying spray laid on the frame." },
+      { "name": "LAMPS_COMMON", "file": "wgsl/common/lamps.wgsl", "about": "Light of the lamps at a point." },
+      { "name": "SHAFTCOMP_FS", "file": "wgsl/scene/shaftcomp.wgsl", "about": "Glow of the lamps laid on the frame." },
+      { "name": "HEIGHTS_CS", "file": "wgsl/scene/heights.wgsl", "about": "Heights at any points." },
+      { "name": "OBJSEE_CS", "file": "wgsl/scene/objsee.wgsl", "about": "Which things are seen, and how fine." },
+      { "name": "OBJMARKS", "file": "wgsl/scene/objmarks.wgsl", "about": "Where the water looks for things." },
+      { "name": "OBJPLAIN", "file": "wgsl/scene/objplain.wgsl", "about": "Plain material of a thing." },
+      { "name": "OBJECTS_WGSL", "file": "wgsl/scene/objects.wgsl", "about": "Things: vertices and light." },
       { "name": "AA_FS", "file": "wgsl/scene/aa.wgsl", "about": "Smooth edges and the way to the canvas." }
     ]
   },
@@ -207,14 +219,21 @@
     {
       "output": "../bin/ocean-webgpu.html",
       "backend": "webgpu",
+      "host": "webgpu",
       "template": "index.html",
       "styles": ["css/style.css"],
-      "libs": [],
+      "libs": ["THREE_CORE"],
       "scripts": [
         "js/engine/math.js",
         "js/app/i18n.js",
         "js/app/loading.js",
         "@core",
+        "js/three/seaobject.js",
+        "js/webgpu/objects/solidset.js",
+        "js/webgpu/objects/sea.js",
+        "js/three/stage.js",
+        "@objects",
+        "js/app/objectspanel.js",
         "js/app/page-webgpu.js",
         "@wait",
         "js/app/page-webgpu-ready.js",
@@ -226,6 +245,7 @@
     }
   ],
   "libs": {
+    "THREE_CORE": { "about": "three.js r188, https://threejs.org, its core: geometry and mathematics, nothing that draws", "license": "../lib/three/LICENSE", "modules": ["../lib/three/three.core.js"] },
     "THREE": {
       "about": "three.js r188, https://threejs.org",
       "license": "../lib/three/LICENSE",

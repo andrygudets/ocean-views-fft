@@ -3,6 +3,7 @@ let last = performance.now(), t0 = last, frames = 0, fpsT = last;
 const fpsEl = document.getElementById('fps');
 let probeOff = [0, 0, 0];   /* the eye on the boat from the place of the boat, m, without the waves: the flight begins there */
 const trip = { x: 0, z: 0, vx: 0, vy: 0, vz: 0, goal: null };   /* the point the camera circles, or the boat, in the world, m; its speed; goal — a height asked for by a key */
+const BODY_R = 0.4, body = { at: null };   /* the camera does not go through what is solid: a ball around it, m; where it stood in the last frame */
 const boat = { ready: false };   /* false — the boat has just been put here: it begins on the surface as it is */
 function travel(dt){
   const w = trip, onBoat = ui.boat.checked, [tx, ty, tz] = moveWish(), f = 1 - Math.exp(-(onBoat ? 1 : 4) * dt), asked = tx !== 0 || ty !== 0 || tz !== 0;
@@ -54,6 +55,11 @@ function frame(now){
   if (ui.auto.checked) clockStep(dt);
   const time = (now - t0) / 1000;
   if (!flight.step(dtCam)) travel(dtCam);
+  if (ui.boat.checked) body.at = null;
+  else {
+    const to = camEye(), at = body.at = sceneObjects.walk(body.at || to, to, BODY_R);
+    if (Math.hypot(...sub(at, to)) > 1e-4) camTo(at);
+  }
   const P = ocean.params(readSettings());
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }

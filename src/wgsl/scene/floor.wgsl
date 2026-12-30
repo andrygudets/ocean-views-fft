@@ -27,12 +27,13 @@ fn paint() {
      computation, from 5 %. By the way in the water alone: how dark it is at that depth changes nothing in the contrast. Seen from the air the floor is under the water, which draws it itself */
   let cW = waterCt(0.5);
   let lost = min(cW.r, min(cW.g, cW.b)) * dist; let even = select(1.0, max(smoothstep(3.5, 4.6, lost), smoothstep(130.0, 160.0, dist)), wet);
-  const LIT = false;
+  const LIT = LAMPS;   /* the light of a lamp on the floor is no pattern: at night it is seen where nothing is left of that, so it is counted to the end of the range */
   if (wet){ let coarse = min(exp(0.785 * waterBp(0.5).g * dist), 6.0); fw *= coarse; gFloorX *= coarse; gFloorY *= coarse; }   /* the water blurs the pattern (scene/softwide.wgsl): so much coarser it is read. The same numbers as in js/scene/soften.js */
   if (even >= 1.0 && !LIT) { col = floorColorFar(vWorld, sea.sun); } else {
     let f = floorAt(vWorld.xz, fw);   /* vertex height is interpolated: the exact one comes from the floor tile */
     col = floorColor(f, vWorld.xz, sea.sun, sea.time, fw, FLOOR_BLUR_K * dist, dist > 90.0 || lost > 3.0);
     if (even > 0.0) { col = mix(col, floorColorFar(vWorld, sea.sun), even); }
+    if (LAMPS) { col += gFlAlb * lampsMatte(vec3f(vWorld.x, f.h, vWorld.z), gFlN, max(-f.h, 1e-3)) * 0.31831; }
   }
   if (wet) { col = underFog(col, dir, dist); }   /* the ray starts under water: water body instead of the haze */
   else { col = airFog(col, cam.eye, vWorld, dir, dist); }
@@ -46,5 +47,7 @@ fn paint() {
   gFloorX = dpdx(vWorld.xz); gFloorY = dpdy(vWorld.xz);
   var col = floorColorFar(vWorld, sea.sun);
   if (away < 1.0) { col = mix(floorColor(floorAt(vWorld.xz, fw), vWorld.xz, sea.sun, sea.time, fw, 0.0, true), col, away); }
+  /* the light of the lamps does not come from above: it is given as many times more as the water will take from it (scene/water.wgsl) */
+  if (LAMPS) { let z = max(-vWorld.y, 1e-3); col += gFlAlb * lampsMatte(vWorld, gFlN, z) * 0.31831 * exp(min(sea.kdT * z, vec3f(12.0))); }
   return vec4f(col, 1.0 / max(length(q.bent), 1e-3));
 }

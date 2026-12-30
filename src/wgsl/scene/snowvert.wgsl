@@ -8,7 +8,7 @@ fn orbitAt(o: vec4f, y: f32) -> vec3f {
   let a = exp(o.w * y); let b = exp(-o.w * max(sea.orbH + y, 0.5 * sea.orbH));
   return o.xyz * vec3f(a + b, a - b, a + b);
 }
-struct Speck { @builtin(position) at: vec4f, @location(0) way: vec2f, @location(1) rel: vec3f, @location(2) k: vec3f }
+struct Speck { @builtin(position) at: vec4f, @location(0) way: vec2f, @location(1) rel: vec3f, @location(2) k: vec3f, @location(3) lamp: vec3f, }
 @vertex fn vs(@builtin(vertex_index) corner: u32, @builtin(instance_index) id: u32) -> Speck {
   var a = hash22Q(vec2u(id * HK1, id * HK2 + 77u)); var b = hash22Q(vec2u(id * HK2 + 1234567u, id * HK1 + 991u));
   let fly = select(0.0, 1.0, f32(id) >= sea.snowN); let box = select(SNOW_BOX, BIO_BOX, fly > 0.5);
@@ -42,7 +42,12 @@ struct Speck { @builtin(position) at: vec4f, @location(0) way: vec2f, @location(
   let vK = vec3f(fade * (1.0 - fly) * min(px * px / (size * size), 1.0) * (0.35 + 0.5 * a.x), fade * min(fl, 1.0), 0.6 + 0.8 * a.y);
   /* a square of so many pixels around the point */
   let way = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0))[corner];
-  if (fade <= 0.0 || (fly > 0.5 && fl < 0.01)) { return Speck(vec4f(2.0, 2.0, 2.0, 1.0), way, vRel, vK); }
+  if (fade <= 0.0 || (fly > 0.5 && fl < 0.01)) { return Speck(vec4f(2.0, 2.0, 2.0, 1.0), way, vRel, vK, vec3f(0.0)); }
+  var lamp = vec3f(0.0);   /* the light of the lamps at the particle, with its share scattered to the eye: brighter against the lamp, by the law of the sun (snow.wgsl) */
+  if (LAMPS && fly < 0.5){
+    var l: vec3f;
+    for (var i = 0; i < lampN(); i++) { let E = lampTo(i, cam.eye + rel, max(z, 1e-3), &l); let f = 0.5 + 0.5 * max(dot(rel / dist, l), 0.0); lamp += E * (0.6 + 2.2 * f * f * f * f); }
+  }
   let p = cam.vp * vec4f(cam.eye + rel, 1.0);
-  return Speck(vec4f(p.xy + way * 0.5 * min(2.0 * size + 1.0, 32.0) * sea.pxS * p.w, p.zw), way, vRel, vK);
+  return Speck(vec4f(p.xy + way * 0.5 * min(2.0 * size + 1.0, 32.0) * sea.pxS * p.w, p.zw), way, vRel, vK, lamp);
 }

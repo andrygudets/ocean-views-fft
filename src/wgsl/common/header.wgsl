@@ -8,7 +8,7 @@ const TILE3_M: f32 = ${TILE_M[2].toFixed(6)};
 fn tile2(p: vec2f) -> vec2f { return vec2f(dot(p, vec2f(${TILES[1][0].toFixed(1)}, ${TILES[1][1].toFixed(1)})), dot(p, vec2f(${(-TILES[1][1]).toFixed(1)}, ${TILES[1][0].toFixed(1)}))) / TILE1_M; }
 fn tile3(p: vec2f) -> vec2f { return vec2f(dot(p, vec2f(${TILES[2][0].toFixed(1)}, ${TILES[2][1].toFixed(1)})), dot(p, vec2f(${(-TILES[2][1]).toFixed(1)}, ${TILES[2][0].toFixed(1)}))) / TILE1_M; }
 const TEX_N: f32 = ${N.toFixed(1)};         /* side of the textures of the waves */
-const TONE_OUT: f32 = ${TONE_OUT.toFixed(1)};
+const TONE_OUT: f32 = 0.0;                  /* the frame holds linear brightness, the curve comes in the last pass (scene/aa.wgsl) */
 const FT_N: f32 = ${FT_N.toFixed(1)};
 const FT_T: f32 = ${FT_T.toFixed(1)};
 const SAND_N: f32 = ${SAND_N.toFixed(1)};     /* the tile of coral sand: side in texels and in metres */
@@ -18,6 +18,7 @@ fn mod1(a: f32, b: f32) -> f32 { return a - b * floor(a / b); }
 fn mod2(a: vec2f, b: vec2f) -> vec2f { return a - b * floor(a / b); }
 fn mod3(a: vec3f, b: vec3f) -> vec3f { return a - b * floor(a / b); }
 
+const LAMPS: bool = false;   /* true — the program with the light of the lamps: it is another one beside the usual (withLamps, js/webgpu/scene/objects.js) */
 var<private> pixel: vec4f;   /* middle of the pixel or of the texel that is counted; each entry sets it */
 
 @group(0) @binding(AUTO) var<uniform> sea: Sea;

@@ -11,8 +11,8 @@ const floorProgs = Object.fromEntries(Object.entries(FLOORS).map(([kind, { tile,
   map: map ? gpuRender('floor, map of ' + kind, FLOOR + CUBIC + FULL_VS + (map.shader || MAPPOINTS) + FLOORMAP_FS, { targets: [floorFormat] }) : null,
 }]));
 yield;
-const GROUND = FLOOR + TONE + LIGHTING + SAND + UNDERWATER + WATERLINE + BEND + FLOOR_WGSL, PICTURE_FORMAT = 'rgba16float';
-const progFloor = gpuRender('floor', GROUND, { targets: [FRAME_FORMAT], depth: { compare: 'less' } }), progGround = gpuRender('floor, for the water', GROUND, { targets: [PICTURE_FORMAT], depth: { compare: 'less' }, vs: 'vsBent', fs: 'fsBent' });
+const GROUND = FLOOR + TONE + LIGHTING + SAND + UNDERWATER + WATERLINE + BEND + LAMPS_COMMON + FLOOR_WGSL, PICTURE_FORMAT = 'rgba16float';
+const progFloor = gpuRenderBoth('floor', GROUND, { targets: [FRAME_FORMAT], depth: { compare: 'less' } }), progGround = gpuRenderBoth('floor, for the water', GROUND, { targets: [PICTURE_FORMAT], depth: { compare: 'less' }, vs: 'vsBent', fs: 'fsBent' });
 const progPieces = gpuCompute('floor, pieces', NUMBERS + BEND + PIECES_CS);
 
 const ftNone = [gpuTexture('no floor', 'rgba8unorm', { size: 1, layers: 2 }), gpuTexture('no floor, fields', 'rgba8unorm', { size: 1 })];
@@ -36,8 +36,8 @@ function floorTextures(on, floor){
   if (much !== !!sandTex){
     if (sandTex) gpuDrop(sandTex);
     sandTex = much ? gpuTexture('coral sand', 'rg8unorm', { size: SAND_N, layers: 4, mips: true }) : null;
+    if (much){ gpuPass('coral sand', { targets: [0, 1, 2, 3].map(l => ({ to: gpuView(sandTex, 0, l), clear: [0, 0, 0, 0] })), draws: [{ prog: progRubble }] }); gpuMipsDrawn(sandTex); sandTex = gpuPack(sandTex, 'bc5'); }
     T.sandT = sandTex || ftNone[0];
-    if (much){ gpuPass('coral sand', { targets: [0, 1, 2, 3].map(l => ({ to: gpuView(sandTex, 0, l), clear: [0, 0, 0, 0] })), draws: [{ prog: progRubble }] }); gpuMipsDrawn(sandTex); }
   }
   if (kind === ftKind) return;
   if (ftKind){ gpuDrop(T.floorAT); gpuDrop(T.floorBT); }
@@ -59,7 +59,7 @@ function floorTextures(on, floor){
   });
   gpuMips(relief, fields);
   if (points) gpuAfter.push(() => gpuDrop(points));
-  T.floorAT = relief; T.floorBT = fields;
+  T.floorAT = relief; T.floorBT = gpuPack(fields, 'bc7');   /* the relief stays as it is: a ray is stopped by it */
 }
 
 /* The mesh: the ready pieces of js/scene/floormesh.js in one buffer of vertices and one of their numbers. calls — what an indirect call of each mesh begins with: numbers, places (filled by the card), first number, first vertex, 0 */

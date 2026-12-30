@@ -333,7 +333,38 @@ fn bioSparks(x0: vec2f, px: f32, J: mat2x2f, area: f32, p: f32, L: f32, T0: f32,
   return far * smoothstep(0.0, 0.044, s) * exp(-s / 0.25) * exp(-min(dot(d, d) / 0.000144, dot(e, e) / 0.81)) * min(0.03 * B / max(0.012, 0.9 * area), 1.0);
 }
 
-/* The pictures of the objects (scene/objpack.frag). up — of the reflected rays, by the mirrored camera; else of the refracted rays, where everything is drawn as it is seen through flat water (common/bend.wgsl):
+/* Light of the lamps in the air that enters the water at point p of the surface: irradiance of a horizontal plane under it */
+fn lampsIn(p: vec3f) -> vec3f {
+  var c = vec3f(0.0);
+  for (var i = 0; i < lampN(); i++) { if (lampC(i).a <= 0.0){
+    var l: vec3f;
+    var d: f32;
+    let E = lampRay(i, p, -1e-3, &l, &d);
+    c += E * lampWin(d, lampP(i).w) * max(l.y, 0.0) * 0.97;
+  } }
+  return c;
+}
+/* The lamps at point p of the surface, by the same formulas whichever side of it the lamp and the eye are on. V — to the eye, N — normal turned to the eye, under — the eye is in the water; varU, aPx, x — as in
+   glintOf. Returns what the facets send to the eye: a lamp on its side is mirrored, one on the other side shines through. foam — the light of the lamps for the foam: from above by the law of the sun there, from
+   below as brightness of a white matte layer */
+fn lampsOn(p: vec3f, V: vec3f, N: vec3f, under: bool, varU: f32, aPx: f32, x: vec2f, foam: ptr<function, vec3f>) -> vec3f {
+  var c = vec3f(0.0);
+  (*foam) = vec3f(0.0);
+  for (var i = 0; i < lampN(); i++){
+    let wet = lampC(i).a > 0.0;
+    var l: vec3f;
+    var d: f32;
+    var E = lampRay(i, p, select(-1e-3, 1e-3, wet), &l, &d); let G = E * lampWin(d, lampG(i));   /* at the surface on the side of the lamp */
+    E *= lampWin(d, lampP(i).w);
+    if (wet == under) { c += G * glintOf(l, V, N, clamp(varU + 0.0005, 0.0005, 0.5), varU, aPx, x, true, select(0.0, 1.0, under), under, false); }   /* no sparkles from below: the water blurs them, as those of the sun */
+    /* no facet turns a ray between these media farther than by the critical angle: beyond it the formula, which knows only the sizes of its cosines, gives a false glow at the sides of a lamp.
+       The factor brings the light to zero there: a hard limit would draw an arc where the glow ends */
+    else if (dot(l, V) < -1.0 / 1.33) { c += G * smoothstep(1.0 / 1.33, 1.0 / 1.33 + 0.08, -dot(l, V)) * throughOf(l, V, -N, select(1.0, 1.33, wet), select(1.33, 1.0, wet), varU); }
+    (*foam) += select(E * 0.55 * clamp((dot(N, l) + 0.4) / 1.4, 0.0, 1.0), E * (select(max(l.y, 0.0) * 0.97, max(-l.y, 0.0), wet)) * 0.31831, under);
+  }
+  return c;
+}
+/* The pictures of the objects (scene/objects.wgsl). up — of the reflected rays, by the mirrored camera; else of the refracted rays, where everything is drawn as it is seen through flat water (common/bend.wgsl):
    there a point of a ray stands near its own pixel, and the waves only shift it a little */
 
 /* The ray of objMeet in the picture: x, y, w of the clip space there and the square of the way, m² — each a polynomial of the metres along the ray. The mirrored camera sees the ray straight, a line is exact.
@@ -341,11 +372,11 @@ fn bioSparks(x0: vec2f, px: f32, J: mat2x2f, area: f32, p: f32, L: f32, T0: f32,
    (numpy) */
 var<private> path0: vec4f; var<private> path1: vec4f; var<private> path2: vec4f; var<private> path3: vec4f; var<private> path4: vec4f;
 var<private> pathK: vec2f;                                  /* where the parabola starts, m; 1 / its length */
-fn pathAt(v: vec3f, up: bool, p: vec3f) -> vec4f { let q = select(cam.vPa * vec4f(cam.eye + v, 1.0), sea.vPb * vec4f(p, 1.0), up); return vec4f(q.xyw, dot(v, v)); }
+fn pathAt(v: vec3f, up: bool, p: vec3f) -> vec4f { let q = select(cam.vPa * vec4f(cam.eye + v, 1.0), cam.vPb * vec4f(p, 1.0), up); return vec4f(q.xyw, dot(v, v)); }
 fn pathOf(p: vec3f, d: vec3f, r: vec2f, up: bool) {
-  let v = select(p - cam.eye, p - sea.eyeB, up);
+  let v = select(p - cam.eye, p - cam.eyeB, up);
   path0 = pathAt(v, up, p);
-  let q = select(cam.vPa * vec4f(d, 0.0), sea.vPb * vec4f(d, 0.0), up);
+  let q = select(cam.vPa * vec4f(d, 0.0), cam.vPb * vec4f(d, 0.0), up);
   path1 = vec4f(q.xyw, 2.0 * dot(v, d));
   pathK = vec2f(1e9, 0.0);
   if (up) { return; }

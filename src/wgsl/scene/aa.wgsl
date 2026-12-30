@@ -83,4 +83,4 @@ fn paint() {
   if (sea.hue > 0.0 && sea.all < 0.5) { { let t_ = keepHue(frag.rgb); frag.r = t_.x; frag.g = t_.y; frag.b = t_.z; } }
 }
 /* The frame is stored from its lowest row, the canvas from the upper one */
-@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f { pixel = vec4f(at.x, f32(textureDimensions(frameT).y) - at.y, at.zw); paint(); return frag; }
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f { pixel = vec4f(at.x, f32(textureDimensions(frameT).y) - at.y, at.zw); paint(); return vec4f(toneCurve(frag.rgb), 1.0); }

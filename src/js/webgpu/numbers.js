@@ -29,19 +29,26 @@ const SEA = gpuStruct('Sea', {
   bottom: 'f32', floorDepth: 'f32', floorDrop: 'f32', floorLook: 'vec4f', floorMap: 'vec4f', floorMapH: 'vec4f', floorAt: 'vec4f[8]', floorPlaces: 'i32', floorGround: 'vec3f', floorMean: 'vec3f', ground: 'f32', rubble: 'f32', sandO: 'vec4f',
   seePattern: 'vec3f', seeTone: 'vec3f', seeTint: 'vec3f', seeMean: 'vec2f', tintBy: 'vec3f', tintMean: 'vec2f', picN: 'vec2f', wmN: 'vec2f', low: 'f32',
   /* in the water (js/webgpu/scene/under.js): how far one sees, m; the shafts and their picture; wave numbers of the long and of the short waves that carry all, 1/m; the particles; the soft outlines */
-  range: 'f32', rays: 'f32', shaftOn: 'f32', shaftP: 'f32', shaftK: 'vec2f', shaftN: 'vec2f', sunR: 'f32', orbK: 'vec2f', orbH: 'f32', plkSlow: 'vec2f', specks: 'u32', snowN: 'f32', bioH: 'f32', flash: 'f32', flashC: 'vec3f', texels: 'f32', softTop: 'f32',
+  range: 'f32', rays: 'f32', shaftOn: 'f32', shaftP: 'f32', shaftK: 'vec2f', shaftN: 'vec2f', sunR: 'f32', orbK: 'vec2f', orbW: 'vec2f', orbH: 'f32', plkSlow: 'vec2f', specks: 'u32', snowN: 'f32', bioH: 'f32', flash: 'f32', flashC: 'vec3f', texels: 'f32', softTop: 'f32',
   /* the objects */
-  objOn: 'f32', seen: 'vec4f[3]', vPb: 'mat4x4f', eyeB: 'vec3f', marks: 'f32',
+  objOn: 'f32', seen: 'vec4f[3]', marks: 'f32',
+  /* the light on them: of the sky from above, of the water from below; on each of the six sides; a white matte surface in the air and under the water; what the water takes at least, by colours and in the colour that goes farthest, 1/m; its brightness ahead to that down; height of the floor without its map; the sparkles */
+  litSky: 'vec3f', litWater: 'vec3f', sideL: 'vec4f[6]', whiteA: 'vec3f', whiteW: 'vec3f', loss: 'vec3f', lossLeast: 'f32', ahead: 'vec3f', floorY: 'f32', spark: 'f32',
+  /* the lamps (common/lamps.wgsl): how many shine now, how many flash at all, in whose light the water glows; the three lists, eight places each */
+  lampN: 'vec3i', lampP: 'vec4f[24]', lampC: 'vec4f[24]', lampG: 'vec4f[6]',
   /* the last pass */
   all: 'f32', hue: 'f32',
 });
 const CAM = gpuStruct('Cam', {
   eye: 'vec3f', above: 'f32', fwd: 'vec3f', isUnder: 'f32', right: 'vec3f', nearSurf: 'f32', up: 'vec3f', depth: 'f32', vp: 'mat4x4f',
   eyeXZ: 'vec2f', fanF: 'vec2f', fan: 'vec4f', fanG: 'vec4f', fanS: 'vec3f', fanH: 'f32', fanW: 'f32', fanL: 'f32', grid: 'vec2f', shift: 'vec2f', nodesW: 'f32', nearZ: 'f32', farZ: 'f32', floorHere: 'f32', ground: 'f32',
-  vPa: 'mat4x4f', objP: 'vec3f', bendH: 'f32', sway: 'vec3f', sunWin: 'vec4f', snowO: 'vec3f', bioO: 'vec3f', orb1: 'vec4f', orb2: 'vec4f',
+  vPa: 'mat4x4f', objP: 'vec3f', bendH: 'f32', sway: 'vec3f', sunWin: 'vec4f', lampWin: 'vec4f', snowO: 'vec3f', bioO: 'vec3f', orb1: 'vec4f', orb2: 'vec4f', vPb: 'mat4x4f', eyeB: 'vec3f', swell1: 'vec4f', swell2: 'vec4f',
 });
 const seaNumbers = gpuParams(SEA, 'sea'), camNumbers = gpuBuffer('camera', CAM.bytes, 'storage uniform from');
 /* What stands before every shader that reads them */
 const NUMBERS = SEA.wgsl + CAM.wgsl + HEAD;
 Object.assign(gpuThings, { sea: seaNumbers, cam: camNumbers, wrapS: gpuSampler(), clampS: gpuSampler({ wrap: false }), grazeS: gpuSampler({ grazing: 8 }) });
-const FRAME_FORMAT = 'rgba8unorm', blank = gpuTexture('blank', 'rgba8unorm', { size: 1 });   /* of the frame before its last pass; in place of a texture that is not made yet */
+const FRAME_FORMAT = 'rgba16float', blank = gpuTexture('blank', 'rgba8unorm', { size: 1 });   /* of the frame before its last pass: linear brightness, for the glow of a lamp is added to what stands there and must not be cut off at white; in place of a texture that is not made yet */
+/* A program that draws, twice: dark — as it is, lit — with the light of the lamps (LAMPS, common/header.wgsl); the second one takes the place of the first while some lamp shines */
+const withLamps = code => code.replace('const LAMPS: bool = false', 'const LAMPS: bool = true');
+const gpuRenderBoth = (label, code, how) => ({ dark: gpuRender(label, code, how), lit: gpuRender(label + ', lamps', withLamps(code), how) });

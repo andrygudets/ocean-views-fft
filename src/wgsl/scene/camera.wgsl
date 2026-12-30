@@ -3,7 +3,7 @@
    On the boat the eye stands on a mast, and the boat follows the surface under it by springs. In the water the waves carry the eye, less than the water around it; over the ground it stays by GROUND_CLEAR */
 @group(0) @binding(AUTO) var<storage, read_write> made: Cam;
 /* 0, 1 — the boat: xyz, slope x; slope z; 2, 3 — their speeds; 4, 5 — shift of the water here by the long and by the short waves, xyz, m; 6, 7 — its speeds */
-@group(0) @binding(AUTO) var<storage, read_write> state: array<vec4f, 8>;
+@group(0) @binding(AUTO) var<storage, read_write> state: array<vec4f, 10>;   /* 8, 9 — the shift by the long and by the short waves as it was a quarter of their period ago, by two steps of smoothing, xy and zw, m: with it a wave runs over what sways (src/objects/corals) */
 /* Numbers of the indirect calls, by fours: the mesh of the water; the frame, for an eye in the air; the same in the water; the particles. From 16 on by threes, workgroups: nodes; cells; waterline */
 @group(0) @binding(AUTO) var<storage, read_write> args: array<u32, 25>;
 const GROUND_CLEAR: f32 = 1.0;   /* m: the near plane and what stands over the drawn floor */
@@ -29,7 +29,7 @@ fn stateStep() {
   let g = textureSampleLevel(wavesT, wrapS, p / sea.l1, 0, 0.0).xy + textureSampleLevel(wavesT, wrapS, u2, 1, LODJ).xy;
   if (sea.boatNew > 0.5) {
     state[0] = vec4f(d, g.x); state[1] = vec4f(g.y, 0.0, 0.0, 0.0); state[2] = vec4f(0.0); state[3] = vec4f(0.0);
-    state[4] = vec4f(long, 0.0); state[5] = vec4f(short, 0.0); state[6] = vec4f(0.0); state[7] = vec4f(0.0);
+    state[4] = vec4f(long, 0.0); state[5] = vec4f(short, 0.0); state[6] = vec4f(0.0); state[7] = vec4f(0.0); state[8] = long.xzxz; state[9] = short.xzxz;
     return;
   }
   let x = spring(vec2f(state[0].x, state[2].x), d.x, 2.5); let y = spring(vec2f(state[0].y, state[2].y), d.y, 4.0); let z = spring(vec2f(state[0].z, state[2].z), d.z, 2.5);
@@ -37,6 +37,10 @@ fn stateStep() {
   state[0] = vec4f(x.x, y.x, z.x, a.x); state[1].x = b.x; state[2] = vec4f(x.y, y.y, z.y, a.y); state[3].x = b.y;
   /* long at 4, its speed at 6; short at 5, its speed at 7 */
   springs(4u, long, 7.0); springs(5u, short, 7.0);
+  for (var i = 0u; i < 2u; i++){
+    let e = 1.0 - exp(-sea.orbW[i] * sea.dtBoat); let to = select(long, short, i > 0u).xz; let late = state[8u + i].xy + (to - state[8u + i].xy) * e;
+    state[8u + i] = vec4f(late, state[8u + i].zw + (late - state[8u + i].zw) * e);
+  }
 }
 /* Share of the motion of the surface at the depth d, across and up, for a wave with the number k: orbitShare, js/ocean/spectrum.js */
 fn orbitShare(k: f32, d: f32) -> vec2f {
@@ -132,13 +136,20 @@ fn viewOf(eye: vec3f, F: vec3f, R: vec3f, U: vec3f, t: vec2f, far: f32) -> mat4x
   made.ground = ground; made.floorHere = sea.floorDepth + sea.floorDrop; if (sea.floorMapH.w > 0.5) { made.floorHere = max(-ground, made.floorHere); }   /* over a map: as deep as the ground lies here, but never less than the sea is deep */
   /* The picture of the floor for the water: a wider view, for a ray bent at the edge of the frame leaves it (numpy: 1.1 times wider at 60 m above the water, 2.1 at 0.7 m), and all bent as by flat water */
   let k = 1.0 + 1.3 / (1.0 + 0.25 * abs(eye.y));
-  made.vPa = viewOf(eye, F, R, U, t * k, sea.farZ); made.bendH = eye.y - min(0.0, eye.y - 0.5); made.objP = vec3f(sea.picN, 2.0 * k * t.y / sea.picN.y);
+  made.vPa = viewOf(eye, F, R, U, t * k, sea.farZ); made.bendH = eye.y - select(min(0.0, eye.y - 0.5), max(0.0, eye.y + 0.5), under);
+  /* and the mirrored camera of the reflections, its frame turned over */
+  made.eyeB = vec3f(eye.x, -eye.y, eye.z); made.vPb = viewOf(made.eyeB, F * vec3f(1.0, -1.0, 1.0), R * vec3f(-1.0, 1.0, -1.0), U * vec3f(1.0, -1.0, 1.0), t * k, sea.farZ); made.objP = vec3f(sea.picN, 2.0 * k * t.y / sea.picN.y);
   /* What the water around the camera needs: the window of the map of the sun, laid by whole texels; places of the particles in their cubes; the waves that move them */
   made.sway = sway;
   let cell = 2.0 * sea.sunR / 256.0; made.sunWin = vec4f(round((eye.xz - depth * sea.sunTr.xz / max(-sea.sunTr.y, 0.1)) / cell) * cell, sea.sunR, 1.0 / 256.0);
+  let cellL = 2.0 * min(sea.sunR, sea.range) / 256.0; made.lampWin = vec4f(round(eye.xz / cellL) * cellL, min(sea.sunR, sea.range), 1.0 / 256.0);
   let gone = vec3f(sea.plkSlow.x, 0.0, sea.plkSlow.y) + sway - eye; made.snowO = fract(gone / 6.0); made.bioO = fract(gone / 26.0);
   made.orb1 = vec4f(pull / (1.0 - exp(-2.0 * sea.orbK.x * sea.depth)) * state[4].xyz / vec3f(sea.chop, 1.0, sea.chop), sea.orbK.x);
   made.orb2 = vec4f(pull / (1.0 - exp(-2.0 * sea.orbK.y * sea.depth)) * state[5].xyz / vec3f(sea.chop, 1.0, sea.chop), sea.orbK.y);
+  for (var i = 0u; i < 2u; i++){
+    let g = 1.0 / (sea.chop * (1.0 - exp(-2.0 * sea.orbK[i] * sea.depth))); let v = vec4f(g * select(state[4], state[5], i > 0u).xz, 2.0 * g * state[8u + i].zw);
+    if (i > 0u) { made.swell2 = v; } else { made.swell1 = v; }
+  }
   let g = vec2u(made.grid); let air = select(0u, 3u, dry); let water = select(0u, 3u, wet);
   args = array<u32, 25>(6u * g.x * g.y, 1u, 0u, 0u, air, 1u, 0u, 0u, water, 1u, 0u, 0u, 2u * water, sea.specks, 0u, 0u, (g.x + 8u) / 8u, (g.y + 8u) / 8u, 1u, (g.x + 7u) / 8u, (g.y + 7u) / 8u, 1u, select(0u, u32(sea.lineN.x + 7.0) / 8u, near), u32(sea.lineN.y + 7.0) / 8u, 1u);
 }
