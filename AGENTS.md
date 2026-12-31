@@ -43,7 +43,7 @@ src/webgpu/            the ocean on WebGPU
   api.js               what createOceanSteps gives at its end
   engine/              device (context.js), textures and buffers (resources.js), passes and readbacks (passes.js), structures of numbers (params.js), the numbers of a frame, sea and cam (numbers.js), programs (programs.js), mips (mips.js), compression (pack.js)
   ocean/               targets, simulation, heights at any points
-  scene/               ripples, floor, what an eye in the water sees (under.js), bodies that the card moves (bodies.js), things (objects.js), frame.js — the passes of a frame in their order
+  scene/               ripples, floor, what an eye in the water sees (under.js), bodies that the card moves (bodies.js), things (objects.js), what is counted only while the water is in the frame (seen.js), frame.js — the passes of a frame in their order
   objects/             what the stage needs to put the objects of a scene into this ocean (sea.js, solidset.js)
   shaders/             WGSL, one file per shader or shared chunk
 src/page/              page template with the marks {{STYLE}} and {{SCRIPT}} (index.html), styles (style.css), interface language (i18n.js, the first script), the start of a page with its progress (loading.js), canvas and error box (canvas.js); for each page a script
@@ -120,7 +120,7 @@ python3 build.py --check    compare bin/ with a fresh build, write nothing
   (in 16 bits the surface near the camera jitters by 3–13 mm), slopes and Jacobian `RGBA16F`, an array of a layer per cascade (`waveTex`), λJxz with the height `RG16F`, another one (`heightTex`); the third cascade
   displacement `RGBA16F` (≤ 0.5 mm). Higher precision only where 8–10 bits fail measurably (banding, jitter,
   overflow); check it in numpy before choosing.
-  On WebGPU the fields of the sea are nearly the same; the frame is `RGBA16F` with a depth of 32 bits, for it holds linear brightness, and there are besides four layers `RGBA16F` at a quarter of the width and height of the canvas (`slowT`) and a depth of 16 bits for the kinds of the water.
+  On WebGPU the fields of the sea are nearly the same; the frame is `RGBA16F` with a depth of 32 bits, for it holds linear brightness, and there are besides four layers `RGBA16F` at a quarter of the width and height of the canvas (`slowT`) and a depth of 16 bits for the kinds of the water. The triangles of the surface take 19 MB, what is ready of them for the pixels (`waterReady`) 14 MB, the noise in space (`mistT`) `R8` 64³.
 - A texture that is made once and never changes is compressed on the card (`gpuPack`, `engine/pack.js` of each kind): BC7 for four channels, BC5 for two that have nothing in common; where a card does not know the format it stays as it was drawn.
   Do not pack heights that stop a ray: the steps inside a block spoil the edges.
 - The project folder is a git repository with the remote `origin` on GitHub. Commit and push only
@@ -158,6 +158,10 @@ A formula of the picture stands twice, in GLSL and in WGSL: change both, with th
 - What every pass knows by one name, the textures and samplers of the frame, stands in `gpuThings`; a pass names only what it reads otherwise and what it writes.
 - **A variant is an `override` constant** (`constants` of `gpuRender`; `gpuRenderBoth` for the light of the lamps, `LAMPS`), not a uniform and not a change of the text.
 - A format that a compute shader writes is named by its use (`FOAM_STORE`, `RIP_STORE`, …): `STORES` puts the format there that the card can write. Mips are made by `gpuMips`; its program is asked for at load, `gpuMipsFor(format)`.
+- **The water is fullest beside the spline of the ripples** (`ripLayer`, `scene/watersurface.wgsl`): what waits there sets the registers of the whole shader, 64 for the open sea, the floor and the view from below, 72 with things, 96 with lamps. What can be added up is added before it (the slopes with the drop of the leaning top),
+  what can be counted later is counted after it (the determinant, `V`), small numbers wait in halves (`gTwo`, `gMass`, `gNode`), the place of the point as its depth (`gDepth`). Do not free a register by a second fetch: on memory shared with the system it costs more than it gives.
+- **A compiler keeps what it recognises**: the same sum at the start and at the end of a shader is counted once and waits all the way. Whoever needs the pixel late in the water takes `pixelAnew` (`common/header.wgsl`), which adds a 0 that the compiler cannot foresee.
+- A noise in space that is asked for at every step of a ray is read from a texture that repeats after 64 cells (`mistNoise`, `common/noise.wgsl`); `vnoise3` counts its hashes each time.
 - The row 0 of the frame and of the maps is the lowest one, as in GLSL; the last pass turns the frame over (`scene/aa.wgsl`). The depth goes from 0 to 1. `%` takes the sign of its left side: use `mod1`, `mod2`, `mod3`.
 - The check for uniform control flow of derivatives is switched off for the shaders that draw, because pixels leave them early: the compiler does not warn, the rule on derivatives below has to be kept by hand.
 
@@ -220,7 +224,7 @@ A formula of the picture stands twice, in GLSL and in WGSL: change both, with th
 - A card reserves its registers for the fullest place of a shader, also for a branch that is never taken. The fewer it needs, the more pixels it holds at once. What needs many values of its own, as the count of the sparkles, does not
   stand where the rest of the shader is at hand: the glints of the lamps are counted after the foam (`lampsOn`, `scene/water.frag`), and before it only what enters the water (`lampsIn`). At the start of the shader they needed 168 registers in
   place of 128, and the water with lamps was 8–14 % slower. `RADV_DEBUG=shaderstats` prints the numbers.
-  The water by day takes 120 registers, 8 groups of pixels at once; at 96 there would be 10. What waits from the start to the end is packed into one number (`foamAt`, `scene/water.frag`). Its code has 26 KB without the search for reflections; a card of this
+  On WebGL the water by day takes 120 registers (on WebGPU 64, 5.1), 8 groups of pixels at once; at 96 there would be 10. What waits from the start to the end is packed into one number (`foamAt`, `scene/water.frag`). Its code has 26 KB without the search for reflections; a card of this
   kind keeps 32 KB of code at hand.
 - Products of 32-bit integers are slow. The hashes of neighbour cells are found by sums (`glintCount`), and a noise that needs its slope comes from the tile (`floorDetail`, `common/lighting.glsl`), not from three hashed heights.
 - What can be integer is integer: hashes (`common/noise.glsl`, neighbour cells by adding the constants), the wave
@@ -254,12 +258,18 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
 - **What hangs on the height of the water is counted on the card, after the waves of the frame.** `scene/camera.wgsl` finds the eye, the boat, the side of the surface and the mesh. In JavaScript the eye is known only without the waves. `told` (`webgpu/scene/frame.js`) comes some frames late: only what
   changes slowly may go by it, never the place of anything that is drawn.
 - **Both sides of the surface are asked for, the card draws one.** `scene/camera.wgsl` writes the numbers of the indirect calls (`drawArgs`): 0 for the passes of the other side. JavaScript leaves out only what no wave could bring (`mayWet`, `mayDry`).
+  - Both begin with one function, `surfaceHere` (`scene/watersurface.wgsl`): the point, its waves and ripples, the roughness, what the nodes know.
+  - The water seen from the air leaves out the skew of the waves, λJxz (`WATER_SKEW`), where `slowT` does not have it ready: nobody sees that. The foam, the bubbles and the view from below keep it, for the foam lays its pattern by it.
+- **While the water is not in the frame, nothing is counted for it.** `waterSeen` (`scene/camera.wgsl`) says so, an estimate from above: with the eye between the highest crest and the lowest trough the water always counts as seen. A pass that only the water needs asks for its size once, by `onlySeen` (`webgpu/scene/seen.js`), and the card
+  writes 0 there. The waves, the foam and the plumes go on: they gather with time.
 - **First what is seen, then its light.** `fsPlace` of the floor and of the things writes the depth, the light comes later with the test `equal`. Both have to leave out the same pixels: `fsPlace` calls `ownLook` for its `discard`, or holes stay where the light was not drawn.
 - **The surface of the water is not the mesh of 6.2** (`scene/split.wgsl`, `splitRun` in `webgpu/scene/frame.js`): triangles with their corners on the lattice of the coarse cascade, halved every frame, level by level, in a list of `TRIS_MOST`. The nodes by the screen (`scene/nodes.wgsl`, `scene/cells.wgsl`) are left
-  for what changes slowly: the haze, the lamps, the floor and the things looked for in the water; a triangle knows its place among them (`more`).
+  for what changes slowly: the haze, the lamps, the floor and the things looked for in the water; a triangle knows its place among them (`node` of `TriReady`). They are not drawn, so they read the waves by the filter of the card.
+  - What is the same for all the pixels of a triangle is counted once, by `mainStay`, into `waterReady` (`TriReady`, `common/header.wgsl`), and `fromMesh` (`scene/watermesh.wgsl`) only adds it up. The number of a triangle in `placeT` is that among those that stay, in the order of `waterSeen`. The weights of its corners are counted from the ray to its middle:
+    by its sides, long and narrow as it is far away, 32 bits are too few. `TRIS_STAY` (`frame.js`) follows from the number of the first triangles, `SPLIT_AROUND`: change them together.
   - `worth` judges the middle of a side by its own place and length alone, never by the triangle that asks: both neighbours have to get the same answer. It has to fall with every halving: whatever is put into it is the most over the disc `SPLIT_DISC`, taken at the nearest point of it, or a hole opens beside a triangle that stopped a step earlier.
   - The place of a corner in the waves (`surfaceAt`) depends on its rest point and the camera, not on the size of the triangle. `SPLIT_STEPS` is one more than the halvings from `SPLIT_BASE` to the smallest triangle, or the smallest are not drawn and a hole opens at the lens.
-  - `SPLIT_MISS` is an estimate from above, about ten times what is really missed. When the list is nearly full the mesh of the next frames gets less exact by itself (`count[4]`). A change is checked in numpy for holes and jumps on running waves, and in the wire mode.
+  - `SPLIT_MISS` is an estimate from above, about ten times what is really missed; at twice its value the troughs flicker, seen from the boat. A crest that falls over is twice as exact (`SPLIT_CREST`), the ridge of a large wave one and a half times (`SPLIT_RIDGE`). When the list is nearly full the mesh of the next frames gets less exact by itself (`count[4]`). A change is checked in numpy for holes and jumps on running waves, and in the wire mode.
 - **The floor has a mesh of the same kind** (`scene/floorsplit.wgsl`, `floorFind` in `webgpu/scene/floor.js`; what both have in common is `common/halving.wgsl`), on a lattice of the world of 1/32 m, one for each of its two views. How strongly the ground bends, `floorField`, is made with the textures of the floor: whoever changes the relief
   or the way `floorGround` puts it together changes `mainField` and `worth` too, or the mesh misses what is new.
 - **Four by four only for what is smooth** (`scene/slow.wgsl`): slopes of the first two cascades, gusts, water masses. Never the place of the water or the edge of the foam. It gives way to the count of the pixel itself where the waves become short on the screen (`SLOW_LONG`, `SLOW_SHORT`).
@@ -311,7 +321,7 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
   (`even`, `scene/floor.frag`): a hard threshold draws a line across the ground. The light of the lamps on the floor is added after that and is counted to the end of the range.
 - **What is far in the water loses its outlines, and only from the water** (`webgl/scene/soften.js`, `common/soft.glsl`). Four passes after all that is solid, before the spray and the particles, spread the light that was scattered forward around its place,
   by the way behind each pixel. Only what differs from the water itself is spread: so a far rock gets soft edges and stays solid, and a near one gives nothing to the far one beside it. What the water blurs is drawn coarser too, with fewer triangles (`softCoarse`)
-  and from coarser textures (`soft.rate`, `webgl/api.js`). The surface from below has a blur of its own and takes no part.
+  and from coarser textures (`soft.rate`, `webgl/api.js`). The surface from below has a blur of its own and takes no part. On WebGPU there are three passes: the share of the light that is spread is counted where it is laid (`scene/softlay.wgsl`).
 - **One rule of the eye decides what is seen in the water, in every sea, for the floor and for things alike.** A difference is noticed when it is 1 % of the luminance and changes the screen by 2/255, or when it is another tint:
   8 % of one colour and 2/255 of it (the numbers stand in `common/noticed.js` for all the pages; `leastOver`, `stepOver` and `tintOver` of `common/noticed.glsl`, `common/noticed.wgsl` and `common/scene/sight.js` are copies, change them together). Do not add a limit by depth, by the name of a sea or of a floor.
   - `common/scene/sight.js` counts by it on the processor how far the floor is seen in the mean water of the frame: its pattern, its even tone, its tint. A limit is `{ B, c, K, z }`: along a ray with the vertical part `y` it is
@@ -605,7 +615,7 @@ The rules of 6.2 hold for the picture of all the pages. Names of files and unifo
 - **The normal goes through the full Jacobian of the drawn surface.** Slopes of the FFT waves, of the ripples and of
   the breaking shift are in rest coordinates: `N ∝ (−adj(H')ᵀ·∇z, det H')`, `H' = I − [[a, c], [c, b]] + n·∇lamᵀ`, with
   the drop of the top in `∇z` and `∇lam` from the smooth fields (`breakPhiD`, large-wave slope). Do not mix in the
-  triangle's geometric normal: it is one per triangle, and over the wide breaking field the mesh shows in the glitter.
+  triangle's geometric normal: it is one per triangle, and over the wide breaking field the mesh shows in the glitter. On WebGPU the water seen from the air goes mostly without `c` (6.1).
 - **The top of a crest has no hard limits.** The triangles stand out over the real wave there, and its normal turns away from the camera. `water.frag` bends it back smoothly over a range that follows the view (`nvL`), and does not take
   the change of the normal to the next pixel into the roughness there (`rim`): that pixel is behind the crest. A hard limit draws bright lines torn by the triangles, the change of the normal draws dark dashes; both show in calm water without ripples, with the camera low.
 - **The foam pattern keeps the surface scale.** The waves stretch the surface against rest coordinates (back slope,
