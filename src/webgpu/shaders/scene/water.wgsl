@@ -21,8 +21,8 @@ fn foamStep(d: vec2f) -> vec2i {
   if (all(q == vec2i(0))) { return q; }
   let g = textureLoad(placeT, at + q, 0).rg;
   if (g.r < 0x8000u) { return vec2i(0); }
-  let t = waterTris[triOf(g)].at;   /* the water looked for has to be near that triangle, no farther than its longest side */
-  return select(q, vec2i(0), distance(restOf(t.xy), rest + d) > 3.0 * length(vec2f(t.zw)) * SPLIT_UNIT + 0.5);
+  let t = triOf(g);   /* the water looked for has to be near that triangle, no farther than its longest side */
+  return select(q, vec2i(0), distance(waterReady[t].at, rest + d) > 3.0 * length(waterReady[t].way) + 0.5);
 }
 fn foamPx(b: u32) -> vec2i { return pixelAt() + vec2i(vec2u(b & 63u, (b >> 6) & 63u)) - 32; }   /* the pixel of the foam by the packed step (foamAt, below) */
 
@@ -97,6 +97,7 @@ fn paint() {
     var over: f32; if (sea.mist > 0.0) { over = min(1.2 * sea.foamAmt * textureSampleLevel(foamT, wrapS, (rest - ripOff) / TILE1_M, max(log2(fpx / tx1), 0.0)).r / ripJ, 1.0); } else { over = 0.0; }
     if (fd != 0u || over > 0.004) { foamAt = (((u32(q.x + 32) | (u32(q.y + 32) << 6)) | (u32(c.x * 255.0 + 0.5) << 12)) | (u32(c.y * 31.0 + 0.5) << 20)) | (u32(over * 127.0 + 0.5) << 25); }
   }
+  let skin = qB - ripOff;   /* where the glints lie. One pair waits for them, not two */
   let hFloor = select(0.0, vWorld.y - vFloorY, sea.bottom > 0.5);
 
   var bioL = vec3f(0.0);   /* glow of the plankton */
@@ -119,7 +120,7 @@ fn paint() {
   var Linf = waterLinf(T, massT); var lampF = vec3f(0.0);
   if (LAMPS) { Linf += waterRad(T, lampsIn(vWorld), massT) / (1.7689 * (1.0 - 1.7 * waterRrs(massT))); }   /* the glints of the lamps — below, with that of the sun */
   var under = Linf;
-  let sigV = sqrt(0.5 * varU);   /* spread of the slopes that the pixel does not show, along one axis */
+  let sigV = sqrt(0.5 * varU);   /* spread of the slopes that the pixel does not show, along one axis. From here on varU and alpha2 come from it: one number waits in place of three */
   /* What lies in the water: the floor and the objects of a host stand in one picture as they are seen through flat water (webgl/scene/ground.js), and the ray turned by the waves takes its point from it. The water adds the rest: the light that is
      left at that depth with the veins of the waves, and what it takes and gives on the way to the eye, by the same law as underFog (common/underwater.wgsl). On the way out into the air the radiance drops by n² = 1.7689, like that of the
      body (Linf already has it). vSee — what the eye notices of the floor there (scene/nodes.wgsl); where an object may be met, the floor beside it is never faded */
@@ -188,8 +189,9 @@ fn paint() {
   var col = under * (1.0 - F) + refl * F;
 
   /* Sun glint. Irradiance of the direct beam — sea.sunB, one light that enters the water body (waterEd) and lights foam: one light unit for the whole shader */
-  col += sea.sunB * glintOf(S, V, N, alpha2, varU, aPx, qB - ripOff, S.y > -0.05 && !hid, sea.storm, false, true);
-  if (LAMPS && !hid) { col += lampsOn(vWorld, V, N, false, varU, aPx, qB - ripOff, &lampF); }
+  let hidden = 2.0 * sigV * sigV;   /* varU */
+  col += sea.sunB * glintOf(S, V, N, roughOf(hidden), hidden, aPx, skin, S.y > -0.05 && !hid, sea.storm, false, true);
+  if (LAMPS && !hid) { col += lampsOn(vWorld, V, N, false, hidden, aPx, skin, &lampF); }
 
   /* Foam, drawn before the water (scene/waterfoam.wgsl): how much of it is here and how white. The light falls on it here.
      Matte foam: scatters light almost equally across the visible range, no specular glint. Colour = albedo × irradiance, almost colourless (slightly cooler).

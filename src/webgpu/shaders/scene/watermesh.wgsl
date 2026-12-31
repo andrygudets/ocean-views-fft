@@ -9,23 +9,14 @@ var<private> vRest: vec2f;
 var<private> vLip: vec2f;   /* lip horizontal shift, m (water.wgsl) */
 var<private> vFloorY: f32;   /* floor height under the vertex (water.wgsl): initial estimate of the path to the floor */
 
-fn nodeP(a: vec2i, k: i32) -> vec4f { return nodes[5 * (a.y * i32(cam.nodesW) + a.x) + k]; }   /* scene/nodes.wgsl */
+fn nodeP(a: vec2i, k: i32) -> vec4f { return nodes[4 * (a.y * i32(cam.nodesW) + a.x) + k]; }   /* scene/nodes.wgsl */
 var<private> gFoamy: bool;   /* may there be foam, a breaking crest or bubbles in the cells of this triangle (scene/cells.wgsl) */
 var<private> gEx: bool; var<private> gEy: bool; var<private> gX: vec2f; var<private> gY: vec2f;
-/* Shares of the corners a, b, c (from the eye, m) at the point sc of the screen. Counted from the ray itself: by the sides of a triangle, long and narrow as it is seen far away, 32 bits are too few.
-   whole — 0, or gWhole of the pixel for the next one: over the edge of a crest the plane may run away to the horizon, the step is held then */
-var<private> gWhole: f32;
-fn sharesAt(a: vec3f, b: vec3f, c: vec3f, sc: vec2f, whole: f32) -> vec3f {
-  let x = cam.right / dot(cam.right, cam.right) - cam.fwd * sc.x; let y = cam.up / dot(cam.up, cam.up) - cam.fwd * sc.y;
-  let A = vec2f(dot(a, x), dot(a, y)); let B = vec2f(dot(b, x), dot(b, y)); let C = vec2f(dot(c, x), dot(c, y));
-  let k = vec3f(B.x * C.y - B.y * C.x, C.x * A.y - C.y * A.x, A.x * B.y - A.y * B.x); var all_ = k.x + k.y + k.z;
-  if (whole != 0.0) { if (all_ / whole < 0.1) { all_ = 0.1 * whole; } } else { gWhole = all_; }
-  return k / select(1e-20, all_, abs(all_) > 1e-20);
-}
-var<private> vNode: vec2f;   /* the place in the even mesh of the screen, in its cells */
+var<private> gNode: u32;      /* the place in the even mesh of the screen, two halves of 16 bits: it waits through the waves and the ripples, where every register counts */
 /* What changes slowly stands at the nodes of that mesh: between the four around the point. Called when it is wanted, after the waves and the ripples: there the shader is the fullest, and these ten numbers would wait through them */
 fn lookAt(a: vec2i) -> vec4u { return nodesLook[a.y * i32(cam.nodesW) + a.x]; }
 fn nodesHere() {
+  let vNode = (2.0 * unpack2x16unorm(gNode) - 0.5) * cam.grid;
   let c0 = clamp(vec2i(floor(vNode)), vec2i(0), vec2i(cam.grid) - 1); let u = clamp(vNode - vec2f(c0), vec2f(0.0), vec2f(1.0));
   let A = c0; let B = c0 + vec2i(1, 0); let C = c0 + vec2i(0, 1); let D = c0 + 1; let w4 = vec4f((1.0 - u.x) * (1.0 - u.y), u.x * (1.0 - u.y), (1.0 - u.x) * u.y, u.x * u.y);
   let a = lookAt(A); let b = lookAt(B); let c = lookAt(C); let d = lookAt(D);
@@ -35,6 +26,9 @@ fn nodesHere() {
   vLook = vec4f(1.0, 0.0, 1.0, 0.0);
   if (sea.objOn > 0.5) { vLook = w4.x * nodeP(A, 2) + w4.y * nodeP(B, 2) + w4.z * nodeP(C, 2) + w4.w * nodeP(D, 2); }
 }
+/* The place of the point waits through the waves as one number, its depth, m: vWorld is found from it and the ray of the pixel at the end of the waves (wavesRest, scene/watersurface.wgsl). The ray is as long as reaches the depth 1 */
+var<private> gDepth: f32;
+fn rayAt(px: vec2f) -> vec3f { let sc = px * sea.pxS - 1.0; return cam.fwd + cam.right * sc.x + cam.up * sc.y; }
 /* What the vertices give the pixel in the other variant. false — there is no water here */
 /* px — the pixel, its middle: that of this point, or for the bubbles (scene/waterbubbles.wgsl) one of 4 × 4 */
 fn fromMesh(px: vec2f) -> bool {
@@ -42,16 +36,15 @@ fn fromMesh(px: vec2f) -> bool {
   let g4 = textureLoad(placeT, at, 0).rg;
   if (g4.r < 0x8000u) { return false; }
   gFoamy = (g4.g & 0x4000u) != 0u;
-  let t = waterTris[triOf(g4)]; let pA = t.a.xyz - cam.eye; let pB = t.b.xyz - cam.eye; let pC = t.c.xyz - cam.eye;
-  /* the ray of the pixel meets the plane of its triangle */
-  let sc = px * sea.pxS - 1.0;
-  let k0 = sharesAt(pA, pB, pC, sc, 0.0); let whole = gWhole; var k = max(k0, vec3f(0.0)); k /= max(k.x + k.y + k.z, 1e-6);
-  let rests = restsOf(t.at);
-  vNode = (2.0 * (k.x * unpack2x16unorm(t.more.x) + k.y * unpack2x16unorm(t.more.y) + k.z * unpack2x16unorm(t.more.z)) - 0.5) * cam.grid;
-  let d = k.x * pA + k.y * pB + k.z * pC; vWorld = cam.eye + d; vRest = k.x * rests[0] + k.y * rests[1] + k.z * rests[2]; vLip = k.x * unpack2x16float(bitcast<u32>(t.a.w)) + k.y * unpack2x16float(bitcast<u32>(t.b.w)) + k.z * unpack2x16float(bitcast<u32>(t.c.w));
-  let kX = sharesAt(pA, pB, pC, sc + vec2f(sea.pxS.x, 0.0), whole); let kY = sharesAt(pA, pB, pC, sc + vec2f(0.0, sea.pxS.y), whole);
-  let stX = kX.yz - k0.yz; let stY = kY.yz - k0.yz; let r1 = rests[1] - rests[0]; let r2 = rests[2] - rests[0];
-  gX = stX.x * r1 + stX.y * r2; gY = stY.x * r1 + stY.y * r2;
+  let t = waterReady[triOf(g4)]; let n = px - vec2f(vec2u(t.mid & 0xFFFFu, t.mid >> 16u));
+  /* the shares of its corners where the ray of the pixel meets its plane, and at the next pixels. Over the edge of a crest the plane may run away to the horizon: the step is held then */
+  let sX = vec3f(t.k[3], t.k[4], t.k[5]); let sY = vec3f(t.k[6], t.k[7], t.k[8]); let k0 = vec3f(t.k[0], t.k[1], t.k[2]) + n.x * sX + n.y * sY; let whole = max(k0.x + k0.y + k0.z, 1e-9);
+  var k = max(k0, vec3f(0.0)); let near = max(k.x + k.y + k.z, 1e-9); k /= near;
+  gDepth = 1.0 / near;
+  let side = vec2f(-t.way.y, t.way.x); vRest = t.at + (k.x + k.y) * t.way + (k.x - k.y) * side; vLip = k.x * unpack2x16float(t.lip[0]) + k.y * unpack2x16float(t.lip[1]) + k.z * unpack2x16float(t.lip[2]);
+  gNode = pack2x16unorm(k.x * unpack2x16unorm(t.node[0]) + k.y * unpack2x16unorm(t.node[1]) + k.z * unpack2x16unorm(t.node[2]));
+  let kX = k0.xy + sX.xy; let kY = k0.xy + sY.xy; let stX = kX / max(whole + sX.x + sX.y + sX.z, 0.1 * whole) - k0.xy / whole; let stY = kY / max(whole + sY.x + sY.y + sY.z, 0.1 * whole) - k0.xy / whole;
+  gX = (stX.x + stX.y) * t.way + (stX.x - stX.y) * side; gY = (stY.x + stY.y) * t.way + (stY.x - stY.y) * side;
   /* over the edge of a crest the neighbour is another wave: its step does not agree */
   gEx = distance(dpdx(vRest), gX) > 0.6 * length(gX); gEy = distance(dpdy(vRest), gY) > 0.6 * length(gY);
   return true;

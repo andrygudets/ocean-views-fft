@@ -484,7 +484,7 @@ var<private> slowL: f32; var<private> slowS: f32; var<private> slow1: vec4f; var
 fn slowHere() {
   slowL = 0.0; slowS = 0.0;
   if (fpR >= SLOW_LONG.y) { return; }
-  let uv = (slowPx - 0.5) / (4.0 * vec2f(textureDimensions(slowT, 0))); let far = length(cam.eye - vWorld);
+  let uv = (slowPx - 0.5) / (4.0 * vec2f(textureDimensions(slowT, 0))); let far = gDepth;
   let off = abs(textureGather(0, slowT, clampS, uv, 3) - log2(max(far, 1e-3)));
   if (any(off > vec4f(0.01 + 14.0 * fpR / max(far, 1e-3)))) { return; }   /* farther than the surface itself goes away in six pixels */
   slowL = 1.0 - smoothstep(SLOW_LONG.x, SLOW_LONG.y, fpR); slowS = 1.0 - smoothstep(SLOW_SHORT.x, SLOW_SHORT.y, fpR);
@@ -498,7 +498,8 @@ fn slowTake() {
   if (slowS > 0.0) { slow2 = textureSampleLevel(slowT, clampS, uv, 1, 0.0); slowP = textureSampleLevel(slowT, clampS, uv, 3, 0.0).y; }
 }
 /* The water mass at the pixel, after wavesAt */
-fn massHere() -> f32 { var m = slowM.w; if (slowL < 1.0) { m = mix(waterMass(rest - sea.driftPos, fpx), m, slowL); } return m; }
+var<private> gMass: u32;   /* the ready one and its share, two halves */
+fn massHere() -> f32 { let q = unpack2x16float(gMass); var m = q.x; if (q.y < 1.0) { m = mix(waterMass(rest - sea.driftPos, fpx), m, q.y); } return m; }
 /* ln of the patches of the ripples; 0.031 — variance of the noise, the mean stays 1; they fade where a pixel holds a cell */
 fn patchLn(p: vec2f, fp: f32) -> f32 { let bW = RIP_PATCH * (1.0 - smoothstep(0.15, 0.4, fp / RIP_CELL)); return bW * fnoiseDL((p - sea.driftPos) / RIP_CELL, noiseLod(fp) - log2(RIP_CELL)).x - 0.5 * 0.031 * bW * bW; }
 /* The coarse cascade at the pixel, before the others. The foam (scene/waterfoam.wgsl) decides by it alone whether the rest is wanted, all others call wavesAt */
@@ -517,15 +518,17 @@ fn wavesLong() {
 }
 /* The slopes of the coarse cascade in full, as wavesRest will have them */
 fn longSlope() -> vec4f { if (slowL <= 0.0) { return longW.n; } return mix(longW.n, textureSampleLevel(slowT, clampS, (slowPx - 0.5) / (4.0 * vec2f(textureDimensions(slowT, 0))), 0, 0.0), slowL); }
-/* The waves at it: normal, ripples, gusts. p — the drawn point; ripples — false for the foam (scene/waterfoam.wgsl), which is drawn without them: the water rocks it on its own */
-fn wavesAt(p: vec3f, ripples: bool) { wavesLong(); wavesRest(p, ripples); }
-fn wavesRest(p: vec3f, ripples: bool) {
+/* The waves at it: normal, ripples, gusts, and at the end the drawn point itself, for the pixel of the screen. The spline of the ripples needs 25 registers of its own, and what waits beside it makes the most of the whole shader:
+   so the drop of the leaning top is added to the slopes before it, the determinant is counted after it, and what is small waits in halves. ripples — false for the foam (scene/waterfoam.wgsl), which is drawn without them: the water rocks it on its own */
+fn wavesAt(ripples: bool) { wavesLong(); wavesRest(ripples); }
+var<private> gTwo: u32;   /* how many times longer the step to the next pixel is up than across, squared, and lm: two halves */
+fn wavesRest(ripples: bool) {
   /* Normal and Jacobian from the FFT cascades */
   /* the steps are counted at each call and what is ready is fetched after all three: the splines hold 24 registers of their own, and whatever waits beside them makes the most of the whole shader */
   var w1 = longW; var w2 = Cascade(vec4f(0.0), 0.0);
   if (slowS < 1.0) { w2 = cascadeAt(1, uv2, tile2(dQx), tile2(dQy), tC2); }
   let w3 = cascadeAt(2, uv3, tile3(dQx), tile3(dQy), tC3);
-  slowTake(); w1 = Cascade(mix(w1.n, slow1, slowL), mix(w1.c, slowM.x, slowL)); w2 = Cascade(mix(w2.n, slow2, slowS), mix(w2.c, slowM.y, slowS));
+  slowTake(); gMass = pack2x16float(vec2f(slowM.w, slowL)); w1 = Cascade(mix(w1.n, slow1, slowL), mix(w1.c, slowM.x, slowL)); w2 = Cascade(mix(w2.n, slow2, slowS), mix(w2.c, slowM.y, slowS));
   n1 = w1.n; let n2 = w2.n; let n3 = w3.n; let c1 = w1.c; let c2 = w2.c; let c3 = w3.c;
   let c = c1 + c2 + c3;
   sx = n1.x + n2.x + n3.x; sz = n1.y + n2.y + n3.y;
@@ -552,7 +555,7 @@ fn wavesRest(p: vec3f, ripples: bool) {
     h00 += wdL.x * gL.x; h01 += wdL.x * gL.y; h10 += wdL.y * gL.x; h11 += wdL.y * gL.y;
     zc = -0.25 * (qR * gL + lam * gq);
   }
-  let Jn = h00 * h11 - h01 * h10;
+  let slopes = vec2f(sx, sz) + zc;
   ripS = vec2f(0.0);   /* the normal is counted once, with the ripples */
 
   /* Ripples: their slope from the tiles (rippleG), with the steps to the next pixel computed above, so the fetches may stand in a branch */
@@ -580,6 +583,7 @@ fn wavesRest(p: vec3f, ripples: bool) {
     var lnP = slowP; if (slowS < 1.0) { lnP = mix(patchLn(qB, fpx), lnP, slowS); }
     gust *= exp(lnP);
     {
+      gTwo = pack2x16float(vec2f(min(dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12), 6e4), lm));
       var orbR: vec3f;
       var visR: f32; var farR: f32;
       var cap: vec2f; let gR = rippleG(qB, dQx, dQy, gust, sea.shape.y * (n3.z + n3.w), &orbR, &visR, &farR, &cap);
@@ -602,10 +606,11 @@ fn wavesRest(p: vec3f, ripples: bool) {
       ripJ = clamp(1.0 - sea.ripAmp * orbR.z, 0.5, 2.0);
     }
   }
-  V = cam.eye - p; dist = length(V); V /= dist;
-  let sR = vec2f(sx, sz) + ripS + zc;
+  let ray = rayAt(pixelAnew()); dist = length(ray); V = -ray / dist; dist *= gDepth; vWorld = cam.eye - V * dist;
+  let Jn = h00 * h11 - h01 * h10; let sR = slopes + ripS;
   N = normalize(vec3f(-(h11 * sR.x - h10 * sR.y), max(Jn, 0.15), -(h00 * sR.y - h01 * sR.x)));
 }
+fn roughOf(v: f32) -> f32 { return clamp(v + 0.0005, 0.0005, 0.5); }
 /* What of the slopes the pixel does not show; dNx, dNy — change of N.xz to the next pixels */
 fn roughAt(dNx: vec2f, dNy: vec2f) {
   /* Sun glint roughness α² — variance of slopes of waves that are not visible as facets in this pixel:
@@ -624,7 +629,7 @@ fn roughAt(dNx: vec2f, dNy: vec2f) {
   nvL = max(0.35 * abs(V.y), 0.02);
   let rim = smoothstep(0.5, 3.0, abs(dot(N, V)) / nvL);
   varU = lostF + sea.ripFar.x * min(lm / 3.0, 1.0) + gust * sea.ripFar.y + max(gust * (sea.ripR - sea.ripFar.x - sea.ripFar.y) - ripVar, 0.0) + rim * inPix * (dot(dNx, dNx) + dot(dNy, dNy)) / 12.0;
-  alpha2 = clamp(varU + 0.0005, 0.0005, 0.5);
+  alpha2 = roughOf(varU);
 }
 /* Is it the front slope of the large wave, where it breaks, 0…1 */
 fn frontAt(u2: vec2f) -> f32 {
@@ -685,8 +690,8 @@ fn surfaceHere(under: bool) {
   S = sea.sun;
   restAt(vRest, vLip);
   dQx = gX; dQy = gY;
-  let gR = dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12);   /* for the edges below: one number waits in place of two */
-  wavesAt(vWorld, true);
+  wavesAt(true);
+  let two = unpack2x16float(gTwo); let gR = two.x; lm = two.y;
   var dNx = dpdx(N.xz); var dNy = dpdy(N.xz);
   /* over the edge of a crest the normal of the neighbour belongs to another wave: its change goes as along the other axis, by the size of the pixel */
   if (gEx) { dNx = select(dNy * sqrt(min(1.0 / gR, 9.0)), vec2f(0.0), gEy); }

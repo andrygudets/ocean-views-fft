@@ -283,7 +283,7 @@ fn paint() {
   }
 
   if (fPers <= 0.03 && ww <= 0.0) { return; }
-  wavesRest(vWorld, false);
+  wavesRest(false);
 
   /* Pixel size on the drawn surface for the foam pattern: distance × pixel angle over the cosine of the view to the large
      wave. No screen derivatives: they are constant over a triangle and jump at its edges by up to an octave, and they

@@ -15,6 +15,7 @@ struct Level { l: u32 }
 @group(0) @binding(AUTO) var<uniform> level: Level;
 @group(0) @binding(AUTO) var<storage, read_write> trisNow: array<Tri>;
 @group(0) @binding(AUTO) var<storage, read_write> trisSeen: array<u32>;
+@group(0) @binding(AUTO) var<storage, read_write> readyOut: array<TriReady>;
 @group(0) @binding(AUTO) var<storage, read_write> count: array<atomic<u32>, 5>;   /* triangles made, those that stay, from which to which the step goes; how much less exact the mesh is while there are too many */
 @group(0) @binding(AUTO) var<storage, read_write> splitCall: array<u32, 7>;   /* the drawing; the next step */
 /* How strongly the waves of each cascade bend, 1/m, and how high they are, m, with the crests of the first: the largest in every square of 1, 2, 4… cells */
@@ -63,8 +64,8 @@ fn shiftOf(c: u32, p: vec2i) -> vec3f {
 }
 /* How coarse the waves are drawn at the distance d of the rest points, m: as at the nodes (scene/nodes.wgsl), but by the distance alone, for a point is the same in every triangle */
 fn softOf(d: f32) -> f32 { let s = SPLIT_SOFT * (d * d + cam.fan.x * cam.fan.x) / cam.fan.x; let keep = sea.farWave.x / 16.0; return select(s, mix(s, keep, sea.farWave.y), s > keep); }
-/* The cubic B-spline of scene/nodes.wgsl (bspline) in 4 samples of the hardware filter. Its weights are coarse, and a height is wrong by up to 3 mm; but a node stands at its place in the sea, so the error stays with it and nothing trembles.
-   The nodes of the mesh of the screen go along with the camera: those need the exact one */
+/* The cubic B-spline by its 16 texels in 4 samples of the hardware filter: under a bilinear one the waves of a few cells pulse in place instead of running. The spectrum of the displacement makes up for its smoothing (simulation/fft_first.frag).
+   Its weights are coarse, and a height is wrong by up to 3 mm; but a corner stands at its place in the sea, so the error stays with it and nothing trembles */
 fn splineFast(tex: texture_2d<f32>, uv: vec2f) -> vec4f {
   let q = uv * 256.0 - 0.5; let i = floor(q); let f = q - i; let x = cubicW(f.x); let y = cubicW(f.y); let s = vec2f(x.x + x.y, y.x + y.y);
   let a = (i - 0.5 + vec2f(x.y, y.y) / s) / 256.0; let b = (i + 1.5 + vec2f(x.w, y.w) / (1.0 - s)) / 256.0;
@@ -101,7 +102,6 @@ fn mayShow(s: vec3f, t: vec3f, p: vec3f, q: vec3f, half: f32) -> vec2<bool> {
   for (var i = 0; i < 7; i++) { let n = splitView.sides[i]; let k = m - n.w; out = out | (vec2<bool>(min(dot(n.xyz, s), dot(n.xyz, t)) > k) & vec2<bool>(dot(n.xyz, p) > k, dot(n.xyz, q) > k)); }
   return !out;
 }
-/* more is written at the end, for those that stay (mainStay) */
 fn next(a: vec4f, b: vec4f, c: vec4f, at: vec4i) { let i = atomicAdd(&count[0], 1u); if (i < arrayLength(&trisNow)) { trisNow[i].a = a; trisNow[i].b = b; trisNow[i].c = c; trisNow[i].at = at; } }
 @compute @workgroup_size(1) fn mainStart() {
   let n = atomicLoad(&count[0]); let most = arrayLength(&trisNow); var k = max(bitcast<f32>(atomicLoad(&count[4])), 1.0);
@@ -147,12 +147,19 @@ fn rowOf(th: f32) -> f32 {
 }
 /* When all is divided: how many triangles stay, for the drawing and for the last pass */
 @compute @workgroup_size(1) fn mainEnd() { let n = min(atomicLoad(&count[1]), arrayLength(&trisSeen)); splitCall = array<u32, 7>(3u * n, 1u, 0u, 0u, (n + 63u) / 64u, 1u, 1u); }
-/* The place of those that stay in the mesh of the screen and what is known of the cells there (scene/cells.wgsl). A pass of its own: the way back through the rows (fanOf) is the longest count here, and among the triangles that divide each group of 64 paid for both */
+/* What every pixel of a triangle would count anew, once for each of those that stay (TriReady, common/header.wgsl): the place in the mesh of the screen with what is known of the cells there (scene/cells.wgsl), and the weights of the corners. Those are
+   counted from the ray to the middle of the triangle: by its sides, long and narrow as it is seen far away, 32 bits are too few. A pass of its own: the way back through the rows (fanOf) is the longest count here, and among the triangles that divide each group of 64 paid for both */
 @compute @workgroup_size(64) fn mainStay(@builtin(global_invocation_id) g: vec3u) {
   if (g.x >= min(atomicLoad(&count[1]), arrayLength(&trisSeen))) { return; }
-  let i = trisSeen[g.x]; let at = trisNow[i].at; let c = at.xy; let d = at.zw; let m = c + d;
+  let t = trisNow[trisSeen[g.x]]; let at = t.at; let c = at.xy; let d = at.zw; let m = c + d;
   let a = inNodes(restOf(m + turned(d))); let b = inNodes(restOf(m - turned(d))); let e = inNodes(restOf(c)); let n = vec2i(cam.grid);
   let lo = clamp(vec2i(floor(min(a, min(b, e)) * cam.grid)) - 1, vec2i(0), n - 1); let hi = clamp(vec2i(floor(max(a, max(b, e)) * cam.grid)) + 1, lo, min(lo + 23, n - 1)); var bits = 0u;
   for (var y = lo.y; y <= hi.y; y++) { for (var x = lo.x; x <= hi.x; x++) { bits |= cells[y * n.x + x]; } }
-  trisNow[i].more = vec4u(pack2x16unorm(0.5 * a + 0.25), pack2x16unorm(0.5 * b + 0.25), pack2x16unorm(0.5 * e + 0.25), bits);
+  let A = t.a.xyz - cam.eye; let B = t.b.xyz - cam.eye; let C = t.c.xyz - cam.eye; let r = cam.right / dot(cam.right, cam.right); let u = cam.up / dot(cam.up, cam.up); let o = A + B + C;
+  let mid = round((clamp(vec2f(dot(o, r), dot(o, u)) / max(dot(o, cam.fwd), 0.1), vec2f(-1.0), vec2f(1.0)) + 1.0) / sea.pxS); let s = mid * sea.pxS - 1.0;
+  let x = r - cam.fwd * s.x; let y = u - cam.fwd * s.y; let X = vec3f(dot(A, x), dot(B, x), dot(C, x)); let Y = vec3f(dot(A, y), dot(B, y), dot(C, y)); let F = vec3f(dot(A, cam.fwd), dot(B, cam.fwd), dot(C, cam.fwd));
+  var k = X.yzx * Y.zxy - Y.yzx * X.zxy; let vol = dot(k, F); let z = 1.0 / select(1e-20, vol, abs(vol) > 1e-20); k *= z;
+  let kx = (Y.yzx * F.zxy - F.yzx * Y.zxy) * (sea.pxS.x * z); let ky = (F.yzx * X.zxy - X.yzx * F.zxy) * (sea.pxS.y * z);
+  readyOut[g.x] = TriReady(restOf(c), vec2f(d) * SPLIT_UNIT, array<f32, 9>(k.x, k.y, k.z, kx.x, kx.y, kx.z, ky.x, ky.y, ky.z), u32(mid.x) | (u32(mid.y) << 16u),
+    array<u32, 3>(pack2x16unorm(0.5 * a + 0.25), pack2x16unorm(0.5 * b + 0.25), pack2x16unorm(0.5 * e + 0.25)), array<u32, 3>(bitcast<u32>(t.a.w), bitcast<u32>(t.b.w), bitcast<u32>(t.c.w)), bits);
 }

@@ -4,7 +4,7 @@
 @fragment fn fsKind(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
   let g = textureLoad(placeT, vec2i(at.xy), 0).rg;
   if (g.r < 0x8000u) { discard; }
-  let w = waterTris[triOf(g)].more.w;
+  let w = waterReady[triOf(g)].marks;
   return select(select(select(select(1.0, 2.0, (w & 8u) != 0u), 3.0, (w & 16u) != 0u), 4.0, (w & 4u) != 0u), 5.0, (w & 2u) != 0u) / 15.0;   /* fifteenths: whole steps of a depth of 16 bits */
 }
 /* The whole screen at the depth of a kind */

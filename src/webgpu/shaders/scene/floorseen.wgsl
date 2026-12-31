@@ -6,7 +6,7 @@
 @group(0) @binding(AUTO) var<storage, read_write> floorAsked: atomic<u32>;   /* 1 — somebody needs the floor in the picture for the water: a node here, or a thing (mainAsked, scene/objsee.wgsl); else it gets no triangles (scene/floorsplit.wgsl) */
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) q: vec3u) {
   if (any(q.xy > vec2u(cam.grid)) || (cam.isUnder > 0.5 && cam.nearSurf < 0.5)) { return; }
-  let o = 5u * (q.y * u32(cam.nodesW) + q.x); let place = nodesOut[o]; let P = place.xyz; let p0 = nodesOut[o + 1u].xy; let s = nodesOut[o + 4u].y;
+  let o = 4u * (q.y * u32(cam.nodesW) + q.x); let place = nodesOut[o]; let P = place.xyz; let p0 = nodesOut[o + 1u].xy; let s = nodesOut[o + 1u].w;
   if (cam.eye.y <= P.y) { return; }   /* seen from the water */
   let lod = log2(max(s * 256.0 / vec3f(TILE1_M, TILE2_M, TILE3_M), vec3f(1.0)));
   /* The slope of the waves that the cell of the mesh shows */

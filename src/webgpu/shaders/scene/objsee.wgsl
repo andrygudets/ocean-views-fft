@@ -19,7 +19,7 @@ struct Sieve { n: u32, meshes: u32, lists: u32, marks: u32, dt: f32, dot2: f32, 
 var<private> gThing: Thing;
 var<private> gFine: bool = false;
 /* Place of the node of the water nearest to at, 0…1 over the mesh, and the height of the ground under it */
-fn nodeAt(at: vec2f) -> vec4f { let q = vec2u(at * cam.grid + 0.5); return nodes[5u * (q.y * u32(cam.nodesW) + q.x)]; }
+fn nodeAt(at: vec2f) -> vec4f { let q = vec2u(at * cam.grid + 0.5); return nodes[4u * (q.y * u32(cam.nodesW) + q.x)]; }
 /* Half of the length of an object along the horizontal direction u */
 fn halfAlong(u: vec2f, H: vec2f, form: vec4f) -> f32 { return select(dot(abs(u), H), length(vec2f(dot(u, form.xy) * form.z, (u.y * form.x - u.x * form.y) * form.w)), form.z > 0.0); }
 /* The three sides of object i that are seen along v, the unit direction from it to the eye: lit — their brightness in the air, own — their colours, part — the share of each in the picture; fill — the share of its box that

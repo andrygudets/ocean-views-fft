@@ -1,17 +1,7 @@
-/* The nodes of the water mesh (common/fan.wgsl), counted once per frame right after the camera is known; whoever needs the water of this frame reads them. Five for each node, a row of cam.nodesW after a row:
-   0 — place in local coordinates and the height of the floor under it, m; 1 — rest point and the shift of the lip, m; 2 — metres of the reflected and of the refracted ray between which an object may be met, from > to — nowhere;
-   3 — colour of the haze before it and what of the floor is seen there; 4 — the logarithm of the density of the plankton; the step to the next node, m. The ripples are not in them: they are finer than the cells */
+/* The nodes of the water mesh (common/fan.wgsl), counted once per frame right after the camera is known; whoever needs the water of this frame reads them. They are not drawn: the surface has a mesh of its own (scene/split.wgsl). Four for each node, a row of cam.nodesW after a row:
+   0 — place in local coordinates and the height of the floor under it, m; 1 — rest point, m, the logarithm of the density of the plankton, the step to the next node, m; 2 — metres of the reflected and of the refracted ray between which an object may be met, from > to — nowhere;
+   3 — colour of the haze before it and what of the floor is seen there. The ripples are not in them: they are finer than the cells */
 @group(0) @binding(AUTO) var<storage, read_write> nodesOut: array<vec4f>;
-
-/* Cubic B-spline on mip level 0 by its 16 texels; the tile repeats by mask, N is a power of four (simulate.js). The weights are in float: the hardware filter counts them in fixed point (a step of ~15 mm for the 1000 m cascade), and near by the water would jitter.
-   Waves of a few cells pulse in place under bilinear filtering instead of running. The spectrum of the displacement makes up for the
-   smoothing of the spline (simulation/fft_first.frag): it goes exactly through the texels. */
-fn bspline(tex: texture_2d<f32>, uv0: vec2f) -> vec4f {
-  let m = i32(sea.texN) - 1; let q = uv0 * sea.texN - 0.5; let i = floor(q); let f = q - i; let wx = cubicW(f.x); let wy = cubicW(f.y);
-  let x = (vec4i(i32(i.x)) + vec4i(-1, 0, 1, 2)) & vec4i(m); let y = (vec4i(i32(i.y)) + vec4i(-1, 0, 1, 2)) & vec4i(m); var s = vec4f(0.0);
-  for (var k = 0; k < 4; k++) { s += wy[k] * (wx.x * textureLoad(tex, vec2i(x.x, y[k]), 0) + wx.y * textureLoad(tex, vec2i(x.y, y[k]), 0) + wx.z * textureLoad(tex, vec2i(x.z, y[k]), 0) + wx.w * textureLoad(tex, vec2i(x.w, y[k]), 0)); }
-  return s;
-}
 
 const FAR_SOFT: f32 = 0.0077;               /* rad */
 
@@ -47,11 +37,7 @@ fn farTop(at: vec2f, deep: f32, soft: f32, last: bool) -> f32 {
   if (sf > keep) { sf = max(mix(sf, keep, sea.farWave.y), s); }   /* the small crests are smoothed, the large waves are not */
   let sm1 = log2(max(sf / (sea.l1 / 256.0), 1.0)); let sm2 = log2(max(sf / (TILE2_M / 256.0), 1.0)); let sm3 = log2(max(sf / (TILE3_M / 256.0), 1.0));
   let uv2 = tile2(p0); let uv3 = tile3(p0);
-  var d1 = textureSampleLevel(disp1T, wrapS, p0 / sea.l1, sm1); var d2 = textureSampleLevel(disp2T, wrapS, uv2, sm2); var d3 = textureSampleLevel(disp3T, wrapS, uv3, sm3);
-  /* near the camera (level < 1) — through the B-spline, by level 1 we pass smoothly to an ordinary sample */
-  if (sm1 < 1.0) { d1 = mix(bspline(disp1T, p0 / sea.l1), d1, smoothstep(0.5, 1.0, sm1)); }
-  if (sm2 < 1.0) { d2 = mix(bspline(disp2T, uv2), d2, smoothstep(0.5, 1.0, sm2)); }
-  if (sm3 < 1.0) { d3 = mix(bspline(disp3T, uv3), d3, smoothstep(0.5, 1.0, sm3)); }
+  let d1 = textureSampleLevel(disp1T, wrapS, p0 / sea.l1, sm1); let d2 = textureSampleLevel(disp2T, wrapS, uv2, sm2); let d3 = textureSampleLevel(disp3T, wrapS, uv3, sm3);
   let d = d1.xyz + d2.xyz + d3.xyz;
 
   /* Breaking: the front of a breaking wave leans forward along its own direction n, the top more than the slope
@@ -72,6 +58,6 @@ fn farTop(at: vec2f, deep: f32, soft: f32, last: bool) -> f32 {
   var ground = 0.0; if (sea.bottom > 0.5) { ground = floorHc(P.xz, 0.0); }
   /* The logarithm of the density of the plankton in the upper metres: its clouds are far larger than a cell */
   var life = 0.0; if (sea.plkQ.z > 0.5) { life = log(plkField(p0, 1.0, 0.25 * s)); }
-  let o = 5u * (q.y * u32(cam.nodesW) + q.x);
-  nodesOut[o] = vec4f(P, ground); nodesOut[o + 1u] = vec4f(p0, nB * lip); nodesOut[o + 2u] = vec4f(1e4, 0.0, 1e4, 0.0); nodesOut[o + 3u] = vec4f(nodeHaze(P - cam.eye), 0.0); nodesOut[o + 4u] = vec4f(life, s, 0.0, 0.0);
+  let o = 4u * (q.y * u32(cam.nodesW) + q.x);
+  nodesOut[o] = vec4f(P, ground); nodesOut[o + 1u] = vec4f(p0, life, s); nodesOut[o + 2u] = vec4f(1e4, 0.0, 1e4, 0.0); nodesOut[o + 3u] = vec4f(nodeHaze(P - cam.eye), 0.0);
 }

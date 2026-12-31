@@ -10,7 +10,7 @@ fn murkTo(m: vec3f, t: f32) -> f32 { return select(mix(m.y, m.z, min((t - MURK[1
 /* values of this pixel; called once where the ray starts under water; t — metres to what stands in it */
 fn underInit(t: f32) {
   if (sea.shaftOn < 0.5) { return; }
-  var uv = pixel.xy * sea.shaftK;
+  var uv = pixelAnew() * sea.shaftK;
   if (sea.shaftP > 0.0) { uv.x = (uv.x + 2.0) * sea.shaftP; }
   let q = textureSampleLevel(shaftT, clampS, uv, 0.0); gShaft = q.r; gPlk = murkTo(q.gba, t);
 }

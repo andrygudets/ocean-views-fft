@@ -17,16 +17,17 @@ fn paint() {
   let px = min(vec2f(4 * vec2i(at.x % side, 4 * at.y + at.x / side)) + 2.5, vec2f(frame) - 0.5);
   frag = 0u;
   if ((textureLoad(placeT, vec2i(px), 0).g & 0x4000u) == 0u || !fromMesh(px)) { return; }
-  let far = length(cam.eye - vWorld);
+  let far = gDepth * length(rayAt(px));
   frag = u32(clamp((log2(far) + 4.0) / 20.0, 0.0, 1.0) * 255.0 + 0.5) << 24;
   S = sea.sun;
   restAt(vRest, vLip);
   if (textureSampleLevel(foamT, wrapS, rest / TILE1_M, 3.0).g <= 0.004) { return; }   /* none about: on most of a calm sea */
   dust = min(hash21(pixel.xy), 0.999);
+  pixel = vec4f(px, 0.0, 1.0);   /* from here on that of the frame: by it the waves find the ray */
   dQx = 4.0 * gX; dQy = 4.0 * gY;   /* the step to the next point here */
   let tx1 = TILE1_M / sea.foamN;
   let wd = sea.windD;
-  wavesAt(vWorld, false);
+  wavesAt(false);
   /* Its size on the drawn surface, as for the foam (scene/waterfoam.wgsl) */
   let pxD = 4.0 * dist * sea.pixAng; let g0 = max(abs(V.y), 0.02);
   let sN = n1.xy + textureSampleLevel(wavesT, wrapS, uv2, 1, LODJ).xy; let sL = sN * (1.0 - smoothstep(0.15, 1.0, pxD / g0));

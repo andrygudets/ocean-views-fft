@@ -4,7 +4,7 @@
    floor and on the things (scene/water.wgsl, scene/watersurface.wgsl) and of lampRay (common/lamps.wgsl): they change together. A node left out where the light is seen would show the edge of its cell. The twin of webgl/shaders/scene/lampmark.frag */
 @group(0) @binding(AUTO) var<storage, read_write> lampMarksOut: array<u32>;
 const TILT: f32 = 3.5;   /* TILT — how far from the wave a facet may be tilted, in shares of the spread of the slopes */
-fn nodeAt(p: vec2i, k: i32) -> vec4f { return nodes[5 * (p.y * i32(cam.nodesW) + p.x) + k]; }
+fn nodeAt(p: vec2i, k: i32) -> vec4f { return nodes[4 * (p.y * i32(cam.nodesW) + p.x) + k]; }
 /* The slope between the unit directions n and h */
 fn slopeOf(n: vec3f, h: vec3f) -> f32 { let c = dot(n, h); return select(1e4, length(cross(n, h)) / max(c, 1e-4), c > 0.0); }
 /* The largest density of the facets (GGX) that miss the direction needed by the slope s, over all the roughness that a pixel may have, a0 … v: x; y — that roughness */
@@ -66,7 +66,7 @@ fn lampsAdd(o: vec4f, I: vec3f, n: vec2f, sig: f32, look: vec4f, w: WaterHere, f
 }
 /* The slope of the waves that a cell of the mesh at the node shows: xz of the normal, turned to the eye */
 fn slopeAt(p: vec2i) -> vec2f {
-  let q = nodeAt(p, 1).xy; let l = log2(max(nodeAt(p, 4).y * TEX_N / vec3f(TILE1_M, TILE2_M, TILE3_M), vec3f(1.0)));
+  let q = nodeAt(p, 1).xy; let l = log2(max(nodeAt(p, 1).w * TEX_N / vec3f(TILE1_M, TILE2_M, TILE3_M), vec3f(1.0)));
   let g = textureSampleLevel(wavesT, wrapS, q / TILE1_M, 0, l.x).xy + textureSampleLevel(wavesT, wrapS, tile2(q), 1, l.y).xy + textureSampleLevel(wavesT, wrapS, tile3(q), 2, l.z).xy;
   let N = normalize(vec3f(-g.x, 1.0, -g.y)); return select(N.xz, -N.xz, dot(nodeAt(p, 0).xyz - cam.eye, N) > 0.0);
 }
@@ -80,7 +80,7 @@ fn slopeAt(p: vec2i) -> vec2f {
   var hid = w.hidden;
   for (var k = 0; k < 4; k++) { hid = max(hid, waterAtFan(g + one * vec2f(select(1.0, -1.0, k < 2), select(1.0, -1.0, (k & 1) == 0))).hidden); }
   let foam = smoothstep(0.01, 0.05, hid);
-  let sig = sqrt(0.5 * (sea.ripR + lostAt(nodeAt(at, 4).y)));   /* slope spread on each axis that the node does not show */
+  let sig = sqrt(0.5 * (sea.ripR + lostAt(nodeAt(at, 1).w)));   /* slope spread on each axis that the node does not show */
   /* by the wave at the node itself and by the larger one it stands on */
   var m = vec2f(0.0); var d = vec2f(0.0);
   for (var j = -2; j <= 2; j++) { for (var i = -2; i <= 2; i++) { let n = slopeAt(clamp(at + vec2i(i, j), vec2i(0), vec2i(cam.grid))); m += n / 25.0; d += n * n / 25.0; } }

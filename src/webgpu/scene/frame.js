@@ -36,15 +36,16 @@ yield;
 const progCamera = gpuCompute('camera', NUMBERS + NOISE + SCENE + SPECTRUM + CUBIC + BREAKFIELD + WATERHEIGHT + FAN + CAMERA_CS), progLine = gpuCompute('waterline', NUMBERS + CUBIC + BREAKFIELD + WATERHEIGHT + WATERLINE_CS), progNodes = gpuCompute('nodes', NUMBERS + NOISE + SCENE + CUBIC + BREAKFIELD + SKYAT + NODELOOK + PLANKTON + FAN + FANREST + NODES_CS);
 const progWaterMap = gpuRender('water in the frame', SKY + PLANKTON + WATERMASS + BREAKFIELD + FAN + FANREST + FULL_VS + WATERMAP_FS, { targets: Array(4).fill('rgba16float') });
 /* The surface of the water (scene/split.wgsl): room for so many triangles, all that come up while they divide; SPLIT_MISS — see sea.split. The estimate is from above: what is drawn misses by about a tenth of it. SPLIT_STEPS — 23 halvings from the first triangles to the smallest, and one step more in which those stay */
-const TRIS_MOST = 300000, SPLIT_MISS = 10, SPLIT_STEPS = 24, LEVEL = gpuStruct('Level', { l: 'u32' }), levels = [1, 2, 3, 4, 5, 6, 7, 8].map(l => { const p = gpuParams(LEVEL); p.set({ l }); return { l, p }; });
+/* A halved triangle leaves the list for two others, so no more than half of all stay, and half of the first ones (2 · 88 · 88, mainBase) */
+const TRIS_MOST = 300000, TRIS_STAY = TRIS_MOST / 2 + 88 * 88, SPLIT_MISS = 10, SPLIT_STEPS = 24, LEVEL = gpuStruct('Level', { l: 'u32' }), levels = [1, 2, 3, 4, 5, 6, 7, 8].map(l => { const p = gpuParams(LEVEL); p.set({ l }); return { l, p }; });
 const progSplit = Object.fromEntries(['Lip', 'Field', 'Most', 'Start', 'Rows', 'Base', 'Next', 'Split', 'End', 'Stay'].map(n => [n, gpuCompute('surface, ' + n, NUMBERS + LEVEL.wgsl + NOISE + SCENE + CUBIC + BREAKFIELD + FAN + FANREST + NODES_CS + HALVING + SPLIT_CS.replace(/struct Level [^}]*}/, ''), 'main' + n)]));
 const splitCount = gpuBuffer('surface, count', 20, 'storage from'), splitCall = gpuBuffer('surface, calls', 28, 'storage indirect'), splitField = gpuBuffer('surface, field', 3 * 87381 * 8, 'storage'), splitView = gpuBuffer('surface, view', 640, 'storage'), splitLip = gpuBuffer('surface, lip', 256 * 256 * 16, 'storage'), splitTold = { all: 0, seen: 0 };
 const splitTell = gpuTell(splitCount, got => { [splitTold.all, splitTold.seen] = new Uint32Array(got); });
-gpuThings.waterTris = gpuBuffer('surface, triangles', 80 * TRIS_MOST, 'storage'); gpuThings.waterSeen = gpuBuffer('surface, those that stay', 4 * TRIS_MOST, 'storage');
+gpuThings.waterTris = gpuBuffer('surface, triangles', 64 * TRIS_MOST, 'storage'); gpuThings.waterSeen = gpuBuffer('surface, those that stay', 4 * TRIS_STAY, 'storage'); gpuThings.waterReady = gpuBuffer('surface, ready for the pixels', 88 * TRIS_STAY, 'storage');
 /* Without the water in the frame there is nothing to begin with: the steps after it find no triangles */
 const splitSizes = { Lip: onlySeen([32, 32, 1]), Field: onlySeen([32, 32, 3]), Most: levels.map(({ l }) => onlySeen([Math.ceil((256 >> l) / 8), Math.ceil((256 >> l) / 8), 3])), Rows: onlySeen([3, 1, 1]), Base: onlySeen([11, 11, 1]) };
 function splitRun(){
-  const bind = { trisNow: gpuThings.waterTris, trisSeen: gpuThings.waterSeen, count: splitCount, splitCall, fieldOut: splitField, field: splitField, viewOut: splitView, splitView, lipOut: splitLip, lipIn: splitLip }, of = (n, size, more) => ({ prog: progSplit[n], bind: { ...bind, ...more }, size });
+  const bind = { trisNow: gpuThings.waterTris, trisSeen: gpuThings.waterSeen, readyOut: gpuThings.waterReady, count: splitCount, splitCall, fieldOut: splitField, field: splitField, viewOut: splitView, splitView, lipOut: splitLip, lipIn: splitLip }, of = (n, size, more) => ({ prog: progSplit[n], bind: { ...bind, ...more }, size });
   const step = [of('Next', [1, 1, 1]), of('Split', { buffer: splitCall, at: 16 })];
   gpuRun('surface', [of('Lip', splitSizes.Lip), of('Field', splitSizes.Field), ...levels.map(({ p }, i) => of('Most', splitSizes.Most[i], { level: p })), of('Start', [1, 1, 1]), of('Rows', splitSizes.Rows), of('Base', splitSizes.Base), ...Array(SPLIT_STEPS).fill(step).flat(), of('End', [1, 1, 1]), of('Stay', { buffer: splitCall, at: 16 })]);
   splitTell.ask();
@@ -97,7 +98,7 @@ function roomFor(W, H){
   if (room.grid !== g){
     if (room.grid){ for (const n of ['nodes', 'nodesLook', 'cells', 'lampMarks', 'waterlineT', ...WATER_MAP]) gpuDrop(gpuThings[n]); if (room.marks) gpuDrop(room.marks); room.marks = null; }
     room.grid = g;
-    gpuThings.nodes = gpuBuffer('nodes', (g.most + 1) * (g.rows + 1) * 5 * 16, 'storage'); gpuThings.nodesLook = gpuBuffer('nodes, packed', (g.most + 1) * (g.rows + 1) * 16, 'storage'); gpuThings.cells = gpuBuffer('cells', g.most * g.rows * 4, 'storage'); gpuThings.lampMarks = gpuBuffer('lamps, marks', (g.most + 1) * (g.rows + 1) * 4, 'storage');
+    gpuThings.nodes = gpuBuffer('nodes', (g.most + 1) * (g.rows + 1) * 4 * 16, 'storage'); gpuThings.nodesLook = gpuBuffer('nodes, packed', (g.most + 1) * (g.rows + 1) * 16, 'storage'); gpuThings.cells = gpuBuffer('cells', g.most * g.rows * 4, 'storage'); gpuThings.lampMarks = gpuBuffer('lamps, marks', (g.most + 1) * (g.rows + 1) * 4, 'storage');
     room.map = [Math.round((g.most + 1) / 2), Math.round(g.rows * 0.71)]; room.line = mapSizes(g).line;
     for (const n of WATER_MAP) gpuThings[n] = gpuTexture('water in the frame', 'rgba16float', { size: room.map });
     gpuThings.waterlineT = gpuTexture('waterline', 'r32float', { size: room.line, use: 'sample store' });
