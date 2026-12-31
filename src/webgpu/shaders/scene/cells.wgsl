@@ -23,6 +23,12 @@ fn thingAt(p: vec2i) -> bool {
   for (var j = -1; j <= 2; j++) { for (var i = -1; i <= 2; i++) { let q = nodeAt(vec2u(clamp(p + vec2i(i, j), vec2i(0), vec2i(cam.grid))), 2u); if (q.x < q.y) { return true; } } }
   return false;
 }
+/* What every pixel of the water wants of a node, in 16 bytes in place of three of its five vectors: colour of the haze and what is seen of the floor by 16 bits, height of the floor, logarithm of the density of the plankton. When all of the node is known */
+@group(0) @binding(AUTO) var<storage, read_write> nodesLookOut: array<vec4u>;
+@compute @workgroup_size(8, 8) fn mainPack(@builtin(global_invocation_id) q: vec3u) {
+  if (any(q.xy > vec2u(cam.grid))) { return; }
+  let h = nodeAt(q.xy, 3u); nodesLookOut[q.y * u32(cam.nodesW) + q.x] = vec4u(pack2x16float(h.xy), pack2x16float(h.zw), bitcast<u32>(nodeAt(q.xy, 0u).w), bitcast<u32>(nodeAt(q.xy, 4u).x));
+}
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) q: vec3u) {
   let n = vec2u(cam.grid); let p = q.xy;
   if (any(p >= n)) { return; }

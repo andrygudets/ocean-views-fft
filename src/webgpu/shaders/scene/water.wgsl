@@ -11,18 +11,20 @@ fn reflSky(d: vec3f, Lsea: vec3f) -> vec3f {
 var<private> frag: vec4f;
 /* The foam is drawn without the ripples, and they rock it here: it is taken from the pixel whose water they have brought. d — where from, m on the water at rest. The answer — the step to that pixel, up to 31 each way.
    Not from another wave behind the edge of a crest: there the pixel's own */
+fn pixelAt() -> vec2i { return vec2i(floor(pixel.xy)); }   /* found anew where it is wanted: the whole numbers of fromMesh would wait for it through the shader */
+fn pixelMid() -> vec2f { return vec2f(pixelAt()) + 0.5; }
 fn foamStep(d: vec2f) -> vec2i {
   let k = gX.x * gY.y - gX.y * gY.x;
   var px = vec2f(gY.y * d.x - gY.x * d.y, gX.x * d.y - gX.y * d.x) / (select(1e-12, k, abs(k) > 1e-12));
   px *= min(1.0, 24.0 * inverseSqrt(max(dot(px, px), 1e-6)));
-  let at = vec2i(pixel.xy); let q = vec2i(floor(pixel.xy + px)) - at;
+  let at = pixelAt(); let q = vec2i(floor(pixelMid() + px)) - at;
   if (all(q == vec2i(0))) { return q; }
   let g = textureLoad(placeT, at + q, 0).rg;
   if (g.r < 0x8000u) { return vec2i(0); }
   let t = waterTris[triOf(g)].at;   /* the water looked for has to be near that triangle, no farther than its longest side */
-  return select(q, vec2i(0), distance(restOf(t.xy), vRest + d) > 3.0 * length(vec2f(t.zw)) * SPLIT_UNIT + 0.5);
+  return select(q, vec2i(0), distance(restOf(t.xy), rest + d) > 3.0 * length(vec2f(t.zw)) * SPLIT_UNIT + 0.5);
 }
-fn foamPx(b: u32) -> vec2i { return vec2i(pixel.xy) + vec2i(vec2u(b & 63u, (b >> 6) & 63u)) - 32; }   /* the pixel of the foam by the packed step (foamAt, below) */
+fn foamPx(b: u32) -> vec2i { return pixelAt() + vec2i(vec2u(b & 63u, (b >> 6) & 63u)) - 32; }   /* the pixel of the foam by the packed step (foamAt, below) */
 
 /* The foam q (scene/waterfoam.wgsl) where the ripples squeeze it J times: x — how much of the water it hides, y — how light it is against the fresh one. The density goes up, and white threads come out of the thin film; between
    the crests it is torn.
@@ -47,7 +49,7 @@ fn foamCover(q: u32, J: f32) -> vec2f {
 /* Light of the bubbles at the pixel, a share of BUBBLES_MOST, between the four points around it (scene/waterbubbles.wgsl). What stands much nearer or farther is another wave and hardly counts */
 fn bubblesHere() -> vec3f {
   let frame = vec2i(textureDimensions(placeT, 0)); let side = (frame + 3) >> vec2u(2);
-  let p = (pixel.xy - 2.5) / 4.0; let f = fract(p);
+  let p = (pixelMid() - 2.5) / 4.0; let f = fract(p);
   let b0 = vec2i(floor(p));
   let here = (log2(dist) + 4.0) / 20.0 * 255.0;
   var a = vec4f(0.0);
@@ -62,20 +64,15 @@ fn bubblesHere() -> vec3f {
   return a.rgb / a.a;
 }
 fn paint() {
-  fourNow();
-  if (!fromMesh(pixel.xy)) { discard; }
-  let mine = !pixelStartsUnder(sea.pxS);   /* with the lens in the surface the other pixels are drawn by scene/waterbelow.wgsl */
-  if (cam.nearSurf > 0.5) { var own = f32(mine); own += abs(dpdx(own)); own += abs(dpdy(own)); if (own < 0.5) { discard; } }
-  S = sea.sun;
-  restAt(vRest, vLip);
-  dQx = gX; dQy = gY;
+  surfaceHere(false);
   /* For the glow of the crests (below): how thin the crest is, 0…1.
      The thickness thinP: how much the point is above the water around it — its height minus the height averaged over ~5 m (mip levels of displacement); largest at the edge, zero on a gentle swell, below
      zero in a trough. A breaking edge is the thinnest water: the lip shift lam in fractions of its largest shift raises it. Its fetches are made only where the glow is not 0: high enough and against the sun.
-     Counted before the ripples: there the shader is the fullest, and the coordinates of the three cascades would wait through them */
-  let hG = vWorld.y * sea.over.x; var thinP = 0.0;
-  if (sea.scatK > 0.0 && sea.glow.x > 0.0 && hG > sea.glow.y && dot(cam.eye - vWorld, S) < 0.0){
-    uv1 = rest / TILE1_M; uv2 = tile2(rest); uv3 = tile3(rest);
+     Counted after the ripples: there the shader is the fullest, and the answer would wait through them */
+  var thinP = 0.0;
+  if (sea.scatK > 0.0 && sea.glow.x > 0.0 && vWorld.y > sea.glow.y / sea.over.x && dot(cam.eye - vWorld, S) < 0.0){
+    /* where the ripples have carried the point, centimetres aside: the coordinates of wavesAt would wait for it through the splines, six numbers */
+    let p = rest - ripOff; uv1 = p / TILE1_M; uv2 = tile2(p); uv3 = tile3(p);
     let tC = vec3f(TILE1_M, TILE2_M, TILE3_M) / TEX_N; let lS = log2(max(length(abs(dQx) + abs(dQy)) / tC, vec3f(1.0))); let lM = max(lS, log2(5.0 / tC));   /* cells of the cascades, m; levels: the pixel, ~5 m */
     let cN = (textureSampleLevel(heightsT, wrapS, uv1, 0, lS.x).y - textureSampleLevel(heightsT, wrapS, uv1, 0, lM.x).y
               + textureSampleLevel(heightsT, wrapS, uv2, 1, lS.y).y - textureSampleLevel(heightsT, wrapS, uv2, 1, lM.y).y
@@ -84,14 +81,6 @@ fn paint() {
     thinP = cP / (cP + 0.7);
     if (sea.brk > 0.0) { thinP = max(thinP, clamp(lam * sea.over.y, 0.0, 1.0)); }
   }
-  wavesAt(vWorld, true);
-  var dNx = dpdx(N.xz); var dNy = dpdy(N.xz);
-  /* over the edge of a crest the normal of the neighbour belongs to another wave: its change goes as along the other axis, by the size of the pixel */
-  let gR = dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12);
-  if (gEx) { dNx = select(dNy * sqrt(min(1.0 / gR, 9.0)), vec2f(0.0), gEy); }
-  if (gEy) { dNy = select(dNx * sqrt(min(gR, 9.0)), vec2f(0.0), gEx); }
-  if (!mine) { discard; }   /* no derivatives below */
-  roughAt(dNx, dNy);
 
   let tx1 = TILE1_M / sea.foamN;
   /* The foam here. Under solid foam the water is not seen: nothing of it is counted but the waves and the ripples that carry the foam and light it */
@@ -99,9 +88,9 @@ fn paint() {
      5 — how light it is, 7 — density of the haze over it */
   var foamAt = 0u;
   var hid = false;
-  if (WATER_FOAM && sea.foamK > 0.0){
+  if (WATER_FOAM && gFoamy && sea.foamK > 0.0){
     let q = foamStep(-ripOff);
-    let fd = textureLoad(foamDrawnT, vec2i(pixel.xy) + q, 0).r;
+    let fd = textureLoad(foamDrawnT, pixelAt() + q, 0).r;
     var c: vec2f; if (fd != 0u) { c = foamCover(fd, ripJ); } else { c = vec2f(0.0); }
     hid = c.x > 0.997;
     /* the haze lies over all the foam, also where it is too thin to be seen: straight from its field. By the level, not by the steps to the next pixel: those held 24 registers more */
@@ -111,7 +100,7 @@ fn paint() {
   let hFloor = select(0.0, vWorld.y - vFloorY, sea.bottom > 0.5);
 
   var bioL = vec3f(0.0);   /* glow of the plankton */
-  if (WATER_GLOW && sea.bio > 0.0){ let tB = refract(-V, N, 0.75); bioL = bioGlow(tB.xz / max(-tB.y, 0.4), select(0.0, frontAt(), sea.brk > 0.0), tx1); }
+  if (WATER_GLOW && sea.bio > 0.0){ let tB = refract(-V, N, 0.75); bioL = bioGlow(tB.xz / max(-tB.y, 0.4), select(0.0, frontAt(tile2(rest - ripOff)), sea.brk > 0.0), tx1); }
 
   towardEye();
   /* Water body and floor. Water model — common/lighting.wgsl: absorption and scattering of the Jerlov type of the selected sea,
@@ -169,7 +158,7 @@ fn paint() {
   refl *= 0.25;
 
   /* The bubbles, ready with their light (scene/waterbubbles.wgsl): they lie in the water, under the reflection, so they are mixed in here */
-  if (WATER_FOAM && !hid && sea.foamK > 0.0 && sea.bub.x > 0.0) { under = mix(under, sea.edUp * (BUBBLES_MOST / 1.7689), bubblesHere()); }
+  if (WATER_FOAM && gBubbly && !hid && sea.foamK > 0.0 && sea.bub.x > 0.0) { under = mix(under, sea.edUp * (BUBBLES_MOST / 1.7689), bubblesHere()); }
 
   /* Glow of the crests against the sun: an artistic term after the scheme of «Atlas» (Mihelich, Tcheblokov, GDC 2019), not a
      scattering integral. It grows with the height of the point, with the view toward the sun (V against S) and with the
@@ -178,6 +167,7 @@ fn paint() {
      N·S < 0: with the sun at 30° that held for ≤ 0.15 % of the pixels, and the crests did not glow.
      The slider «Glow from height» moves its lower edge along the wave; at two crest heights (hG = 2, the tallest crests) the
      strength stays the same. «Light in water» 0 or «Crest glow» 0 — no glow. */
+  let hG = (cam.eye.y - V.y * dist) * sea.over.x;   /* height of the point, in halves of Hs; from the way to the eye, which waits anyway */
   if (!hid && sea.scatK > 0.0 && sea.glow.x > 0.0 && hG > sea.glow.y && dot(V, S) < 0.0){
     let xS = -dot(V, S); let yS = 0.5 - 0.5 * dot(N, S); let gl = sea.glow.x * 2.0 * (hG - sea.glow.y) * sea.over.w * (0.25 + 0.75 * thinP) * xS * xS * xS * yS * yS;
     under += sea.sunE * sea.scatK * gl * exp(-waterMuD(massT) * mix(6.0, 1.5, thinP));

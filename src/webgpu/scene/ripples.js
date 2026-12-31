@@ -7,12 +7,14 @@ gpuThings.ripMT = ripTex;
 const ripRows = [], ripRowsOf = n => { for (let c = ripRows.length ? 3 : 0; c < n; c++){ const t = Math.min(c, 2), M = Math.min(Math.ceil(RIP_TILE[t] / RIP_CUT[t + 1]), RIP_SIDE / 2 - 1); for (let y = 0; y < RIP_SIDE; y++) if (y <= M || y >= RIP_SIDE - M) ripRows.push(c, y); } return ripRows.length / 2; };
 const ripRows3 = ripRowsOf(3), ripRows4 = ripRowsOf(4), ripRowsBuf = gpuBuffer('ripple rows', new Uint32Array(ripRows), 'storage');
 const progRipInit = gpuCompute('ripple spectrum', NUMBERS + RANDOM + RIPINIT_CS), progRipX = gpuCompute('ripples x', NUMBERS + COMPLEX + FFT + RIPX_CS), progRipZ = gpuCompute('ripples z', NUMBERS + COMPLEX + FFT + RIPZ_CS), progRipMap = gpuCompute('ripple map', NUMBERS + RIPMAP_CS);
-function rippleRun({ spectrum, map }){
+/* by the number of the tiles with waves, 3 or 4 */
+const ripSteps = Object.fromEntries([[3, ripRows3], [4, ripRows4]].map(([n, rows]) => [n, [
+  { prog: progRipX, bind: { h0T: ripH0, rows: ripRowsBuf, lineR: ripLine }, size: onlySeen([rows, 1, 1]) },
+  { prog: progRipZ, bind: { lineR: ripLine, fieldOut: ripField }, size: onlySeen([RIP_SIDE, n, 1]) }]]));
+const ripPicture = [{ prog: progRipMap, bind: { in0T: ripField, ripOut: ripTex }, size: onlySeen([RIP_SIDE / 4, RIP_SIDE / 4, 1]) }], ripMips = gpuMipSteps(ripTex).map(s => ({ ...s, size: onlySeen(s.size) }));
+/* After the camera: only the water shows them. Also on pause: whether they were counted for this moment, before the camera turned to the water, only the card knows */
+function rippleRun({ spectrum }){
   if (spectrum) gpuRun('ripple spectrum', [{ prog: progRipInit, bind: { h0Out: ripH0 }, size: [3 * RIP_SIDE / 8, RIP_SIDE / 8, 1] }]);
-  if (!map) return;
-  gpuRun('ripples', [
-    { prog: progRipX, bind: { h0T: ripH0, rows: ripRowsBuf, lineR: ripLine }, size: [ripCap ? ripRows4 : ripRows3, 1, 1] },
-    { prog: progRipZ, bind: { lineR: ripLine, fieldOut: ripField }, size: [RIP_SIDE, ripCap ? 4 : 3, 1] },
-    { prog: progRipMap, bind: { in0T: ripField, ripOut: ripTex }, size: [RIP_SIDE / 4, RIP_SIDE / 4, 1] }]);
-  gpuMips(ripTex);
+  gpuRun('ripples', [...ripSteps[ripCap ? 4 : 3], ...ripPicture]);
+  gpuRun('mips', ripMips);
 }

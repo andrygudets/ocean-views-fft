@@ -45,6 +45,7 @@ fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
 @group(0) @binding(AUTO) var plumeT: texture_2d<f32>;     /* plumes: R — density, G — age, s */
 @group(0) @binding(AUTO) var ripMT: texture_2d_array<f32>;   /* the ripples of the frame, a layer per tile, and their capillaries */
 @group(0) @binding(AUTO) var noiseT: texture_2d<f32>;
+@group(0) @binding(AUTO) var mistT: texture_3d<f32>;      /* vnoise3 laid ready, a texel per cell (mistNoise, common/noise.wgsl) */
 @group(0) @binding(AUTO) var cloudT: texture_2d<f32>;
 @group(0) @binding(AUTO) var skyMapT: texture_2d<f32>;
 @group(0) @binding(AUTO) var floorAT: texture_2d_array<f32>;
@@ -61,8 +62,7 @@ fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
 @group(0) @binding(AUTO) var depthT: texture_2d<f32>;
 @group(0) @binding(AUTO) var sunT: texture_2d<f32>;       /* how the waves gather the light of the sun under them, at four depths (scene/sunmap.wgsl) */
 @group(0) @binding(AUTO) var fogT: texture_2d<f32>;       /* the flying spray of the frame */
-@group(0) @binding(AUTO) var shareT: texture_2d<f32>;     /* the light that the water has scattered (common/soft.wgsl): share of each pixel; its light; the same spread */
-@group(0) @binding(AUTO) var smallT: texture_2d<f32>;
+@group(0) @binding(AUTO) var smallT: texture_2d<f32>;     /* the light that the water has scattered (common/soft.wgsl); the same spread */
 @group(0) @binding(AUTO) var wideT: texture_2d<f32>;
 @group(0) @binding(AUTO) var wmUT: texture_2d<f32>;       /* the water in the frame (scene/watermap.wgsl) */
 @group(0) @binding(AUTO) var wmDT: texture_2d<f32>;
@@ -70,6 +70,8 @@ fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
 @group(0) @binding(AUTO) var wmLT: texture_2d<f32>;
 /* The nodes of the mesh, five for each (scene/nodes.wgsl), and what is known of its cells (scene/cells.wgsl) */
 @group(0) @binding(AUTO) var<storage, read> nodes: array<vec4f>;
+@group(0) @binding(AUTO) var<storage, read> nodesLook: array<vec4u>;   /* what every pixel of the water takes from a node, close together (mainPack, scene/cells.wgsl) */
+
 @group(0) @binding(AUTO) var<storage, read> cells: array<u32>;
 /* The surface of the water (scene/split.wgsl). A triangle: its three corners, m, with the shift of the lip there, two halves, c — across from the longest side; at — where c stands and the way from it to the middle of that side, both on the lattice of
    the coarse cascade, 128 units a cell; more — the places of the corners in the even mesh of the screen, and what is known of its cells under the triangle */

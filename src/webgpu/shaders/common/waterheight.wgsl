@@ -1,7 +1,7 @@
 /* Bilinear sampling of level 0 with weights in float: 4 texelFetch, tile repeat by mod. The hardware filter
    computes weights in fixed point (~1/256 of a cell), and neighbouring near-plane points are millimetres apart:
    the water height would jump, and the waterline at the lens would go in steps
-   (the same in water.wgsl, bilinFetch). */
+   (the same in scene/nodes.wgsl, bspline). */
 fn bilinF(tex: texture_2d<f32>, uv: vec2f) -> vec4f {
   let n = vec2i(textureDimensions(tex, 0));
   let sz = vec2f(n);

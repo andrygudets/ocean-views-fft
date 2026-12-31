@@ -32,7 +32,7 @@ fn paint() {
   let sN = n1.xy + textureSampleLevel(wavesT, wrapS, uv2, 1, LODJ).xy; let sL = sN * (1.0 - smoothstep(0.15, 1.0, pxD / g0));
   let fpS = pxD / max(abs(dot(normalize(vec3f(-sL.x, 1.0, -sL.y)), V)), 0.5 * g0);
   /* A layer is looked up where the refracted ray reaches its depth (scene/water.wgsl) */
-  towardEye();
+  towardEye(); nodesHere();
   let T = refract(-V, N, 0.75); let nL = normalize(vec3f(-sN.x, 1.0, -sN.y));
   let cosL = max(-dot(T, nL), 0.4);
   let massT = massHere();

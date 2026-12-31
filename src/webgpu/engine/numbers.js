@@ -22,7 +22,7 @@ const SEA = gpuStruct('Sea', {
   moon: 'vec3f', moonAx: 'vec3f', moonC: 'vec3f', moonG: 'vec3f', moonPh: 'vec2f', moonQ: 'vec2f', starK: 'f32', eqX: 'vec3f', eqY: 'vec3f', eqZ: 'vec3f',
   /* the water: optical properties, 1/m, the light in it, its clouds of plankton and of silt, its glow at night */
   waterA: 'vec3f', waterBp: 'vec3f', waterBw: 'vec3f', edSky: 'vec3f', edUp: 'vec3f', kdT: 'vec3f', lsea: 'vec3f', scatK: 'f32', surfLoss: 'f32', massOn: 'f32', driftPos: 'vec2f',
-  plkA: 'vec3f', plkBp: 'vec3f', plkBb: 'vec3f', plkCh: 'vec3f', plkQ: 'vec4f', plkRow: 'vec2f', plkG: 'vec4f[12]', plkW: 'vec4f[6]', plkH: 'f32', siltW: 'vec4f', siltK: 'vec3f',
+  plkA: 'vec3f', plkBp: 'vec3f', plkBb: 'vec3f', plkCh: 'vec3f', plkQ: 'vec4f', plkRow: 'vec2f', plkG: 'vec4f[12]', plkW: 'vec4f[6]', plkH: 'f32', siltW: 'vec4f', siltK: 'vec3f', siltOn: 'f32',
   bio: 'f32', bioC: 'vec3f', bioD: 'vec3f', bioS: 'vec3f', bioT: 'vec3f',
   glow: 'vec2f', glint: 'f32', glintDi: 'vec2i', glintDf: 'vec2f', glintTi: 'i32', glintTf: 'f32', over: 'vec4f',
   /* the floor: what lies there and where (webgpu/scene/floor.js); how far it is seen in the mean water of the frame (common/scene/sight.js); the picture of it for the water, pixels; feet — two for each of the 24 places with dead coral around them (webgpu/scene/floor.js); the map of the water in the frame, texels */

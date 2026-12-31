@@ -50,7 +50,7 @@ fn murkOn(d: vec3f, jit: f32) -> vec3f {
     for (var i = 0; i < 4; i++){
       let t = a + (f32(i) + jit) * dt; let p = cam.eye + d * t; let v = dt * exp(-c * t);
       var P = plkField(p.xz - cam.sway.xz, max(cam.depth - d.y * t, 0.0), 0.1 * t);   /* the waves carry the clouds to and fro as they do the particles */
-      P *= mix(1.0, 0.3 + 1.4 * vnoise3(vec3f((p.xz - cam.sway.xz - sea.plkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(sea.plkQ.x, 1.0));
+      P *= mix(1.0, 0.3 + 1.4 * mistNoise(vec3f((p.xz - cam.sway.xz - sea.plkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(sea.plkQ.x, 1.0));
       sP += v * P; sQ += v;
     }
     o[k] = sP / max(sQ, 1e-6); a = MURK[k];
@@ -100,7 +100,7 @@ fn lampGlow(j: i32, d: vec3f, tE: f32, jit: f32, mean: vec4f, plk: bool, mid: pt
       }
     }
     /* the density of the clouds, as in the sum of main: change them together */
-    if (plk) { gPlk = plkField(p.xz - cam.sway.xz, D, 0.1 * t) * mix(1.0, 0.3 + 1.4 * vnoise3(vec3f((p.xz - cam.sway.xz - sea.plkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(sea.plkQ.x, 1.0)); }
+    if (plk) { gPlk = plkField(p.xz - cam.sway.xz, D, 0.1 * t) * mix(1.0, 0.3 + 1.4 * mistNoise(vec3f((p.xz - cam.sway.xz - sea.plkSlow) / 13.0, (p.y + 60.0) / 1.7)), min(sea.plkQ.x, 1.0)); }
     let tau = b * (t + way);
     let w = dt * exp(-c * t) * beamB() * beamPhase(d, -l, tau) / (1.0 + LAMP_AGAIN * tau) * E;   /* without the window of the range: that is for a matte surface */
     got[i] = dot(w, vec3f(1.0));   /* all the colours together: a lamp may have no green */

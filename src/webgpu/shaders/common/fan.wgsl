@@ -33,7 +33,9 @@ fn fanAt(q: vec2f, r: vec2f) -> FanPlace {   /* r — fanRow(q.y) */
   let s = sin(r.x); let x = cam.fan.x * cos(r.x) / s; let w = fanWide(x);
   return FanPlace(cam.eyeXZ + x * cam.fanF + (2.0 * q.x - 1.0) * w * vec2f(-cam.fanF.y, cam.fanF.x), 2.0 * w, cam.fan.x / (s * s) * abs(r.y));
 }
-/* Back: the row is found by halves, the angle falls evenly from the near edge to the far one */
+/* Back, the first of the two: how far across the row stands the point d, m from the camera */
+fn fanAcross(d: vec2f) -> f32 { return 0.5 + 0.5 * dot(d, vec2f(-cam.fanF.y, cam.fanF.x)) / fanWide(dot(d, cam.fanF)); }
+/* Back: the row is found by halves, the angle falls evenly from the near edge to the far one. scene/split.wgsl does the same by a table (rowOf): change them together */
 fn fanOf(xz: vec2f) -> vec2f {
   let d = xz - cam.eyeXZ;
   let x = dot(d, cam.fanF); let th = atan2(cam.fan.x, x); var lo = 0.0; var hi = 1.0; var y: f32;
@@ -42,5 +44,5 @@ fn fanOf(xz: vec2f) -> vec2f {
     let a = fanTh(lo); let b = fanTh(hi);
     y = mix(lo, hi, clamp((a - th) / max(a - b, 1e-7), 0.0, 1.0));
   }
-  return vec2f(0.5 + 0.5 * dot(d, vec2f(-cam.fanF.y, cam.fanF.x)) / fanWide(x), y);
+  return vec2f(fanAcross(d), y);
 }

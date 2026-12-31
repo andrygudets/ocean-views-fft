@@ -24,7 +24,9 @@ let floorFeet = [];   /* from the host (feet, webgpu/api.js) */
 function floorNumbers(env){
   const { look } = env.floor, q = floorForm(env.floor), { ox, oz } = world, at = Array(4 * FT_PLACES).fill(0);
   q.at.forEach(([x, z], i) => { at[4 * i] = x; at[4 * i + 1] = z; });
-  return { floorDepth: env.floorDepth, floorDrop: env.floorDrop, floorLook: q.look, floorMap: q.map, floorMapH: q.mapH,
+  /* whether the waves raise silt anywhere over the map: at its highest ground, 1.5 m on top for the ridges of the tile */
+  const silty = env.floor.map && siltAt(env.siltWaves, -floorSpan(env)[1] - 1.5) > 0;
+  return { siltOn: silty ? 1 : 0, floorDepth: env.floorDepth, floorDrop: env.floorDrop, floorLook: q.look, floorMap: q.map, floorMapH: q.mapH,
     floorAt: at, floorPlaces: q.at.length, floorGround: look.ground, floorMean: env.floorMean, rubble: look.rubble || 0, sandO: sandAt(),
     feetN: floorFeet.length, feet: Array.from({ length: 24 }, (_, i) => floorFeet[i]).flatMap(q => q ? [q.at[0] - ox, q.at[1] - oz, ...q.half, ...q.axis, q.k, 0] : Array(8).fill(0)) };
 }

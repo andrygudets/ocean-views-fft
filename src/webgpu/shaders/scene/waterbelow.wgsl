@@ -30,26 +30,7 @@ fn mirrored(d: vec3f) -> vec3f {
   return underIn(d, 0.0, t) + floorAlbMean() * sea.edUp * exp(-sea.kdT * z - c * t) * 0.31831;
 }
 fn paint() {
-  fourNow();
-  if (!fromMesh(pixel.xy)) { discard; }
-  /* The other side of the lens. A pixel of it is counted on up to the last derivative if its quad of 2 × 2 has a pixel of this side */
-  let mine = pixelStartsUnder(sea.pxS);
-  if (cam.nearSurf > 0.5){
-    var own = f32(mine);
-    own += abs(dpdx(own)); own += abs(dpdy(own));
-    if (own < 0.5) { discard; }
-  }
-  S = sea.sun;
-  restAt(vRest, vLip);
-  dQx = gX; dQy = gY;
-  wavesAt(vWorld, true);
-  var dNx = dpdx(N.xz); var dNy = dpdy(N.xz);
-  /* over the edge of a crest the normal of the neighbour belongs to another wave (scene/water.wgsl) */
-  let gR = dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12);
-  if (gEx) { if (gEy) { dNx = vec2f(0.0); } else { dNx = dNy * sqrt(min(1.0 / gR, 9.0)); } }
-  if (gEy) { if (gEx) { dNy = vec2f(0.0); } else { dNy = dNx * sqrt(min(gR, 9.0)); } }
-  if (!mine) { discard; }   /* no derivatives below */
-  roughAt(dNx, dNy);
+  surfaceHere(true);
 
   let I = -V;                                  /* from the camera to the surface */
   let tx1 = TILE1_M / sea.foamN;
@@ -57,7 +38,7 @@ fn paint() {
   var bioL = vec3f(0.0);
   if (sea.bio > 0.0){
     if (sea.plkQ.z > 0.5) { gPlk = plkField(rest, 1.0, fpx); }
-    bioL = bioGlow(vec2f(0.0), select(0.0, frontAt(), sea.brk > 0.0), tx1);
+    bioL = bioGlow(vec2f(0.0), select(0.0, frontAt(tile2(rest - ripOff)), sea.brk > 0.0), tx1);
     gPlk = 1.0;
   }
   underInit(dist);
@@ -67,7 +48,9 @@ fn paint() {
      turn the light by less than ~2° (an estimate by the forward peak of Petzold's functions) */
   let sharp = imageKeep(waterBp(0.5).g, dist, KEEP_PATTERN); let foot = max(dist * min(0.07 * sqrt(1.0 + 0.6 * beamB().g * dist), 0.5), fpR);
   let lF = log2(max(foot / vec3f(tC1, tC2, tC3), vec3f(1.0)));
-  let sF = textureSampleLevel(wavesT, wrapS, uv1, 0, lF.x).xy + textureSampleLevel(wavesT, wrapS, uv2, 1, lF.y).xy + textureSampleLevel(wavesT, wrapS, uv3, 2, lF.z).xy;
+  /* the point a few centimetres aside, where the ripples have carried it: the coordinates of wavesAt would wait for these fetches through the splines (scene/water.wgsl) */
+  let pR = rest - ripOff;
+  let sF = textureSampleLevel(wavesT, wrapS, pR / TILE1_M, 0, lF.x).xy + textureSampleLevel(wavesT, wrapS, tile2(pR), 1, lF.y).xy + textureSampleLevel(wavesT, wrapS, tile3(pR), 2, lF.z).xy;
   let lf = clamp(log2(foot / 0.05), 0.0, 15.0);
   let jf = i32(floor(lf));
   let vF = mix(lostVar(jf), lostVar(min(jf + 1, 15)), lf - f32(jf)) + gust * sea.ripR;
@@ -103,7 +86,7 @@ fn paint() {
   let bt = smoothstep(1.0 / 1.33, 1.0 / 1.33 + 0.08, dot(S, I)) * throughOf(S, -I, nM, 1.0, 1.33, vM);
   if (bt > 0.0) { cU += sea.sunB * sea.scatK * bt * exp(-beamB() * 0.924 * dist); }
   /* Foam and bubbles hide the sky and let diffuse light through: darker than the sky overhead, brighter than the dark mirror outside the cone */
-  let fb = mix(textureSampleLevel(foamT, wrapS, rest / TILE1_M, max(log2(foot / tx1), 0.0)).rg, textureSampleLevel(foamT, wrapS, rest / TILE1_M, max(log2(fpx / tx1), 0.0)).rg, sharp);
+  let fb = mix(textureSampleLevel(foamT, wrapS, pR / TILE1_M, max(log2(foot / tx1), 0.0)).rg, textureSampleLevel(foamT, wrapS, pR / TILE1_M, max(log2(fpx / tx1), 0.0)).rg, sharp);
   var lampF = vec3f(0.0);
   if (LAMPS) { cU += lampsOn(vWorld, -I, -nM, true, vM, fpx * fpx, qB - ripOff, &lampF) * exp(-beamB() * 0.924 * dist); }
   let lit = sea.edUp * 0.31831;

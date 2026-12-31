@@ -22,8 +22,7 @@ fn paint() {
   }
   /* with the water itself, by the share here: where the share is small, on a near thing, it hardly counts for the pixels of the far one beside it */
   let n = vec2i(textureDimensions(depthT, 0)); let at = min(4 * vec2i(pixel.xy) + 1, n - 1);
-  var body: vec3f;
-  var top: f32; let here = softShare((vec2f(at) + 0.5) / vec2f(n) * 2.0 - 1.0, textureLoad(depthT, at, 0).r, &top, &body);
+  let q = (vec2f(at) + 0.5) / vec2f(n) * 2.0 - 1.0; var top: f32; let way = softWay(q, textureLoad(depthT, at, 0).r, &top); let m = softMurk(q); let body = softBody(q, m); let here = softShare(softB(q, way, m), way);
   frag = here * vec4f(max(s.rgb / max(s.a, 1e-4) + body, vec3f(0.0)), 1.0);
 }
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f { pixel = at; vUV = 2.0 * at.xy / vec2f(textureDimensions(smallT)) - 1.0; paint(); return frag; }

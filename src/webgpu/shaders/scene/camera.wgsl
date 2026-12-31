@@ -4,8 +4,9 @@
 @group(0) @binding(AUTO) var<storage, read_write> made: Cam;
 /* 0, 1 — the boat: xyz, slope x; slope z; 2, 3 — their speeds; 4, 5 — shift of the water here by the long and by the short waves, xyz, m; 6, 7 — its speeds */
 @group(0) @binding(AUTO) var<storage, read_write> state: array<vec4f, 10>;   /* 8, 9 — the shift by the long and by the short waves as it was a quarter of their period ago, by two steps of smoothing, xy and zw, m: with it a wave runs over what sways (src/objects/corals) */
-/* Numbers of the indirect calls, by fours: the frame, for an eye in the air; the same in the water; the particles. From 12 on by threes, workgroups: nodes; cells; waterline */
-@group(0) @binding(AUTO) var<storage, read_write> args: array<u32, 21>;
+/* Numbers of the indirect calls, by fours: the frame, for an eye in the air; the same in the water; the particles. From 12 on by threes, workgroups: nodes; cells; waterline. From 21 on by fours, all 0 while no water is in the frame: its surface from above; from below; from either side */
+@group(0) @binding(AUTO) var<storage, read_write> args: array<u32, 33>;
+@group(0) @binding(AUTO) var<storage, read> seenAsk: array<vec4u>; @group(0) @binding(AUTO) var<storage, read_write> seenOut: array<u32>;   /* what is counted only while the water is seen (webgpu/scene/seen.js) */
 const GROUND_CLEAR: f32 = 1.0;   /* m: the near plane and what stands over the drawn floor */
 const LIE: f32 = 1.0;            /* over how many metres above the ground the waves take hold of the camera: who lies there holds on */
 
@@ -106,6 +107,15 @@ fn viewOf(eye: vec3f, F: vec3f, R: vec3f, U: vec3f, t: vec2f, far: f32) -> mat4x
   let a = far / (far - sea.nearZ); let x = R / t.x; let y = U / t.y;
   return mat4x4f(vec4f(x.x, y.x, a * F.x, F.x), vec4f(x.y, y.y, a * F.y, F.y), vec4f(x.z, y.z, a * F.z, F.z), vec4f(-dot(x, eye), -dot(y, eye), -a * (dot(F, eye) + sea.nearZ), -dot(F, eye)));
 }
+/* May the surface of the water be in the frame? An estimate from above: the waves stay between two levels, SEEN_HIGH of Hs over and under the mean one, and an eye between them always sees it. t — tangents of half the angles of the frame, far — how far one sees.
+   How steep a ray of the frame goes up or down at most tells its corner; no ray is shorter than that of the middle, so none gets to the level sooner */
+const SEEN_HIGH: f32 = 1.5;
+fn waterSeen(eye: vec3f, F: vec3f, R: vec3f, U: vec3f, t: vec2f, far: f32) -> bool {
+  let gap = abs(eye.y) - SEEN_HIGH * sea.hs - 0.5;
+  if (gap <= 0.0) { return true; }
+  let to = -sign(eye.y) * F.y + t.x * abs(R.y) + t.y * abs(U.y);
+  return to > 0.0 && gap < to * far;
+}
 @compute @workgroup_size(1) fn main() {
   stateStep();
   var eye = sea.eye; var F = sea.look; var up = vec3f(0.0, 1.0, 0.0); var sway = vec3f(0.0); var pull = 0.0;
@@ -150,6 +160,9 @@ fn viewOf(eye: vec3f, F: vec3f, R: vec3f, U: vec3f, t: vec2f, far: f32) -> mat4x
     let g = 1.0 / (sea.chop * (1.0 - exp(-2.0 * sea.orbK[i] * sea.depth))); let v = vec4f(g * select(state[4], state[5], i > 0u).xz, 2.0 * g * state[8u + i].zw);
     if (i > 0u) { made.swell2 = v; } else { made.swell1 = v; }
   }
+  let one = select(0u, 1u, waterSeen(eye, F, R, U, t, select(1.1 * sea.fanR, made.farZ, under && !near)));
+  for (var i = 0u; i < arrayLength(&seenAsk); i++) { let s = seenAsk[i].xyz * one; seenOut[3u * i] = s.x; seenOut[3u * i + 1u] = s.y; seenOut[3u * i + 2u] = s.z; }
   let g = vec2u(made.grid); let air = select(0u, 3u, dry); let water = select(0u, 3u, wet);
-  args = array<u32, 21>(air, 1u, 0u, 0u, water, 1u, 0u, 0u, 2u * water, sea.specks, 0u, 0u, (g.x + 8u) / 8u, (g.y + 8u) / 8u, 1u, (g.x + 7u) / 8u, (g.y + 7u) / 8u, 1u, select(0u, u32(sea.lineN.x + 7.0) / 8u, near), u32(sea.lineN.y + 7.0) / 8u, 1u);
+  args = array<u32, 33>(air, 1u, 0u, 0u, water, 1u, 0u, 0u, 2u * water, sea.specks, 0u, 0u, one * (g.x + 8u) / 8u, (g.y + 8u) / 8u, 1u, one * (g.x + 7u) / 8u, (g.y + 7u) / 8u, 1u, select(0u, u32(sea.lineN.x + 7.0) / 8u, near), u32(sea.lineN.y + 7.0) / 8u, 1u,
+    one * air, 1u, 0u, 0u, one * water, 1u, 0u, 0u, 3u * one, 1u, 0u, 0u);
 }

@@ -15,7 +15,7 @@ fn fogDens(p: vec3f, h: f32) -> f32 {
   /* torn strands: volumetric noise of two levels, drifts along the wind */
   let wd = vec2f(cos(sea.windAng), sin(sea.windAng));
   let q = (p + vec3f(sea.org.x, 0.0, sea.org.y) - vec3f(wd.x, 0.0, wd.y) * (0.6 * sea.speed * sea.time)) * 0.45;
-  let nz = 0.65 * vnoise3(q) + 0.35 * vnoise3(q * 2.3 + 7.1);
+  let nz = 0.65 * mistNoise(q) + 0.35 * mistNoise(q * 2.3 + 7.1);
   return rho * smoothstep(0.3, 0.7, nz);
 }
 fn paint() {

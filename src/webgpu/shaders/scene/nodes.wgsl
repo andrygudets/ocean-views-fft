@@ -3,36 +3,14 @@
    3 — colour of the haze before it and what of the floor is seen there; 4 — the logarithm of the density of the plankton; the step to the next node, m. The ripples are not in them: they are finer than the cells */
 @group(0) @binding(AUTO) var<storage, read_write> nodesOut: array<vec4f>;
 
-/* Bilinear sample of level 0 with weights in float: 4 texelFetch, tile repeat — by mod (as with REPEAT textures).
-   The hardware filter computes weights in fixed point, and the grid moves with the camera: near vertices
-   jump between weight steps (for the 1000 m cascade the step is ~15 mm), and from 1 m above the water this shows as jitter. */
-fn bilinFetch(tex: texture_2d<f32>, uv: vec2f) -> vec4f {
-  let sz = vec2f(sea.texN);
-  let m = i32(sea.texN) - 1;   /* N is a power of four (simulate.js): tile repeat — by mask */
-  let x = uv * sz - 0.5;
-  let i = floor(x); let f = x - i;
-  let a = vec2i(i) & vec2i(m); let b = (vec2i(i) + 1) & vec2i(m);
-  let t00 = textureLoad(tex, a, 0); let t10 = textureLoad(tex, vec2i(b.x, a.y), 0);
-  let t01 = textureLoad(tex, vec2i(a.x, b.y), 0); let t11 = textureLoad(tex, b, 0);
-  return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
-}
-
-/* Cubic B-spline on mip level 0 in 4 bilinear samples (like bicubicR in water.wgsl, but all 4 channels).
+/* Cubic B-spline on mip level 0 by its 16 texels; the tile repeats by mask, N is a power of four (simulate.js). The weights are in float: the hardware filter counts them in fixed point (a step of ~15 mm for the 1000 m cascade), and near by the water would jitter.
    Waves of a few cells pulse in place under bilinear filtering instead of running. The spectrum of the displacement makes up for the
    smoothing of the spline (simulation/fft_first.frag): it goes exactly through the texels. */
 fn bspline(tex: texture_2d<f32>, uv0: vec2f) -> vec4f {
-  var uv = uv0;
-  let size = vec2f(sea.texN);
-  uv = uv * size - 0.5;
-  let f = fract(uv);
-  uv -= f;
-  let xc = cubicW(f.x); let yc = cubicW(f.y);
-  let c = uv.xxyy + vec2f(-0.5, 1.5).xyxy;
-  let s = vec4f(xc.xz + xc.yw, yc.xz + yc.yw);
-  let o = (c + vec4f(xc.yw, yc.yw) / s) / size.xxyy;
-  let s0 = bilinFetch(tex, o.xz); let s1 = bilinFetch(tex, o.yz);   /* filter weights in float, not hardware */
-  let s2 = bilinFetch(tex, o.xw); let s3 = bilinFetch(tex, o.yw);
-  return mix(mix(s3, s2, s.x), mix(s1, s0, s.x), s.z);   /* s.x + s.y = 1, s.z + s.w = 1: B-spline pair weights */
+  let m = i32(sea.texN) - 1; let q = uv0 * sea.texN - 0.5; let i = floor(q); let f = q - i; let wx = cubicW(f.x); let wy = cubicW(f.y);
+  let x = (vec4i(i32(i.x)) + vec4i(-1, 0, 1, 2)) & vec4i(m); let y = (vec4i(i32(i.y)) + vec4i(-1, 0, 1, 2)) & vec4i(m); var s = vec4f(0.0);
+  for (var k = 0; k < 4; k++) { s += wy[k] * (wx.x * textureLoad(tex, vec2i(x.x, y[k]), 0) + wx.y * textureLoad(tex, vec2i(x.y, y[k]), 0) + wx.z * textureLoad(tex, vec2i(x.z, y[k]), 0) + wx.w * textureLoad(tex, vec2i(x.w, y[k]), 0)); }
+  return s;
 }
 
 const FAR_SOFT: f32 = 0.0077;               /* rad */

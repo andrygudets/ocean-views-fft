@@ -10,8 +10,8 @@ const progGlow = gpuRender('glow of the lamps', SHAFTS, { targets: ['rgba16float
 const progGlowLaid = gpuRender('glow of the lamps, laid', WET + UNDERWATER + WATERLINE + BEND + LAMPS_NOW + LAMPS_COMMON + FULL_VS + SHAFTCOMP_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] });
 const progSnow = gpuRenderBoth('particles', WET + UNDERWATER + WATERLINE + BEND + LAMPS_NOW + LAMPS_COMMON + SNOW_VS + SNOW_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }], depth: { write: false } });
 const SOFTEN = WET + UNDERWATER + WATERLINE + SOFT_COMMON + FULL_VS;
-const progSoft = { share: gpuRender('soft: share', SOFTEN + SOFTSHARE_FS, { targets: ['r8unorm'] }), small: gpuRender('soft: small', SOFTEN + SOFTSMALL_FS, { targets: ['rgba16float'] }), wide: gpuRender('soft: wide', SOFTEN + SOFTWIDE_FS, { targets: ['rgba16float'] }),
-  lay: gpuRender('soft: lay', NUMBERS + NOISE + TONE + FULL_VS + SOFTLAY_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] }) };
+const progSoft = { small: gpuRender('soft: small', SOFTEN + SOFTSMALL_FS, { targets: ['rgba16float'] }), wide: gpuRender('soft: wide', SOFTEN + SOFTWIDE_FS, { targets: ['rgba16float'] }),
+  lay: gpuRender('soft: lay', SOFTEN + SOFTLAY_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] }) };
 function underNumbers(env, P, W, H, th){
   const snowN = snowNumber(P), bio = bioPoints(env, P.U);
   return { range: underRange(env), rays: P.rays, shaftK: [1 / W, 1 / H], shaftN: shaftSize(W, H), sunR: SUN_R, orbK: [0, 1].map(i => cascades[i].orbit.k), orbW: [0, 1].map(i => cascades[i].orbit.w), orbH: 2 * P.depth, plkSlow: [plk.slow[0] - world.ox, plk.slow[1] - world.oz],
@@ -19,7 +19,7 @@ function underNumbers(env, P, W, H, th){
 }
 const shaftSize = (W, H) => [W, H].map(n => Math.max(1, Math.round(n / SHAFT_PART)));
 /* The textures of these passes are made when the eye first comes to the water and go with the window */
-const WET_THINGS = ['shaftT', 'shareT', 'smallT', 'wideT'];
+const WET_THINGS = ['shaftT', 'smallT', 'wideT'];
 let wetRoom = '';
 function underRoom(W, H){
   const key = W + 'x' + H, T = gpuThings;
@@ -27,7 +27,7 @@ function underRoom(W, H){
   underDrop();
   wetRoom = key;
   const size = [Math.ceil(W / 4), Math.ceil(H / 4)];
-  T.shaftT = gpuTexture('shafts', shaftFormat, { size: shaftSize(W, H) }); T.shareT = gpuTexture('soft: share', 'r8unorm', { size: [W, H] });
+  T.shaftT = gpuTexture('shafts', shaftFormat, { size: shaftSize(W, H) });
   T.smallT = gpuTexture('soft: small', 'rgba16float', { size, mips: true, use: 'sample target store' }); T.wideT = gpuTexture('soft: wide', 'rgba16float', { size });
 }
 function underDrop(){ if (wetRoom) for (const n of WET_THINGS){ gpuDrop(gpuThings[n]); gpuThings[n] = blank; } wetRoom = ''; }
@@ -38,7 +38,6 @@ function underLight(P, wet){
 }
 function underSoft(wet){
   const T = gpuThings, none = [0, 0, 0, 0];
-  gpuPass('soft: share', { targets: [{ to: T.shareT, clear: none }], draws: [{ prog: progSoft.share, from: wet }] });
   gpuPass('soft: small', { targets: [{ to: gpuView(T.smallT, 0, 0), clear: none }], draws: [{ prog: progSoft.small, from: wet }] });
   gpuMips(T.smallT);
   gpuPass('soft: wide', { targets: [{ to: T.wideT, clear: none }], draws: [{ prog: progSoft.wide, from: wet }] });

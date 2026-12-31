@@ -13,11 +13,11 @@ function gpuUse(words, known, label){
   return bits;
 }
 
-/* A texture. size — side or [w, h]; layers — 0: a plain one, texture_2d, else an array of so many, texture_2d_array; mips — with the full chain of levels, they are drawn by gpuMips (mips.js) */
-function gpuTexture(label, format, { size, layers = 0, mips = false, use = 'sample target' }){
+/* A texture. size — side or [w, h]; layers — 0: a plain one, texture_2d, else an array of so many, texture_2d_array; deep — above 0: so many texels in depth, texture_3d; mips — with the full chain of levels, they are drawn by gpuMips (mips.js) */
+function gpuTexture(label, format, { size, layers = 0, deep = 0, mips = false, use = 'sample target' }){
   const [w, h] = Array.isArray(size) ? size : [size, size], levels = mips ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1;
-  const tex = device.createTexture({ label, format, size: [w, h, layers || 1], mipLevelCount: levels, usage: gpuUse(use, TEXTURE_USE, label) });
-  const t = { id: ++gpuIds, label, format, w, h, layers, levels, tex, views: new Map(), view: tex.createView({ label, dimension: layers ? '2d-array' : '2d' }) };
+  const tex = device.createTexture({ label, format, size: [w, h, deep || layers || 1], dimension: deep ? '3d' : '2d', mipLevelCount: levels, usage: gpuUse(use, TEXTURE_USE, label) });
+  const t = { id: ++gpuIds, label, format, w, h, layers, levels, tex, views: new Map(), view: tex.createView({ label, dimension: deep ? '3d' : layers ? '2d-array' : '2d' }) };
   gpuMade.add(t);
   return t;
 }
@@ -53,7 +53,7 @@ function gpuSampler({ wrap = true, linear = true, grazing = 1 } = {}){
   const key = [wrap, linear, grazing].join();
   if (!gpuSamplers.has(key)){
     const a = wrap ? 'repeat' : 'clamp-to-edge', f = linear ? 'linear' : 'nearest';
-    gpuSamplers.set(key, { id: ++gpuIds, label: key, sampler: device.createSampler({ addressModeU: a, addressModeV: a, magFilter: f, minFilter: f, mipmapFilter: f, maxAnisotropy: grazing }) });
+    gpuSamplers.set(key, { id: ++gpuIds, label: key, sampler: device.createSampler({ addressModeU: a, addressModeV: a, addressModeW: a, magFilter: f, minFilter: f, mipmapFilter: f, maxAnisotropy: grazing }) });
   }
   return gpuSamplers.get(key);
 }

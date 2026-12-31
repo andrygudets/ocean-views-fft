@@ -4,12 +4,8 @@ const mipPrograms = new Map();
 function gpuMipsFor(format){
   if (!mipPrograms.has(format)) mipPrograms.set(format, gpuCompute('mips ' + format, MIPS_CS.replace('MIP_STORE', format)));
 }
-function gpuMips(...textures){
-  const steps = [];
-  for (const t of textures) for (let level = 1; level < t.levels; level++)
-    steps.push({ prog: mipPrograms.get(t.format), bind: { above: gpuView(t, level - 1, -1), below: gpuView(t, level, -1) }, size: [Math.max(t.w >> level, 1), Math.max(t.h >> level, 1)].map(n => Math.ceil(n / 8)).concat(t.layers || 1) });
-  gpuRun('mips', steps);
-}
+const gpuMipSteps = t => Array.from({ length: t.levels - 1 }, (_, i) => ({ prog: mipPrograms.get(t.format), bind: { above: gpuView(t, i, -1), below: gpuView(t, i + 1, -1) }, size: [t.w, t.h].map(n => Math.ceil(Math.max(n >> i + 1, 1) / 8)).concat(t.layers || 1) }));
+function gpuMips(...textures){ gpuRun('mips', textures.flatMap(gpuMipSteps)); }
 /* The same by drawing, level by level and layer by layer, for the formats that compute shaders cannot write everywhere: for what is made once */
 const mipDrawn = new Map();
 function gpuMipsDrawnFor(format){

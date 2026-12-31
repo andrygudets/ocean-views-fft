@@ -137,6 +137,11 @@ fn vnoise3(p: vec3f) -> f32 {
 /* Gradient noise with its gradient from a tile, one fetch in place of the hashes: xyz — value, −1…1, slope over p; l — mip level. It repeats after 64 cells */
 /* The tile of gradient noise and its gradient (scene/noisetile.wgsl). 1 — it is read from the layer over the ripples, where a copy of it lies: the water over the screen saves a sampler so (webgl/scene/programs.js) */
 
+/* vnoise3 from its values laid ready (mistT, scene/frame.js): one fetch in place of eight hashes, for what goes along a ray step by step. It repeats after 64 cells. The filter of the card mixes the corners, the weights stay smooth */
+fn mistNoise(p: vec3f) -> f32 {
+  let i = floor(p); let f = p - i; let n = f32(textureDimensions(mistT).x);
+  return textureSampleLevel(mistT, wrapS, (i - n * floor(i / n) + f * f * (3.0 - 2.0 * f) + 0.5) / n, 0.0).r;
+}
 fn noiseAt(p: vec2f, l: f32) -> vec4f { return textureSampleLevel(noiseT, wrapS, p, l); }
 fn fnoiseDL(p: vec2f, l: f32) -> vec3f {
   let t = noiseAt(p / 64.0, max(l, 0.0)).rgb - 0.5;
