@@ -1,11 +1,11 @@
 /* Things of a host in the sea: a set of forms (shapes), each in several levels of detail, and the things themselves, each with a form and a place. All of them lie in buffers on the card; in every frame it finds by itself which are seen, how fine, and writes the
-   lists for the calls that draw them (webgpu/shaders/scene/objsee.wgsl). In JavaScript there is only what the things are and where they stand: webgpu/objects/.
+   lists for the calls that draw them (webgpu/shaders/scene/objsee.wgsl). In JavaScript there is only what the things are and where they stand: common/objects/.
    Three pictures: 0 — the frame itself, 1 — that for the refracted rays of the water, where the floor lies too, 2 — that for the reflected ones */
 const THING_WORDS = 32, SHAPE_WORDS = 36, LOOK_WORDS = 16, BASES = 16, PICTURES = 3;
 const BASE_AT = gpuStruct('Bases', { at: `vec4f[${BASES}]` }), SIEVE = gpuStruct('Sieve', { n: 'u32', meshes: 'u32', lists: 'u32', marks: 'u32', dt: 'f32', dot2: 'f32' }), LIST_AT = gpuStruct('ListAt', { first: 'u32' }), MARK = gpuStruct('Mark', { up: 'f32', first: 'u32' });
 const OBJSEE = NUMBERS + BASE_AT.wgsl + NOISE + SCENE + TONE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + KEEP + NOTICED + OBJSEE_CS, progObjSee = gpuCompute('things, seen', OBJSEE), progObjAsk = gpuCompute('things, floor asked', OBJSEE, 'mainAsked');
 const MARKS = NUMBERS + BEND + OBJMARKS, progMark = gpuRender('things, marks', MARKS, { targets: [{ format: 'rgba16float', blend: 'most' }] }), progMarked = gpuCompute('things, marked', MARKS);
-/* A material: three programs, each with the light of the lamps and without, one that finds where its things are seen, before the light of the frame (place), and one that marks them in the finished frame (mask). own — what it reads besides (webgpu/objects/solidset.js) */
+/* A material: three programs, each with the light of the lamps and without, one that finds where its things are seen, before the light of the frame (place), and one that marks them in the finished frame (mask). own — what it reads besides (common/objects/solidset.js) */
 function thingMaterial(label, code, own = ''){
   const text = NUMBERS + BASE_AT.wgsl + own + NOISE + SCENE + TONE + KEEP + LIGHTING + UNDERWATER + WATERLINE + BEND + BODIES + LAMPS_NOW + LAMPS_COMMON + code + OBJECTS_WGSL, side = { cull: 'front' };   /* front: the rows of a frame begin with the lowest one, so all turns are seen from behind */
   const of = (name, constants) => [gpuRender(label + name, text, { targets: [FRAME_FORMAT], depth: { write: false, compare: 'equal' }, constants, ...side }), ...[['vsBent', 'fsBent'], ['vsMirror', 'fsMirror']].map(([vs, fs]) => gpuRender(label + name + ', ' + vs, text, { targets: ['rgba16float'], depth: { compare: 'less' }, vs, fs, constants, ...side }))];
@@ -147,7 +147,7 @@ function tileNew(data, n, layers){
   gpuBegin(); gpuMipsDrawn(t); const packed = gpuPack(t, 'bc5'); gpuEnd();
   return packed;
 }
-/* What webgpu/objects/ asks of the ocean. material(text, kinds, maps) — text: a chunk with ownMove and ownLook, kinds — { name: type } of the numbers it reads as own.name, maps — { name: texture } */
+/* What common/objects/ asks of the ocean. material(text, kinds, maps) — text: a chunk with ownMove and ownLook, kinds — { name: type } of the numbers it reads as own.name, maps — { name: texture } */
 const thingsApi = {
   shape: thingShape, dropShape: thingShapeFree, base: thingBase, thing: thingNew, plain: plainMaterial,
   corners(shape, words){ device.queue.writeBuffer(shape.meshes[0].corners.buffer, 0, words); },

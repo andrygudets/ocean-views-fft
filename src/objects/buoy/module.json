@@ -2,7 +2,7 @@
   "$schema": "../module.schema.json",
   "format": 1,
   "kind": "object",
-  "hosts": ["three", "webgpu"],
+  "hosts": ["webgl", "three", "webgpu"],
   "title": { "en": "Buoy", "ru": "Буй" },
   "tip": { "en": "On an anchor, only with the floor on", "ru": "На якоре, только с включённым дном" },
   "about": "A lateral buoy with a lantern that flashes by day and by night: on an anchor, or sunken and lying on the floor.",

@@ -126,7 +126,7 @@ fn paint() {
      body (Linf already has it). vSee — what the eye notices of the floor there (scene/nodes.wgsl); where an object may be met, the floor beside it is never faded */
   let things = sea.objOn > 0.5 && vLook.z < vLook.w; let floorHere = hFloor > 0.0 && vSee > 0.0;
   if (WATER_SEES && !hid && (floorHere || things)){
-    /* len — the way to the floor by the nodes, near — the nearest place where the ray may meet anything: a thing (scene/mirror.frag) or the floor */
+    /* len — the way to the floor by the nodes, near — the nearest place where the ray may meet anything: a thing (scene/objmarks.wgsl) or the floor */
     let ty = max(-T.y, 0.1); var sO = 0.0; let show = select(vSee, 1.0, things); let len = select(1e5, hFloor / ty, hFloor > 0.0); let near = select(len, min(vLook.z, len), things);
     gHit = 0;
     var ob: vec4f; if (sea.ground < 0.5 && !things) { ob = vec4f(0.0); } else { ob = objMeet(vWorld, T, vec2f(0.0, select(min(vLook.w, seenEnd(ty)), (vWorld.y + floorDeep() + 1.0) / ty, sea.bottom > 0.5)), near,

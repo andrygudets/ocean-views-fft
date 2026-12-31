@@ -1,5 +1,5 @@
 /* The buoy on an anchor for the page of WebGPU: its forms are those of buoy.js, its physics runs on the card (physics.wgsl), so it stands on the water of the very frame. The sunken one does not move and stays as it is.
-   A leaf of the tree gets pose: { body, index, bones } — it stands in that pose of the body, or bends along so many of them (webgpu/objects/sea.js); a lamp gets pose: { body, index, at — in its axes } */
+   A leaf of the tree gets pose: { body, index, bones } — it stands in that pose of the body, or bends along so many of them (common/objects/sea.js); a lamp gets pose: { body, index, at — in its axes } */
 const buoyText = () => {
   const { N, R, DRAFT, HULL, AREA, EYE, MASS, SAIL, ROPE, EA, GIVE, RING, HAUL, GLIDE } = BuoyPhysics, f = v => Number.isInteger(v) ? v.toFixed(1) : String(v);
   const numbers = { R, DRAFT, HULL, AREA, EYE, MASS, SAIL, ROPE_R: ROPE.r, ROPE_LEN: ROPE.len, ROPE_AWAY: ROPE.away, ROPE_RHO: ROPE.rho, EA, GIVE, HAUL, GLIDE };

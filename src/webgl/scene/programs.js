@@ -5,22 +5,22 @@
    common/waterline.glsl); the light pass then leaves out the other side (progWaterPlaceNear). progWaterWire — the mesh in the wire mode */
 const WATER_GLOW = 'const bool WATER_GLOW = true;';
 if (!WATER_FS.includes(WATER_GLOW)) fail('water.frag: WATER_GLOW');
-/* A page without a host has no objects in the water: the search for them is left out of its programs. It takes the most registers of all, and a card reserves them for every pixel */
+/* A page without things has no objects in the water: the search for them is left out of its programs. It takes the most registers of all, and a card reserves them for every pixel */
 const WATER_OBJECTS = 'const bool WATER_OBJECTS = true;';
 if (!WATER_FS.includes(WATER_OBJECTS)) fail('watersurface.glsl: WATER_OBJECTS');
 const WATER_SKEW = 'const bool WATER_SKEW = true;', skewless = fs => fs.replace(WATER_SKEW, WATER_SKEW.replace('true', 'false'));   /* the water seen from the air leaves the skew of the waves out (scene/watersurface.glsl) */
 if (!WATER_FS.includes(WATER_SKEW)) fail('watersurface.glsl: WATER_SKEW');
 const NOISE_LAYER = '#define NOISE_LAYER 0';
 if (!WATER_FS.includes(NOISE_LAYER)) fail('noise.glsl: NOISE_LAYER');
-const waterBare = fs => fs.replace(WATER_OBJECTS, WATER_OBJECTS.replace('true', 'false')), waterText = fs => host.engine ? fs : waterBare(fs);
+const waterBare = fs => fs.replace(WATER_OBJECTS, WATER_OBJECTS.replace('true', 'false')), waterText = fs => THINGS ? fs : waterBare(fs);
 const progWater = program('water', SKY_VS, skewless(waterText(WATER_FS)).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')).replace(WATER_GLOW, WATER_GLOW.replace('true', 'false')));
 yield;   /* a step of the start: here a page may show how far it is (createOceanSteps, build.py) */
-/* With a host too most of the water is drawn without the search: only the cells that may show an object (scene/mirror.frag) are left to the program that has it, and while there is none, not even those: both take 80 registers, but the search makes the code longer and its fetches wait */
-const progWaterBare = host.engine ? program('water, bare', SKY_VS, waterBare(progWater.src.fs)) : null;
+/* With a host too most of the water is drawn without the search: only the cells that may show an object (scene/nodemarks.frag) are left to the program that has it, and while there is none, not even those: both take 80 registers, but the search makes the code longer and its fetches wait */
+const progWaterBare = THINGS ? program('water, bare', SKY_VS, waterBare(progWater.src.fs)) : null;
 yield;
 const progWaterGlow = program('water, glow', SKY_VS, skewless(waterText(WATER_FS)).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')));
 yield;
-const progWaterGlowBare = host.engine ? program('water, glow, bare', SKY_VS, waterBare(progWaterGlow.src.fs)) : null;
+const progWaterGlowBare = THINGS ? program('water, glow, bare', SKY_VS, waterBare(progWaterGlow.src.fs)) : null;
 yield;
 const progWaterPlace = program('water: place', WATERPLACE_VS, WATERPLACE_FS), progWaterNodes = program('water: nodes', FS_VS, WATERNODES_FS);
 const PLACE_NEAR = '#define PLACE_NEAR 0';
@@ -30,14 +30,14 @@ const progWaterPlaceNear = program('water: place, near', WATERPLACE_VS, WATERPLA
 const progWaterFoam = program('water: foam', FS_VS, waterText(WATERFOAM_FS));
 yield;
 const progWaterBubbles = program('water: bubbles', FS_VS, waterText(WATERBUBBLES_FS));   /* under it, a point for 4 × 4 pixels */
-const progWaterBelow = program('water, below', WATER_VS, waterText(WATERBELOW_FS)), progWaterWire = program('water, wire', WATER_VS, WATERWIRE_FS), progWaterBelowBare = host.engine ? program('water, below, bare', WATER_VS, waterBare(WATERBELOW_FS)) : null;
+const progWaterBelow = program('water, below', WATER_VS, waterText(WATERBELOW_FS)), progWaterWire = program('water, wire', WATER_VS, WATERWIRE_FS), progWaterBelowBare = THINGS ? program('water, below, bare', WATER_VS, waterBare(WATERBELOW_FS)) : null;
 yield;
 /* The same three with the light of the lamps of a host (common/lamps.glsl), by the usual program, which knows nothing of lamps. Over the screen both draw while a lamp shines, each its own cells of the mesh: the heavier
-   one those where the light may be seen, by the marks at the nodes (progLampMark). By the triangles it stands in place of the usual one. A page that draws alone has none.
+   one those where the light may be seen, by the marks at the nodes (progLampMark). By the triangles it stands in place of the usual one. A host without things has none.
    What stands in the water is in the same map: the floor and the objects of the host (below) and the particles (webgl/scene/underwater.js) */
 const WATER_LAMPS = '#define WATER_LAMPS 0';
 if (!WATER_FS.includes(WATER_LAMPS)) fail('watersurface.glsl: WATER_LAMPS');
-const waterLit = host.engine ? new Map([progWater, progWaterGlow, progWaterBelow].map(p =>
+const waterLit = THINGS ? new Map([progWater, progWaterGlow, progWaterBelow].map(p =>
   [p, program(p.label + ', lamps', p.src.vs, p.src.fs.replace(WATER_LAMPS, WATER_LAMPS.replace('0', '1') + LAMPS_COMMON))]))  : null;
 if (waterLit){ waterLit.set(progWaterBare, waterLit.get(progWater)); waterLit.set(progWaterGlowBare, waterLit.get(progWaterGlow)); waterLit.set(progWaterBelowBare, waterLit.get(progWaterBelow)); }
 
@@ -69,17 +69,20 @@ const SHAFT_LAMPS = '#define SHAFT_LAMPS 0';
 if (!UNDERSHAFT_FS.includes(SHAFT_LAMPS)) fail('undershaft.frag: SHAFT_LAMPS');
 const progShaftLit = waterLit ? program('undershaft, lamps', SKY_VS, UNDERSHAFT_FS.replace(SHAFT_LAMPS, SHAFT_LAMPS.replace('0', '1') + '\n' + BEND + LAMPS_COMMON)) : null;
 const progShaftComp = waterLit ? program('shaftcomp', SKY_VS, SHAFTCOMP_FS) : null;
-/* Objects of a host with an engine (objectParts, webgl/scene/render.js) */
+/* Things in the water (webgl/scene/things.js, objects.js) */
 /* It counts a pixel per object, so the light of the lamps stands in its one program */
 yield;
 const OBJSEE_LAMPS = '#define OBJSEE_LAMPS';
 if (!OBJSEE_FS.includes(OBJSEE_LAMPS)) fail('objsee.frag: OBJSEE_LAMPS');
-const progObjSee = host.engine ? program('objsee', FS_VS, OBJSEE_FS.replace(OBJSEE_LAMPS, BEND + LAMPS_COMMON)) : null;
-const progMirror = host.engine ? program('mirror', FS_VS, MIRROR_FS) : null;
-const progObjPack = program('objpack', SKY_VS, OBJPACK_FS), progObjects = host.engine ? program('objects', SKY_VS, OBJECTS_FS) : null;
-const OBJECT_LAMPS = '#define OBJECT_LAMPS 0';
-if (!OBJECTS_FS.includes(OBJECT_LAMPS)) fail('objects.frag: OBJECT_LAMPS');
-if (waterLit) waterLit.set(progObjects, program('objects, lamps', SKY_VS, OBJECTS_FS.replace(OBJECT_LAMPS, OBJECT_LAMPS.replace('0', '1') + '\n' + BEND + LAMPS_COMMON)));
+const progObjSee = THINGS ? program('objsee', OBJSEE_VS, OBJSEE_FS.replace(OBJSEE_LAMPS, BEND + LAMPS_COMMON)) : null;
+const progObjMarks = THINGS ? program('objmarks', OBJMARKS_VS, OBJMARKS_FS) : null, progNodeMarks = THINGS ? program('nodemarks', FS_VS, NODEMARKS_FS) : null;
+const progObjPack = program('objpack', SKY_VS, OBJPACK_FS);
+/* What the engine of a host has drawn itself: over the frame, and with the light of the lamps in the pictures of the water (webgl/three/adapter.js) */
+const HOST_LAMPS = '#define OBJECT_LAMPS 0', HOSTLIT_LAMPS = '#define HOSTLIT_LAMPS';
+if (!HOSTOBJECTS_FS.includes(HOST_LAMPS)) fail('hostobjects.frag: OBJECT_LAMPS');
+if (!HOSTLIT_FS.includes(HOSTLIT_LAMPS)) fail('hostlit.frag: HOSTLIT_LAMPS');
+const progHostObjects = host.engine ? program('objects of the host', SKY_VS, HOSTOBJECTS_FS) : null, progHostLit = host.engine ? program('objects of the host: lamps', FS_VS, HOSTLIT_FS.replace(HOSTLIT_LAMPS, BEND + LAMPS_COMMON)) : null;
+if (progHostObjects) waterLit.set(progHostObjects, program('objects of the host, lamps', SKY_VS, HOSTOBJECTS_FS.replace(HOST_LAMPS, HOST_LAMPS.replace('0', '1') + '\n' + BEND + LAMPS_COMMON)));
 /* Noise tile of the foam pattern (scene/noisetile.frag): RGB10_A2 512² with mip levels, 1.4 MB, drawn once here */
 const noiseTex = gpuTexTile('rgb10a2', 512);
 const progNoise = program('noisetile', FS_VS, NOISETILE_FS);

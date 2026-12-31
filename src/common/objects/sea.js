@@ -1,7 +1,8 @@
-/* The sea for the objects of a scene: what SeaStage (common/objects/stage.js) needs to put them into the water, as the adapter of the page of three.js gives it (webgl/three/adapter.js). Here three.js only holds the trees and counts matrices; what is drawn goes to
-   the ocean as forms and things (webgpu/scene/objects.js). A SeaObject without parts of its own is one thing; all its meshes are joined into one form, but a mesh whose vertices move (userData.moves) is given anew when they have changed */
+/* The sea for the objects of a scene: what SeaStage (stage.js) needs to put them into the water. three.js only holds the trees and counts matrices; what is drawn goes to
+   the ocean as forms and things (webgpu/scene/objects.js, webgl/scene/things.js). A SeaObject without parts of its own is one thing; all its meshes are joined into one form, but a mesh whose vertices move (userData.moves) is given anew when they have changed */
 const BENT_FILL = 0.8;   /* of a thing that bends along poses, as a rope, its form at rest says nothing: such a share of its box it fills on each side */
 function seaForObjects(THREE, core){
+  SolidSet.core = core;
   const trees = [], sets = [], P3 = new THREE.Vector3(), { things } = core, base = things.base(), leaves = new Map(), whole = new THREE.Box3(), B = new THREE.Box3();
   /* The form of a leaf, made when it is first seen */
   function formOf(o){
@@ -66,3 +67,8 @@ function seaForObjects(THREE, core){
     },
   };
 }
+/* The modules of a page (OBJECT_MODULES, build.py) for the stage: each with the text of its material at hand for the sets that it makes */
+const seaModules = modules => Object.fromEntries(Object.entries(modules).map(([name, module]) => [name, { ...module, make(kit){
+  const create = module.make(kit);
+  return (params, id) => { SolidSet.now = module.material; try { return create(params, id); } finally { SolidSet.now = ''; } };
+} }]));

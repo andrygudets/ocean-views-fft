@@ -1,7 +1,7 @@
 /* The place of a pixel in the mesh of the water, for what is drawn after the light pass of the mesh (scene/waterplace.frag): the water over the screen (scene/water.frag), its foam (scene/waterfoam.frag) and the bubbles under it (scene/waterbubbles.frag) */
 /* The night glow of the plankton is compiled only into a program of its own (webgl/scene/programs.js): behind a uniform its code of 4 KB would stand in the water by day too */
 const bool WATER_GLOW = true;
-vec4 vLook;                   /* metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met, by the waves at the vertices (scene/mirror.frag); from > to — nowhere */
+vec4 vLook;                   /* metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met, by the waves at the vertices (scene/nodemarks.frag); from > to — nowhere */
 vec3 vHaze;                   /* colour of the haze: the sky at the horizon in the direction of the view (water.vert) */
 float vSee;                    /* counted at the vertices (water.vert) */
 vec3 vWorld;
@@ -18,7 +18,7 @@ vec3 g1, g2, gN; float g11, g12, g22;
 vec2 gShare(vec3 s){ float h1 = dot(s, g1), h2 = dot(s, g2); return vec2(g22 * h1 - g12 * h2, g11 * h2 - g12 * h1) / max(g11 * g22 - g12 * g12, 1e-12); }
 /* The way to the next pixel in the same triangle, as the card itself continues it over its edge: d — to the point, dd — how the ray of the neighbour differs */
 vec2 gStep(vec3 d, vec3 dd){ float a = dot(gN, d), b = dot(gN, d + dd); return gShare((d + dd) * (abs(b) > 0.1 * abs(a) && a * b > 0.0 ? a / b : 10.0) - d); }
-/* 1 — the cells where the light of lamps may be seen are marked in this frame (scene/lampmark.frag): the program with lamps draws only them; + 2 — those that may show an object are (scene/mirror.frag): the program with the search for
+/* 1 — the cells where the light of lamps may be seen are marked in this frame (scene/lampmark.frag): the program with lamps draws only them; + 2 — those that may show an object are (scene/nodemarks.frag): the program with the search for
    objects draws them, the one without it all the others. 0 — one program draws all */
 uniform float uMarks;
 /* What waits through the waves and the ripples, where every register counts, waits as four numbers. The cell: column, row and triangle, 12, 12 and 2 bits; the shares of the second and of the third corner, two of 16 bits; the depth of the

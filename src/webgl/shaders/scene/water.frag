@@ -145,7 +145,7 @@ void main(){
      body (Linf already has it). vSee — what the eye notices of the floor there (scene/nodes.frag); where an object may be met, the floor beside it is never faded */
   bool things = uObjOn > 0.5 && vLook.z < vLook.w, floorHere = hFloor > 0.0 && vSee > 0.0;
   if (!hid && (floorHere || things)){
-    /* len — the way to the floor by the nodes, near — the nearest place where the ray may meet anything: a thing (scene/mirror.frag) or the floor */
+    /* len — the way to the floor by the nodes, near — the nearest place where the ray may meet anything: a thing (scene/nodemarks.frag) or the floor */
     float ty = max(-T.y, 0.1), sO = 0.0, show = things ? 1.0 : vSee, len = hFloor > 0.0 ? hFloor / ty : 1e5, near = things ? min(vLook.z, len) : len;
     gHit = 0;
     vec4 ob = uGround < 0.5 && !things ? vec4(0.0) : objMeet(vWorld, T, vec2(0.0, uBottom > 0.5 ? (vWorld.y + floorDeep() + 1.0) / ty : min(vLook.w, seenEnd(ty))), near,
@@ -156,7 +156,7 @@ void main(){
       vec3 p = vWorld + T * len;
       under = mix(Linf, floorColorFar(p, S) / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len)), vSee);
     }
-    if (ob.a > 0.0) under = mix(under, objLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO, imageKeep(uSeen[2].x, sO, KEEP_PATTERN)) / 1.7689 * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a * show);
+    if (ob.a > 0.0) under = mix(under, underLit(ob.rgb, vWorld + T * sO, -T.y * sO, FLOOR_BLUR_K * sO, imageKeep(uSeen[2].x, sO, KEEP_PATTERN)) / 1.7689 * exp(-cT * sO) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * sO)), ob.a * show);
   }
   /* The four reflected rays. The sun disc is removed from the reflection: the sun on the water is the glint below, with roughness alpha2.
      A ray reflected below the horizon meets the water again (as Bruneton et al. say: otherwise at grazing
@@ -173,9 +173,6 @@ void main(){
     float sO = 0.0;
     vec4 ob = vec4(0.0);
     if (WATER_OBJECTS && uObjOn > 0.5 && vLook.x < vLook.y) ob = objMeet(vWorld, R, vLook.xy, vLook.x, vec2(fpx, fpx / dist + 2.0 * sigV), false, true, sO);
-#if WATER_LAMPS
-    if (ob.a > 0.0) ob.rgb *= lampsReal(vWorld + R * sO, min(-R.y * sO, -1e-3), uWhiteA, vec3(1.0));
-#endif
     refl += mix(reflSky(R, uLsea), ob.rgb, ob.a);
   }
   refl *= 0.25;

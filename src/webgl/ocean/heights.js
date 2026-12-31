@@ -1,8 +1,8 @@
-/* Heights of the water or of the floor at many points at once: for ships, buoys, anything that floats or stands on the floor. Whoever needs them makes a probe
-   (waterProbe, floorProbe); once a frame the points of all the probes go to the graphics card together, one readback for all of them, without stopping it; the answer
+/* Heights of the water at many points at once: for ships, buoys, anything that floats. The ground answers by itself (floorProbe, webgl/scene/floorfield.js). Whoever needs them makes a probe
+   (waterProbe); once a frame the points of all the probes go to the graphics card together, one readback for all of them, without stopping it; the answer
    comes 1–3 frames after the question. */
-const HEIGHTS_N = 64;   /* points of one pass; same as in boat/heights.frag, boat/floors.frag */
-/* The two kinds of questions. make — builds the program, with the first who asks; pass(P) — textures and uniforms of the pass, without the points; ready(P) — may the probes ask in
+const HEIGHTS_N = 64;   /* points of one pass; same as in boat/heights.frag */
+/* The kinds of questions. make — builds the program, with the first who asks; pass(P) — textures and uniforms of the pass, without the points; ready(P) — may the probes ask in
    this frame; always — they ask in every frame, otherwise once after every at(). Of probesAsk: probes; rows — the room, passes of one question; fb, back, raw,
    pts — target, readback, its numbers, the points; asked — whom the question on its way is from; time — when it was asked */
 const heightKinds = {
@@ -12,15 +12,6 @@ const heightKinds = {
     ready: () => true,
     pass: P => ({ tex: { uDisp1: ocean.disp1, uDisp2: ocean.disp2, uDisp3: ocean.disp3, uJac: ocean.jac },
       uni: { uWd: [Math.cos(P.wind), Math.sin(P.wind)], uL1: L1, uHs: hs, uHsW: hsWind, uJT: jFoam, uBreak: P.brk } }) },
-  /* The drawn floor; only while P.bottom is on. In the frame where the floor appears or changes its kind the probes wait: its tile is drawn later in that frame, and by the tile
-     still missing floorUnder (webgl/scene/floortex.js) knows that it has to read the height under the camera at once */
-  floor: { probes: new Set(), rows: 0, asked: [], always: false,
-    make: () => program('floors', FS_VS, FLOORS_FS),
-    ready: P => P.bottom && ftKind === P.floor.kind,
-    pass(P){
-      const { depth } = P.floor, [a, b] = floorTexUpdate(P.floor);
-      return { tex: { uFloorA: a, uFloorB: b }, uni: { uOrg: [world.ox, world.oz], ...floorUni(P.floor), uFloorDepth: depth, uFloorDrop: P.depth - depth } };
-    } },
 };
 const heightsProg = k => k.prog || (k.prog = k.make());
 /* Room for all the points the probes of a kind may ask about, the sum of their sizes, in whole rows. It grows when a new probe does not fit and stays so. Only while no question is on its way: its answer stands in the
@@ -44,8 +35,8 @@ function heightsAnswer(raw, i, points, time){
 
 /* A probe for up to n points; there may be any number of probes.
    at(points) — [[x, z], …] in the world, m: where to ask from now on; an empty list — nowhere. The list is kept, not copied, and comes back with the answer: a new question
-   takes a new list. The water is asked about in every frame, the floor, which stands still, once after every at().
-   read() — the newest answer { time, points, y, sx, sz }: when it was asked and for which list; heights, m; slopes dy/dx, dy/dz (0 for the floor); null until the first one.
+   takes a new list. The water is asked about in every frame.
+   read() — the newest answer { time, points, y, sx, sz }: when it was asked and for which list; heights, m; slopes dy/dx, dy/dz; null until the first one.
    clear() — the probe forgets everything: it asks nowhere until the next at(), read() gives null, and an answer still on its way to it is dropped, also if at() has been called since.
    free() — the probe is not needed any more */
 function probeOf(k, n){
@@ -62,12 +53,11 @@ function probeOf(k, n){
   };
 }
 function waterProbe(n){ return probeOf(heightKinds.water, n); }
-function floorProbe(n){ return probeOf(heightKinds.floor, n); }
 
 /* Once a frame, after the simulation step: hands the answers out and asks anew. Only here, so that all who read in a frame see the same state. The program and the target
    are made as soon as there is a probe, not with its first points: that would be a hitch in the middle of the way */
 function probesAsk(P, time){
-  for (const k of [heightKinds.water, heightKinds.floor]){
+  for (const k of Object.values(heightKinds)){
     if (k.fb){
       if (k.back.poll(k.raw)) for (const { p, points, i } of k.asked) p.answer = heightsAnswer(k.raw, i, points, k.time);
       if (k.back.pending()) continue;

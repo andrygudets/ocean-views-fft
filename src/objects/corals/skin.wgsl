@@ -1,5 +1,5 @@
-/* The skin of the corals: patterns with their slopes from one texture (skinTexture, build.js), drawn by the kind of the place, and the sway of what is soft. The twin of skinMaterial in build.js for the page of WebGPU: change them together.
-   own — the uniforms of that material: swayK, swayC, swayY, skinSoft; how the water moves at the camera comes from the card itself (cam.swell1, cam.swell2) */
+/* The skin of the corals: patterns with their slopes from one texture (skinTexture, build.js), drawn by the kind of the place, and the sway of what is soft. The twin of skin.glsl: change them together.
+   own — its numbers (skinNumbers, build.js); how the water moves at the camera comes from the card itself (cam.swell1, cam.swell2) */
 struct Own { colour: vec3f, rough: f32, normal: vec3f, glow: vec3f, }
 @group(0) @binding(AUTO) var skinMap: texture_2d_array<f32>;
 @group(0) @binding(AUTO) var skinS: sampler;

@@ -1,8 +1,9 @@
-/* A set of many things of a few forms, as the reefs: the same for its modules as SolidSet of the page of three.js (webgl/three/solids.js), but the sea draws it itself (webgpu/scene/objects.js). Its geometry comes from three.js, and so do the uniforms of its
-   material; the shader of the material is a file of the module (material, src/objects/<name>/module.json).
-   new SolidSet(THREE, { shapes: [levels of each, geometries], errors — m, material, max, color }); lay(list, origin) — the things there are now: { id, shape, matrix, size, form }; lift(y); on — whether it is seen */
+/* A set of many things of a few forms, as the reefs. The ocean draws it itself (things: webgpu/scene/objects.js, webgl/scene/things.js). Its geometry comes from three.js.
+   new SolidSet(THREE, { shapes: [levels of each, geometries], errors — m, material, max }); material: { colour — [r, g, b], linear, rough, numbers — { name: { value } }, maps — { name: texture, as SeaStage gives it by tile } }: what the shader of the module
+   reads, the file material of webgl and webgpu in src/objects/<name>/module.json; values — a number, a vector of three.js or a list of them, read before every frame.
+   lay(list, origin) — the things there are now: { id, shape, matrix, size, form }; lift(y); on — whether it is seen */
 const THING_CORNER = 9;
-/* The vertices of a geometry in the words of scene/objects.wgsl. m — into the axes of the thing; colour, rough — of the material, glows — share of its own light */
+/* The vertices of a geometry in the words of scene/objects.wgsl and gpuSolid (webgl/engine/gpu.js). m — into the axes of the thing; colour, rough — of the material, glows — share of its own light */
 function thingWords(THREE, g, { matrix = null, colour = [1, 1, 1], rough = 0.9, glows = 0, into = null, from = 0 } = {}){
   const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, sway = g.attributes.sway, skin = g.attributes.skin, bone = g.attributes.bone, out = into || new Uint32Array(THING_CORNER * p.count), f = new Float32Array(out.buffer, out.byteOffset, out.length), v = new THREE.Vector3(), N = matrix ? new THREE.Matrix3().getNormalMatrix(matrix) : null;
   const s8 = x => Math.round(127 * Math.min(Math.max(x, -1), 1)) & 255, u16 = x => Math.round(65535 * Math.min(Math.max(x, 0), 1)), s16 = x => Math.round(32767 * Math.min(Math.max(x, -1), 1)) & 65535, u8 = x => Math.round(255 * Math.min(Math.max(x, 0), 1));
@@ -47,31 +48,26 @@ function thingSides(words, index){
   return sides;
 }
 class SolidSet {
-  static core = null;   /* the ocean; set by the page (page/page-webgpu-ready.js) */
-  static shaders = new Map();   /* function that makes the module → text of its material; the same */
+  static core = null;   /* the ocean; set by seaForObjects (sea.js) */
+  static now = '';      /* text of the material of the module whose object is made now (seaModules, sea.js) */
   constructor(THREE, { shapes, errors, material, max }){
     const { things } = SolidSet.core;
-    Object.assign(this, { THREE, max, material, object: new THREE.Object3D(), on: true, y: 0, origin: null, byId: new Map(), all: [], base: things.base(), B: new THREE.Box3() });
+    Object.assign(this, { THREE, max, object: new THREE.Object3D(), on: true, y: 0, origin: null, byId: new Map(), all: [], base: things.base(), B: new THREE.Box3() });
     this.look = this.#look(material);
     this.boxes = shapes.map(s => { s[0].computeBoundingBox(); return s[0].boundingBox.clone(); });
     this.shapes = shapes.map(s => {
-      const levels = s.map(g => ({ words: thingWords(THREE, g, { rough: material.roughness, colour: material.color.toArray() }), index: Uint32Array.from(g.index.array) })), l = levels[Math.min(1, levels.length - 1)];
+      const levels = s.map(g => ({ words: thingWords(THREE, g, { rough: material.rough, colour: material.colour }), index: Uint32Array.from(g.index.array) })), l = levels[Math.min(1, levels.length - 1)];
       return things.shape({ levels, errors, sides: thingSides(l.words, l.index), material: this.look.of });
     });
   }
-  /* The material: its uniforms by the public hook of three.js for them, onBeforeCompile, its text from the module */
-  #look(material){
+  /* The material: its numbers and textures from the module, its text too */
+  #look({ numbers = {}, maps = {} }){
     const { things } = SolidSet.core, text = SolidSet.now;
     if (!text) return { of: things.plain, set(){} };
-    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' };
-    material.onBeforeCompile(shader);
-    const kinds = {}, maps = {}, of = v => v.isVector4 || v.isVector3 ? v.toArray() : v.isVector2 ? v.toArray() : v;
-    for (const [n, { value: v }] of Object.entries(shader.uniforms)){
-      if (v && v.tex) maps[n] = v;
-      else kinds[n] = Array.isArray(v) ? `vec4f[${v.length}]` : v.isVector4 ? 'vec4f' : v.isVector3 ? 'vec3f' : v.isVector2 ? 'vec2f' : 'f32';
-    }
+    const kinds = {}, of = v => typeof v === 'number' ? v : v.toArray(), list = v => v.flatMap(q => [...q.toArray(), 0, 0].slice(0, 4));
+    for (const [n, { value: v }] of Object.entries(numbers)) kinds[n] = Array.isArray(v) ? `vec4f[${v.length}]` : v.isVector4 ? 'vec4f' : v.isVector3 ? 'vec3f' : v.isVector2 ? 'vec2f' : 'f32';
     const { of: made, set } = things.material(text, kinds, maps);
-    return { of: made, set(){ const now = {}; for (const n in kinds){ const v = shader.uniforms[n].value; now[n] = Array.isArray(v) ? v.flatMap(q => [...of(q), 0, 0].slice(0, 4)) : of(v); } set(now); } };
+    return { of: made, set(){ const now = {}; for (const n in kinds){ const { value: v } = numbers[n]; now[n] = Array.isArray(v) ? list(v) : of(v); } set(now); } };
   }
   lay(list, origin){
     const { things } = SolidSet.core, was = this.byId, moved = !this.origin || origin.some((v, i) => v !== this.origin[i]);

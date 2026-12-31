@@ -1,5 +1,5 @@
 /* What a node of the mesh gives its triangles, for both variants of the water (scene/water.vert, scene/waternodes.frag) */
-/* Metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met (scene/mirror.frag); from > to — none. The ranges are taken over the neighbours too: then every triangle
+/* Metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met (scene/nodemarks.frag); from > to — none. The ranges are taken over the neighbours too: then every triangle
    with an object by one of its nodes has it by all three, and inside it the range is whole */
 vec4 nodeLook(highp sampler2D t, ivec2 at, vec2 grid, float on){
   vec4 r = vec4(1e4, 0.0, 1e4, 0.0);

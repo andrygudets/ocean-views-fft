@@ -2,7 +2,7 @@
 
 # Rendering: the frame, the meshes, the speed
 
-How a frame is put together on WebGL2 (§1–6) and on WebGPU (§7), and what keeps it cheap (§8). What is computed and by which formulas is in [model.md](model.md), an overview in [README.md](../README.md).
+How a frame is put together on WebGL2 (§1–6) and on WebGPU (§7), what keeps it cheap (§8), and what the ocean asks of an engine (§9). What is computed and by which formulas is in [model.md](model.md), an overview in [README.md](../README.md).
 
 Numbers in square brackets are the sources listed in [README.md](../README.md#sources). Paths of scripts are given relative to `src/`, those of shaders relative to `src/webgl/shaders/`, in §7 relative to `src/webgpu/shaders/`.
 
@@ -35,9 +35,9 @@ The frame of the page on WebGPU is in §7.
    ([model.md](model.md) §4.4).
 8. Before the scene: the cloud field (`scene/clouds.frag`, 8-bit, 256² or more, only under cloud cover, [model.md](model.md) §4.3) and, once when the
    floor is switched on or becomes another one, the floor tile (`scene/floortex.frag`, [model.md](model.md) §4.2) and, if it has one, its map of heights (`scene/floormap.frag`). Then the map of the water in the frame,
-   its turbidity and foam (`scene/watermap.frag`), only when the floor, an object or a lamp needs it, and the nodes of the mesh (`scene/nodes.frag`, section 2). With the camera at or under the water:
+   its turbidity and foam (`scene/watermap.frag`), only when the floor, an object or a lamp needs it, and the nodes of the mesh (`scene/nodes.frag`, section 2). Then the objects: which of them are seen and how finely (`scene/objsee.frag`), and where the waves may show them (`scene/objmarks.vert`, `scene/nodemarks.frag`), [model.md](model.md) §4.7. With the camera at or under the water:
    the focusing of the light by the waves (`scene/sunmap.frag`) and the shafts and plankton along the rays (`scene/undershaft.frag`), [model.md](model.md) §4.4.
-9. Scene: floor, solid objects (only in `bin/ocean-three.html`), water, sky, spray fog, particles in the water ([model.md](model.md) §4.4). Under water, right at the
+9. Scene: floor, solid objects, water, sky, spray fog, particles in the water ([model.md](model.md) §4.4). Under water, right at the
    water surface and in wireframe mode the floor and the objects are drawn straight into the frame; for an eye in the air they are drawn before into a picture of their own, and the water shader takes from it what its refracted ray meets ([model.md](model.md) §4.2). The sky is drawn after
    the water, at the far depth: the early depth test discards it where there is already water.
    From above the water is drawn in two steps. The mesh is drawn first by a light shader (`scene/waterplace.frag`), which
@@ -48,14 +48,14 @@ The frame of the page on WebGPU is in §7.
    in two variants (`webgl/scene/programs.js`): without the night glow of the plankton and with it. Between the light shader and the water shader the foam is drawn, by a program of its own over the screen (`scene/waterfoam.frag`, 4 bytes per pixel): the light shader marks the cells that may have foam or a breaking crest, and all other pixels leave
    before anything of the waves is counted. After it come the bubbles under the water, one point per 4×4 pixels (`scene/waterbubbles.frag`). The water shader only mixes them in, and under solid foam it looks for neither the reflection nor the floor and counts no sparkles. Wireframe mode has a small shader of its own (`scene/waterwire.frag`).
    The water seen from the air leaves the mixed derivative of the displacement out of its normal (`WATER_SKEW`): the eye does not see the difference. The foam, the bubbles and the view from below keep it.
-   For the lamps `bin/ocean-three.html` has a second one of each, except the wireframe (below).
+   For the lamps there is a second one of each, except the wireframe (below).
    Under water four more passes soften the outlines of what is far ([model.md](model.md) §4.4).
 10. Edge smoothing (`scene/aa.frag`). The scene is drawn into its own `RGBA8` texture with a 24-bit depth, and this pass writes
     it to the canvas. It works only where the depth has an edge: a crest against the water behind it
     or the sky. A crest is nearly horizontal and rises by a pixel in 10–20, so the pass follows the step along the edge up to 16 pixels to each side and mixes the colours by the line between its ends:
     morphological antialiasing [51], but by the depth. Sun glitter, ripples and foam texture stay sharp. In wireframe mode all lines are smoothed, by FXAA [37].
 
-While a lamp shines ([model.md](model.md) §4.6; only `bin/ocean-three.html` has lamps), the frame changes in three places:
+While a lamp shines ([model.md](model.md) §4.6), the frame changes in three places:
 
 - The water from above is drawn by two programs. Before the light shader of the mesh the pass `scene/lampmark.frag` marks the nodes where the light of the lamps is seen, and `scene/waterplace.frag`
   writes the mark with the cell. Then both programs go over the screen: the one with the light of the lamps draws the marked cells, the usual one all the others. So the longer
@@ -66,6 +66,15 @@ While a lamp shines ([model.md](model.md) §4.6; only `bin/ocean-three.html` has
 
 When no water is in the frame, as in a look at the sky or, from under the water, at the floor, all that only the water shows is not computed: the ripples, the nodes and the mesh, the foam on the screen, the reflections, the picture of the floor and the
 objects (`waterSeen`, `webgl/scene/render.js`). The waves, the foam and the spray of the sea go on.
+
+The floor and the objects go by the approaches of WebGPU (§7). WebGL2 has no compute shaders and no calls whose size the card gives, so the processor does a part of the work:
+
+- **The mesh of the floor.** When a floor appears, its heights are read back from the card once, and how strongly the ground bends is found from them (`webgl/scene/floorfield.js`). By the rule of `scene/floorsplit.wgsl` the processor halves the triangles (`webgl/scene/floormesh.js`) and gives the card ready vertices. The ground stands still, so the triangles are kept
+  as a tree with their heights, and a frame only walks over it. From the same heights JavaScript answers at once how high the ground is at any point.
+- **The objects** are drawn by the ocean itself (`webgl/scene/things.js`, `scene/objects.vert`, `scene/objects.frag`), with the light and the materials of WebGPU. The numbers of each stand in a texture, and one call draws all the copies of a form at one level of detail.
+- **What is seen** the card finds for each object in every frame, but its answer reaches JavaScript one to three frames late. So JavaScript makes the lists of the calls by the last answers, with a margin, and the last word stays with the card: the vertex shader reads the answer of this very frame and leaves the object out or draws it smaller.
+- **A change of the level of detail** goes over 0.4 s, point by point of the picture.
+- **The physics of a floating buoy** is counted in JavaScript (`src/objects/buoy/buoyphysics.js`), by the heights of the water that are read back.
 
 Quantities common to the whole frame (light of the sun or the moon, colours of the sky, irradiance that entered the water, the body of average water)
 are computed once per frame in JavaScript (`common/scene/celestial.js`, `common/scene/env.js`) and passed to the shaders.
@@ -220,7 +229,7 @@ description of the controls (`#gpuinfo`).
 
 ## 7. The page on WebGPU
 
-`bin/ocean-webgpu.html` draws the same sea. The spectrum, the scenes, the optics of the water, the light and the rule of the eye are the same code (`src/common/`). The difference is that the graphics card itself decides what has to be drawn, in the very frame it is drawn in.
+`bin/ocean-three-webgpu.html` draws the same sea. The spectrum, the scenes, the optics of the water, the light and the rule of the eye are the same code (`src/common/`). The difference is that the graphics card itself decides what has to be drawn, in the very frame it is drawn in.
 
 - **The simulation is counted by compute shaders.** The inverse FFT of the three cascades takes two passes in place of ten: one along X, only over the lines that hold waves (`simulation/wavesx.wgsl`), one along Z, which also assembles the displacement, the slopes and the Jacobian
   (`simulation/wavesz.wgsl`). The smoothed Jacobian, the foam, the plumes, the ripples and the mip levels are compute shaders too.
@@ -239,7 +248,7 @@ description of the controls (`#gpuinfo`).
 - **The water from above is drawn by five programs**: plain water, with foam, with a look into the water, with reflected objects, with the light of the lamps. Each triangle is given to the simplest one that shows all that may be there (`scene/cells.wgsl`, `scene/kinds.wgsl`). They leave the mixed derivative of the displacement out of the normal, except where it is ready for 4×4 pixels: the eye does not see the difference.
 - **The noise of the flying spray and of the plankton in the rays under water** comes from a small volume texture that repeats after 64 cells (`mistNoise`, `common/noise.wgsl`), as on the pages on WebGL.
 - **The frame holds linear brightness** in `RGBA16F`, and the tone curve comes in the last pass, together with the smoothing of the edges (`scene/aa.wgsl`): the glow of a lamp adds up without being cut off at white.
-- **The objects are drawn by the ocean itself**, in the light of the sun, the sky, the water and the lamps of the frame (`scene/objects.wgsl`); of three.js only the geometry and the matrices are used.
+- **The objects are drawn by the ocean itself**, in the light of the sun, the sky, the water and the lamps of the frame (`scene/objects.wgsl`); of three.js only the geometry and the matrices are used, its core alone is in the page.
 
 The page asks for no self-test (§6): WebGPU itself says what the card can do. Where the card cannot write the small formats or filter 32-bit textures, larger or 16-bit ones stand in their place, and without the compression BC the textures stay as they were drawn. All programs are built while the bar of the start is shown.
 
@@ -259,4 +268,37 @@ On WebGPU the processor may hold the card up as well. Every call has to pass the
   With four halvings in one call the two meshes took 1.2 ms more.
 - **Whether the water may be in the frame is decided in JavaScript**, with a margin for the waves, before the ripples and the mesh are asked for.
 
-At the start view, 2880×1620 on an integrated Radeon 680M, `bin/ocean-webgpu.html` runs at about 68 frames per second, `bin/ocean-three.html` at about 73 and `bin/ocean-webgl.html`, which has no objects, at about 87 (Chrome 159, December 2026).
+At the start view, 2880×1620 on an integrated Radeon 680M, `bin/ocean-three-webgpu.html` runs at about 68 frames per second (Chrome 159, December 2026).
+
+## 9. What the ocean asks of an engine
+
+The ocean on WebGL2 can stand in the frame of an engine. It draws the water, the sky, the spray, the floor, the reefs and the buoys itself; the engine gives it a context, a frame, a camera and lamps. The functions are described in `webgl/api.js`, and `webgl/three/adapter.js` joins them to three.js: `bin/ocean-three-webgl.html` is drawn so.
+The ocean on WebGPU draws a whole frame by itself and has no such parts for an engine.
+
+The engine gives:
+
+- **A WebGL2 context** with `EXT_color_buffer_float`: `createOcean(gl, { fail, L, engine: true })`. The passes of the ocean change the state of the context, so after them the engine sets its own anew (`resetState` in three.js).
+- **The camera**: its matrices of projection and of view, in metres, with y up. They stand in local coordinates, the world minus `origin`, which moves by whole kilometres; far from the start 32 bits would not hold the world.
+- **The target of the frame**: colour in linear brightness, with highlights far above 1, so 16-bit floats, and a depth. The ocean takes it while it is bound: `bound(w, h)`.
+- **The lamps** besides the sun and the moon: points with a place, a colour and a power, at most 8 of them in a frame.
+- **The last pass**: the smoothing of the edges (`edges`) and a tone curve, for the frame is linear.
+
+A frame goes in this order:
+
+1. `update` — a step of the sea.
+2. `prepare` — the frame `F` for the camera and the lamps.
+3. `planSolids` — which of the reefs and the buoys are seen, and which of the objects that the engine draws itself.
+4. `drawPictures` — the pictures that the water looks into.
+5. `drawSolids` — the floor and the objects, into the target of the engine.
+6. The scene of the engine, and in it `parts`: the water, the sky, the spray, each with its shader, its textures and its numbers.
+7. While the camera is in the water, the passes of `soft`, which soften the outlines of what is far, and after them the parts named in `soft.late`.
+8. The last pass.
+
+The ocean gives back:
+
+- the light on the objects of the engine (`light`) and the lamps that light something in this frame, with their range (`F.lamps`);
+- the heights of the water and of the floor at any points, the current and the wind (`medium`), and the lowest place of a camera over the floor (`floorLimit`).
+
+**An object with a material of the engine** can stand in the water too. The engine tells its box and the colours of its six sides, draws it into the pictures for the water, with its vertices moved by `oceanBend` (`bend`), and the ocean does the rest: the haze, the refraction, the reflection. In three.js that is `addObject`. In wireframe mode such objects are not drawn.
+
+The reefs and the buoys take their geometry and matrices from the core of three.js on all the pages (`common/objects/sea.js`), so an engine that shows them needs that core beside it.

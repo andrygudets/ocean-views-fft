@@ -1,12 +1,12 @@
 /* The ocean inside three.js is ready (page/page-three.js, loading.js): the scene, what stands in it, and the frame. */
-const sea = loading.work.ready();
+const sea = loading.work.ready(), modules = seaModules(OBJECT_MODULES);
 loading.show(0.9, 'loadFrame');
 const scene = new THREE.Scene(), camera3 = new THREE.PerspectiveCamera();
 scene.add(sea.object, sea.lights);
-/* What the scene lists in its objects (common/objects/stage.js), its lines in the panel (page/objectspanel.js). changed: on pause the frame is drawn anew (page/main.js) */
-const stage = new SeaStage(THREE, sea, scene, OBJECT_MODULES, { fail: showError, changed(){ still.view = 'changed'; } }), objectLines = objectsPanel(stage, OBJECT_MODULES);
+/* What the scene lists in its objects (common/objects/stage.js): the ocean draws it itself, three.js only holds the geometry and counts the matrices (common/objects/sea.js). Its lines in the panel (page/objectspanel.js). changed: on pause the frame is drawn anew (page/main.js) */
+const things = seaForObjects(THREE, sea.core), stage = new SeaStage(THREE, things, new THREE.Scene(), modules, { fail: showError, changed(){ still.view = 'changed'; } }), objectLines = objectsPanel(stage, modules);
 /* The same as in page-ready.js: make(list) — by steps what the objects of a scene need; choose(list) — they are those of the scene now; ready() — they stand where they should; walk(a, b, r) — the way of the camera among them */
-const sceneObjects = { make: list => stage.make(list), choose: list => objectLines.choose(list), ready: () => stage.ready(), walk: (a, b, r) => stage.walk(a, b, r) };
+const sceneObjects = { *make(list){ const g = stage.make(list); for (let r; !(r = sea.ours(() => g.next())).done;) yield r.value; }, choose: list => sea.ours(() => objectLines.choose(list)), ready: () => stage.ready(), walk: (a, b, r) => stage.walk(a, b, r) };
 camera3.matrixAutoUpdate = false;
 
 /* The frame: linear brightness and depth. The tone mapping is our own curve, so that both pages show the same colours (toneCurve, webgl/shaders/common/tone.glsl);
@@ -34,10 +34,8 @@ const ocean = Object.create(sea.core, Object.getOwnPropertyDescriptors({
     camera3.matrix.fromArray(v.view).invert();
     camera3.matrix.elements[12] += sea.core.origin.ox; camera3.matrix.elements[14] += sea.core.origin.oz;
     camera3.updateMatrixWorld(true);
-    stage.set(P.objects);
-    stage.update(P, time, camera3, v.water);
-    objectLines.update();
-    sea.prepare(camera3, P, time, { sway: v.sway, water: v.water });
+    const lamps = sea.ours(() => { stage.set(P.objects); stage.update(P, time, camera3, v.water); objectLines.update(); return things.step(); });
+    sea.prepare(camera3, P, time, { sway: v.sway, water: v.water, lamps });
     if (frameRT.width !== v.W || frameRT.height !== v.H) frameRT.setSize(v.W, v.H);
     renderer.setClearColor(P.wire ? WIRE_BACK : BLACK, 1);
     sea.render(scene, camera3, frameRT);

@@ -15,7 +15,7 @@ fn sandLay(u: vec2f, R: mat2x2f, k: f32, d: f32, slope: ptr<function, vec2f>, ti
   (*slope) = mix((*slope) + (sand * R) * (*bare), own * R, piece);   /* v * R — back from the axes of the tile */
   (*bare) *= 1.0 - 0.5 * piece;
 }
-/* How near the foot of a thing is, 0…1: there dead coral lies thick (common/objects/stage.js). The same formula: FEET_GLSL, webgl/three/adapter.js, change them together */
+/* How near the foot of a thing is, 0…1: there dead coral lies thick (common/objects/stage.js). The same formula: webgl/shaders/common/sand.glsl, change them together */
 var<private> gFoot: f32;
 fn footNear(p: vec2f, q: vec2f) -> f32 {
   var m = 0.0;

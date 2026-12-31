@@ -33,6 +33,7 @@
     "common/scene/radial.js",
     "common/scene/floor.js",
     "webgl/scene/floortex.js",
+    "webgl/scene/floorfield.js",
     "webgl/scene/floormesh.js",
     "common/scene/celestial.js",
     "common/scene/env.js",
@@ -45,6 +46,7 @@
     "webgl/scene/underwater.js",
     "webgl/scene/nodes.js",
     "webgl/scene/objects.js",
+    "webgl/scene/things.js",
     "webgl/scene/ground.js",
     "webgl/scene/soften.js",
     "webgl/scene/render.js",
@@ -217,6 +219,12 @@
       "template": true
     },
     {
+      "name": "SPOTS",
+      "file": "webgl/shaders/common/spots.glsl",
+      "about": "What the eye notices of a spot on the water and of its details; needs TONE and NOTICED.",
+      "template": true
+    },
+    {
       "name": "LIGHTING",
       "file": "webgl/shaders/common/lighting.glsl",
       "about": "Lighting: absorption in water, sky, air haze, sea spray haze, tone mapping, light on the floor from waves, floor colour."
@@ -333,7 +341,7 @@
     {
       "name": "OBJSEE_FS",
       "file": "webgl/shaders/scene/objsee.frag",
-      "about": "Per object of the host: is it seen through the surface, in it, in the water.",
+      "about": "Per thing: is it seen through the surface, in it, in the water, and how fine.",
       "prepend": [
         "HDR",
         "SKYAT",
@@ -342,7 +350,8 @@
         "PLUME_COMMON",
         "SPRAY_COMMON",
         "TONE",
-        "NOTICED"
+        "NOTICED",
+        "SPOTS"
       ],
       "trailingNewline": false
     },
@@ -562,22 +571,9 @@
     {
       "name": "FLOOR_VS",
       "file": "webgl/shaders/scene/floor.vert",
-      "about": "Floor: a piece of the mesh on the floor height.",
+      "about": "Floor: the triangles of its mesh, straight or as they are seen through flat water.",
       "prepend": [
-        "HDR",
-        "NOISE",
-        "SCENE"
-      ],
-      "trailingNewline": false
-    },
-    {
-      "name": "FLOORPROBE_FS",
-      "file": "webgl/shaders/scene/floorprobe.frag",
-      "about": "Height of the floor under the camera, one pixel.",
-      "prepend": [
-        "HDR",
-        "NOISE",
-        "SCENE"
+        "HDR"
       ],
       "trailingNewline": false
     },
@@ -628,12 +624,31 @@
       "trailingNewline": false
     },
     {
-      "name": "MIRROR_FS",
-      "file": "webgl/shaders/scene/mirror.frag",
-      "about": "Per node of the water: where its reflected and refracted rays may show an object of the host.",
-      "prepend": [
-        "HDR"
-      ],
+      "name": "OBJSEE_VS",
+      "file": "webgl/shaders/scene/objsee.vert",
+      "about": "A point for every thing that is asked about.",
+      "prepend": ["HDR"],
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJMARKS_VS",
+      "file": "webgl/shaders/scene/objmarks.vert",
+      "about": "Where the water has to look for a thing: a rectangle.",
+      "prepend": ["HDR", "BEND"],
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJMARKS_FS",
+      "file": "webgl/shaders/scene/objmarks.frag",
+      "about": "How near and how far it is.",
+      "prepend": ["HDR"],
+      "trailingNewline": false
+    },
+    {
+      "name": "NODEMARKS_FS",
+      "file": "webgl/shaders/scene/nodemarks.frag",
+      "about": "The marks of the things at the nodes of the water.",
+      "prepend": ["HDR"],
       "trailingNewline": false
     },
     {
@@ -659,9 +674,41 @@
       "trailingNewline": false
     },
     {
+      "name": "THING",
+      "file": "webgl/shaders/common/thing.glsl",
+      "about": "What a pixel of a thing knows and what its material answers.",
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJPLAIN",
+      "file": "webgl/shaders/scene/objplain.glsl",
+      "about": "A plain material of the things: the colour of the vertices.",
+      "trailingNewline": false
+    },
+    {
+      "name": "OBJECTS_VS",
+      "file": "webgl/shaders/scene/objects.vert",
+      "about": "Things of the sea: a corner of a form, moved and placed.",
+      "template": true,
+      "trailingNewline": false
+    },
+    {
       "name": "OBJECTS_FS",
       "file": "webgl/shaders/scene/objects.frag",
-      "about": "Objects of the host over the frame: haze, water between, depth.",
+      "about": "Things of the sea: their light, the air and the water before them.",
+      "trailingNewline": false
+    },
+    {
+      "name": "HOSTLIT_FS",
+      "file": "webgl/shaders/scene/hostlit.frag",
+      "about": "The light of the lamps on what the engine of a host has drawn itself, in the pictures of the water.",
+      "prepend": ["HDR"],
+      "trailingNewline": false
+    },
+    {
+      "name": "HOSTOBJECTS_FS",
+      "file": "webgl/shaders/scene/hostobjects.frag",
+      "about": "What the engine of a host has drawn itself, over the frame: haze, water between, depth.",
       "prepend": [
         "HDR",
         "NOISE",
@@ -918,17 +965,6 @@
         "CUBIC",
         "BREAKFIELD",
         "WATERHEIGHT"
-      ],
-      "trailingNewline": false
-    },
-    {
-      "name": "FLOORS_FS",
-      "file": "webgl/shaders/boat/floors.frag",
-      "about": "Height of the floor at many points.",
-      "prepend": [
-        "HDR",
-        "NOISE",
-        "SCENE"
       ],
       "trailingNewline": false
     },

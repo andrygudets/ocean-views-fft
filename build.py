@@ -505,7 +505,8 @@ def read_modules(chunks):
             text = prepended(entry, known, at, wrong, "ни среди шейдеров ядра, ни среди шейдеров модуля выше этого")
             known[shader] = module["shaders"][shader] = text + "\n" + shader_text(own(f"{at}.file", entry["file"]))
 
-        gpu = module.get("webgpu", {})
+        gl_part, gpu = module.get("webgl", {}), module.get("webgpu", {})
+        module["webgl"] = {"material": shader_text(own("webgl.material", gl_part["material"])) if "material" in gl_part else ""}
         module["webgpu"] = {"code": "\n".join(strip_js(read(own(f"webgpu.scripts[{i}]", rel))) for i, rel in enumerate(gpu["scripts"])) if "scripts" in gpu else module["code"],
                             "material": shader_text(own("webgpu.material", gpu["material"])) if "material" in gpu else "",
                             "shaders": {shader: shader_text(own(f"webgpu.shaders.{shader}", rel)) for shader, rel in gpu.get("shaders", {}).items()}}
@@ -537,7 +538,7 @@ def module_constant(modules, host):
             size += len(data)
         head = {"title": [module["title"][lang] for lang in ("en", "ru")], "tip": [module["tip"][lang] for lang in ("en", "ru")],
                 "needs": module["needs"], "params": {param: sub["default"] for param, sub in module["params"].items()},
-                "shaders": module["shaders"], "assets": assets}
+                "material": module["webgl"]["material"], "shaders": module["shaders"], "assets": assets}
         code = module["code"]
         if host == "webgpu":   # its shaders are in WGSL
             code = module["webgpu"]["code"]

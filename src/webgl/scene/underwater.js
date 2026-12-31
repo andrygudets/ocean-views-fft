@@ -69,11 +69,11 @@ function underLight(o, env, P){
    It is asked for in every frame, in the air too: here their targets are freed when the host has no lamp at all (F.lampsHeld); one that is dark between two flashes or out of the frame keeps them */
 function underRays(F, objects){
   if (!F.lampsHeld) raysFree();
-  const lit = F.rays.length > 0, near = lit && objects && objects.plan.rect;
+  const lit = F.rays.length > 0, depth = lit && F.solids && F.solids.depth, near = depth || (lit && objects && F.solids.plan.rect);
   if (!progShaftComp || !(lit || F.warm)) return null;
   return { name: 'rays', prog: progShaftComp, scissor: lit ? null : WARM, state: { blend: 'premul', depthMask: false },
-    tex: { uRayT: lit ? raysFB.tex[1] : noiseTex, uObjD: near ? objects.depth : noiseTex, uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1] },
-    uni: { ...objectsUni(F), ...lampUni(F, F.rays), uObjR: near ? objects.plan.rect : [2, 2, -2, -2] } };
+    tex: { uRayT: lit ? raysFB.tex[1] : noiseTex, uObjD: depth || (near ? objects.depth : noiseTex), uWaterline: wlTex, uFloorA: F.floorTex[0], uFloorB: F.floorTex[1] },
+    uni: { ...objectsUni(F), ...lampUni(F, F.rays), uObjR: depth ? [-1, -1, 1, 1] : near || [2, 2, -2, -2] } };
 }
 
 /* Particles, after the whole scene: a part of the frame (sceneParts, webgl/scene/render.js). sway — orbital shift of the water by the waves at the camera, m; water — its parts (sceneView) */

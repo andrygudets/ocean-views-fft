@@ -11,8 +11,8 @@
     "kind": { "type": "string", "enum": ["object"], "description": "The point where the module joins the page: object — it makes objects that stand in a scene." },
     "hosts": {
       "type": "array",
-      "description": "The pages it is made for, by their host in src/manifest.json: three — the page of three.js, webgpu — the page of WebGPU.",
-      "items": { "type": "string", "enum": ["three", "webgpu"] }
+      "description": "The pages it is made for, by their host in src/manifest.json: webgl — the page on WebGL2 alone, three — the page of three.js, webgpu — the page of WebGPU.",
+      "items": { "type": "string", "enum": ["webgl", "three", "webgpu"] }
     },
     "title": {
       "type": "object",
@@ -44,6 +44,14 @@
       "type": "array",
       "description": "Files of the scripts, next to the manifest. They are joined in this order into one function, so their names are seen by nobody else; the last of them ends with the function create(params, id).",
       "items": { "type": "string", "minLength": 1 }
+    },
+    "webgl": {
+      "type": "object",
+      "description": "What the pages on WebGL take besides.",
+      "additionalProperties": false,
+      "properties": {
+        "material": { "type": "string", "minLength": 1, "description": "File of the material of its sets, in GLSL, with ownMove and ownLook as in src/webgl/shaders/scene/objplain.glsl. None — a plain one." }
+      }
     },
     "webgpu": {
       "type": "object",

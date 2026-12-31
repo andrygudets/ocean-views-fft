@@ -39,16 +39,17 @@ function gpuUniform(p, name, v){
 
 /* Pass state. What is not set takes its default: no blending, no depth test, depth writes
    enabled, depth range [0, 1]. blend: 'alpha' — normal transparency, 'premul' — premultiplied alpha, 'cover' — premultiplied, alpha is what is left
-   of the things below, and the target keeps their product, 'most' — the larger of the two.
-   depth: LEQUAL test. */
+   of the things below, and the target keeps their product, 'most' — the larger of the two, 'times' — their product.
+   depth: LEQUAL test. cull — only the triangles that face the camera. */
 const GPU_BLEND = { alpha: () => [gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA], premul: () => [gl.ONE, gl.ONE_MINUS_SRC_ALPHA],
-  cover: () => [gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.SRC_ALPHA], most: () => [gl.ONE, gl.ONE, gl.ONE, gl.ONE, gl.MAX] };
+  cover: () => [gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.SRC_ALPHA], most: () => [gl.ONE, gl.ONE, gl.ONE, gl.ONE, gl.MAX], times: () => [gl.ZERO, gl.SRC_COLOR] };
 function gpuState(s){
   s = s || {};
   if (s.blend){ gl.enable(gl.BLEND); const f = GPU_BLEND[s.blend](); gl.blendEquation(f[4] || gl.FUNC_ADD); gl.blendFuncSeparate(f[0], f[1], f[2] ?? f[0], f[3] ?? f[1]); }
   else gl.disable(gl.BLEND);
   if (s.depth){ gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); }
   else gl.disable(gl.DEPTH_TEST);
+  if (s.cull){ gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW); } else gl.disable(gl.CULL_FACE);
   gl.depthMask(s.depthMask !== false);
   const r = s.depthRange || [0, 1];
   gl.depthRange(r[0], r[1]);
@@ -173,11 +174,11 @@ function gpuTargetLayers(tex, n, layers){
   return { fb, tex: [tex], w: n, h: n };
 }
 
-/* Texture of numbers from JavaScript, w × h texels of 4 floats, read with texelFetch; gpuDataSet — new contents */
+/* Texture of numbers from JavaScript, w × h texels of 4 floats, read with texelFetch; gpuDataSet — new contents, from the row y on */
 function gpuData(w, h){ return gpuTex('rgba32f', { filter: 'nearest', size: [w, h], clamp: true }); }
-function gpuDataSet(t, w, h, data){
+function gpuDataSet(t, w, h, data, y = 0){
   gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, data);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, h, gl.RGBA, gl.FLOAT, data);
 }
 /* Texture of whole numbers from JavaScript, w × h texels of one number, 0…65535 (Uint16Array), read with texelFetch from a usampler2D */
 function gpuWords(w, h, data){
@@ -297,6 +298,93 @@ function gpuMesh(verts, comps, tri, line){
     }
   };
 }
+/* Triangles that are found anew for every frame, without an index: comps numbers a vertex, most triangles. data — where they are written, set(n) — so many of them stand there now; draw(wire) — as in gpuMesh */
+function gpuStream(comps, most){
+  const data = new Float32Array(3 * comps * most), a = gpuNew('VertexArray'), b = gpuNew('Buffer');
+  let n = 0, lines = null, edges = null;
+  const line = () => lines || (lines = Uint32Array.from({ length: 6 * most }, (_, i) => 3 * Math.floor(i / 6) + [0, 1, 1, 2, 2, 0][i % 6]));
+  gl.bindVertexArray(a);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, comps, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+  return {
+    data, get n(){ return n; },
+    src: { verts: data, comps, tri: null, get line(){ return line(); }, live: { version: 0, n: 0 } },   /* for a host that draws it itself: live — the version of the data and how many triangles they are */
+    set(count){
+      n = count; this.src.live.version++; this.src.live.n = n;
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, 3 * comps * n), gl.DYNAMIC_DRAW);
+    },
+    draw(wire){
+      gl.bindVertexArray(a);
+      if (!wire){ gl.drawArrays(gl.TRIANGLES, 0, 3 * n); return; }
+      if (!edges){ edges = gpuNew('Buffer'); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, edges); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, line(), gl.STATIC_DRAW); }
+      gl.colorMask(false, false, false, false);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3 * n);
+      gl.colorMask(true, true, true, true);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.drawElements(gl.LINES, 6 * n, gl.UNSIGNED_INT, 0);
+    },
+  };
+}
+/* The list of the copies of all forms of a frame (gpuSolid), 4 numbers a copy, in attribute 5: set(data, n) — the first n of them; points(first, count), quads(first, count) — a point or six vertices (gl_VertexID) for each of so many of them, a mesh for gpuPass */
+function gpuCopies(){
+  const buffer = gpuNew('Buffer'), a = gpuNew('VertexArray');
+  gl.bindVertexArray(a); gl.enableVertexAttribArray(5); gl.vertexAttribDivisor(5, 1); gl.bindVertexArray(null);
+  const each = (kind, n) => (first, count) => ({ draw(){ gl.bindVertexArray(a); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 16, 16 * first); gl.drawArraysInstanced(kind, 0, n, count); } });
+  return { buffer, points: each(gl.POINTS, 1), quads: each(gl.TRIANGLES, 6), set(data, n){ gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, 4 * n), gl.DYNAMIC_DRAW); } };
+}
+/* A form that is drawn in many copies. words — its vertices, 9 words of 32 bits each: place, 3 numbers; normal, 4 × 8 bits; colour and roughness, 4 × 16; motion, 4 × 8; skin, 4 × 16 (attributes 0…4); index — of its triangles.
+   set(words) — other vertices; copies(list, first, count) — so many copies from the list (gpuCopies) as a mesh for gpuPass; one() — a single copy, whatever the list holds, to build a pipeline; free() */
+function gpuSolid(words, index){
+  const corners = gpuNew('Buffer'), a = gpuNew('VertexArray'), tri = gpuNew('Buffer'), wide = words.length / 9 > 65535, type = wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, n = index.length;
+  let lines = null;
+  gl.bindVertexArray(a);
+  gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+  gl.bufferData(gl.ARRAY_BUFFER, words, gl.STATIC_DRAW);
+  [[3, gl.FLOAT, false, 0], [4, gl.BYTE, true, 12], [4, gl.UNSIGNED_SHORT, true, 16], [4, gl.UNSIGNED_BYTE, true, 24], [4, gl.SHORT, true, 28]].forEach(([k, kind, share, at], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, k, kind, share, 36, at); });
+  gl.enableVertexAttribArray(5); gl.vertexAttribDivisor(5, 1);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tri);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wide ? index : Uint16Array.from(index), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  /* the edges, for the wire mode: made at its first frame, from what stands on the card */
+  function edges(){
+    const from = wide ? new Uint32Array(n) : new Uint16Array(n), out = new from.constructor(2 * n);
+    gl.getBufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, from);
+    for (let i = 0; i < n; i += 3) for (let k = 0; k < 3; k++){ out[2 * (i + k)] = from[i + k]; out[2 * (i + k) + 1] = from[i + (k + 1) % 3]; }
+    lines = gpuNew('Buffer');
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lines);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, out, gl.STATIC_DRAW);
+  }
+  return {
+    n,
+    set(words){ gl.bindBuffer(gl.ARRAY_BUFFER, corners); gl.bufferData(gl.ARRAY_BUFFER, words, gl.DYNAMIC_DRAW); },
+    copies: (list, first, count) => ({ draw(wire){
+      gl.bindVertexArray(a);
+      gl.bindBuffer(gl.ARRAY_BUFFER, list.buffer);
+      gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 16, 16 * first);
+      if (!wire){ gl.drawElementsInstanced(gl.TRIANGLES, n, type, 0, count); return; }
+      gl.colorMask(false, false, false, false);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1, 1);
+      gl.drawElementsInstanced(gl.TRIANGLES, n, type, 0, count);
+      gl.colorMask(true, true, true, true);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      if (lines) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lines); else edges();
+      gl.drawElementsInstanced(gl.LINES, 2 * n, type, 0, count);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tri);
+    } }),
+    free(){ for (const b of [corners, tri, lines]) if (b) gpuDrop('Buffer', b); gpuDrop('VertexArray', a); },
+  };
+}
+/* The target of a host that is bound now, as one of ours: its framebuffer and the textures that hang on it */
+function gpuTargetBound(w, h){
+  const fb = gl.getParameter(gl.FRAMEBUFFER_BINDING), of = at => { const kind = gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, at, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE); return kind === gl.TEXTURE ? gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, at, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) : null; };
+  return { fb, w, h, tex: fb ? [of(gl.COLOR_ATTACHMENT0)] : [], depth: fb ? of(gl.DEPTH_ATTACHMENT) : null };
+}
 /* Points without vertex data: the shader places them by gl_VertexID. of(n) — a mesh of n points for gpuPass */
 function gpuPoints(){
   const a = gpuNew('VertexArray');
@@ -310,6 +398,15 @@ function gpuReadNow(target, w, h, out){
   gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb);
   gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, out);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+/* A layer n × n of an array RGB10_A2 (gpuTexArray) into out, a Uint32Array: 10 bits each, r the lowest. At once too */
+function gpuReadLayer(array, layer, n, out){
+  const fb = gpuNew('Framebuffer');
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, array, 0, layer);
+  gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV, out);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gpuDrop('Framebuffer', fb);
 }
 /* Asynchronous readback of a float target w × h through a buffer and a fence, without stopping the GPU.
    request() — queue the read after the commands already submitted; poll(out) — true if read

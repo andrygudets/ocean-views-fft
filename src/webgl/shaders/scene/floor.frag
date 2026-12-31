@@ -8,24 +8,20 @@ out vec4 frag;
 #define FLOOR_PICTURE 0
 #if FLOOR_PICTURE
 uniform float uCoarse;                       /* so many times coarser than a pixel is what the waves leave of the pattern (throughCoarse, webgl/scene/objects.js) */
-uniform float uDeep;                         /* under this height, m, nothing of the piece is noticed through the water (groundPieces, webgl/scene/ground.js): there the pattern is not counted. Not for the light of the lamps */
+flat in float vDeep;                         /* under this height, m, nothing of the triangle is noticed through the water (groundMesh, webgl/scene/ground.js): there the pattern is not counted. Not for the light of the lamps */
 void main(){
   gPlain = true;
   float fw = uCoarse * length(fwidth(vWorld.xz)), away = smoothstep(150.0, 400.0, length(uCam - vWorld));   /* far away the mean colour, as the water has it beyond the picture */
   gFloorX = dFdx(vWorld.xz); gFloorY = dFdy(vWorld.xz);
   vec3 col = floorColorFar(vWorld, uSun);
 #if !FLOOR_LAMPS
-  if (vWorld.y < uDeep || away >= 1.0){ frag = vec4(col, 1.0); return; }
+  if (vWorld.y < vDeep || away >= 1.0){ frag = vec4(col, 1.0); return; }
 #endif
   FloorPt f = floorAt(vWorld.xz, fw);   /* without the finest relief and grains: through the waves they are not seen, and with them the sand is a twelfth darker on the mean */
   col = mix(floorColor(f, vWorld.xz, uSun, uTime, fw, 0.0, true), col, away);
 #if FLOOR_LAMPS
-  /* the lamps as three.js counts them for the things in the same picture, straight and without the water: lampsReal (common/lamps.glsl) corrects both */
-  for (int i = 0; i < uLampN; i++){
-    vec3 v = uLampP[i].xyz - vec3(vWorld.x, f.h, vWorld.z);
-    float d2 = max(dot(v, v), 1e-4), R = uLampP[i].w;
-    if (d2 < R * R) col += gFlAlb * uLampC[i].rgb * (0.31831 * lampWin(sqrt(d2), R) / max(d2, 0.01) * max(dot(gFlN, v) / sqrt(d2), 0.0));
-  }
+  /* the light of the lamps does not come from above: it is given as many times more as the water will take from it (scene/water.frag) */
+  { float z = max(-vWorld.y, 1e-3); col += gFlAlb * lampsMatte(vWorld, gFlN, z) * 0.31831 * exp(min(uKdT * z, vec3(12.0))); }
 #endif
   frag = vec4(col, 1.0);
 }

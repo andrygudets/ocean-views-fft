@@ -568,10 +568,8 @@ size. The other scales and the rotation hide the repeat. With high waves the flo
 `1.3·Hs + 9` m (`floorDepthAt`, `common/ocean/spectrum.js`) so that the troughs do not reach it. The waves are computed for the same depth:
 for the 8 m of the Caribbean and Hs 16 m they would be too short and steep, and the surface would fold.
 
-On the pages on WebGL the floor is drawn as a mesh of ready pieces of 32×32 m that stand still in the world and repeat (`webgl/scene/floormesh.js`). A mesh that slides with the camera would meet the top of a ridge now with a vertex, now between two, and far
-ridges would jump up and down. A piece is an even sheet, with the height taken from the relief of the tile by the vertex shader. There are three levels of
-detail: nearer than 20 m, to 55 m and beyond, with a step of 1, 2 and 4 m. Only the pieces in the frame and within the range of sight are drawn. Beyond 100 m a piece is 128×128 m: a
-whole period with a step of 4 m, or the far strip of the picture would take hundreds of draw calls. On WebGPU the mesh is made by the shape of the ground ([rendering.md](rendering.md) §7).
+The mesh of the floor is made by the shape of the ground, by the same rule on all the pages: triangles are halved where the ground bends, so they are dense on slopes, edges and ridges and sparse on even sand. Their corners stand still in the world. A mesh that slides with the camera would meet the top of a ridge now with a vertex, now between two, and far
+ridges would jump up and down. A new corner grows out of the middle of its side, so nothing jumps when the camera comes nearer. Only what is in the frame and is noticed there is divided. On WebGPU the graphics card divides (`scene/floorsplit.wgsl`, [rendering.md](rendering.md) §7), on WebGL the processor (`webgl/scene/floormesh.js`, [rendering.md](rendering.md) §1).
 
 **Seen from above.** For an eye in the air the floor and the objects are drawn first into one picture with one depth (`webgl/scene/ground.js`): by a camera with a wider view, each point where flat water would show it (`oceanBend`, `common/bend.glsl`).
 In the picture is only the thing itself, lit as in the air, with the distance to it. The water shader then follows the refracted ray of each pixel, turned by the waves and the ripples, to the point that it meets there (`objMeet`, `scene/watersurface.glsl`), and adds what the
@@ -695,7 +693,7 @@ the breaking shift), the underwater view is switched on:
 - Particles: a cube of 6 m around the camera with fixed places in the water, 0.4–2.2 mm in radius. Their number (60,000 at the slider's default and maximum 1, ~280 per m³) is chosen by eye.
   The slider also scales the scattering of the impurities of the water: at 0 only the water itself, the plankton and the silt are left.
 - Range of sight: farther than `6.9/c` in the clearest channel a thousandth of the light is left. The water and the floor beyond it are not drawn.
-  From above the floor is drawn as far as anything of it is noticed (§4.7), in `bin/ocean-webgpu.html` from the water too.
+  The floor is drawn as far as anything of it is noticed (§4.7), from above and from the water; from the water, while a lamp shines near by, to the end of the range of sight.
 - The way down: E or Page Down lowers the camera, to 10 m, and so does moving forward with the gaze down; Q or Page Up brings it back. It looks up and down alike in the air and in the water. The depth is
   counted from the water; the waves carry the camera, less with depth. No camera comes nearer to the floor than 1 m: its height with its
   ridges under the camera and 0.9 m around is read back from the GPU (`scene/floorprobe.frag`).
@@ -752,7 +750,7 @@ Black Sea [60], 0.15 at Surin, as in the clearest weeks [64]. The clarity of a s
 
 ### 4.6. Lamps
 
-A lamp is a point that shines alike to all sides (`common/scene/lamps.js`). The lamps of `bin/ocean-webgpu.html` and `bin/ocean-three.html` are the lanterns of the buoys in the Caribbean: on the home bank one on an anchor with a red lantern and a sunken one with a green lantern, on the sand ~10 m from the anchor, and two on each of the other banks. By default they flash, by day and by night, for 1 s every 3.5 to 5.5 s,
+A lamp is a point that shines alike to all sides (`common/scene/lamps.js`). The lamps of the pages are the lanterns of the buoys in the Caribbean: on the home bank one on an anchor with a red lantern and a sunken one with a green lantern, on the sand ~10 m from the anchor, and two on each of the other banks. By default they flash, by day and by night, for 1 s every 3.5 to 5.5 s,
 each buoy in a rhythm of its own; the rhythm and the power are chosen by eye. In every frame the lamps
 whose light cannot come into the picture are left out first: those farther from all that the camera sees than their range, behind the horizon or behind the camera. If more than 8 are left, the 8 brightest where the camera
 is count, by a rough estimate: the power over the square of the distance, less what the water takes on its part of the way.
@@ -772,8 +770,8 @@ The lamp and the place it lights may each be in the air or in the water (`lampRa
 is broken at it: a part is mirrored by the exact Fresnel formulas, and the spreading of the broken bundle stands in place of `1/d²`. The eye may be on either side too. A lamp on its side is mirrored in the waves
 and ripples by a GGX lobe, from above with the glitter of the sun path (§4.1); a lamp on the other side shines through the rough surface, as the sun does for a camera under water [44].
 
-The light of a lamp falls on all that is there: the water with its glint, foam and body, the floor, the particles, the objects. On the page of three.js the objects are lit by three.js, which counts a straight way and no water, so the colour of
-those in the water is corrected by the true light (`lampsReal`). For a camera under water the water itself glows in it (§4.4).
+The light of a lamp falls on all that is there: the water with its glint, foam and body, the floor, the particles, the objects. An object that an engine draws with materials of its own is lit by the engine, which counts a straight way and no water, so the colour of
+such objects in the water is corrected by the true light (`lampsReal`). For a camera under water the water itself glows in it (§4.4).
 
 Where on the sea its light is seen from above is found at the nodes of the water mesh, as the objects are ([rendering.md](rendering.md) §2): at every node an estimate from above tells whether the lamps change the colour on the screen there by
 2/255 or more, on the water itself or on what is seen through it (`scene/lampmark.frag`, [rendering.md](rendering.md) §1). Whether the floor and the objects are seen at all is asked with every lamp at its full brightness, or they would go
@@ -799,37 +797,38 @@ s = B / (c + K·|y|)
 metres in the water, where `y` is the vertical part of the ray, `c` and `K` are the losses of the image and of the light per metre, and `B` is found once for the ray straight down. The nodes of the mesh carry this to their place: to the water,
 the reflection and the lamps there. Where neither the pattern nor the tone is noticed, the floor fades out.
 
-**The objects.** Each has the mean colours of its six sides: it is drawn once onto six small pictures, as onto a cube (`webgl/three/cube.js`). Once per frame a pass with a pixel per object (`scene/objsee.frag`) compares the sides that the eye
-sees with what is behind them. A small object has to differ more, for the ripples blur it, and one smaller than a pixel is not drawn. In `bin/ocean-three.html` what nobody could notice is dropped on the processor before
+**The objects.** Each has the mean colours of its six sides and the share of its box that is filled there, by what is seen of its form from each side (`thingSides`, `common/objects/solidset.js`). Once per frame a pass with a pixel per object (`scene/objsee.frag`) compares the sides that the eye
+sees with what is behind them. A small object has to differ more, for the ripples blur it, and one smaller than a pixel is not drawn. On the pages on WebGL what nobody could notice is dropped on the processor before
 that pass (`objectNear`, `webgl/scene/objects.js`): by the end of the picture, by the frame, by the size on the screen and by the depth, whole groups of rocks at once. The wireframe shows the same objects as the usual picture.
 A rock near the threshold is drawn smaller until it vanishes.
 
-An object also has to differ from the water by more than the water differs from place to place by itself, or it is lost among the ripples. In `bin/ocean-webgpu.html` this contrast `V` of the water is counted by one formula for any waves (`motley`, `common/noticed.wgsl`):
+An object also has to differ from the water by more than the water differs from place to place by itself, or it is lost among the ripples. This contrast `V` of the water is counted by one formula for any waves (`motley`, `common/spots.glsl`, on WebGPU `common/noticed.wgsl`):
 
 ```
 V² = (0.075²·R + 0.33²·G²) / √D + 0.38²·h·(1 − h)
 ```
 
-where `R` is the share of the reflection in the brightness of the place, `G` the share of the glints of the sun or the moon, `D` the size of the object on the water in metres and `h` the share of the foam. Shining water is motley, water that one looks into is even. The numbers are fitted to frames of the page itself, at winds of
+where `R` is the share of the reflection in the brightness of the place, `G` the share of the glints of the sun or the moon, `D` the size of the object on the water in metres and `h` the share of the foam. Shining water is motley, water that one looks into is even. The numbers are fitted to frames of the page on WebGPU, at winds of
 3–100 m/s, by day and at night, over deep water and over light sand; the spread around them is 1.6 times. At a low angle the contrast of the objects themselves is still taken 2–3 times too high, so some rocks are drawn that are not seen.
 
 The same pass finds the smallest detail of the object that is noticed there, and by it a rock gets its level of detail. For an eye in the air everything counts that takes detail away: the angle at which the ray meets the water, which squeezes the image; the waves shorter than the detail,
 which tear it; the ripples, the turbidity, the haze and the spray. Straight down through clear water a rock is drawn with more triangles, at a low angle or in green water with few. The finest detail noticed on any object also sets how coarse the textures of the floor and of the
 rocks are read.
 
-Where in the waves the reflection of an object is looked for goes by the same threshold (`scene/mirror.frag`): the brighter it is, the fewer rays that meet it are enough, from 1 % down to 0.1 %.
+Where in the waves an object is looked for goes by the same pass. Each one that is noticed is laid as a rectangle into a small picture of the directions of view (`scene/objmarks.vert`), as much wider than the object as the slopes of the waves throw the rays aside, and wider still for a bright object, for
+which fewer rays are enough. The water looks for objects only where such a mark lies.
 
 What is seen is drawn as it is: the water before a solid object hazes it as it hazes all around it, and nothing behind the object shows through.
 
 ### 4.8. Coral reefs
 
-`bin/ocean-webgpu.html` and `bin/ocean-three.html` have reefs at Surin and on the banks of the Caribbean (`src/objects/corals`). They are generated when the sea is chosen, nothing of them is stored in the page.
+All the pages have reefs at Surin and on the banks of the Caribbean (`src/objects/corals`). They are generated when the sea is chosen, nothing of them is stored in the page.
 
 - **A rock** is old coral grown into one mass, 1 to 5 m high, with lumps, ledges, crevices and passages: a function of space, below zero inside, whose zero is laid out as a mesh by surface nets [76]. It goes on 2 m into the sand, so on a slope it does not hang in the air. There are nine of them in a sea, three sizes of three stands.
 - **What grows on it**: 39 kinds of corals, sponges, anemones, feather stars and clams, large colonies first, each where a ray from above or from the side meets the rock and finds room. Each kind is a shape with chance in it: a branching coral is a fractal of three generations, a massive one a dome of lobes on lobes. The tints are taken from
   photographs of living colonies in the two seas, how often a colour comes is by eye; a blue mode of Acropora is after [77].
 - **The skin** is one texture of 512² with patterns for ridges, cups, pores and rock, and with their slopes. The large folds of the lobed and the giant corals have a finer skin of their own near by.
-- **Where they stand**: every tile of the floor, 128 m, has its own places by its number, gathered in masses with sand between them, so nothing repeats, and only what is around the camera is kept. The height of the ground is asked for from the graphics card; no rock stands deeper than 15 m. In shallow water there is more Acropora, in
+- **Where they stand**: every tile of the floor, 128 m, has its own places by its number, gathered in masses with sand between them, so nothing repeats, and only what is around the camera is kept. The height of the ground under a rock is that of the drawn floor; no rock stands deeper than 15 m. In shallow water there is more Acropora, in
   deeper water more sea fans and soft corals.
 - **What is soft goes with the water**, by the same count as the particles and the camera: the motion of the long waves reaches the floor, that of the short ones dies out near the surface.
 - A rock has seven levels of detail, chosen by what the eye notices there (§4.7). One level gives way to the next point by point of the picture, so a rock is solid at every moment.

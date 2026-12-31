@@ -11,7 +11,7 @@ const API = {
   restart(){ simRestart(); worldRestart(); planktonRestart(); eyes.k = 0; },
   get hs(){ return hs; },
   told,   /* of the camera, some frames late (webgpu/scene/frame.js) */
-  /* For the objects of a host (webgpu/objects/). medium — what is around a body: heights of the water and of the floor at any points, some frames late, the current, the wind; reach(size) — how far a thing of so many metres may be seen at all; seenDeep — deeper than so many metres
+  /* For the objects of a host (common/objects/). medium — what is around a body: heights of the water and of the floor at any points, some frames late, the current, the wind; reach(size) — how far a thing of so many metres may be seen at all; seenDeep — deeper than so many metres
      nothing on the floor is noticed; soft — by how much the water blurs what is far in it: rate, 1/m, most; through — the same for an eye in the air */
   medium: { water: waterProbe, floor: floorProbe, point: () => new WaterPoint(), current: currentAt, orbits: orbitsAt, wind: windAt, airRho: AIR_RHO, gravity: G },
   bodies: bodyNew,   /* a body that the card moves (webgpu/scene/bodies.js) */

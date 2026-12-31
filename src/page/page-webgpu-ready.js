@@ -2,11 +2,7 @@
 const ocean = loading.work.ready();
 loading.show(0.9, 'loadFrame');
 /* The objects of the scenes: the modules, the stage and the lines of the panel are the same as in the page of three.js, of which only the geometry and the matrices are taken here (three.core.js); the ocean draws them itself */
-SolidSet.core = ocean;
-const modules = Object.fromEntries(Object.entries(OBJECT_MODULES).map(([name, module]) => [name, { ...module, make(kit){
-  const create = module.make(kit);
-  return (params, id) => { SolidSet.now = module.material; try { return create(params, id); } finally { SolidSet.now = ''; } };   /* the text of its material, for the sets it makes */
-} }]));
+const modules = seaModules(OBJECT_MODULES);
 const sea = seaForObjects(THREE_CORE, ocean), stage = new SeaStage(THREE_CORE, sea, new THREE_CORE.Scene(), modules, { fail: showError, changed(){ still.view = 'changed'; } }), objectLines = objectsPanel(stage, modules);
 const sceneObjects = { make: list => stage.make(list), choose: list => objectLines.choose(list), ready: () => stage.ready() && ocean.things.ready, walk: (a, b, r) => stage.walk(a, b, r) };
 const eyeOfStage = { matrixWorld: { elements: Array(16).fill(0) } };

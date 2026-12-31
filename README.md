@@ -9,13 +9,15 @@ The sea is built on published models and measurements. Five real seas can be cho
 
 ## Start
 
-Open `bin/ocean-webgpu.html` in a browser with WebGPU; in Chrome on Linux it may have to be switched on at `chrome://flags/#enable-vulkan`. Where there is no WebGPU, two more pages show the same sea:
+Open `bin/ocean-three-webgpu.html` in a browser with WebGPU; in Chrome on Linux it may have to be switched on at `chrome://flags/#enable-vulkan`. Where there is no WebGPU, two more pages show the same sea:
 
 | Page | Needs | What is different |
 |---|---|---|
-| `bin/ocean-webgpu.html`, the main one | WebGPU | reefs, rocks and buoys in the water |
-| `bin/ocean-three.html` | WebGL2; the library three.js is built in | the same objects |
-| `bin/ocean-webgl.html` | WebGL2, no libraries | no objects, the lightest page |
+| `bin/ocean-three-webgpu.html`, the main one | WebGPU | the graphics card itself decides in every frame what to draw; there is no debug view |
+| `bin/ocean-three-webgl.html` | WebGL2 | the sea stands in a scene of the library three.js, an example for other engines |
+| `bin/ocean-webgl.html` | WebGL2 | the same sea without an engine around it |
+
+The three pages offer the same: the same seas with their floor, reefs, buoys and lanterns, the same settings, and a picture that looks alike.
 
 The pages on WebGL2 also need the extension `EXT_color_buffer_float`, which most graphics cards have. A page that lacks something says so. While the ocean is being made, a bar shows the progress.
 
@@ -113,7 +115,7 @@ The full list is in [docs/model.md](docs/model.md) §5.
 | Document | What it answers |
 |---|---|
 | [docs/model.md](docs/model.md) | how each thing is computed: formulas, constants, what they are fitted to |
-| [docs/rendering.md](docs/rendering.md) | how a frame is put together on WebGL2 and WebGPU, what keeps it fast and how fast it is |
+| [docs/rendering.md](docs/rendering.md) | how a frame is put together on WebGL2 and WebGPU, what keeps it fast, and what the ocean asks of an engine |
 | [AGENTS.md](AGENTS.md) | the rules for working with the code |
 
 The sources are in `src/`, the pages are built by `python3 build.py`, with nothing but Python. A sea is one file in `src/scenes/`: its place, air, water, waves, floor and objects in physical units, and where the numbers come from. A new sea needs no change of the code.

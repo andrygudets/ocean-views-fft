@@ -1,6 +1,6 @@
 /* The sea floor: the contract. A floor answers one question: the height, the slope and the look of the ground at any point of the world.
    Who asks. Shaders — by floorHc, floorAt (common/scene.glsl), floorColor, floorColorFar and floorAlbMean (common/lighting.glsl); JavaScript — by medium.floor, a probe, and floorLimit
-   (webgl/api.js). How the answer is made is known only here, in floormesh.js and in common/scene.glsl.
+   (webgl/api.js). How the answer is made is known only here, in floorfield.js, floormesh.js and in common/scene.glsl.
    What a floor gives, by src/floors/<name>/floor.json (FLOORS; a new floor is a new folder, nothing else changes):
      look — numbers that say what lies there, each with its unit in src/floors/floor.schema.json. A frame has them in P.floor = { kind — the name, look, depth — of the sea, m, map — below, or null };
      tile — who fills the two textures of the tile: a fragment shader of the floor's own or, without one, the common scene/floortex.frag, which reads look;
@@ -73,14 +73,16 @@ function floorTexUpdate(floor){
     gpuMips(fields);
     ftFB.tex[1] = gpuPack(fields, FT_N, 'bc7', { flat: true });   /* the relief stays as it is: a ray is stopped by it */
     ftKind = kind;
+    groundRead(floor, ftFB.tex[0], layers);
   }
   return ftFB.tex;
 }
 /* The coral sand near by, for a floor with rubble in its look: the tile of scene/rubble.frag, 5 MB packed, made when such a floor appears. What the floor pass gets of it: { tex, uni } (common/sand.glsl) */
 let progRubble = null, sandTex = null;
+let floorFeet = [];   /* places with dead coral around them, from the host (feet, webgl/api.js) */
 function floorSand(look){
   const much = look && look.rubble || 0;
-  if (!(much > 0)){ if (sandTex) gpuDrop('Texture', sandTex); sandTex = null; return { tex: { uSandT: ftNone[0] }, uni: { uRubble: 0, uSandO: [0, 0, 0, 0] } }; }
+  if (!(much > 0)){ if (sandTex) gpuDrop('Texture', sandTex); sandTex = null; return { tex: { uSandT: ftNone[0] }, uni: { uRubble: 0, uSandO: [0, 0, 0, 0], uFeetN: GPU.i(0) } }; }
   if (!sandTex){
     progRubble = progRubble || program('rubble', FS_VS, RUBBLE_FS);
     sandTex = gpuTexPlanes('rg8', SAND_N, 4, true, true);
@@ -90,39 +92,27 @@ function floorSand(look){
     gpuMips(sandTex);
     sandTex = gpuPack(sandTex, SAND_N, 'bc5', { grazing: GPU_ANISO });   /* seen near by, under water: the gentle one */
   }
-  return { tex: { uSandT: sandTex }, uni: { uRubble: much, uSandO: sandAt() } };
+  return { tex: { uSandT: sandTex }, uni: { uRubble: much, uSandO: sandAt(), uFeetN: GPU.i(floorFeet.length), ...(floorFeet.length ? { uFeet: GPU.v4a(new Float32Array(floorFeet.flatMap(({ at, axis, half, k }) => [at[0] - world.ox, at[1] - world.oz, ...half, ...axis, k, 0]))) } : {}) } };
 }
 /* Floor off: the tile is freed; when enabled it will be drawn again. Result — stubs for binding. */
 function floorTexDrop(){
-  if (ftFB){ gpuFree(ftFB); ftFB = null; }
+  if (ftFB){ gpuFree(ftFB); ftFB = null; groundDrop(); }
   ftKind = '';
   return ftNone;
 }
-/* Height of the floor under the camera, m above the depth of the sea: its highest point within 0.9 m of the camera. Called every frame while the floor
-   is on. The answer comes 1–3 frames later (gpuReadback), the camera moves by centimetres in that time; when the floor has just appeared or become
-   another one, it is read at once. */
+/* Height of the floor under the camera, m above the depth of the sea: its highest point within 0.9 m of the camera, with its ridges. Called every frame while the floor is on */
 const FLOOR_CLEAR = 1;   /* the camera is never nearer to the floor than this, m */
-const progFloorProbe = program('floorprobe', FS_VS, FLOORPROBE_FS);
-const floorProbeFB = gpuTarget([gpuTex('rgba32f', { filter: 'nearest', size: 1 })], 1, 1), floorProbeRead = gpuReadback(floorProbeFB, 1, 1);
-const floorProbeOut = new Float32Array(4);
 /* How deep the ground lies about the camera, m, for what meets it out of sight of the mesh: the end of the shafts and of the body of the water, the mirror of the surface from below, the silt (common/scene/env.js). Over a slope of a map it is the ground
-   under the camera by the last answer of floorUnder, never less than the depth of the waves; without a map that depth itself. The lowest place of the map would darken the water over a bank */
+   under the camera (floorUnder), never less than the depth of the waves; without a map that depth itself. The lowest place of the map would darken the water over a bank */
 function floorHere({ floor: { map }, floorDepth, floorDrop }){ return floorDepth + floorDrop + (map ? Math.max(-floorH, 0) : 0); }
-let floorH = 0, floorAsked = '';   /* the height; name of the floor of the request on its way */
+let floorH = 0;
 function floorUnder(x, z, floor){
-  const { kind } = floor, fresh = kind !== ftKind, busy = floorProbeRead.pending();
-  if (busy && floorProbeRead.poll(floorProbeOut) && floorAsked === kind && !fresh) floorH = floorProbeOut[0];
-  if (!fresh && floorProbeRead.pending()) return floorH;
-  const [a, b] = floorTexUpdate(floor);
-  gpuPass({ prog: progFloorProbe, target: floorProbeFB, tex: { uFloorA: a, uFloorB: b },
-    uni: { uCamP: [x, z], uOrg: [world.ox, world.oz], ...floorUni(floor), uFloorDepth: 0, uFloorDrop: 0 } });
-  if (fresh){
-    gpuReadNow(floorProbeFB, 1, 1, floorProbeOut);
-    floorH = floorProbeOut[0];
-    floorAsked = '';   /* an answer still on its way belongs to the former floor */
-  } else {
-    floorProbeRead.request();
-    floorAsked = kind;
+  floorTexUpdate(floor);
+  ground.form = floorForm(floor);
+  let h = -Infinity;
+  for (let i = -1; i < 16; i++){
+    const a = Math.PI / 4 * i, r = i < 0 ? 0 : i < 8 ? 0.45 : 0.9;
+    h = Math.max(h, groundAt(x + world.ox + r * Math.cos(a), z + world.oz + r * Math.sin(a), true));
   }
-  return floorH;
+  return floorH = groundBent(h);
 }

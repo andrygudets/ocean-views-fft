@@ -5,7 +5,7 @@
    A MODULE is a folder src/objects/<use>: the manifest module.json (its format — src/objects/module.schema.json), scripts, and shaders and assets if it has any. The build joins the
    scripts of a module, in the order of the manifest, into the body of one function make(kit) and lays the modules that a scene names into the page as OBJECT_MODULES (the entry "@objects" of src/manifest.json). So the
    names in the scripts are seen by nobody else and may be the same in two modules; the scripts need no import and no export. They see kit and the functions of common/engine/math.js, nothing else of the page is theirs to use.
-     kit — { THREE — the module of three.js; SeaObject (common/objects/seaobject.js) — an object in the water, simple or made of parts; SolidSet (webgl/three/solids.js) — a set of many; tile(data, n, layers, grazing) — a compressed texture from bytes (webgl/three/adapter.js); core — the ocean, its medium above
+     kit — { THREE — the module of three.js; SeaObject (common/objects/seaobject.js) — an object in the water, simple or made of parts; SolidSet (common/objects/solidset.js) — a set of many; tile(data, n, layers, grazing) — a compressed texture from bytes (webgl/three/adapter.js); core — the ocean, its medium above
        all (webgl/api.js); L(en, ru) — a text in the language of the page;
        shaders — { NAME: text } and assets — { name: THREE.Texture or, of the type data, Uint8Array }: those of the manifest of this module, nobody else sees them. An asset is made when it is first asked for and
        is then the same for all objects of the module. A texture is there at once and gets its picture a moment later, as always in three.js; while the module has no object, it is not on the graphics card, and it

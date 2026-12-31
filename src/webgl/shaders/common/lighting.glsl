@@ -284,7 +284,8 @@ vec3 floorColor(FloorPt f, vec2 q, vec3 S, float t, float fp, float blur, bool l
     vec3 fine = uFloorLook.y * floorDetail(q, fpEff);
 #ifdef FLOOR_SAND
     /* the ripples end where pieces of corals lie: on the open clean sand they are whole */
-    fine *= 1.0 - uRubble * 0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1));
+    if (uRubble > 0.0) gFoot = footNear(p.xz, q);
+    fine *= 1.0 - uRubble * max(0.75 * smoothstep(0.36, 0.66, 0.65 * vnoise(q / 9.0 + 31.7) + 0.35 * vnoise(q / 2.3 + 5.1)), gFoot);
 #endif
     d0 = fine.x;
     Nf = normalize(vec3(-gH.x - fine.y, 1.0, -gH.y - fine.z));

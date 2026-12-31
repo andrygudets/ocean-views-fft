@@ -41,7 +41,7 @@ uniform float uObjOn;
 const float FOAM_SHADE = 2.5;      /* the largest shade of the foam in its pass (scene/waterfoam.frag) */
 /* false for the water seen from the air (webgl/scene/programs.js): it leaves out the skew of the waves, λJxz, and nobody sees that. The foam lays its pattern by it, so the foam, the bubbles and the view from below keep it */
 const bool WATER_SKEW = true;
-const bool WATER_OBJECTS = true;   /* false on a page without a host: the search for objects is not in the program at all (webgl/scene/programs.js) */
+const bool WATER_OBJECTS = true;   /* false where nothing is mirrored in the surface: the search for objects is not in the program at all (webgl/scene/programs.js) */
 uniform sampler2D uPicA, uPicB;
 uniform mat4 uVPa, uVPb;
 uniform vec3 uEyeB;
@@ -383,11 +383,6 @@ vec3 lampsOn(vec3 p, vec3 V, vec3 N, bool under, float varU, float aPx, vec2 x, 
   }
   return c;
 }
-uniform vec3 uWhiteA;            /* brightness of a white matte object in the air */
-/* underLit with the light of the lamps on the object */
-vec3 objLit(vec3 col, vec3 p, float z, float blur, float keep){ return col * lampsReal(p, max(z, 1e-3), uWhiteA, underLit(vec3(1.0), p, z, blur, keep)); }
-#else
-#define objLit underLit
 #endif
 
 /* Single flashes: a cell of size L, m, of the water has one place that flashes with probability p once per T0…2.4·T0 s, each time elsewhere in the cell; the flash rises in 44 ms and

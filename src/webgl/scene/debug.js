@@ -8,7 +8,7 @@ const dbgRgb = k => ({ rows: DBG_RGB.map(r => r.map(v => v * k)) });
 
 /* List of the pictures: name [en, ru], tex, on — counted in this frame, and how to show it. objects — of the host, as for sceneParts */
 function debugList(F, objects){
-  const { P, env } = F, hs = ocean.hs + 0.2, eng = !!host.engine, plan = objects && objects.plan, sees = !!(plan && plan.water), through = sees && plan.looks.some(l => l.refracted > 0), g = F.fan.uGrid;
+  const { P, env } = F, hs = ocean.hs + 0.2, eng = THINGS, plan = F.solids && F.solids.plan, sees = !!(plan && plan.water), through = sees && plan.looks.some(l => l.refracted > 0), g = F.fan.uGrid;
   const floor = F.uni.uBottom > 0;   /* the passes of this frame look for the floor: not if there is none or it is too deep to be noticed (floorLost, common/scene/floor.js) */
   const net = [0, 0, (g[0] + 1) / nodeFB.w, (g[1] + 1) / nodeFB.h], slopes = { rows: [[1.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, 0]], add: 0.5 };
   const list = [
@@ -36,12 +36,12 @@ function debugList(F, objects){
     { by: ['sunmap', 'undershaft'], name: ['shafts of light in the water', 'лучи света в воде'], tex: F.shaftTex, on: F.shaftTex !== cloudTex && F.wet, ...dbgUp(0, 2) },
   ];
   if (eng) list.push(
-    { by: ['ground', 'ground, lamps', 'picture: refracted', 'objpack'], name: ['floor and objects through the water', 'дно и предметы сквозь воду'], tex: F.ground ? F.ground.picA : through ? objects.picA : cloudTex, on: !!F.ground || !!plan, ...(F.ground || through ? dbgRgb(4) : { rows: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] }),
+    { by: ['ground', 'ground, lamps', 'picture: refracted', 'objpack', ...['things', 'things of a module'].flatMap(n => [n + ': water', n + ': water, lamps'])], name: ['floor and objects through the water', 'дно и предметы сквозь воду'], tex: F.pics ? F.pics.picA : cloudTex, on: !!F.pics || !!plan, ...(F.pics ? dbgRgb(4) : { rows: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] }),
       note: plan ? L('objects noticeable: ', 'заметных предметов: ') + plan.looks.filter(l => l.refracted > 0).length + L(' of ', ' из ') + plan.looks.length + (F.sieve ? L(', boxes dropped before: ', ', отсеяно заранее коробок: ') + F.sieve.dropped : '') : '' },   /* a box may hold a whole object or a group (objectNear, webgl/scene/objects.js) */
     { by: ['mirror', 'objsee'], name: ['where to look for objects in the water', 'где искать предметы в воде'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.refracted > 0), rows: [[0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0]] },
     { by: 0, name: ['where to look for reflections', 'где искать отражения предметов'], tex: mirrorFB ? mirrorFB.tex[0] : cloudTex, part: net, mode: 2, on: sees && !!mirrorFB && plan.looks.some(l => l.reflected > 0), rows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0]] },
-    { by: ['picture: direct', 'objects'], name: ['objects seen directly', 'предметы, видимые напрямую'], tex: plan && plan.rect ? objects.color : cloudTex, only: plan && plan.rect && plan.rect.map(v => 0.5 * v + 0.5), on: !!(plan && plan.rect), ...dbgRgb(4) },
-    { by: ['picture: reflected'], name: ['reflections of objects', 'отражения предметов'], tex: sees && objects.picB || cloudTex, on: sees && plan.looks.some(l => l.reflected > 0), ...dbgRgb(4) });
+    { by: ['picture: direct', 'objects of the host'], name: ['objects seen directly', 'предметы, видимые напрямую'], tex: objects && plan.rect ? objects.color : cloudTex, only: objects && plan.rect && plan.rect.map(v => 0.5 * v + 0.5), on: !!(objects && plan.rect), ...dbgRgb(4) },
+    { by: ['picture: reflected'], name: ['reflections of objects', 'отражения предметов'], tex: F.pics && F.pics.picB || cloudTex, on: !!(F.pics && F.pics.picB), ...dbgRgb(4) });
   /* Shares of the time of the card. Pictures of one stage: the first carries the time of all, by 0 — the others. What has no picture of its own stands in one line */
   const ms = gpuClock.ms, all = ms ? Object.values(ms).reduce((a, b) => a + b, 0) : 0, taken = new Set();
   let total = '';
@@ -84,7 +84,7 @@ function debugPart(F, objects){
   const far = v => v.toFixed(1) + L(' m', ' м');
   if (F.uni.uBottom && !F.under) names.push({ text: L('the floor is seen from above: its pattern to a depth of ', 'дно видно сверху: рисунок до глубины ') + far(F.sight.mean.pattern.z) + L(', its tone to ', ', тон до ') + far(Math.max(F.sight.mean.even.z, F.sight.mean.tint.z)), time: '', x: 0.006, y: 0.915 });
   /* the sieve has left nothing to look for: then there is no picture of the objects with this number either */
-  if (!(objects && objects.plan) && F.sieve && F.sieve.dropped) names.push({ text: L('no objects to look for in the water, boxes dropped before: ', 'предметов в воде искать не надо, отсеяно заранее коробок: ') + F.sieve.dropped, time: '', x: 0.006, y: 0.875 });
+  if (!F.solids && F.sieve && F.sieve.dropped) names.push({ text: L('no objects to look for in the water, boxes dropped before: ', 'предметов в воде искать не надо, отсеяно заранее коробок: ') + F.sieve.dropped, time: '', x: 0.006, y: 0.875 });
   names.push({ text: total, time: '', x: 0.006, y: 0.955 });   /* what has no picture of its own, above the frame rate */
   return { part: { name: 'debug', prog: progDebug, state: { depthMask: false }, draws }, names };
 }

@@ -6,12 +6,12 @@ const TILE = 128, NEAR = 4, ASK = 3072, FAR = 24, AROUND = [1.6, 2.6, 4], UP = n
 const HILL = 20;   /* so much higher than the nine points of a tile its ground may rise between them, m */
 
 function create({ sea, per, deep, clear }, id){
-  const n = Math.ceil(Math.sqrt(per)), skin = skinTexture(), sway = swayStill(), flow = [0, 1].map(() => ({ late: [0, 0], later: [0, 0] })), floors = core.medium.floor(ASK), max = Math.max((2 * NEAR + 1) ** 2 * per, 1), v = new THREE.Vector3();
+  const n = Math.ceil(Math.sqrt(per)), skin = skinTexture(), sway = skinNumbers(), flow = [0, 1].map(() => ({ late: [0, 0], later: [0, 0] })), floors = core.medium.floor(ASK), max = Math.max((2 * NEAR + 1) ** 2 * per, 1), v = new THREE.Vector3();
   const rocks = Array.from({ length: SHAPES }, (_, k) => reefRock(sea, k, k % SORTS, Math.floor(k / SORTS), ERRORS.length));
   for (const { levels } of rocks) levels.push(...MERGED.map(v => coarser(levels[ERRORS.length - 1], v)));
   const tiles = new Map();   /* 'i,j' → { i, j, used — the last frame it was asked for, top — the highest its ground may be, undefined — not known; spots — its places; list — those where a rock stands, null — not known yet; near — they have
                                 their matrices; skipped — not 0: something was left out there, for it lies deeper than so much, m }. A place: { id, x, z, size, kind, turn, scale, y — the ground, form — its shape; matrix, solid — of the geometry } */
-  const corals = new SolidSet(THREE, { shapes: rocks.map(q => q.levels), errors: [...ERRORS, ...ROUGH], max, color: [0.13, 0.1, 0.055], material: skinMaterial(skin.texture, sway) });
+  const corals = new SolidSet(THREE, { shapes: rocks.map(q => q.levels), errors: [...ERRORS, ...ROUGH], max, material: { colour: [1, 1, 1], rough: 0.9, numbers: sway, maps: { skinMap: skin.texture } } });
   /* the true sizes: what of a shape is over the sand, in its own axes, and by the turn and the scale of a rock in the world */
   const boxes = rocks.map(({ levels }) => {
     const p = levels[1].attributes.position, lo = [1e9, 0, 1e9], hi = [-1e9, 0, -1e9];
@@ -21,7 +21,7 @@ function create({ sea, per, deep, clear }, id){
   const largest = 1.2 * Math.max(...boxes.map(q => 2 * Math.max(...q.half) + q.high));   /* its extent on the ground and its height, m, at the largest scale */
   let wide = NEAR, frame = 0, asked = null, answered = null, laid = '', ground = '', limit = 0, wanted = [], full = false;
 
-  /* The water of this frame for what is soft (SWAY_MAIN, build.js): its shift by the long and by the short waves, those of the particles around the camera, and the same about a quarter of a period ago: late, and later again */
+  /* The water of this frame for what is soft (ownMove, skin.glsl, skin.wgsl): its shift by the long and by the short waves, those of the particles around the camera, and the same about a quarter of a period ago: late, and later again */
   function swayStep(P, time, dt, { at, long, short }){
     const c = core.medium.current(P, 6), place = corals.object.position, h = P.depth;
     core.medium.orbits(P).forEach(({ k, x, z, w }, n) => {

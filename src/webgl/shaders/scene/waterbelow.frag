@@ -1,7 +1,7 @@
 /* The water seen from under it, by the triangles of the mesh. In the cone overhead the sky is seen through the surface, outside the cone — total internal reflection of the water body. Foam from below — dark spots.
    Instead of haze — the water body. Where the lens stands in the surface itself, scene/water.frag draws the rest of the frame: the pixels whose rays start in the air. The surface itself — scene/watersurface.glsl */
 out vec4 frag;
-in vec4 vLook;                   /* metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met, by the waves at the vertices (scene/mirror.frag); from > to — nowhere */
+in vec4 vLook;                   /* metres of the reflected (xy) and of the refracted ray (zw) between which an object may be met, by the waves at the vertices (scene/nodemarks.frag); from > to — nowhere */
 in vec3 vWorld;
 in vec2 vRest;
 in vec2 vLip;   /* lip horizontal shift, m (water.vert) */
@@ -90,15 +90,12 @@ void main(){
     if (vLook.z < vLook.w && open > 0.0){
       vec3 dU = normalize(1.33 * I + (ct - 1.33 * ci) * nM);
       vec4 ob = objMeet(vWorld, dU, vLook.zw, vLook.z, vec2(fpx, fpx / dist + turn), false, false, sO);
-#if WATER_LAMPS
-      if (ob.a > 0.0) ob.rgb *= lampsReal(vWorld + dU * sO, min(-dU.y * sO, -1e-3), uWhiteA, vec3(1.0));
-#endif
       cU = mix(cU, ob.rgb * 1.7689 * open + cU * (1.0 - open), ob.a);
     }
     if (vLook.x < vLook.y){
       vec3 dD = normalize(dR);
       vec4 ob = objMeet(vWorld, dD, vec2(vLook.x, min(vLook.y, max(uSeen[0].w - dist, 0.0))), vLook.x, vec2(fpx, fpx / dist + 2.0 * turn), true, true, sO);
-      if (ob.a > 0.0) cU += ob.a * (1.0 - open) * (objLit(ob.rgb, vWorld + dD * sO, -dD.y * sO, FLOOR_BLUR_K * sO, 1.0) * exp(-waterCt(0.5) * sO) + underIn(dD, 0.0, sO) - mir);
+      if (ob.a > 0.0) cU += ob.a * (1.0 - open) * (underLit(ob.rgb, vWorld + dD * sO, -dD.y * sO, FLOOR_BLUR_K * sO, 1.0) * exp(-waterCt(0.5) * sO) + underIn(dD, 0.0, sO) - mir);
     }
   }
   /* The sun through the rough surface: refraction by the facets the pixel does not show (Walter et al. 2007, eq. 21), with the same blurred

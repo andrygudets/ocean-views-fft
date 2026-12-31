@@ -2,7 +2,7 @@
    water with lamps, all others by the usual one (scene/waterplace.vert, fromMesh in scene/water.frag): so the light costs nothing where nobody sees it. For the camera in the air.
    Seen — the lamps change the colour on the screen by SEEN or more on top of the darkest that the place can be, the body of its water. What they add is an estimate from above by the formulas of lampsOn, glintOf,
    throughOf, of the light on the floor and on the objects (scene/water.frag, scene/watersurface.glsl) and of lampRay (common/lamps.glsl): they change together. A node left out where the light is seen would show the edge of its cell */
-uniform highp sampler2D uNodeP, uNodeS, uNodeO;   /* the nodes: place and height of the floor, slopes (scene/nodes.frag); where objects may be met (scene/mirror.frag) */
+uniform highp sampler2D uNodeP, uNodeS, uNodeO;   /* the nodes: place and height of the floor, slopes (scene/nodes.frag); where objects may be met (scene/nodemarks.frag) */
 uniform vec3 uCam, uKdT, uEdUp, uFloorC;          /* attenuation of the light by depth, 1/m; irradiance that entered the water; mean colour of the floor */
 uniform vec2 uGrid;
 uniform float uObjOn, uBottom;
@@ -21,7 +21,7 @@ float lobeMost(float s, float a0, float v, out float a){
   return a / (3.14159265 * r * r);
 }
 /* Brightness of a white matte surface turned to lamp i at the point p, z metres under the water, 0 and below — in the air. The waves may shift it by off metres: it is taken as much nearer to the lamp.
-   thing — an object: the usual program shows it as the materials of three.js count the lamp, straight and without the water (lampsReal, common/lamps.glsl), and what is larger counts */
+   thing — a thing: it may be lit straight and without the water, and what is larger counts */
 vec3 whiteBy(int i, vec3 p, float z, float off, bool thing){
   bool deep = z > 0.0;
   vec3 v = uLampP[i].xyz - p, l;
@@ -77,8 +77,8 @@ vec3 lampsAdd(vec4 o, vec3 I, vec2 n, float sig, vec4 look, WaterHere w, float f
       sum += min(2.0 / WHITE * uFloorC, 1.0) * whiteBy(i, o.xyz + T * len, z, turn * len, false) * exp(-ct * way) / 1.7689;
     }
     if (look.z <= look.w) sum += thingBy(i, o.xyz, T, look.zw, turn, false) * exp(-ct * look.z) / 1.7689;
-    /* and in it: when the lamp and the object are both in the air, three.js counts the light right, and both programs show the same */
-    if (wet && look.x <= look.y) sum += F * thingBy(i, o.xyz, R, look.xy, 2.0 * reach, true);
+    /* and in it */
+    if (look.x <= look.y) sum += F * thingBy(i, o.xyz, R, look.xy, 2.0 * reach, true);
   }
   return sum;
 }
@@ -92,7 +92,7 @@ void main(){
   float hid = w.hidden;
   for (int k = 0; k < 4; k++) hid = max(hid, waterAtFan(g + one * vec2(k < 2 ? -1.0 : 1.0, (k & 1) == 0 ? -1.0 : 1.0)).hidden);
   float foam = smoothstep(0.01, 0.05, hid);
-  /* by the wave at the node itself and by the larger one it stands on, as in scene/mirror.frag */
+  /* by the wave at the node itself and by the larger one it stands on, and the scatter of the nodes around */
   for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++){
     vec2 n = texelFetch(uNodeS, clamp(at + ivec2(i, j), ivec2(0), ivec2(uGrid)), 0).xy;
     m += n / 25.0; d += n * n / 25.0;

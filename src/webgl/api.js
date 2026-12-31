@@ -26,6 +26,7 @@ const API = {
     env = sceneEnv(P, time, ocean.camSurfY - cam[1], dtCam);   /* before the simulation step: the floor drop uses the Hs of the previous frame */
     ocean.update(time, dt, P, at, cam, still);
     probesAsk(P, time);
+    groundStep(P, time);
   },
   /* Another scene begins as if the ocean had just been made: no foam, bubbles, spray or its plumes are left, nothing has drifted yet, the eyes are used to the light at once. Between two frames */
   restart(){ simRestart(); worldRestart(); planktonRestart(); eyes.k = 0; },
@@ -40,8 +41,8 @@ const API = {
      water(n), floor(n) — a probe for up to n points, the heights there: at(points) — [[x, z], …], world, m, where to ask from now on, [] — nowhere; read() — the newest answer
      { time, points, y, sx, sz } or null: heights, m, and slopes at the points of the very list that was given to at(), so a new question takes a new list;
      clear() — forget everything, an answer on its way too, and ask nowhere until the next at(); free() — not needed any more.
-     A probe makes no calls to the graphics card: update asks for all of them at once and hands out the answers, 1–3 frames old. The water is asked about in every frame, the floor once
-     after every at() and only while it is on. There may be any number of probes.
+     A probe makes no calls to the graphics card: update asks for all of them at once and hands out the answers, 1–3 frames old. The water is asked about in every frame; the floor answers
+     at the next read(), while it is on. There may be any number of probes.
      point() — the water at one moving body between those answers, for anything that floats: height, slopes and velocity of the water now (common/ocean/waterpoint.js).
      current(P, depth) — [vx, vz], m/s, at depth m under the surface: the drift by the wind and the own current of the sea together;
      orbits(P) — how the motion of the water by the waves falls with the depth, for the long and for the short ones (common/ocean/medium.js);
@@ -61,13 +62,18 @@ const API = {
   /* Deeper than this under the water nothing on the floor is seen from where the eye is, m: the host makes nothing there */
   get seenDeep(){ return thingsDeep; },
   pictureEnd: RAD_RMAX,   /* so far from the eye the picture ends, m: nothing is drawn beyond */
-  parts: sceneParts,      /* (F, objects, ground) — with solid objects of the host among them; ground — { picA, panel } or null */
-  /* What lies in the water seen from the air (webgl/scene/ground.js): is there a picture of it in this frame; the floor as its part; the sides of the pictures of the objects, once a frame */
-  groundOn, groundParts: F => lampParts(F, groundPart(F)), pictureSize,
+  parts: sceneParts,      /* (F, objects) — what is laid over the solid things: the water, the sky, the spray. objects — { color, depth }: what the host has drawn itself of its own objects, as the camera sees them; null — nothing */
+  /* The things of the sea and the floor, which the ocean draws itself (webgl/scene/things.js, ground.js), in this order, after prepare: planSolids(F, own) — what of them is seen, own — the objects that the host draws with its own materials (planObjects
+     in webgl/scene/objects.js tells what an item is), first in F.solids.plan; drawPictures(F, { a, b }) — the pictures that the water looks into, F.pics; drawSolids(F, target) — into the frame, before all parts. The targets of the host are bound(w, h), asked for while they are bound */
+  planSolids: solidsPrepare, drawPictures: picturesDraw, drawSolids: solidsDraw, bound: gpuTargetBound,
+  things: thingsApi,      /* the forms and the things of the sea, for common/objects/ */
+  set feet(list){ floorFeet = list; },   /* places on the floor with dead coral around them, up to 24: [{ at — [x, z], axis — [cos, −sin] of the turn, half — [a, b], k — 0…1, how much of it }], world, m (common/objects/stage.js) */
+  /* The sides of the pictures of what lies in the water and is mirrored in it (webgl/scene/ground.js) */
+  pictureSize,
   /* webgl/scene/objects.js. nearObject(F, box, keep, size) — may anything in the box { lo, hi }, local coordinates, be seen and noticed; keep — it holds something that gives light: only the camera is asked about; size — when it is a group of separate
      things: the square of the greatest extent of the largest one, m² */
-  /* reach(size) — so far from the eye a thing of size m in the water takes a pixel, m: farther it need not be made; packObjects(F, objects, which) — a picture of them for the shaders that look for them */
-  nearObject: objectNear, reach: objectsReach, objectRests, planObjects: objectsPlan, packObjects: objectsPack,
+  /* reach(size) — so far from the eye a thing of size m in the water takes a pixel, m: farther it need not be made */
+  nearObject: objectNear, reach: objectsReach, objectRests,
   tile: gpuTile, dropTile: t => gpuDrop('Texture', t),   /* (data, n, layers, grazing) — a texture that never changes, compressed (webgl/engine/pack.js): a sampler2DArray of two channels */
   bend: BEND,             /* GLSL: vec3 oceanBend(vec3 v, float h), where the objects of the picture for the refracted rays are drawn (common/bend.glsl) */
   /* The outlines of far things seen from the water (webgl/scene/soften.js), for a host that draws itself: on(F); late — names of the parts that are drawn after it; steps — in this order; size(step, W, H); part(F, step, textures) */
@@ -75,7 +81,7 @@ const API = {
   soft: { get rate(){ return softRate; }, most: SOFT_COARSE, get through(){ return throughCoarse; },   /* fine detail of a thing s metres away keeps exp(−rate·s) of its contrast: a texture of it may be read so many times coarser, up to most; for an eye in the air, that sees it through the waves, — through times coarser */
     on: softOn, late: SOFT_LATE, steps: SOFT_STEPS, size: softSize, part: softPart },
   edges: progAA.src,   /* shaders of the last pass, which smooths the edges of the finished frame (scene/aa.frag) */
-  draw(view, P, time, target = null){ return sceneDraw(scenePrepare(view, env, P, time), target); },   /* returns F; F.names — names of the pictures of the debug view (P.debug) */
+  draw(view, P, time, lamps = [], target = null){ return sceneDraw(scenePrepare(view, env, P, time, lamps), target); },   /* returns F; F.names — names of the pictures of the debug view (P.debug) */
   debug: debugPart,       /* (F, objects) — the same for a host that draws itself: { part, names } (webgl/scene/debug.js) */
   clock: gpuClock,        /* time of the passes: a host that draws itself puts its drawing between begin(name) and end() (webgl/engine/gpu.js) */
 
@@ -84,6 +90,8 @@ const API = {
   light(){
     return lightOf(env);
   },
+
+  get triangles(){ return { floor: floorViews.map(m => m.n) }; },   /* of the floor itself and of its picture for the water, as they last were */
 
   /* What the graphics card can do and what was picked */
   gpu: { ...gpu, used: { disp: dispKey, norm: mipRGBAKey, foam: foamKey, spray: sprayKey, plume: plumeKey, plumeEnc, plumeManual } },

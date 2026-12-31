@@ -62,12 +62,7 @@ vec4 bspline(sampler2D tex, vec2 uv){
   return mix(mix(s3, s2, s.x), mix(s1, s0, s.x), s.z);   /* s.x + s.y = 1, s.z + s.w = 1: B-spline pair weights */
 }
 
-/* Metres of a ray with the vertical part y to which something is seen, by its limit l; q — logarithm of what the surface leaves of the contrast; k — loss of the image here to that of the mean water */
-float seenTo(vec3 l, float q, float k, float y){ return max((l.x + q) / (l.y * k + l.z * abs(y)), 0.0); }
-/* What of it is left at way metres: all up to 0.8 of the limit far, nothing from the limit on */
-float seenAt(float way, float far){ return smoothstep(0.0, 1.0, (far - way) / max(0.2 * far, 1e-3)); }
-float schlick(float c){ float f = 1.0 - clamp(c, 0.0, 1.0); return 0.02 + 0.98 * f * f * f * f * f; }
-/* Glint of the sun or the moon on the wave N, V — to the eye, all the finer slopes, of the variance a, as its roughness: the lobe of glintOf in watersurface.glsl, as glintAt of scene/objsee.frag */
+/* Glint of the sun or the moon on the wave N, V — to the eye, all the finer slopes, of the variance a, as its roughness: the lobe of glintOf in watersurface.glsl, as glintOn of common/spots.glsl */
 vec3 glintHere(vec3 V, vec3 N, float a){
   float nl = dot(N, uSun), nv = max(dot(N, V), 1e-3);
   if (nl <= 0.0) return vec3(0.0);

@@ -1,7 +1,7 @@
 /* The mesh of the water drawn first, light: which cell and triangle of it a pixel sees (webgl/scene/render.js, waterOnScreen) */
 uniform mat4 uVP;
-uniform float uMarks;       /* 1 — the light of lamps is marked at the nodes in this frame (scene/lampmark.frag), + 2 — the cells that may show an object are (scene/mirror.frag) */
-uniform highp sampler2D uNodeO;   /* metres between which the rays of a node may meet an object (scene/mirror.frag) */
+uniform float uMarks;       /* 1 — the light of lamps is marked at the nodes in this frame (scene/lampmark.frag), + 2 — the cells that may show an object are (scene/nodemarks.frag) */
+uniform highp sampler2D uNodeO;   /* metres between which the rays of a node may meet an object (scene/nodemarks.frag) */
 uniform vec2 uGrid;
 uniform sampler2D uMarkT;   /* these marks, with the linear filter */
 out vec2 vIn;

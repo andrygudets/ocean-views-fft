@@ -38,7 +38,7 @@ fn marked(q: vec4f) -> vec4f {
 }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) q: vec3u) {
   if (any(q.xy > vec2u(cam.grid))) { return; }
-  let o = 4u * (q.y * u32(cam.nodesW) + q.x); let P = nodesOut[o].xyz; let cell = nodesOut[o + 1u].w; let d = distance(P, cam.eye);
+  let o = 4u * (q.y * u32(cam.nodesW) + q.x); let P = nodesOut[o].xyz; let d = distance(P, cam.eye); let cell = min(nodesOut[o + 1u].w, max(0.5 * d, 1.0));   /* the step at the last row, at the horizon, is tens of kilometres: with all of it the marks of near rocks reached there */
   let a = marked(cam.vPa * vec4f(P, 1.0)).xy; let b = marked(cam.vPb * vec4f(P, 1.0)).zw; var r = vec4f(1e4, 0.0, 1e4, 0.0);
   if (b.x > 0.0 && b.y + cell > d) { r.x = max(1.0 / b.x - d - cell, 0.0); r.y = b.y - d + cell; }
   if (a.x > 0.0 && a.y + cell > d) { r.z = max(1.0 / a.x - d - 0.2 - cell, 0.0); r.w = a.y - d + cell; }

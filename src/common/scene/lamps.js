@@ -145,7 +145,7 @@ function glowAlong({ color, power, wet }, { b, c, kd, scat }, Q, A, z, d, end){
    The rule: the brightest ray of this frame gets from the lamp what is noticed over the darkest water at this depth (glowWater; addedTimes, common/scene/sight.js). So a weak lamp costs nothing, by day nearly every lamp drops
    out, and a strong one is seen from afar. An empty list — no glow. F — the frame, of it are read v, env, P, wet, lamps, camSurfY */
 function raysOf({ v, env, P, wet, lamps, camSurfY }){
-  if (!waterLit || !wet || !lamps.length || !(P.scat > 0)) return [];   /* waterLit — webgl/scene/programs.js: a page that draws alone has no lamps */
+  if (!waterLit || !wet || !lamps.length || !(P.scat > 0)) return [];   /* waterLit — webgl/scene/programs.js: a host without things has no lamps */
   const { eye, Fw, Ut, th, asp } = v, corner = Math.atan(th * Math.hypot(1, asp)), depth = camSurfY - eye[1], w = glowWater(env, P, depth);
   const range = underRange(env), ground = env.bottom ? floorHere(env) : Infinity;
   /* the ray of the frame nearest to the direction to; the frame is taken as the cone around it */
