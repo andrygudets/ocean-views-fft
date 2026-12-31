@@ -9,12 +9,14 @@ const ripRows3 = ripRowsOf(3), ripRows4 = ripRowsOf(4), ripRowsBuf = gpuBuffer('
 const progRipInit = gpuCompute('ripple spectrum', NUMBERS + RANDOM + RIPINIT_CS), progRipX = gpuCompute('ripples x', NUMBERS + COMPLEX + FFT + RIPX_CS), progRipZ = gpuCompute('ripples z', NUMBERS + COMPLEX + FFT + RIPZ_CS), progRipMap = gpuCompute('ripple map', NUMBERS + RIPMAP_CS);
 /* by the number of the tiles with waves, 3 or 4 */
 const ripSteps = Object.fromEntries([[3, ripRows3], [4, ripRows4]].map(([n, rows]) => [n, [
-  { prog: progRipX, bind: { h0T: ripH0, rows: ripRowsBuf, lineR: ripLine }, size: onlySeen([rows, 1, 1]) },
-  { prog: progRipZ, bind: { lineR: ripLine, fieldOut: ripField }, size: onlySeen([RIP_SIDE, n, 1]) }]]));
-const ripPicture = [{ prog: progRipMap, bind: { in0T: ripField, ripOut: ripTex }, size: onlySeen([RIP_SIDE / 4, RIP_SIDE / 4, 1]) }], ripMips = gpuMipSteps(ripTex).map(s => ({ ...s, size: onlySeen(s.size) }));
-/* After the camera: only the water shows them. Also on pause: whether they were counted for this moment, before the camera turned to the water, only the card knows */
+  { prog: progRipX, bind: { h0T: ripH0, rows: ripRowsBuf, lineR: ripLine }, size: [rows, 1, 1] },
+  { prog: progRipZ, bind: { lineR: ripLine, fieldOut: ripField }, size: [RIP_SIDE, n, 1] }]]));
+const ripPicture = [{ prog: progRipMap, bind: { in0T: ripField, ripOut: ripTex }, size: [RIP_SIDE / 4, RIP_SIDE / 4, 1] }], ripMips = gpuMipSteps(ripTex);
+/* Only the water shows them, so only while it may be in the frame (surfaceMaySee, scene/seen.js). Also on pause: the camera may have turned to it since */
+/* The spectrum is counted when the wind changes, whether the water is seen or not */
+const rippleSpectrum = () => gpuRun('ripple spectrum', [{ prog: progRipInit, bind: { h0Out: ripH0 }, size: [3 * RIP_SIDE / 8, RIP_SIDE / 8, 1] }]);
 function rippleRun({ spectrum }){
-  if (spectrum) gpuRun('ripple spectrum', [{ prog: progRipInit, bind: { h0Out: ripH0 }, size: [3 * RIP_SIDE / 8, RIP_SIDE / 8, 1] }]);
+  if (spectrum) rippleSpectrum();
   gpuRun('ripples', [...ripSteps[ripCap ? 4 : 3], ...ripPicture]);
   gpuRun('mips', ripMips);
 }

@@ -65,9 +65,9 @@ function floorTextures(on, floor){
 }
 
 /* The mesh, for two views: 0 — the floor itself, for an eye in the water, 1 — the picture for the water, whose pixels are larger. BITS_MISS — how many pixels of the view the mesh may miss the ground by, from above: what is drawn misses by about a fifth of it.
-   BITS_STEPS — 19 halvings from the first triangles to the smallest, and one step more in which those stay. floorFind — asks for the triangles, floorDraws — the calls that draw them */
+   BITS_STEPS — 19 halvings from the first triangles to the smallest, and one more in which those stay; two in a call (SPLIT_DEEPER). floorFind — asks for the triangles, floorDraws — the calls that draw them */
 const BITS_MOST = 120000, BITS_MISS = [10, 6], BITS_STEPS = 20, LOOK = gpuStruct('Look', { bent: 'f32', range: 'f32', miss: 'f32' });
-const floorViews = [0, 1].map(k => ({ look: gpuParams(LOOK, 'look ' + k), bits: gpuBuffer('floor, triangles ' + k, 32 * BITS_MOST, 'storage'), seen: gpuBuffer('floor, those that stay ' + k, 4 * BITS_MOST, 'storage'), count: gpuBuffer('floor, count ' + k, 16, 'storage from'), call: gpuBuffer('floor, calls ' + k, 28, 'storage indirect'), told: 0 }));
+const floorViews = [0, 1].map(k => ({ look: gpuParams(LOOK, 'look ' + k), bits: gpuBuffer('floor, triangles ' + k, 32 * BITS_MOST, 'storage'), seen: gpuBuffer('floor, those that stay ' + k, 4 * BITS_MOST, 'storage'), count: gpuBuffer('floor, count ' + k, 20, 'storage from'), call: gpuBuffer('floor, calls ' + k, 16, 'storage indirect'), told: 0 }));
 for (const v of floorViews) v.tell = gpuTell(v.count, got => { v.told = new Uint32Array(got)[1]; });
 /* floorAsked — is the floor needed in the picture for the water of this frame: the card itself answers, before the triangles are made (scene/floorseen.wgsl); floorAsks — a new frame, nobody has asked yet */
 gpuThings.floorAsked = gpuBuffer('floor, asked', 4, 'storage to');
@@ -75,8 +75,8 @@ const floorAsks = () => device.queue.writeBuffer(gpuThings.floorAsked.buffer, 0,
 function floorFind(env, bent, range){
   const { look, bits, seen, count, call } = floorViews[bent], bind = { look, bitsNow: bits, bitsSeen: seen, count, splitCall: call, field: floorField }, of = (n, size) => ({ prog: progBits[n], bind, size });
   look.set({ bent, range, miss: BITS_MISS[bent] });
-  const step = [of('Next', [1, 1, 1]), of('Split', { buffer: call, at: 16 })];
-  gpuRun('floor, triangles', [of('Start', [1, 1, 1]), of('Base', [1, 1, 1]), ...Array(BITS_STEPS).fill(step).flat(), step[0]]);
+  const step = [of('Next', [1, 1, 1]), of('Split', [64, 1, 1])   /* BITS_LANES of scene/floorsplit.wgsl by 64 */];
+  gpuRun('floor, triangles', [of('Start', [1, 1, 1]), of('Base', [1, 1, 1]), ...Array(BITS_STEPS / SPLIT_DEEPER).fill(step).flat(), step[0]]);
   floorViews[bent].tell.ask();
 }
 const floorDraws = (env, bent, prog) => { const { bits, seen, call } = floorViews[bent]; return [{ prog, from: { buffer: call }, bind: { floorBits: bits, floorSeen: seen } }]; };

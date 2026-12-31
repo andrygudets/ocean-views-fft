@@ -6,8 +6,9 @@ struct FieldOf { l: u32, layer: u32 }
 @group(0) @binding(AUTO) var<uniform> fieldOf: FieldOf;
 @group(0) @binding(AUTO) var<storage, read_write> bitsNow: array<Bit>;
 @group(0) @binding(AUTO) var<storage, read_write> bitsSeen: array<u32>;
-@group(0) @binding(AUTO) var<storage, read_write> count: array<atomic<u32>, 4>;   /* triangles made, those that stay, from which to which the step goes */
-@group(0) @binding(AUTO) var<storage, read_write> splitCall: array<u32, 7>;       /* the drawing; the next step */
+@group(0) @binding(AUTO) var<storage, read_write> count: array<atomic<u32>, 5>;   /* as in scene/split.wgsl, without the exactness */
+const BITS_LANES: u32 = 4096u;
+@group(0) @binding(AUTO) var<storage, read_write> splitCall: array<u32, 4>;       /* the drawing */
 @group(0) @binding(AUTO) var<storage, read_write> fieldOut: array<vec2f>;         /* a layer for the tile and for every map: how strongly the ground bends, 1/m, and its highest place, m */
 @group(0) @binding(AUTO) var<storage, read> field: array<vec2f>;
 const TILE_UNITS: i32 = 4096;   /* 128 m */
@@ -67,7 +68,7 @@ fn mayShow(t: Bit) -> bool {
 }
 fn next(t: Bit) { if (mayShow(t)) { let i = atomicAdd(&count[0], 1u); if (i < arrayLength(&bitsNow)) { bitsNow[i] = t; } } }
 @group(0) @binding(AUTO) var<storage, read_write> floorAsked: atomic<u32>;   /* scene/floorseen.wgsl */
-@compute @workgroup_size(1) fn mainStart() { for (var i = 0; i < 4; i++) { atomicStore(&count[i], 0u); } }
+@compute @workgroup_size(1) fn mainStart() { for (var i = 0; i < 5; i++) { atomicStore(&count[i], 0u); } }
 @compute @workgroup_size(8, 8) fn mainBase(@builtin(global_invocation_id) g: vec3u) {
   /* the picture is for an eye in the air, the floor itself for one in the water; with the lens in the surface both are drawn */
   if (cam.nearSurf < 0.5 && (look.bent > 0.5) == (cam.isUnder > 0.5)) { return; }
@@ -83,16 +84,29 @@ fn next(t: Bit) { if (mayShow(t)) { let i = atomicAdd(&count[0], 1u); if (i < ar
 }
 @compute @workgroup_size(1) fn mainNext() {
   let from_ = atomicLoad(&count[3]); let to = min(atomicLoad(&count[0]), arrayLength(&bitsNow));
-  atomicStore(&count[2], from_); atomicStore(&count[3], to); splitCall = array<u32, 7>(3u * min(atomicLoad(&count[1]), arrayLength(&bitsSeen)), 1u, 0u, 0u, (to - from_ + 63u) / 64u, 1u, 1u);
+  atomicStore(&count[2], from_); atomicStore(&count[3], to); splitCall = array<u32, 4>(3u * min(atomicLoad(&count[1]), arrayLength(&bitsSeen)), 1u, 0u, 0u);
 }
 @compute @workgroup_size(64) fn mainSplit(@builtin(global_invocation_id) g: vec3u) {
-  let i = atomicLoad(&count[2]) + g.x;
-  if (i >= atomicLoad(&count[3])) { return; }
-  let t = bitsNow[i]; let d = t.at.zw; let m = t.at.xy + d; let v = worth(vec2f(m) * BIT_UNIT, length(vec2f(d)) * BIT_UNIT);
-  if (v > 1.0 && dot(d, d) > BIT_LEAST && atomicLoad(&count[0]) + 128u < arrayLength(&bitsNow)) {
-    let M = mix(0.5 * (t.h.x + t.h.y), bitHeight(m), min((v - 1.0) / SPLIT_OUT, 1.0)); let e = turned(d);
-    next(Bit(vec4f(t.h.z, t.h.x, M, 0.0), vec4i(m, (e - d) / 2))); next(Bit(vec4f(t.h.y, t.h.z, M, 0.0), vec4i(m, (-e - d) / 2)));
-    return;
+  let to = atomicLoad(&count[3]); for (var i = atomicLoad(&count[2]) + g.x; i < to; i += BITS_LANES) { divide(i); }
+}
+/* As in scene/split.wgsl */
+struct Cut { more: u32, x: Bit, y: Bit }
+fn cut(t: Bit) -> Cut {
+  var o: Cut; let d = t.at.zw; let m = t.at.xy + d; let v = worth(vec2f(m) * BIT_UNIT, length(vec2f(d)) * BIT_UNIT);
+  if (v <= 1.0 || dot(d, d) <= BIT_LEAST || atomicLoad(&count[0]) + atomicLoad(&count[4]) + 4096u >= arrayLength(&bitsNow)) { return o; }
+  let M = mix(0.5 * (t.h.x + t.h.y), bitHeight(m), min((v - 1.0) / SPLIT_OUT, 1.0)); let e = turned(d);
+  o.x = Bit(vec4f(t.h.z, t.h.x, M, 0.0), vec4i(m, (e - d) / 2)); o.y = Bit(vec4f(t.h.y, t.h.z, M, 0.0), vec4i(m, (-e - d) / 2)); o.more = 1u + select(0u, 2u, mayShow(o.x)) + select(0u, 4u, mayShow(o.y));
+  return o;
+}
+fn stays(i: u32) { let k = atomicAdd(&count[1], 1u); if (k < arrayLength(&bitsSeen)) { bitsSeen[k] = i; } }
+fn push(t: Bit) { let j = atomicAdd(&count[0], 1u); if (j < arrayLength(&bitsNow)) { bitsNow[j] = t; } }
+fn divide(i: u32) {
+  let o = cut(bitsNow[i]); if (o.more == 0u) { stays(i); return; }
+  for (var k = 0u; k < 2u; k++) {
+    if ((o.more & (2u << k)) == 0u) { continue; }
+    var t = o.x; if (k == 1u) { t = o.y; }
+    let q = cut(t);
+    if (q.more == 0u) { let j = arrayLength(&bitsNow) - 1u - atomicAdd(&count[4], 1u); bitsNow[j] = t; stays(j); continue; }
+    if ((q.more & 2u) != 0u) { push(q.x); } if ((q.more & 4u) != 0u) { push(q.y); }
   }
-  let k = atomicAdd(&count[1], 1u); if (k < arrayLength(&bitsSeen)) { bitsSeen[k] = i; }
 }

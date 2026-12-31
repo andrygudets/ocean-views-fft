@@ -16,8 +16,10 @@ struct Level { l: u32 }
 @group(0) @binding(AUTO) var<storage, read_write> trisNow: array<Tri>;
 @group(0) @binding(AUTO) var<storage, read_write> trisSeen: array<u32>;
 @group(0) @binding(AUTO) var<storage, read_write> readyOut: array<TriReady>;
-@group(0) @binding(AUTO) var<storage, read_write> count: array<atomic<u32>, 5>;   /* triangles made, those that stay, from which to which the step goes; how much less exact the mesh is while there are too many */
-@group(0) @binding(AUTO) var<storage, read_write> splitCall: array<u32, 7>;   /* the drawing; the next step */
+@group(0) @binding(AUTO) var<storage, read_write> count: array<atomic<u32>, 6>;   /* triangles left to the next step, those that stay, from which to which the step goes; how much less exact the mesh is while there are too many; those that stay and were made within a step: they stand at the end of trisNow */
+/* The calls have a size of their own, SPLIT_LANES, and share what there is: each takes every so many-th. Chrome checks a call whose size the card itself gives, and that costs the processor 0.08 ms */
+const SPLIT_LANES: u32 = 16384u;
+@group(0) @binding(AUTO) var<storage, read_write> splitCall: array<u32, 4>;   /* the drawing */
 /* How strongly the waves of each cascade bend, 1/m, and how high they are, m, with the crests of the first: the largest in every square of 1, 2, 4… cells */
 @group(0) @binding(AUTO) var<storage, read_write> fieldOut: array<vec2f>;
 @group(0) @binding(AUTO) var<storage, read> field: array<vec2f>;
@@ -104,9 +106,9 @@ fn mayShow(s: vec3f, t: vec3f, p: vec3f, q: vec3f, half: f32) -> vec2<bool> {
 }
 fn next(a: vec4f, b: vec4f, c: vec4f, at: vec4i) { let i = atomicAdd(&count[0], 1u); if (i < arrayLength(&trisNow)) { trisNow[i].a = a; trisNow[i].b = b; trisNow[i].c = c; trisNow[i].at = at; } }
 @compute @workgroup_size(1) fn mainStart() {
-  let n = atomicLoad(&count[0]); let most = arrayLength(&trisNow); var k = max(bitcast<f32>(atomicLoad(&count[4])), 1.0);
+  let n = 2u * atomicLoad(&count[1]); let most = arrayLength(&trisNow); var k = max(bitcast<f32>(atomicLoad(&count[4])), 1.0);
   if (n > most / 10u * 8u) { k *= 1.2; } else if (n < most / 10u * 6u) { k = max(0.98 * k, 1.0); }
-  atomicStore(&count[4], bitcast<u32>(k)); for (var i = 0; i < 4; i++) { atomicStore(&count[i], 0u); }
+  atomicStore(&count[4], bitcast<u32>(k)); for (var i = 0; i < 4; i++) { atomicStore(&count[i], 0u); } atomicStore(&count[5], 0u);
   let v = transpose(cam.vp); let sides = array<vec4f, 7>(v[0] - v[3], -v[0] - v[3], v[1] - v[3], -v[1] - v[3], -v[3], v[2] - v[3], vec4f(cam.fanF.x, 0.0, cam.fanF.y, -dot(cam.fanF, cam.eyeXZ) - sea.fanR));
   for (var i = 0; i < 7; i++) { viewOut.sides[i] = sides[i] / max(length(sides[i].xyz), 1e-12); }
 }
@@ -122,7 +124,7 @@ fn next(a: vec4f, b: vec4f, c: vec4f, at: vec4i) { let i = atomicAdd(&count[0], 
 }
 @compute @workgroup_size(1) fn mainNext() {
   let from_ = atomicLoad(&count[3]); let to = min(atomicLoad(&count[0]), arrayLength(&trisNow));
-  atomicStore(&count[2], from_); atomicStore(&count[3], to); splitCall[4] = (to - from_ + 63u) / 64u; splitCall[5] = 1u; splitCall[6] = 1u;
+  atomicStore(&count[2], from_); atomicStore(&count[3], to);
 }
 /* The place of a rest point in the even mesh of the screen (scene/nodes.wgsl), where stands what changes slowly */
 fn inNodes(p: vec2f) -> vec2f { let d = p - cam.shift * exp(-distance(p, cam.eyeXZ) / cam.fanL) - cam.eyeXZ; return clamp(vec2f(fanAcross(d), rowOf(atan2(cam.fan.x, dot(d, cam.fanF)))), vec2f(-0.5), vec2f(1.5)); }
@@ -133,25 +135,40 @@ fn rowOf(th: f32) -> f32 {
   let a = splitView.rows[lo]; let b = splitView.rows[lo + 1]; return (f32(lo) + clamp((a - th) / max(a - b, 1e-7), 0.0, 1.0)) / 128.0;
 }
 @compute @workgroup_size(64) fn mainSplit(@builtin(global_invocation_id) g: vec3u) {
-  let i = atomicLoad(&count[2]) + g.x;
-  if (i >= atomicLoad(&count[3])) { return; }
-  var t = trisNow[i]; let c = t.at.xy; let d = t.at.zw; let m = c + d; let p = restOf(m); let v = worth(p, length(vec2f(d)) * SPLIT_UNIT);
-  if (v > 1.0 && dot(d, d) > 1 && atomicLoad(&count[0]) + 128u < arrayLength(&trisNow)) {
-    let P = surfaceAt(p); let w = min((v - 1.0) / SPLIT_OUT, 1.0); let lip = mix(0.5 * (unpack2x16float(bitcast<u32>(t.a.w)) + unpack2x16float(bitcast<u32>(t.b.w))), unpack2x16float(bitcast<u32>(P.w)), w);
-    let M = vec4f(mix(0.5 * (t.a.xyz + t.b.xyz), P.xyz, w), bitcast<f32>(pack2x16float(lip))); let e = turned(d);
-    let see = mayShow(t.c.xyz, M.xyz, t.a.xyz, t.b.xyz, 0.7072 * length(vec2f(d)) * SPLIT_UNIT);
-    if (see.x) { next(t.c, t.a, M, vec4i(m, (e - d) / 2)); } if (see.y) { next(t.b, t.c, M, vec4i(m, (-e - d) / 2)); }
-    return;
+  let to = atomicLoad(&count[3]); for (var i = atomicLoad(&count[2]) + g.x; i < to; i += SPLIT_LANES) { divide(i); }
+}
+/* What a halving gives: more — 0: the triangle stays as it is, else 1, and + 2, + 4 — its first and its second half may be seen */
+struct Cut { more: u32, x: Tri, y: Tri }
+fn cut(t: Tri) -> Cut {
+  var o: Cut; let c = t.at.xy; let d = t.at.zw; let m = c + d; let p = restOf(m); let v = worth(p, length(vec2f(d)) * SPLIT_UNIT);
+  if (v <= 1.0 || dot(d, d) <= 1 || atomicLoad(&count[0]) + atomicLoad(&count[5]) + 4096u >= arrayLength(&trisNow)) { return o; }
+  let P = surfaceAt(p); let w = min((v - 1.0) / SPLIT_OUT, 1.0); let lip = mix(0.5 * (unpack2x16float(bitcast<u32>(t.a.w)) + unpack2x16float(bitcast<u32>(t.b.w))), unpack2x16float(bitcast<u32>(P.w)), w);
+  let M = vec4f(mix(0.5 * (t.a.xyz + t.b.xyz), P.xyz, w), bitcast<f32>(pack2x16float(lip))); let e = turned(d);
+  let see = mayShow(t.c.xyz, M.xyz, t.a.xyz, t.b.xyz, 0.7072 * length(vec2f(d)) * SPLIT_UNIT);
+  o.more = 1u + select(0u, 2u, see.x) + select(0u, 4u, see.y); o.x = Tri(t.c, t.a, M, vec4i(m, (e - d) / 2)); o.y = Tri(t.b, t.c, M, vec4i(m, (-e - d) / 2));
+  return o;
+}
+fn stays(i: u32) { let k = atomicAdd(&count[1], 1u); if (k < arrayLength(&trisSeen)) { trisSeen[k] = i; } }
+/* A triangle of the list halved twice in one step. What is still to be divided goes to the next one */
+fn divide(i: u32) {
+  let o = cut(trisNow[i]); if (o.more == 0u) { stays(i); return; }
+  for (var k = 0u; k < 2u; k++) {
+    if ((o.more & (2u << k)) == 0u) { continue; }
+    var t = o.x; if (k == 1u) { t = o.y; }
+    let q = cut(t);
+    if (q.more == 0u) { let j = arrayLength(&trisNow) - 1u - atomicAdd(&count[5], 1u); trisNow[j].a = t.a; trisNow[j].b = t.b; trisNow[j].c = t.c; trisNow[j].at = t.at; stays(j); continue; }
+    if ((q.more & 2u) != 0u) { next(q.x.a, q.x.b, q.x.c, q.x.at); } if ((q.more & 4u) != 0u) { next(q.y.a, q.y.b, q.y.c, q.y.at); }
   }
-  let k = atomicAdd(&count[1], 1u); if (k < arrayLength(&trisSeen)) { trisSeen[k] = i; }
 }
 /* When all is divided: how many triangles stay, for the drawing and for the last pass */
-@compute @workgroup_size(1) fn mainEnd() { let n = min(atomicLoad(&count[1]), arrayLength(&trisSeen)); splitCall = array<u32, 7>(3u * n, 1u, 0u, 0u, (n + 63u) / 64u, 1u, 1u); }
+@compute @workgroup_size(1) fn mainEnd() { let n = min(atomicLoad(&count[1]), arrayLength(&trisSeen)); splitCall = array<u32, 4>(3u * n, 1u, 0u, 0u); }
 /* What every pixel of a triangle would count anew, once for each of those that stay (TriReady, common/header.wgsl): the place in the mesh of the screen with what is known of the cells there (scene/cells.wgsl), and the weights of the corners. Those are
    counted from the ray to the middle of the triangle: by its sides, long and narrow as it is seen far away, 32 bits are too few. A pass of its own: the way back through the rows (fanOf) is the longest count here, and among the triangles that divide each group of 64 paid for both */
 @compute @workgroup_size(64) fn mainStay(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= min(atomicLoad(&count[1]), arrayLength(&trisSeen))) { return; }
-  let t = trisNow[trisSeen[g.x]]; let at = t.at; let c = at.xy; let d = at.zw; let m = c + d;
+  let n = min(atomicLoad(&count[1]), arrayLength(&trisSeen)); for (var i = g.x; i < n; i += SPLIT_LANES) { ready(i); }
+}
+fn ready(at_: u32) {
+  let t = trisNow[trisSeen[at_]]; let at = t.at; let c = at.xy; let d = at.zw; let m = c + d;
   let a = inNodes(restOf(m + turned(d))); let b = inNodes(restOf(m - turned(d))); let e = inNodes(restOf(c)); let n = vec2i(cam.grid);
   let lo = clamp(vec2i(floor(min(a, min(b, e)) * cam.grid)) - 1, vec2i(0), n - 1); let hi = clamp(vec2i(floor(max(a, max(b, e)) * cam.grid)) + 1, lo, min(lo + 23, n - 1)); var bits = 0u;
   for (var y = lo.y; y <= hi.y; y++) { for (var x = lo.x; x <= hi.x; x++) { bits |= cells[y * n.x + x]; } }
@@ -160,6 +177,6 @@ fn rowOf(th: f32) -> f32 {
   let x = r - cam.fwd * s.x; let y = u - cam.fwd * s.y; let X = vec3f(dot(A, x), dot(B, x), dot(C, x)); let Y = vec3f(dot(A, y), dot(B, y), dot(C, y)); let F = vec3f(dot(A, cam.fwd), dot(B, cam.fwd), dot(C, cam.fwd));
   var k = X.yzx * Y.zxy - Y.yzx * X.zxy; let vol = dot(k, F); let z = 1.0 / select(1e-20, vol, abs(vol) > 1e-20); k *= z;
   let kx = (Y.yzx * F.zxy - F.yzx * Y.zxy) * (sea.pxS.x * z); let ky = (F.yzx * X.zxy - X.yzx * F.zxy) * (sea.pxS.y * z);
-  readyOut[g.x] = TriReady(restOf(c), vec2f(d) * SPLIT_UNIT, array<f32, 9>(k.x, k.y, k.z, kx.x, kx.y, kx.z, ky.x, ky.y, ky.z), u32(mid.x) | (u32(mid.y) << 16u),
+  readyOut[at_] = TriReady(restOf(c), vec2f(d) * SPLIT_UNIT, array<f32, 9>(k.x, k.y, k.z, kx.x, kx.y, kx.z, ky.x, ky.y, ky.z), u32(mid.x) | (u32(mid.y) << 16u),
     array<u32, 3>(pack2x16unorm(0.5 * a + 0.25), pack2x16unorm(0.5 * b + 0.25), pack2x16unorm(0.5 * e + 0.25)), array<u32, 3>(bitcast<u32>(t.a.w), bitcast<u32>(t.b.w), bitcast<u32>(t.c.w)), bits);
 }

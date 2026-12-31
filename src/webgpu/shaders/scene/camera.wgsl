@@ -6,7 +6,6 @@
 @group(0) @binding(AUTO) var<storage, read_write> state: array<vec4f, 10>;   /* 8, 9 — the shift by the long and by the short waves as it was a quarter of their period ago, by two steps of smoothing, xy and zw, m: with it a wave runs over what sways (src/objects/corals) */
 /* Numbers of the indirect calls, by fours: the frame, for an eye in the air; the same in the water; the particles. From 12 on by threes, workgroups: nodes; cells; waterline. From 21 on by fours, all 0 while no water is in the frame: its surface from above; from below; from either side */
 @group(0) @binding(AUTO) var<storage, read_write> args: array<u32, 33>;
-@group(0) @binding(AUTO) var<storage, read> seenAsk: array<vec4u>; @group(0) @binding(AUTO) var<storage, read_write> seenOut: array<u32>;   /* what is counted only while the water is seen (webgpu/scene/seen.js) */
 const GROUND_CLEAR: f32 = 1.0;   /* m: the near plane and what stands over the drawn floor */
 const LIE: f32 = 1.0;            /* over how many metres above the ground the waves take hold of the camera: who lies there holds on */
 
@@ -161,7 +160,6 @@ fn waterSeen(eye: vec3f, F: vec3f, R: vec3f, U: vec3f, t: vec2f, far: f32) -> bo
     if (i > 0u) { made.swell2 = v; } else { made.swell1 = v; }
   }
   let one = select(0u, 1u, waterSeen(eye, F, R, U, t, select(1.1 * sea.fanR, made.farZ, under && !near)));
-  for (var i = 0u; i < arrayLength(&seenAsk); i++) { let s = seenAsk[i].xyz * one; seenOut[3u * i] = s.x; seenOut[3u * i + 1u] = s.y; seenOut[3u * i + 2u] = s.z; }
   let g = vec2u(made.grid); let air = select(0u, 3u, dry); let water = select(0u, 3u, wet);
   args = array<u32, 33>(air, 1u, 0u, 0u, water, 1u, 0u, 0u, 2u * water, sea.specks, 0u, 0u, one * (g.x + 8u) / 8u, (g.y + 8u) / 8u, 1u, one * (g.x + 7u) / 8u, (g.y + 7u) / 8u, 1u, select(0u, u32(sea.lineN.x + 7.0) / 8u, near), u32(sea.lineN.y + 7.0) / 8u, 1u,
     one * air, 1u, 0u, 0u, one * water, 1u, 0u, 0u, 3u * one, 1u, 0u, 0u);

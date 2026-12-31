@@ -37,17 +37,18 @@ const progCamera = gpuCompute('camera', NUMBERS + NOISE + SCENE + SPECTRUM + CUB
 const progWaterMap = gpuRender('water in the frame', SKY + PLANKTON + WATERMASS + BREAKFIELD + FAN + FANREST + FULL_VS + WATERMAP_FS, { targets: Array(4).fill('rgba16float') });
 /* The surface of the water (scene/split.wgsl): room for so many triangles, all that come up while they divide; SPLIT_MISS — see sea.split. The estimate is from above: what is drawn misses by about a tenth of it. SPLIT_STEPS — 23 halvings from the first triangles to the smallest, and one step more in which those stay */
 /* A halved triangle leaves the list for two others, so no more than half of all stay, and half of the first ones (2 · 88 · 88, mainBase) */
-const TRIS_MOST = 300000, TRIS_STAY = TRIS_MOST / 2 + 88 * 88, SPLIT_MISS = 10, SPLIT_STEPS = 24, LEVEL = gpuStruct('Level', { l: 'u32' }), levels = [1, 2, 3, 4, 5, 6, 7, 8].map(l => { const p = gpuParams(LEVEL); p.set({ l }); return { l, p }; });
+const TRIS_MOST = 300000, TRIS_STAY = TRIS_MOST / 2 + 88 * 88, SPLIT_MISS = 10, SPLIT_STEPS = 24, SPLIT_DEEPER = 2, LEVEL = gpuStruct('Level', { l: 'u32' }), levels = [1, 2, 3, 4, 5, 6, 7, 8].map(l => { const p = gpuParams(LEVEL); p.set({ l }); return { l, p }; });
 const progSplit = Object.fromEntries(['Lip', 'Field', 'Most', 'Start', 'Rows', 'Base', 'Next', 'Split', 'End', 'Stay'].map(n => [n, gpuCompute('surface, ' + n, NUMBERS + LEVEL.wgsl + NOISE + SCENE + CUBIC + BREAKFIELD + FAN + FANREST + NODES_CS + HALVING + SPLIT_CS.replace(/struct Level [^}]*}/, ''), 'main' + n)]));
-const splitCount = gpuBuffer('surface, count', 20, 'storage from'), splitCall = gpuBuffer('surface, calls', 28, 'storage indirect'), splitField = gpuBuffer('surface, field', 3 * 87381 * 8, 'storage'), splitView = gpuBuffer('surface, view', 640, 'storage'), splitLip = gpuBuffer('surface, lip', 256 * 256 * 16, 'storage'), splitTold = { all: 0, seen: 0 };
+const splitCount = gpuBuffer('surface, count', 24, 'storage from'), splitCall = gpuBuffer('surface, calls', 16, 'storage indirect'), splitField = gpuBuffer('surface, field', 3 * 87381 * 8, 'storage'), splitView = gpuBuffer('surface, view', 640, 'storage'), splitLip = gpuBuffer('surface, lip', 256 * 256 * 16, 'storage'), splitTold = { all: 0, seen: 0 };
 const splitTell = gpuTell(splitCount, got => { [splitTold.all, splitTold.seen] = new Uint32Array(got); });
 gpuThings.waterTris = gpuBuffer('surface, triangles', 64 * TRIS_MOST, 'storage'); gpuThings.waterSeen = gpuBuffer('surface, those that stay', 4 * TRIS_STAY, 'storage'); gpuThings.waterReady = gpuBuffer('surface, ready for the pixels', 88 * TRIS_STAY, 'storage');
-/* Without the water in the frame there is nothing to begin with: the steps after it find no triangles */
-const splitSizes = { Lip: onlySeen([32, 32, 1]), Field: onlySeen([32, 32, 3]), Most: levels.map(({ l }) => onlySeen([Math.ceil((256 >> l) / 8), Math.ceil((256 >> l) / 8), 3])), Rows: onlySeen([3, 1, 1]), Base: onlySeen([11, 11, 1]) };
+/* The sizes of the calls are given here and not by the card. A call whose size the card gives itself costs the processor 0.08 ms in Chrome, which checks every one of them by a call of its own: 74 of them held the card up by 5 ms a frame. So each call is as large as
+   may be needed, and a lane without work leaves at once */
+const splitSizes = { Lip: [32, 32, 1], Field: [32, 32, 3], Most: levels.map(({ l }) => [Math.ceil((256 >> l) / 8), Math.ceil((256 >> l) / 8), 3]), Rows: [3, 1, 1], Base: [11, 11, 1] };
 function splitRun(){
   const bind = { trisNow: gpuThings.waterTris, trisSeen: gpuThings.waterSeen, readyOut: gpuThings.waterReady, count: splitCount, splitCall, fieldOut: splitField, field: splitField, viewOut: splitView, splitView, lipOut: splitLip, lipIn: splitLip }, of = (n, size, more) => ({ prog: progSplit[n], bind: { ...bind, ...more }, size });
-  const step = [of('Next', [1, 1, 1]), of('Split', { buffer: splitCall, at: 16 })];
-  gpuRun('surface', [of('Lip', splitSizes.Lip), of('Field', splitSizes.Field), ...levels.map(({ p }, i) => of('Most', splitSizes.Most[i], { level: p })), of('Start', [1, 1, 1]), of('Rows', splitSizes.Rows), of('Base', splitSizes.Base), ...Array(SPLIT_STEPS).fill(step).flat(), of('End', [1, 1, 1]), of('Stay', { buffer: splitCall, at: 16 })]);
+  const step = [of('Next', [1, 1, 1]), of('Split', [256, 1, 1])];   /* SPLIT_LANES of scene/split.wgsl by 64 */
+  gpuRun('surface', [of('Lip', splitSizes.Lip), of('Field', splitSizes.Field), ...levels.map(({ p }, i) => of('Most', splitSizes.Most[i], { level: p })), of('Start', [1, 1, 1]), of('Rows', splitSizes.Rows), of('Base', splitSizes.Base), ...Array(SPLIT_STEPS / SPLIT_DEEPER).fill(step).flat(), of('End', [1, 1, 1]), of('Stay', [256, 1, 1])]);
   splitTell.ask();
 }
 const progSeen = gpuCompute('floor, seen', NUMBERS + NOISE + SCENE + TONE + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + KEEP + NOTICED + BEND + LAMPS_NOW + LAMPS_COMMON + FLOORSEEN_CS);
@@ -189,8 +190,9 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
   if (!still || step.spectrum || simFresh) simulateRun(step);
   if (env.storm > 0) whole('clouds', T.cloudT, progClouds);
   whole('sky map', T.skyMapT, progSkyMap);
-  gpuRun('camera', [{ prog: progCamera, bind: { made: camNumbers, state: camState, args: drawArgs, seenAsk: seenAsked, seenOut: seenCalls }, size: [1, 1, 1] }]);
-  rippleRun(rip);
+  gpuRun('camera', [{ prog: progCamera, bind: { made: camNumbers, state: camState, args: drawArgs }, size: [1, 1, 1] }]);
+  const sees = surfaceMaySee(view, th, hs);   /* scene/seen.js */
+  if (sees) rippleRun(rip); else if (rip.spectrum) rippleSpectrum();
   bodiesRun(P);
   camTell.ask({ ox: world.ox, oz: world.oz });
   probesAsk(P, time, ftKind);
@@ -212,11 +214,11 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
     thingMark(room.marks);
   }
   gpuRun('cells of the water', [...(lit && mayDry ? [{ prog: progLampMark, bind: { lampMarksOut: T.lampMarks }, size: CALL.nodes }] : []), { prog: progCells, bind: { cellsOut: T.cells }, size: CALL.cells }, { prog: progNodesPack, bind: { nodesLookOut: T.nodesLook }, size: CALL.nodes }]);   /* after the things: they are marked in it */
-  splitRun();
+  if (sees) splitRun();
   if (bottom && mayWet) floorFind(env, 0, lampNow.lampN[1] > 0 ? underRange(env) : Math.min(underRange(env), sightGround(env)));   /* what a lamp lights on the floor is seen farther */
   if (mayWet && !wire){ underRoom(W, H); underLight(P, CALL.water); underGlow(rays, P, CALL.water); }
   if (spray && !wire){ fogRoom(); whole('spray', T.fogT, progFog, CALL.air); }
-  gpuPass('water, place', { targets: [{ to: T.placeT, clear: none }], depth: { to: T.depthT, clear: true }, draws: [{ prog: progPlace, from: { buffer: splitCall } }, ...(things ? thingDraws(0, false, 'place') : []), ...(bottom && mayWet ? floorDraws(env, 0, progFloorPlace) : [])] });
+  gpuPass('water, place', { targets: [{ to: T.placeT, clear: none }], depth: { to: T.depthT, clear: true }, draws: [...(sees ? [{ prog: progPlace, from: { buffer: splitCall } }] : []), ...(things ? thingDraws(0, false, 'place') : []), ...(bottom && mayWet ? floorDraws(env, 0, progFloorPlace) : [])] });
   const last = SPRAY => gpuPass('edges', { targets: [{ to: gpuOutside(target), clear: [0, 0, 0, 1] }], draws: [{ prog: progEdges[SPRAY], bind: { fogT: T.fogT || blank } }] });
   if (wire){
     wireDraw(env, { things, floors: [...(bottom && mayWet ? [0] : []), ...(looks_ ? [1] : [])], water: waterWire()[0] });
