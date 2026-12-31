@@ -205,6 +205,18 @@ function gpuTexTile(key, n){
   return t;
 }
 
+/* Cube of n × n × n bytes from data, repeat at the edges, linear filter, no mips. In a shader — sampler3D */
+function gpuTexCube(n, data){
+  const t = gpuNew('Texture'), A = gl.TEXTURE_3D;
+  t.deep = n;   /* tells bindTex the kind of the texture */
+  gl.bindTexture(A, t);
+  gl.texStorage3D(A, 1, gl.R8, n, n, n);
+  gl.texSubImage3D(A, 0, 0, 0, 0, n, n, n, gl.RED, gl.UNSIGNED_BYTE, data);
+  for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(A, f, gl.LINEAR);
+  for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(A, w, gl.REPEAT);
+  return t;
+}
+
 /* Clear a target (null — the frame) to colour rgba; depth — the depth buffer too; rect — [x, y, w, h], only there. */
 function gpuClear(target, rgba, depth, rect){
   gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);

@@ -132,6 +132,13 @@ mediump float vnoise3(vec3 p){
   mediump float h = hashQ3(q.x, r.y, r.z), k = hashQ3(r.x, r.y, r.z);
   return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
 }
+/* vnoise3 from its values laid ready (webgl/scene/programs.js): one fetch in place of eight hashes, for what goes along a ray step by step. It repeats after 64 cells. The filter of the card mixes the corners, the weights stay smooth */
+uniform mediump sampler3D uMistT;
+float mistNoise(vec3 p){
+  vec3 i = floor(p), f = p - i;
+  float n = float(textureSize(uMistT, 0).x);
+  return textureLod(uMistT, (i - n * floor(i / n) + f * f * (3.0 - 2.0 * f) + 0.5) / n, 0.0).r;
+}
 /* Gradient noise with its gradient from a tile, one fetch in place of the hashes: xyz — value, −1…1, slope over p; l — mip level. It repeats after 64 cells */
 /* The tile of gradient noise and its gradient (scene/noisetile.frag). 1 — it is read from the layer over the ripples, where a copy of it lies: the water over the screen saves a sampler so (webgl/scene/programs.js) */
 #define NOISE_LAYER 0

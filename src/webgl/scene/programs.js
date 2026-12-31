@@ -8,15 +8,17 @@ if (!WATER_FS.includes(WATER_GLOW)) fail('water.frag: WATER_GLOW');
 /* A page without a host has no objects in the water: the search for them is left out of its programs. It takes the most registers of all, and a card reserves them for every pixel */
 const WATER_OBJECTS = 'const bool WATER_OBJECTS = true;';
 if (!WATER_FS.includes(WATER_OBJECTS)) fail('watersurface.glsl: WATER_OBJECTS');
+const WATER_SKEW = 'const bool WATER_SKEW = true;', skewless = fs => fs.replace(WATER_SKEW, WATER_SKEW.replace('true', 'false'));   /* the water seen from the air leaves the skew of the waves out (scene/watersurface.glsl) */
+if (!WATER_FS.includes(WATER_SKEW)) fail('watersurface.glsl: WATER_SKEW');
 const NOISE_LAYER = '#define NOISE_LAYER 0';
 if (!WATER_FS.includes(NOISE_LAYER)) fail('noise.glsl: NOISE_LAYER');
 const waterBare = fs => fs.replace(WATER_OBJECTS, WATER_OBJECTS.replace('true', 'false')), waterText = fs => host.engine ? fs : waterBare(fs);
-const progWater = program('water', SKY_VS, waterText(WATER_FS).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')).replace(WATER_GLOW, WATER_GLOW.replace('true', 'false')));
+const progWater = program('water', SKY_VS, skewless(waterText(WATER_FS)).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')).replace(WATER_GLOW, WATER_GLOW.replace('true', 'false')));
 yield;   /* a step of the start: here a page may show how far it is (createOceanSteps, build.py) */
-/* With a host too most of the water is drawn without the search: only the cells that may show an object (scene/mirror.frag) are left to the program that has it, and while there is none, not even those: with it the water by day takes 100 registers, without it 96, and from 97 on a card counts 8 groups of points at once in place of 10 */
+/* With a host too most of the water is drawn without the search: only the cells that may show an object (scene/mirror.frag) are left to the program that has it, and while there is none, not even those: both take 80 registers, but the search makes the code longer and its fetches wait */
 const progWaterBare = host.engine ? program('water, bare', SKY_VS, waterBare(progWater.src.fs)) : null;
 yield;
-const progWaterGlow = program('water, glow', SKY_VS, waterText(WATER_FS).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')));
+const progWaterGlow = program('water, glow', SKY_VS, skewless(waterText(WATER_FS)).replace(NOISE_LAYER, NOISE_LAYER.replace('0', '1')));
 yield;
 const progWaterGlowBare = host.engine ? program('water, glow, bare', SKY_VS, waterBare(progWaterGlow.src.fs)) : null;
 yield;
@@ -83,3 +85,9 @@ const noiseTex = gpuTexTile('rgb10a2', 512);
 const progNoise = program('noisetile', FS_VS, NOISETILE_FS);
 gpuPass({ prog: progNoise, target: gpuTarget([noiseTex], 512, 512) });
 gpuMips(noiseTex);
+/* The values of vnoise3 (common/noise.glsl) at the corners of its cells, 64 to a side, then they repeat, 256 KB: the flying spray and the plankton along the rays read them ready (mistNoise) */
+const MIST_N = 64, mistTex = (() => {
+  const cells = new Uint8Array(MIST_N ** 3), k1 = 1597334673, k2 = 3812015801, k3 = 2798796415;
+  for (let z = 0, i = 0; z < MIST_N; z++) for (let y = 0; y < MIST_N; y++) for (let x = 0; x < MIST_N; x++) cells[i++] = Math.imul(Math.imul(x, k1) ^ Math.imul(y, k2) ^ Math.imul(z, k3), k1) >>> 24;
+  return gpuTexCube(MIST_N, cells);
+})();

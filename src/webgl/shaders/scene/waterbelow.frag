@@ -33,6 +33,7 @@ vec3 mirrored(vec3 d){
   if (uBottom < 0.5 || ty < 0.02 || min(c.r, min(c.g, c.b)) * t > 5.0) return underBody(d, 0.0);
   return underIn(d, 0.0, t) + floorAlbMean() * uEdUp * exp(-uKdT * z - c * t) * 0.31831;
 }
+void eyeHere(){ V = uCam - vWorld; dist = length(V); V /= dist; }
 void main(){
   /* The other side of the lens. A pixel of it is counted on up to the last derivative if its quad of 2 × 2 has a pixel of this side */
   bool mine = pixelStartsUnder(uPxS);
@@ -45,7 +46,7 @@ void main(){
   S = uSun;
   restAt(vRest, vLip);
   dQx = dFdx(qB); dQy = dFdy(qB);
-  wavesAt(vWorld, true);
+  wavesAt(true);
   vec2 dNx = dFdx(N.xz), dNy = dFdy(N.xz);
   if (!mine) discard;   /* no derivatives below */
   roughAt(dNx, dNy);
@@ -56,7 +57,7 @@ void main(){
   vec3 bioL = vec3(0.0);
   if (uBio > 0.0){
     if (uPlkQ.z > 0.5) gPlk = plkField(rest, 1.0, fpx);
-    bioL = bioGlow(vec2(0.0), uBreak > 0.0 ? frontAt() : 0.0, tx1);
+    bioL = bioGlow(vec2(0.0), uBreak > 0.0 ? frontAt(uv2) : 0.0, tx1);
     gPlk = 1.0;
   }
   underInit(dist);

@@ -16,7 +16,7 @@ void main(){
   vec2 px = min(vec2(4 * ivec2(at.x % side, 4 * at.y + at.x / side)) + 2.5, vec2(frame) - 0.5);
   frag = 0u;
   if ((texelFetch(uPlace, ivec2(px), 0).g & 0x4000u) == 0u || !fromMesh(px)) return;
-  float far = length(uCam - vWorld);
+  float far = length(rayAt(px)) * gDepth;
   frag = uint(clamp((log2(far) + 4.0) / 20.0, 0.0, 1.0) * 255.0 + 0.5) << 24;
   FOUR = NOISE_SIDE >> 7;
   S = uSun;
@@ -26,7 +26,8 @@ void main(){
   dQx = 4.0 * gX; dQy = 4.0 * gY;   /* the step to the next point here */
   float tx1 = TILE1_M / uFoamN;
   vec2 wd = uWindD;
-  wavesAt(vWorld, false);
+  wavesAt(false);
+  nodesHere();
   /* Its size on the drawn surface, as for the foam (scene/waterfoam.frag) */
   float pxD = 4.0 * dist * uPixAng, g0 = max(abs(V.y), 0.02);
   vec2 sN = n1.xy + textureLod(uWaves, vec3(uv2, 1.0), LODJ).xy, sL = sN * (1.0 - smoothstep(0.15, 1.0, pxD / g0));

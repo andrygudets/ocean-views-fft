@@ -50,6 +50,8 @@ function frameTarget(W, H){
   frameFB = gpuTargetDepth(gpuTex('rgba8', { size: [W, H], clamp: true }), W, H);
 }
 
+/* Do the waves raise silt anywhere over the map of the floor: at its highest ground, 1.5 m on top for the ridges of the tile */
+const siltRises = env => !!env.floor.map && siltAt(env.siltWaves, -floorSpan(env)[1] - 1.5) > 0;
 let sceneFrameNo = 0;   /* frame number: step jitter in spray fog; 1 — the first frame, it has the warm-up */
 
 const progClouds = program('clouds', FS_VS, CLOUDS_FS), progSkyMap = program('skymap', FS_VS, SKYMAP_FS);
@@ -131,7 +133,7 @@ function scenePrepare(v, env, P, time, lamps = []){
   const sceneUni = Object.assign({
     uTime: time, uWindAng: P.wind, uStorm: env.storm, uMist: env.mist, uHaze: env.haze, uBottom: env.bottom,
     uFloorDrop: env.floorDrop, uFloorDepth: env.floorDepth, ...floorUni(env.floor), uFloorHere: floorHere(env), uFloorGround: env.floor.look.ground, uFloorMean: env.floorMean,
-    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uSiltW: env.siltWaves.waves, uSiltK: [env.siltWaves.speed, env.siltWaves.amount, env.silt], uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkCh: env.plkCh, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow,
+    uWaterA: env.waterA, uWaterBp: env.waterBp, uWaterBw: env.waterBw, uSiltW: env.siltWaves.waves, uSiltK: [env.siltWaves.speed, env.siltWaves.amount, env.silt], uSiltOn: siltRises(env) ? 1 : 0, uPlkA: env.plkA, uPlkBp: env.plkBp, uPlkBb: env.plkBb, uPlkCh: env.plkCh, uPlkQ: env.plkQ, uDriftPos: world.drift, uPlkRow: world.plkRow,
     uPlkG: GPU.v4a(plk.G), uPlkW: GPU.v2a(plk.W), uPlkH: plk.H, uPlkSway: [v.sway[0], v.sway[2]], uPlkSlow: [plk.slow[0] - world.ox, plk.slow[1] - world.oz],
     uOrg: [world.ox, world.oz], uSurfLoss: env.surfLoss, uScatK: env.scatK,
     uSun: env.sun, uUnder: under ? 1 : 0, uCamDepth: camDepth, uSunTr: env.sunTr, uBeam: env.beam, uShaftOn: 0, uShaftP: 0, uShaftK: [1 / W, 1 / H],
@@ -212,7 +214,7 @@ function scenePrepare(v, env, P, time, lamps = []){
     const { w, h } = fogFB, x0 = Math.max(Math.floor((sprayAt[0] * 0.5 + 0.5) * w) - 1, 0), y0 = Math.max(Math.floor((sprayAt[1] * 0.5 + 0.5) * h) - 1, 0), x1 = Math.min(Math.ceil((sprayAt[2] * 0.5 + 0.5) * w) + 1, w), y1 = Math.min(Math.ceil((sprayAt[3] * 0.5 + 0.5) * h) + 1, h);
     gpuClear(fogFB, [0, 0, 0, 0]);
     gpuPass({ prog: progFog, target: fogFB, scissor: [x0, y0, x1 - x0, y1 - y0], state: { depthMask: false },
-      tex: { uHeights: ocean.heights, uPlume: ocean.plume, uWaterline: wlTex, uCloudTex: cloudTex },
+      tex: { uHeights: ocean.heights, uPlume: ocean.plume, uWaterline: wlTex, uCloudTex: cloudTex, uMistT: mistTex },
       uni: Object.assign({}, sceneUni, { uF: Fw, uR: camR, uU: camU, uCam: eye,
         uPlumeManual: ocean.plumeManual, uPlumeEnc: ocean.plumeEnc, uHs: hs,
         uJit: sceneFrameNo % 4096, uWindSpd: P.U, uRare: P.U < 15 ? 1 : 0 }) });   /* from ~18 m/s on most rays meet a plume, and to look for them first would cost more (numpy) */

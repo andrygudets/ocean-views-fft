@@ -47,7 +47,7 @@ function underLight(o, env, P){
   const win = windowAt(o.eye[0] - o.depth * env.sunTr[0] / mu, o.eye[2] - o.depth * env.sunTr[2] / mu, SUNMAP_R);
   if (P.rays > 0) map(sunMapFB, win);
   shaftTarget(o.W, o.H);
-  const shafts = (prog, target, tex, uni) => gpuPass({ prog, target, state: { depthMask: false }, tex: { uSunT: sunMapTex, uNoiseT: noiseTex, uWaterline: wlTex, ...tex },
+  const shafts = (prog, target, tex, uni) => gpuPass({ prog, target, state: { depthMask: false }, tex: { uSunT: sunMapTex, uNoiseT: noiseTex, uMistT: mistTex, uWaterline: wlTex, ...tex },
     uni: Object.assign({}, o.uni, o.sky, { uSunWin: win, uRays: P.rays, uRange: o.range }, uni) });
   if (!lit || o.warm) shafts(progShaft, shaftFB);
   if (lit){

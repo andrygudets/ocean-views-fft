@@ -39,6 +39,8 @@ uniform vec4 uBub;       /* bubbles: backscattering of a fresh cloud, 1/m; depth
 /* Objects of the host seen through the surface and in it: their pictures (scene/objpack.frag), uPicA — for the refracted ray, uPicB — for the reflected one; their cameras */
 uniform float uObjOn;
 const float FOAM_SHADE = 2.5;      /* the largest shade of the foam in its pass (scene/waterfoam.frag) */
+/* false for the water seen from the air (webgl/scene/programs.js): it leaves out the skew of the waves, λJxz, and nobody sees that. The foam lays its pattern by it, so the foam, the bubbles and the view from below keep it */
+const bool WATER_SKEW = true;
 const bool WATER_OBJECTS = true;   /* false on a page without a host: the search for objects is not in the program at all (webgl/scene/programs.js) */
 uniform sampler2D uPicA, uPicB;
 uniform mat4 uVPa, uVPb;
@@ -70,6 +72,7 @@ vec2 ripOff;                       /* foam shift by ripples, m */
 vec2 ripS;                         /* slope of the ripples */
 float lm, lostF;   /* size of the pixel on the water, log2 of it over 5 cm; slope variance of the FFT waves finer than it */
 float ripVar, inPix, ripJ, gust;   /* variance of the shown ripple slope; share of the normal spread between pixels that the filters have not counted yet; compression by ripples: below 1 — foam is denser; gusts (gustK) */
+bool gFoamy = true, gBubbly = false;   /* may there be foam, a breaking crest or bubbles in the cell (scene/waterplace.vert), over the screen; are there bubbles about, by wavesRest with the ripples */
 float nvL, varU, alpha2;           /* where the normal at the top of a crest is bent back; slope variance hidden in the pixel; the same as roughness of the glint */
 
 /* Ripples: waves from 3.2 m to 1.9 cm, counted by an FFT of their own (webgl/scene/ripples.js) in three layers, a layer per range of lengths. How steep they are at a wind is measured there; uRipAmp — their slope
@@ -407,32 +410,17 @@ float bioSparks(vec2 x, float px, mat2 J, float area, float p, float L, float T0
    there a point of a ray stands near its own pixel, and the waves only shift it a little */
 uniform float uBendH;                        /* height of the eye above the plane of common/bend.glsl */
 uniform vec3 uObjP;                          /* size of a panel, pixels; the angle of its pixel */
-/* The ray of objMeet in the picture: x, y, w of the clip space there and the square of the way, m² — each a polynomial of the metres along the ray. The mirrored camera sees the ray straight, a line is exact.
-   Of the refracted ray only what is behind the plane of oceanBend is bent: up to there (pathK.x) the line, further a parabola by three points, within 0.03 pixels of the picture from afar and 2 near the camera
-   (numpy) */
-vec4 path0, path1, path2, path3, path4;
-vec2 pathK;                                  /* where the parabola starts, m; 1 / its length */
-vec4 pathAt(vec3 v, bool up, vec3 p){ vec4 q = up ? uVPb * vec4(p, 1.0) : uVPa * vec4(uCam + v, 1.0); return vec4(q.xyw, dot(v, v)); }
-void pathOf(vec3 p, vec3 d, vec2 r, bool up){
-  vec3 v = up ? p - uEyeB : p - uCam;
-  path0 = pathAt(v, up, p);
-  vec4 q = (up ? uVPb : uVPa) * vec4(d, 0.0);
-  path1 = vec4(q.xyw, 2.0 * dot(v, d));
-  pathK = vec2(1e9, 0.0);
-  if (up) return;
-  float y = v.y + uBendH, k = y * uBendH < 0.0 ? 0.0 : -y / d.y;
-  k = k < 0.0 ? 1e9 : max(k, r.x);
-  if (k >= r.y - 1e-3) return;
-  float h = r.y - k;
-  vec4 a = pathAt(oceanBend(v + d * k, uBendH), false, p), b = pathAt(oceanBend(v + d * (k + 0.5 * h), uBendH), false, p), c = pathAt(oceanBend(v + d * r.y, uBendH), false, p);
-  path2 = a; path3 = 4.0 * b - 3.0 * a - c; path4 = 2.0 * (a + c) - 4.0 * b;
-  pathK = vec2(k, 1.0 / h);
-}
-/* Place in the picture at s metres of the ray and the way to it, m */
-vec3 pathGo(float s){
-  float u = (s - pathK.x) * pathK.y;
-  vec4 q = s < pathK.x ? path0 + s * (path1 + vec4(0.0, 0.0, 0.0, s)) : path2 + u * (path3 + u * path4);
-  return vec3(q.z > 0.0 ? 0.5 + 0.5 * q.xy / q.z : vec2(-1.0), sqrt(max(q.w, 0.0)));
+/* The ray of objMeet: from the eye to its start, its direction, the start itself */
+vec3 rayV, rayD, rayP;
+/* Place in the picture at s metres of the ray and the way to it, m. The mirrored camera sees the ray straight, the refracted one is bent as all that stands in the picture (oceanBend). Counted anew at every place:
+   a curve laid through three points beforehand held 20 registers through the whole search */
+vec3 pathGo(float s, bool up){
+  vec3 v = rayV + rayD * s;
+  vec4 q;
+  float far;
+  if (up){ far = length(v); q = uVPb * vec4(rayP + rayD * s, 1.0); }
+  else { vec4 w = oceanBent(v, uBendH); far = w.w; q = uVPa * vec4(uCam + w.xyz, 1.0); }
+  return vec3(q.w > 0.0 ? 0.5 + 0.5 * q.xy / q.w : vec2(-1.0), far);
 }
 uniform vec4 uSeen[3];                       /* how far anything of the host is noticed through the water at all (sightThings, common/scene/sight.js): by brightness and as another tint, B, c, K of a limit, w of the first — by an eye in the water,
                                                 m; the third: x — scattering of the mean water, 1/m, y — size of the largest details of the floor, m */
@@ -448,12 +436,13 @@ int gHit;   /* objMeet: 0 — the ray has met a thing; else hit is only a guess 
 vec4 objMeet(vec3 p, vec3 d, vec2 r, float first, vec2 px, bool soft, bool up, out float hit){
   hit = r.y; gHit = 0;
   if (r.x >= r.y) return vec4(0.0);
-  pathOf(p, d, r, up);
+  rayV = up ? p - uEyeB : p - uCam; rayD = d; rayP = p;
   float w = 0.0, z = 1.0, s = first;
   bool met = false;
+  vec3 q;
   for (int i = 0; i < 2 * FOUR - 1 && !met; i++){
     if (i == FOUR - 1) s = r.y;
-    vec3 q = pathGo(s);
+    q = pathGo(s, up);
     ivec2 at = ivec2(clamp(q.xy, 0.0, 0.9999) * uObjP.xy);
     w = up ? texelFetch(uPicB, at, 0).a : texelFetch(uPicA, at, 0).a;
     z = q.z;
@@ -464,8 +453,7 @@ vec4 objMeet(vec3 p, vec3 d, vec2 r, float first, vec2 px, bool soft, bool up, o
     hit = clamp(s - g, r.x, r.y);
     if (!met) s = hit;
   }
-  if (!met) hit = r.y;
-  vec3 q = pathGo(s);
+  if (!met){ hit = r.y; q = pathGo(s, up); }
   float t = z * uObjP.z, l = max(log2((px.x + px.y * s) / t), 0.0);           /* t — a texel there, m */
   vec4 c = met && l < 0.5 ? (up ? textureLod(uPicB, q.xy, 0.0) : textureLod(uPicA, q.xy, 0.0)) : (up ? textureLod(uPicB, q.xy, l) : textureLod(uPicA, q.xy, l));
   if (soft){
@@ -520,47 +508,43 @@ void restAt(vec2 rest0, vec2 lip0){
   }
   qB = rest;   /* foam pattern and ripple point: the rest point (the stretch of the surface — in the pattern copies, foamCopies) */
 }
-/* The waves at it: normal, ripples, gusts. p — the drawn point; ripples — false for the foam (scene/waterfoam.frag), which is drawn without them: the water rocks it on its own */
-void wavesAt(vec3 p, bool ripples){
+/* One cascade at the place uv of its tile l, gx, gy — steps to the next pixel, tC — side of its cell, m: slopes, λJxx, λJzz; c — λJxz.
+   Up close (texture cell larger than a pixel) — a cubic B-spline instead of a bilinear fetch: bilinear magnification has kinks in the slopes on the cell grid, fixed in the world; waves running through it make the kinks
+   visible as stationary lines across the wind */
+vec4 cascadeAt(float l, vec2 uv, vec2 gx, vec2 gy, float tC, out float c){
+  float wB = 1.0 - smoothstep(0.5 * tC, tC, fpx);
+  vec4 n = vec4(0.0);
+  c = 0.0;
+  if (wB < 1.0){ n = textureGrad(uWaves, vec3(uv, l), gx, gy); if (WATER_SKEW) c = textureGrad(uHeights, vec3(uv, l), gx, gy).x; }
+  if (wB > 0.0){
+    vec4 o; vec2 w;
+    bsplineTaps(uv, o, w);   /* same taps and weights for slopes and for the Jacobian */
+    n = mix(n, bsplineAt(uWaves, l, o, w), wB);
+    if (WATER_SKEW) c = mix(c, bsplineAt(uHeights, l, o, w).x, wB);
+  }
+  return n;
+}
+/* The drawn point: V, dist and, over the screen, vWorld. Each shader has its own: from the cell of the mesh (scene/watermesh.glsl) or from the triangle (scene/waterbelow.frag) */
+void eyeHere();
+/* The waves at the pixel: normal, ripples, gusts. First the coarse cascade: the foam (scene/waterfoam.frag) decides by it alone whether the rest is wanted, all others call wavesAt */
+float longC;
+void wavesLong(){
   fpx = length(abs(dQx) + abs(dQy));   /* metres per pixel (along the foam pattern); computed outside branches */
   /* Pixel size for ripples and glint: the major axis of the pixel footprint on the water. fwidth adds the moduli of the derivatives
      along the two screen axes and overstates the footprint 1.4–2 times: ripple levels faded earlier than ~3 pixels,
      and with them the glint sparkles at the boat. Density fetches, noise and the floor still follow fpx; the foam pattern — fpS (below). */
   fpR = max(length(dQx), length(dQy));
 
-  /* Normal and Jacobian from the FFT cascades */
   uv1 = rest / TILE1_M; uv2 = tile2(rest); uv3 = tile3(rest);
-  /* derivatives — here, outside branches; the normal fetches are needed only where the B-spline does not fully replace them */
-  vec2 g1x = dQx / TILE1_M, g1y = dQy / TILE1_M, g2x = tile2(dQx), g2y = tile2(dQy), g3x = tile3(dQx), g3y = tile3(dQy);
-  n1 = vec4(0.0);
-  vec4 n2 = vec4(0.0), n3 = vec4(0.0);
-  float c1 = 0.0, c2 = 0.0, c3 = 0.0;
-  /* Up close (texture cell larger than a pixel) — a cubic B-spline instead of a bilinear fetch: bilinear
-     magnification has kinks in the slopes on the cell grid, fixed in the world; waves running through it make the kinks
-     visible as stationary lines across the wind. The implicit-level fetches stay here, outside branches. */
   tC1 = TILE1_M / TEX_N; tC2 = TILE2_M / TEX_N; tC3 = TILE3_M / TEX_N;
-  float wB1 = 1.0 - smoothstep(0.5 * tC1, tC1, fpx), wB2 = 1.0 - smoothstep(0.5 * tC2, tC2, fpx), wB3 = 1.0 - smoothstep(0.5 * tC3, tC3, fpx);
-  if (wB1 < 1.0){ n1 = textureGrad(uWaves, vec3(uv1, 0.0), g1x, g1y); c1 = textureGrad(uHeights, vec3(uv1, 0.0), g1x, g1y).x; }
-  if (wB2 < 1.0){ n2 = textureGrad(uWaves, vec3(uv2, 1.0), g2x, g2y); c2 = textureGrad(uHeights, vec3(uv2, 1.0), g2x, g2y).x; }
-  if (wB3 < 1.0){ n3 = textureGrad(uWaves, vec3(uv3, 2.0), g3x, g3y); c3 = textureGrad(uHeights, vec3(uv3, 2.0), g3x, g3y).x; }
-  if (wB1 > 0.0){
-    vec4 o; vec2 w;
-    bsplineTaps(uv1, o, w);   /* same taps and weights for slopes and for the Jacobian */
-    n1 = mix(n1, bsplineAt(uWaves, 0.0, o, w), wB1);
-    c1 = mix(c1, bsplineAt(uHeights, 0.0, o, w).x, wB1);
-  }
-  if (wB2 > 0.0){
-    vec4 o; vec2 w;
-    bsplineTaps(uv2, o, w);
-    n2 = mix(n2, bsplineAt(uWaves, 1.0, o, w), wB2);
-    c2 = mix(c2, bsplineAt(uHeights, 1.0, o, w).x, wB2);
-  }
-  if (wB3 > 0.0){
-    vec4 o; vec2 w;
-    bsplineTaps(uv3, o, w);
-    n3 = mix(n3, bsplineAt(uWaves, 2.0, o, w), wB3);
-    c3 = mix(c3, bsplineAt(uHeights, 2.0, o, w).x, wB3);
-  }
+  longC = 0.0; n1 = cascadeAt(0.0, uv1, dQx / TILE1_M, dQy / TILE1_M, tC1, longC);
+}
+/* ripples — false for the foam (scene/waterfoam.frag), which is drawn without them: the water rocks it on its own. The spline of the ripples needs 25 registers of its own, and what waits beside it makes the most of the whole shader: so the drop of the
+   leaning top is added to the slopes before it, and the determinant and the drawn point itself (eyeHere) are found after it */
+void wavesRest(bool ripples){
+  /* Normal and Jacobian from the FFT cascades */
+  float c1 = longC, c2 = 0.0, c3 = 0.0;
+  vec4 n2 = cascadeAt(1.0, uv2, tile2(dQx), tile2(dQy), tC2, c2), n3 = cascadeAt(2.0, uv3, tile3(dQx), tile3(dQy), tC3, c3);
   float c  = c1 + c2 + c3;
   sx = n1.x + n2.x + n3.x; sz = n1.y + n2.y + n3.y;
   float a = n1.z + n2.z + n3.z, b = n1.w + n2.w + n3.w;
@@ -586,12 +570,8 @@ void wavesAt(vec3 p, bool ripples){
     h00 += wdL.x * gL.x; h01 += wdL.x * gL.y; h10 += wdL.y * gL.x; h11 += wdL.y * gL.y;
     zc = -0.25 * (qR * gL + lam * gq);
   }
-  float Jn = h00 * h11 - h01 * h10;
+  vec2 slopes = vec2(sx, sz) + zc;
   ripS = vec2(0.0);   /* the normal is counted once, with the ripples */
-
-  V = uCam - p;
-  dist = length(V);
-  V /= dist;
 
   /* Ripples: their slope from the tiles (rippleG), with the steps to the next pixel computed above, so the fetches may stand in a branch */
   ripOff = vec2(0.0);
@@ -601,12 +581,15 @@ void wavesAt(vec3 p, bool ripples){
   gust = 1.0;
   if (ripples){
     gust = uRipR > 0.0 ? gustK(rest, uWindD, fpx) : 1.0;   /* ripple variance here to the mean one */
+    float Jr = max(J, 0.3), stretch = ((1.0 - a) * (1.0 - a) + (1.0 - b) * (1.0 - b) + 2.0 * c * c) / (2.0 * Jr * Jr);   /* of the slopes of the ripples by the waves, mean square */
     /* The large waves carry the ripples unevenly: more of them on the crest and just before it, less in the trough. Their variance goes with the steepness of the large wave times RIP_MOD, 30° ahead of the crest:
        2–4 in the field, 2–10 in a tank (Hara et al. 2003, Uz et al. 2003). The mean stays 1: for a Gaussian sea that of the exponent is half its variance */
     float ahead = 0.87 * (a + b) - 0.5 * dot(vec2(sx, sz), uWindD);
     /* Foam and the torn water under it calm the ripples: in and between its threads they have a sixth of their variance. Without this they ran through the foam as if it lay on another layer */
-    if (uFoamK > 0.0){
-      float near8 = textureLod(uFoamTex, rest / TILE1_M, 3.0).r;
+    if (uFoamK > 0.0 && gFoamy){
+      vec2 near8g = textureLod(uFoamTex, rest / TILE1_M, 3.0).rg;
+      float near8 = near8g.r;
+      gBubbly = near8g.g > 0.002;   /* half of what the bubbles are drawn from (scene/waterbubbles.frag) */
       /* with none on the mean of 8 m no finer level holds enough for the threshold */
       float lF = max(log2(fpx * uFoamN / TILE1_M), 0.0);
       if (lF > 3.0 || near8 > 1e-4) gust *= 1.0 - 0.85 * smoothstep(0.08, 0.6, uFoamAmt * textureLod(uFoamTex, rest / TILE1_M, lF).r);
@@ -628,8 +611,7 @@ void wavesAt(vec3 p, bool ripples){
          coordinates they stretched into streaks along the wind where the surface is stretched. The shown variance
          changes by the mean squared stretch of H⁻¹. */
       ripS = gR * uRipAmp * sqrt(gust) + cap;
-      float Jr = max(J, 0.3);
-      ripVar = gust * uRipAmp * uRipAmp * visR * ((1.0 - a) * (1.0 - a) + (1.0 - b) * (1.0 - b) + 2.0 * c * c) / (2.0 * Jr * Jr);
+      ripVar = gust * uRipAmp * uRipAmp * visR * stretch;
       /* Foam rocks on the ripples: Gerstner orbital displacement (orbit radius equals ripple height), surface
          compression J = 1 + div displacement, within 0.5–2 (steep ripples would compress stronger).
          The displacement oscillates around zero and is centimetres: foam does not drift away, it moves
@@ -639,9 +621,13 @@ void wavesAt(vec3 p, bool ripples){
       ripJ = clamp(1.0 - uRipAmp * orbR.z, 0.5, 2.0);
     }
   }
-  vec2 sR = vec2(sx, sz) + ripS + zc;
+  eyeHere();
+  float Jn = h00 * h11 - h01 * h10;
+  vec2 sR = slopes + ripS;
   N = normalize(vec3(-(h11 * sR.x - h10 * sR.y), max(Jn, 0.15), -(h00 * sR.y - h01 * sR.x)));
 }
+void wavesAt(bool ripples){ wavesLong(); wavesRest(ripples); }
+float roughOf(float v){ return clamp(v + 0.0005, 0.0005, 0.5); }
 /* What of the slopes the pixel does not show; dNx, dNy — change of N.xz to the next pixels */
 void roughAt(vec2 dNx, vec2 dNy){
   /* Sun glint roughness α² — variance of slopes of waves that are not visible as facets in this pixel:
@@ -660,11 +646,11 @@ void roughAt(vec2 dNx, vec2 dNy){
   nvL = max(0.35 * abs(V.y), 0.02);
   float rim = smoothstep(0.5, 3.0, abs(dot(N, V)) / nvL);
   varU = lostF + uRipFar.x * min(lm / 3.0, 1.0) + gust * uRipFar.y + max(gust * (uRipR - uRipFar.x - uRipFar.y) - ripVar, 0.0) + rim * inPix * (dot(dNx, dNx) + dot(dNy, dNy)) / 12.0;
-  alpha2 = clamp(varU + 0.0005, 0.0005, 0.5);
+  alpha2 = roughOf(varU);
 }
-/* Is it the front slope of the large wave, where it breaks, 0…1 */
-float frontAt(){
-  vec2 sW = n1.xy + textureLod(uWaves, vec3(uv2, 1.0), LODJ).xy;
+/* Is it the front slope of the large wave, where it breaks, 0…1; u2 — place in the tile of the second cascade */
+float frontAt(vec2 u2){
+  vec2 sW = n1.xy + textureLod(uWaves, vec3(u2, 1.0), LODJ).xy;
   return smoothstep(0.0, 0.25, dot(-sW, uWindD) * inversesqrt(1.0 + dot(sW, sW)));
 }
 /* Glow of the plankton: a cell flashes where the shear of the water is above its threshold, 0.02–0.3 Pa by species. In the open water the shear is ten times below it, in a breaker

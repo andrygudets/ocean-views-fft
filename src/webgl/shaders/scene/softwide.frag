@@ -25,7 +25,10 @@ void main(){
   }
   /* with the water itself, by the share here: where the share is small, on a near thing, it hardly counts for the pixels of the far one beside it */
   ivec2 n = textureSize(uDepthT, 0), at = min(4 * ivec2(gl_FragCoord.xy) + 1, n - 1);
-  vec3 body;
-  float top, here = softShare((vec2(at) + 0.5) / vec2(n) * 2.0 - 1.0, texelFetch(uDepthT, at, 0).r, top, body);
+  vec2 q = (vec2(at) + 0.5) / vec2(n) * 2.0 - 1.0;
+  float top, way = softWay(q, texelFetch(uDepthT, at, 0).r, top);
+  vec4 m = softMurk(q);
+  vec3 body = softBody(q, m);
+  float here = softShare(softB(q, way, m), way);
   frag = here * vec4(max(s.rgb / max(s.a, 1e-4) + body, vec3(0.0)), 1.0);
 }

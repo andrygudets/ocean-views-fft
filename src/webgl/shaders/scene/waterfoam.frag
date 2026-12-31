@@ -254,7 +254,7 @@ void main(){
 
   /* neither foam to be seen nor a breaking crest: before the waves are counted */
   if (fPers <= 0.03 && !(uBreak > 0.0 && (uJacMip < 0.5 || uBreak * textureLod(uJac, rest / TILE1_M, max(log2(fpx / 3.9) + 1.0, 2.0)).a > max(uBreak * uBrkLow, 0.001)))) return;
-  wavesAt(vWorld, false);
+  wavesLong();   /* the coarse cascade tells whether there is white water; the others are counted only where something is drawn */
 
   /* Foam from the accumulated texture: born on the crest, melts behind it.
      Fetch coordinates are slightly warped by noise so the contour does not repeat texture cells. */
@@ -274,7 +274,7 @@ void main(){
   /* Slope of the large wave (front, below) — before the breaking fetches: white water only on the front slope and with
      a non-zero slider; in the other pixels three fetches (5 Jacobian fetches each) are not needed. Derivatives
      of the tile coordinates — here, outside branches: at the three points they are the same as at rest (constant shift). */
-  float front = uBreak > 0.0 ? frontAt() : 0.0;
+  float front = uBreak > 0.0 ? frontAt(uv2) : 0.0;
   float ww = 0.0;
   /* White water is at most uBreak·front; below 0.0401 it is invisible: the foam look (foamLook) at such density is 0
      exactly, and the age does not change with it (2·0.0401 < 0.7·uAgeK). Fetches — only above the threshold; distant points —
@@ -286,6 +286,7 @@ void main(){
   }
 
   if (fPers <= 0.03 && ww <= 0.0) return;
+  wavesRest(false);
 
   /* Pixel size on the drawn surface for the foam pattern: distance × pixel angle over the cosine of the view to the large
      wave. No screen derivatives: they are constant over a triangle and jump at its edges by up to an octave, and they

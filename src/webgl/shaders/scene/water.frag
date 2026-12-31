@@ -21,7 +21,7 @@ ivec2 foamStep(vec2 d){
   ivec2 at = ivec2(gl_FragCoord.xy), q = ivec2(floor(gl_FragCoord.xy + px)) - at;
   if (q == ivec2(0)) return q;
   uvec2 g = texelFetch(uPlace, at + q, 0).rg;
-  ivec2 c = abs(ivec2(g & 0xFFFu) - gCell);
+  ivec2 c = abs(ivec2(g & 0xFFFu) - ivec2(gCell & 0xFFFu, gCell >> 12 & 0xFFFu));
   return g.r < 0x8000u || max(c.x, c.y) > 3 ? ivec2(0) : q;
 }
 ivec2 foamPx(uint b){ return ivec2(gl_FragCoord.xy) + ivec2(b & 63u, b >> 6 & 63u) - 32; }   /* the pixel of the foam by the packed step (foamAt, below) */
@@ -65,19 +65,30 @@ vec3 bubblesHere(){
 }
 void main(){
   if (!fromMesh(gl_FragCoord.xy)) discard;
-  vec4 clip = uVP * vec4(vWorld, 1.0);
-  gl_FragDepth = 0.5 + 0.5 * clip.z / clip.w;
   FOUR = NOISE_SIDE >> 7;
   S = uSun;
   restAt(vRest, vLip);
   dQx = gX; dQy = gY;
+  wavesAt(true);
+  vec2 dNx = dFdx(N.xz), dNy = dFdy(N.xz);
+  /* over the edge of a crest the normal of the neighbour belongs to another wave: its change goes as along the other axis, by the size of the pixel */
+  float gR = dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12);
+  if (gEx) dNx = gEy ? vec2(0.0) : dNy * sqrt(min(1.0 / gR, 9.0));
+  if (gEy) dNy = gEx ? vec2(0.0) : dNx * sqrt(min(gR, 9.0));
+  if (!gMine) discard;   /* no derivatives below */
+  roughAt(dNx, dNy);
+  nodesHere();
+  vec4 clip = uVP * vec4(vWorld, 1.0);
+  gl_FragDepth = 0.5 + 0.5 * clip.z / clip.w;
   /* For the glow of the crests (below): how thin the crest is, 0…1.
      The thickness thinP: how much the point is above the water around it — its height minus the height averaged over ~5 m (mip levels of displacement); largest at the edge, zero on a gentle swell, below
      zero in a trough. A breaking edge is the thinnest water: the lip shift lam in fractions of its largest shift raises it. Its fetches are made only where the glow is not 0: high enough and against the sun.
-     Counted before the ripples: there the shader is the fullest, and the coordinates of the three cascades would wait through them */
+     Counted after the ripples: there the shader is the fullest, and the answer would wait through them */
   float hG = vWorld.y * uOver.x, thinP = 0.0;
   if (uScatK > 0.0 && uGlow.x > 0.0 && hG > uGlow.y && dot(uCam - vWorld, S) < 0.0){
-    uv1 = rest / TILE1_M; uv2 = tile2(rest); uv3 = tile3(rest);
+    /* where the ripples have carried the point, centimetres aside: the coordinates of the waves would wait for it through the splines, six numbers */
+    vec2 p = rest - ripOff;
+    uv1 = p / TILE1_M; uv2 = tile2(p); uv3 = tile3(p);
     vec3 tC = vec3(TILE1_M, TILE2_M, TILE3_M) / TEX_N, lS = log2(max(length(abs(dQx) + abs(dQy)) / tC, 1.0)), lM = max(lS, log2(5.0 / tC));   /* cells of the cascades, m; levels: the pixel, ~5 m */
     float cN = (textureLod(uHeights, vec3(uv1, 0.0), lS.x).y - textureLod(uHeights, vec3(uv1, 0.0), lM.x).y
               + textureLod(uHeights, vec3(uv2, 1.0), lS.y).y - textureLod(uHeights, vec3(uv2, 1.0), lM.y).y
@@ -86,14 +97,6 @@ void main(){
     thinP = cP / (cP + 0.7);
     if (uBreak > 0.0) thinP = max(thinP, clamp(lam * uOver.y, 0.0, 1.0));
   }
-  wavesAt(vWorld, true);
-  vec2 dNx = dFdx(N.xz), dNy = dFdy(N.xz);
-  /* over the edge of a crest the normal of the neighbour belongs to another wave: its change goes as along the other axis, by the size of the pixel */
-  float gR = dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12);
-  if (gEx) dNx = gEy ? vec2(0.0) : dNy * sqrt(min(1.0 / gR, 9.0));
-  if (gEy) dNy = gEx ? vec2(0.0) : dNx * sqrt(min(gR, 9.0));
-  if (!gMine) discard;   /* no derivatives below */
-  roughAt(dNx, dNy);
 
   float tx1 = TILE1_M / uFoamN;
   /* The foam here. Under solid foam the water is not seen: nothing of it is counted but the waves and the ripples that carry the foam and light it */
@@ -101,7 +104,7 @@ void main(){
      5 — how light it is, 7 — density of the haze over it */
   uint foamAt = 0u;
   bool hid = false;
-  if (uFoamK > 0.0){
+  if (gFoamy && uFoamK > 0.0){
     ivec2 q = foamStep(-ripOff);
     uint fd = texelFetch(uFoamDrawn, ivec2(gl_FragCoord.xy) + q, 0).r;
     vec2 c = fd != 0u ? foamCover(fd, ripJ) : vec2(0.0);
@@ -110,10 +113,11 @@ void main(){
     float over = uMist > 0.0 ? min(1.2 * uFoamAmt * textureLod(uFoamTex, (rest - ripOff) / TILE1_M, max(log2(fpx / tx1), 0.0)).r / ripJ, 1.0) : 0.0;
     if (fd != 0u || over > 0.004) foamAt = uint(q.x + 32) | uint(q.y + 32) << 6 | uint(c.x * 255.0 + 0.5) << 12 | uint(c.y * 31.0 + 0.5) << 20 | uint(over * 127.0 + 0.5) << 25;
   }
+  vec2 skin = qB - ripOff;   /* where the glints lie. One pair waits for them, not two */
   float hFloor = uBottom > 0.5 ? vWorld.y - vFloorY : 0.0;
 
   vec3 bioL = vec3(0.0);   /* glow of the plankton */
-  if (WATER_GLOW && uBio > 0.0){ vec3 tB = refract(-V, N, 0.75); bioL = bioGlow(tB.xz / max(-tB.y, 0.4), uBreak > 0.0 ? frontAt() : 0.0, tx1); }
+  if (WATER_GLOW && uBio > 0.0){ vec3 tB = refract(-V, N, 0.75); bioL = bioGlow(tB.xz / max(-tB.y, 0.4), uBreak > 0.0 ? frontAt(tile2(rest - ripOff)) : 0.0, tx1); }
 
   towardEye();
   /* Water body and floor. Water model — common/lighting.glsl: absorption and scattering of the Jerlov type of the selected sea,
@@ -135,7 +139,7 @@ void main(){
   Linf += waterRad(T, lampE, massT) / (1.7689 * (1.0 - 1.7 * waterRrs(massT)));   /* as waterLinf */
 #endif
   vec3 under = Linf;
-  float sigV = sqrt(0.5 * varU);   /* spread of the slopes that the pixel does not show, along one axis */
+  float sigV = sqrt(0.5 * varU);   /* spread of the slopes that the pixel does not show, along one axis. From here on varU and alpha2 come from it: one number waits in place of three */
   /* What lies in the water: the floor and the objects of a host stand in one picture as they are seen through flat water (webgl/scene/ground.js), and the ray turned by the waves takes its point from it. The water adds the rest: the light that is
      left at that depth with the veins of the waves, and what it takes and gives on the way to the eye, by the same law as underFog (common/underwater.glsl). On the way out into the air the radiance drops by n² = 1.7689, like that of the
      body (Linf already has it). vSee — what the eye notices of the floor there (scene/nodes.frag); where an object may be met, the floor beside it is never faded */
@@ -177,7 +181,7 @@ void main(){
   refl *= 0.25;
 
   /* The bubbles, ready with their light (scene/waterbubbles.frag): they lie in the water, under the reflection, so they are mixed in here */
-  if (!hid && uFoamK > 0.0 && uBub.x > 0.0) under = mix(under, uEdUp * (BUBBLES_MOST / 1.7689), bubblesHere());
+  if (gBubbly && !hid && uFoamK > 0.0 && uBub.x > 0.0) under = mix(under, uEdUp * (BUBBLES_MOST / 1.7689), bubblesHere());
 
   /* Glow of the crests against the sun: an artistic term after the scheme of «Atlas» (Mihelich, Tcheblokov, GDC 2019), not a
      scattering integral. It grows with the height of the point, with the view toward the sun (V against S) and with the
@@ -206,10 +210,11 @@ void main(){
   vec3 col = under * (1.0 - F) + refl * F;
 
   /* Sun glint. Irradiance of the direct beam — uSunB, one light that enters the water body (waterEd) and lights foam: one light unit for the whole shader */
-  col += uSunB * glintOf(S, V, N, alpha2, varU, aPx, qB - ripOff, S.y > -0.05 && !hid, uStorm, false, true);
+  float hidden = 2.0 * sigV * sigV;   /* varU */
+  col += uSunB * glintOf(S, V, N, roughOf(hidden), hidden, aPx, skin, S.y > -0.05 && !hid, uStorm, false, true);
 #if WATER_LAMPS
   /* Not before the floor, the objects and the foam: a card reserves its registers for the fullest place of a shader, and the count of the sparkles with all of that at hand made the whole water with lamps 8–14 % slower */
-  if (!hid) col += lampsOn(vWorld, V, N, false, varU, aPx, qB - ripOff, lampF);
+  if (!hid) col += lampsOn(vWorld, V, N, false, hidden, aPx, skin, lampF);
 #endif
 
   /* Foam, drawn before the water (scene/waterfoam.frag): how much of it is here and how white. The light falls on it here.
