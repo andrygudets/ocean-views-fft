@@ -63,8 +63,8 @@ yield;
    things — with the search for things by the reflected rays too; lit — with all that and the light of the lamps. From the air each draws the cells of its kind (webgpu/shaders/scene/kinds.wgsl); alone — that with foam, where there is no floor, no thing and no lamp. From below one of
    them draws all */
 const WATER_KINDS = { plain: { WATER_FOAM: false }, foam: {}, floor: { WATER_SEES: true }, things: { WATER_SEES: true, WATER_OBJECTS: true }, lit: { WATER_SEES: true, WATER_OBJECTS: true, LAMPS: true } }, FARTHER = { write: false, compare: 'greater' };   /* FARTHER — only where the place pass has left something nearer than the far end */
-const waterPrograms = (label, more) => ({ alone: gpuRender(label + ', alone', WATER + FARTHEST_VS + WATER_FS, { targets: [FRAME_FORMAT], depth: FARTHER, constants: more }),
-  ...Object.fromEntries(Object.entries(WATER_KINDS).map(([n, own], k) => [n, gpuRender(`${label}, ${n}`, WATER + KINDS + WATER_FS, { targets: [FRAME_FORMAT], depth: { format: 'depth16unorm', write: false, compare: 'equal' }, vs: 'vsKind', constants: { ...more, ...own, WATER_KIND: k + 1 } })])) });
+const waterPrograms = (label, more) => ({ alone: gpuRender(label + ', alone', WATER + FARTHEST_VS + WATER_FS, { targets: [FRAME_FORMAT], depth: FARTHER, constants: { WATER_SKEW: false, ...more } }),
+  ...Object.fromEntries(Object.entries(WATER_KINDS).map(([n, own], k) => [n, gpuRender(`${label}, ${n}`, WATER + KINDS + WATER_FS, { targets: [FRAME_FORMAT], depth: { format: 'depth16unorm', write: false, compare: 'equal' }, vs: 'vsKind', constants: { WATER_SKEW: false, ...more, ...own, WATER_KIND: k + 1 } })])) });
 const progWater = waterPrograms('water', {});
 yield;
 const progWaterGlow = waterPrograms('water, glow', { WATER_GLOW: true });

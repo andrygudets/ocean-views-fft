@@ -20,6 +20,7 @@ fn fourNow() { FOUR = i32(textureDimensions(noiseT, 0).x >> 7u); }
 const FOAM_SHADE: f32 = 2.5;      /* the largest shade of the foam in its pass (scene/waterfoam.wgsl) */
 override WATER_SEES: bool = false;      /* true — with the look into the water, at the floor and at the things that lie there */
 override WATER_FOAM: bool = true;       /* false — for the cells without any foam (scene/cells.wgsl) */
+override WATER_SKEW: bool = true;       /* false — without the skew of the waves, λJxz, where it is not ready from the blocks of 4 × 4: for the water seen from the air. Nobody sees that it is missing, and it costs a fetch of the heights for every cascade */
 override WATER_OBJECTS: bool = false;   /* true — the program with the search for things of the host by the reflected rays */
 
 /* 1 — with the light of the lamps of a host; the chunk common/lamps.glsl then stands right here (webgl/scene/programs.js) */
@@ -467,11 +468,11 @@ fn cascadeAt(l: i32, uv: vec2f, gx: vec2f, gy: vec2f, tC: f32) -> Cascade {
   /* Up close (texture cell larger than a pixel) — a cubic B-spline instead of a bilinear fetch: bilinear magnification has kinks in the slopes on the cell grid, fixed in the world; waves running through it make the kinks
      visible as stationary lines across the wind */
   let wB = 1.0 - smoothstep(0.5 * tC, tC, fpx); var o = Cascade(vec4f(0.0), 0.0);
-  if (wB < 1.0) { o.n = textureSampleGrad(wavesT, grazeS, uv, l, gx, gy); o.c = textureSampleGrad(heightsT, grazeS, uv, l, gx, gy).x; }
+  if (wB < 1.0) { o.n = textureSampleGrad(wavesT, grazeS, uv, l, gx, gy); if (WATER_SKEW) { o.c = textureSampleGrad(heightsT, grazeS, uv, l, gx, gy).x; } }
   if (wB > 0.0) {
     var t: vec4f; var w: vec2f;
     bsplineTaps(uv, &t, &w);   /* same taps and weights for slopes and for the Jacobian */
-    o.n = mix(o.n, bsplineAt(wavesT, f32(l), t, w), wB); o.c = mix(o.c, bsplineAt(heightsT, f32(l), t, w).x, wB);
+    o.n = mix(o.n, bsplineAt(wavesT, f32(l), t, w), wB); if (WATER_SKEW) { o.c = mix(o.c, bsplineAt(heightsT, f32(l), t, w).x, wB); }
   }
   return o;
 }
