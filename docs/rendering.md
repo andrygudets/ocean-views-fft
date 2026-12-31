@@ -21,8 +21,8 @@ The frame of the page on WebGPU is in §7.
    - A cascade has no waves outside its band of lengths, so the passes along X compute only the rows that hold waves, about half of them (`simRows`, `webgl/ocean/targets.js`).
 
    Eight fields (height, two displacements, two slopes, three derivatives for the Jacobian) are packed into
-   four complex numbers and go through one FFT into two textures: displacements in 32 bits (in 16 the surface near the
-   camera would jitter by 3–13 mm), slopes and the Jacobian in 16 bits (error at most 4·10⁻⁴ and 6·10⁻⁴, numpy). The passes are merged so that there are fewer render
+   four complex numbers and go through one FFT into two textures. The initial spectrum takes 16 bits: each wave is 0.02 % higher or lower by that, the same in every frame. Displacements are in 32 bits (in 16 the surface near the
+   camera would jitter by 3–13 mm), slopes and the Jacobian are in 16 bits (error at most 4·10⁻⁴ and 6·10⁻⁴, numpy). The passes are merged so that there are fewer render
    target switches between small passes. N must be a power of four;
    the page checks this at load.
 3. Mip levels of displacement and slopes.
@@ -246,8 +246,8 @@ description of the controls (`#gpuinfo`).
 - **What the pixels of a triangle of the water share is counted once for it** (`mainStay`, `scene/split.wgsl`): the weights of its three corners and their steps across the screen. A pixel only adds them up to find its place in the sea.
 - **What changes slowly is counted once for 4×4 pixels** (`scene/slow.wgsl`): the slopes of the two long cascades, the gusts and the patches of the water. The water, its foam and its bubbles share it. Far away, where the waves are short on the screen, and at the edges of crests every pixel counts for itself.
 - **The water from above is drawn by five programs**: plain water, with foam, with a look into the water, with reflected objects, with the light of the lamps. Each triangle is given to the simplest one that shows all that may be there (`scene/cells.wgsl`, `scene/kinds.wgsl`). They leave the mixed derivative of the displacement out of the normal, except where it is ready for 4×4 pixels: the eye does not see the difference.
-- **The noise of the flying spray and of the plankton in the rays under water** comes from a small volume texture that repeats after 64 cells (`mistNoise`, `common/noise.wgsl`), as on the pages on WebGL.
-- **The frame holds linear brightness** in `RGBA16F`, and the tone curve comes in the last pass, together with the smoothing of the edges (`scene/aa.wgsl`): the glow of a lamp adds up without being cut off at white.
+- **The noise of the flying spray, of the plankton in the rays under water and of the Milky Way** comes from a small volume texture that repeats after 64 cells (`mistNoise`, `common/noise.wgsl`), as on the pages on WebGL.
+- **The frame holds linear brightness** in `RG11B10F`, 4 bytes a pixel, or in `RGBA16F` where the card cannot draw into it, and the tone curve comes in the last pass, together with the smoothing of the edges (`scene/aa.wgsl`): the glow of a lamp adds up without being cut off at white. Such numbers have steps of 1.6 % in red and green and of 3 % in blue, so the shaders round the colour themselves, up or down by chance (`frameStep`, `common/tone.wgsl`): the gradients of the sky keep no bands.
 - **The objects are drawn by the ocean itself**, in the light of the sun, the sky, the water and the lamps of the frame (`scene/objects.wgsl`); of three.js only the geometry and the matrices are used, its core alone is in the page.
 
 The page asks for no self-test (§6): WebGPU itself says what the card can do. Where the card cannot write the small formats or filter 32-bit textures, larger or 16-bit ones stand in their place, and without the compression BC the textures stay as they were drawn. All programs are built while the bar of the start is shown.
@@ -260,7 +260,7 @@ The same ideas serve both kinds of the ocean:
 - **What is common is counted once**: for the frame in JavaScript, for a node of the mesh, on WebGPU for a triangle and for 4×4 pixels, under water for the four pixels whose blur is found together (`scene/softsmall.frag`).
 - **The water pixel goes to the simplest program that is right for it.** A graphics card reserves registers for the fullest place of a shader, also for a branch that is never taken, and the fewer it needs, the more pixels it works on at once. So the glow of the plankton, the search for reflections and the lamps
   are separate programs, the foam is drawn before the water by a program of its own, and what has to wait inside a shader is packed or counted again from a smaller number (`again`, `scene/watermesh.glsl`; `pixelAnew` on WebGPU). On a Radeon 680M the water takes 80 registers on WebGL, 96 with lamps, and 64 to 96 on WebGPU.
-- **Noise along a ray is read, not computed.** The spray and the plankton take 10 to 16 steps for each ray; a texture of 64³ bytes stands in place of eight hashes at every step.
+- **Noise in space is read, not computed.** The spray and the plankton take 10 to 16 steps for each ray; a texture of 64³ bytes stands in place of eight hashes at every step, and the Milky Way reads it too.
 
 On WebGPU the processor may hold the card up as well. Every call has to pass the checks of the browser, and a compute call whose size the card itself gives (`dispatchWorkgroupsIndirect`) is dear: Chrome checks each one by a small compute call of its own, about 0.08 ms of the processor (Chrome 159). Hence two rules:
 
@@ -279,7 +279,7 @@ The engine gives:
 
 - **A WebGL2 context** with `EXT_color_buffer_float`: `createOcean(gl, { fail, L, engine: true })`. The passes of the ocean change the state of the context, so after them the engine sets its own anew (`resetState` in three.js).
 - **The camera**: its matrices of projection and of view, in metres, with y up. They stand in local coordinates, the world minus `origin`, which moves by whole kilometres; far from the start 32 bits would not hold the world.
-- **The target of the frame**: colour in linear brightness, with highlights far above 1, so 16-bit floats, and a depth. The ocean takes it while it is bound: `bound(w, h)`.
+- **The target of the frame**: colour in linear brightness, with highlights far above 1, and a depth. 11, 11 and 10 bits are enough (`R11F_G11F_B10F`), for the shaders of the ocean round to their steps; 16-bit floats serve as well. The ocean takes it while it is bound: `bound(w, h)`.
 - **The lamps** besides the sun and the moon: points with a place, a colour and a power, at most 8 of them in a frame.
 - **The last pass**: the smoothing of the edges (`edges`) and a tone curve, for the frame is linear.
 

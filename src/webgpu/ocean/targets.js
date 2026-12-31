@@ -5,8 +5,9 @@ const cascades = [
   { kmin: KCUT[1], kmax: KMAX3,   wLow: Infinity },
 ].map((c, k) => ({ ...c, tile: TILES[k], L: TILE_M[k], k2sum: 0, k2low: 0, var: 0, sigma: 0 }));
 const FOAM_N = 1024, PLUME_N = 512;
-const simH0 = gpuTexture('spectrum', 'rgba32float', { size: [3 * N, N], use: 'sample store' });
-const simLines = ['lineA', 'lineB'].map(n => gpuBuffer(n, 3 * N * N * 16, 'storage'));
+const simH0 = gpuTexture('spectrum', 'rgba16float', { size: [3 * N, N], use: 'sample store' });   /* 16 bits make each wave 0.02 % higher or lower, the same in every frame: nothing trembles */
+/* Between the two halves of the FFT: the displacement in whole numbers of 16 bits, each line by its own span (lineS), or the surface near the camera would jitter by millimetres; the slopes and the Jacobian in halves */
+const simLines = ['lineA', 'lineB'].map(n => gpuBuffer(n, 3 * N * N * 8, 'storage')), simSpans = gpuBuffer('lineS', 3 * N * 4, 'storage');
 /* The lines with waves: the shorter the band, the fewer. The others are never written and stay at zero */
 const simRows = (() => {
   const rows = [];

@@ -1,7 +1,7 @@
 /* The passes of the ripples: an FFT of their own over an atlas, then the picture with sharp crests. What the ripples are and their numbers of a frame: common/scene/ripples.js */
 const progRipInit = program('ripinit', FS_VS, RIPINIT_FS), progRipFirst = program('ripfirst', FS_VS, RIPFIRST_FS), progRipFft = program('ripfft', FS_VS, RIPFFT_FS), progRipMap = program('ripmap', FS_VS, RIPMAP_FS);
 const ripTexF = (key, n) => gpuTex(key, { filter: 'nearest', size: [n * RIP_SIDE, RIP_SIDE] }), ripKey = gpu.formats.rgba16f.render ? 'rgba16f' : simKey;
-const ripH0 = ripTexF(simKey, 3), ripH0FB = gpuTarget([ripH0], 3 * RIP_SIDE, RIP_SIDE), ripBuf = [ripTexF(ripKey, 4), ripTexF(ripKey, 4)], ripBufFB = ripBuf.map(t => gpuTarget([t], 4 * RIP_SIDE, RIP_SIDE));
+const ripH0 = ripTexF(ripKey, 3), ripH0FB = gpuTarget([ripH0], 3 * RIP_SIDE, RIP_SIDE), ripBuf = [ripTexF(ripKey, 4), ripTexF(ripKey, 4)], ripBufFB = ripBuf.map(t => gpuTarget([t], 4 * RIP_SIDE, RIP_SIDE));
 /* The finished fields, a layer per tile (2 MB): each repeats at its own edges, so the map reads them by the linear filter, 82 fetches at a point in place of 184 */
 const ripField = gpuTexLayers(ripKey, RIP_SIDE, 4, false), ripFieldFB = [0, 1, 2, 3].map(l => gpuTarget([gpuLayer(ripField, l)], RIP_SIDE, RIP_SIDE));
 /* The fifth layer is a copy of the noise tile (scene/noisetile.frag), of the same side and format: the water over the screen reads it here and saves a sampler */

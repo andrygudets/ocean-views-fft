@@ -6,25 +6,25 @@ in vec3 vWorld;
 in vec2 vRest;
 in vec2 vLip;   /* lip horizontal shift, m (water.vert) */
 uniform vec2 uPxS;               /* 2 / size of the frame, pixels */
-/* The sky seen from under water through a surface whose slopes are spread by sig on each axis around the normal N (up): a mean over 8 facets, two rings of
-   Gauss quadrature; the edge of Snell's window of each facet is as wide as the gap between them, so the copies merge. body — what total reflection shows */
+/* The sky seen from under water through a surface whose slopes are spread by sig on each axis around the normal N (up). body — what total reflection shows. The facets of a pixel either let the sky through or, beyond the critical angle (its cosine is 0.6593), mirror the water:
+   open is the share of the light that comes through all of them, and the sky is read once, by the ray of the mean facet of those that are open. Both are fitted to the integral over a normal distribution of the slopes, for sig up to 0.35: the share within 0.006 on the mean; the colours of
+   the screen within 1.7 of 255 on the mean, with eight facets in place of the integral within 3.2 and with four within 5. x — soft steps over the critical angle: of the share, of the mean facet */
 vec3 skyThrough(vec3 I, vec3 N, float sig, vec3 body){
-  vec3 c = vec3(0.0);
-  for (int k = 0; k < 8; k++){
-    float a = 1.5707963 * float(k) + (k < 4 ? 0.0 : 0.7853982), r = sig * (k < 4 ? 1.082 : 2.613);
-    vec3 n = normalize(N + r * vec3(cos(a), 0.0, sin(a)));
-    float ci = max(dot(I, n), 0.0), c2 = 1.0 - 1.7689 * (1.0 - ci * ci), e = 1.2 * sig + 0.01, ct = sqrt(max(c2, 0.0));
-    float open = smoothstep(-e, e, c2);
-    if (open > 0.0){
-      vec3 d = 1.33 * I + (ct - 1.33 * ci) * n;
-      d = normalize(vec3(d.x, max(d.y, 0.01), d.z));
-      float x = 1.0 - ct, x2 = x * x;
-      vec4 kW = skyAt(d);
-      open *= 0.98 - 0.98 * x2 * x2 * x;
-      c += (k < 4 ? 0.2134 : 0.0366) * open * (addSun(kW.rgb, d, uSun, 0.0, kW.a) * 1.7689 - body);
-    }
-  }
-  return body + c;
+  float c0 = clamp(dot(I, N), 0.0, 1.0), s0 = sqrt(max(1.0 - c0 * c0, 1e-8));
+  vec2 w = vec2(1.0, 2.632) * (sig * s0) + vec2(0.0114, 0.0066), x = (c0 - 0.6593) / w, y = x * vec2(2.77, 2.544);
+  vec2 ci = min(0.6593 + w * vec2(0.5363, 0.393) * (max(y, 0.0) + log(1.0 + exp(-abs(y)))), 1.0), ct = sqrt(max(1.0 - 1.7689 * (1.0 - ci * ci), 0.0));
+  float q = 1.0 - ct.x, q2 = q * q, open = (0.98 - 0.98 * q2 * q2 * q) / (1.0 + exp(-1.377 * x.x));
+  if (open < 0.002) return body;
+  /* the mean facet stands in the plane of I and N, turned from N toward I: c — the cosine of the angle at which I meets it */
+  float c = max(ci.y, c0), k = sqrt(max(1.0 - c * c, 0.0)) / s0, turn = ct.y - 1.33 * c;
+  vec3 d = 1.33 * I + turn * ((c - c0 * k) * I + k * N);
+  d = normalize(vec3(d.x, max(d.y, 0.01), d.z));
+  vec4 kW = skyOf(d);
+  /* the glow around the sun, as addSun gives it, is as sharp as the disc: the spread of the rays makes it wider and weaker */
+  vec3 e = discOff(d, uSun, uDiscQ.y);
+  float t2 = dot(e, e), r2 = 2.2 * uDiscQ.x * uDiscQ.x, wide = 2.0 * sig * sig * turn * turn;
+  if (uDiscQ.z + uHaloC.r > 0.0) kW.rgb += uGlareC * (pow(1.0 + t2 / (r2 + wide), -1.3) * r2 / (r2 + wide) * exp(-3.2 * kW.a)) + uHaloC * (exp(-20.0 * t2) * kW.a * (1.0 - kW.a) * 1.2);
+  return body + open * (kW.rgb * 1.7689 - body);
 }
 /* What a ray d meets that the surface throws down again: the water and the floor, by its mean colour, for the picture is torn by the waves. What stands there is laid over it below, by their picture */
 vec3 mirrored(vec3 d){
@@ -115,5 +115,5 @@ void main(){
 #endif
   cU = mix(cU, lit * 0.6, 0.85 * smoothstep(0.15, 0.8, uFoamAmt * fb.r) * uFoamK);
   cU += bioL;
-  frag = vec4(tone(underFog(cU, I, dist)), 1.0);
+  frag = vec4(frameStep(tone(underFog(cU, I, dist)), gl_FragCoord.xy), 1.0);
 }

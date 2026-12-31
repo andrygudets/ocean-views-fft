@@ -27,6 +27,14 @@ fn toneNoise(x: vec3f, n: f32) -> vec3f {
   let c = toneCurve(x);
   return max(toneSafe(x) + toneBack(c + n) - toneBack(c), vec3f(0.0));
 }
+/* The last word on a colour that goes into the frame as it is. A frame of linear brightness stands in numbers of 11, 11 and 10 bits, 6, 6 and 5 of them for the fraction: a step of 1.6 % in red and green, of 3 % in blue. The colour is rounded to such a step here, up or down
+   by chance and by its place between the two: so a gradient has no bands and nothing gets darker, whichever way the card rounds. at — the pixel */
+fn frameStep(x: vec3f, at: vec2f) -> vec3f {
+  if (TONE_OUT > 0.5) { return x; }
+  let q = vec2u(at);
+  var h = ((q.x * 1597334673u) ^ (q.y * 3812015801u)) * 1597334673u; h ^= h >> 15u;
+  return bitcast<vec3f>((bitcast<vec3u>(x) + (vec3u(h * 2798796415u, h * 3812015801u, h * 1103515245u) >> vec3u(15u, 15u, 14u))) & vec3u(0xFFFE0000u, 0xFFFE0000u, 0xFFFC0000u));
+}
 /* A layer over the frame, q — colour of the screen, premultiplied by alpha. The spray and the particles are tuned by eye for blending the colours of the screen;
    linear brightness blended by the same alpha makes them far denser and lighter. The colour and alpha here give the same result as on the screen over black and
    over TONE_BG, and within ~6 of 255 over the water between them */

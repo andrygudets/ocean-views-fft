@@ -264,5 +264,5 @@ void main(){
     col = mix(col, edge, exp(-aH * uSoftEdge) * smoothstep(0.03, 0.3, farK));
   }
 
-  frag = vec4(tone(col), 1.0);
+  frag = vec4(frameStep(tone(col), gl_FragCoord.xy), 1.0);
 }

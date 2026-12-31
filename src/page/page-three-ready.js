@@ -9,9 +9,9 @@ const things = seaForObjects(THREE, sea.core), stage = new SeaStage(THREE, thing
 const sceneObjects = { *make(list){ const g = stage.make(list); for (let r; !(r = sea.ours(() => g.next())).done;) yield r.value; }, choose: list => sea.ours(() => objectLines.choose(list)), ready: () => stage.ready(), walk: (a, b, r) => stage.walk(a, b, r) };
 camera3.matrixAutoUpdate = false;
 
-/* The frame: linear brightness and depth. The tone mapping is our own curve, so that both pages show the same colours (toneCurve, webgl/shaders/common/tone.glsl);
+/* The frame: linear brightness, 11, 11 and 10 bits, and depth. The tone mapping is our own curve, so that both pages show the same colours (toneCurve, webgl/shaders/common/tone.glsl);
    any other of three.js will do. three.js adds the sRGB transfer itself, and our curve ends with a plain power of 1/2.2: the difference is taken out here */
-const frameRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
+const frameRT = new THREE.WebGLRenderTarget(1, 1, { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, depthTexture: new THREE.DepthTexture(1, 1) });
 const CURVE_AT = 'vec3 CustomToneMapping( vec3 color ) { return color; }', CURVE = `vec3 CustomToneMapping(vec3 x){
   x = min(x * toneMappingExposure, vec3(64.0));
   x = pow(clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0), vec3(1.0 / 2.2));

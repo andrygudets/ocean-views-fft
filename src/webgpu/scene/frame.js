@@ -20,7 +20,7 @@ Object.assign(gpuThings, { floorAT: ftNone[0], floorBT: ftNone[1], sandT: ftNone
 
 const noiseTex = gpuTexture('noise', 'rgb10a2unorm', { size: 512, mips: true });
 gpuThings.noiseT = noiseTex;
-/* The values of vnoise3 (common/noise.wgsl) at the corners of its cells, 64 to a side, then they repeat: the flying spray and the plankton along the rays read them ready (mistNoise) */
+/* The values of a noise in space at the corners of its cells, 64 to a side, then they repeat: the flying spray, the plankton along the rays and the Milky Way read them (mistNoise, common/noise.wgsl) */
 const MIST_N = 64, mistTex = gpuTexture('noise in space', 'r8unorm', { size: MIST_N, deep: MIST_N, use: 'sample to' });
 {
   const cells = new Uint8Array(MIST_N ** 3), k1 = 1597334673, k2 = 3812015801, k3 = 2798796415;

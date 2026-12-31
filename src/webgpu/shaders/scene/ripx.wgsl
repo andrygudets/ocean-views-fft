@@ -4,14 +4,14 @@
 
 @group(0) @binding(AUTO) var h0T: texture_2d<f32>;
 @group(0) @binding(AUTO) var<storage, read> rows: array<vec2u>;   /* the picture and the row: only those with waves (webgpu/scene/ripples.js) */
-@group(0) @binding(AUTO) var<storage, read_write> lineR: array<vec4f>;
+@group(0) @binding(AUTO) var<storage, read_write> lineR: array<vec2u>;   /* two halves in a word: slopes and a lean, 16 bits are enough */
 const RN: i32 = 256;
 const TAU: f32 = 6.283185307179586;
 fn wave(ij: vec2i, col: i32) -> vec4f {
   let c = min(col, 2);
-  let h0 = textureLoad(h0T, vec2i(c * RN + ij.x, ij.y), 0);
   let mk = vec2f(ij) - vec2f((ij > vec2i(RN / 2))) * f32(RN); let K = mk * (TAU / sea.ripT[c]);
-  let k = max(length(K), 1e-6); var w = sqrt(9.81 * k + 7.4e-5 * k * k * k);   /* gravity and surface tension */
+  let k = max(length(K), 1e-6); let h0 = textureLoad(h0T, vec2i(c * RN + ij.x, ij.y), 0) / (k * k);   /* scene/ripinit.wgsl */
+  var w = sqrt(9.81 * k + 7.4e-5 * k * k * k);   /* gravity and surface tension */
   /* A wave is carried along the wind at its own speed and not across its crest: by the wind that is the frequency times the cosine of the angle between them. Real waves run across their crests, but then those with
      the crest along the wind run in lines across it, and the eye catches on them */
   w *= abs(K.x * cos(sea.ripTurn[c]) - K.y * sin(sea.ripTurn[c])) / k;
@@ -40,5 +40,5 @@ fn wave(ij: vec2i, col: i32) -> vec4f {
   for (var k = 0u; k < 4u; k++) { let x = 4u * i + k; la[rev4(x)] = wave(vec2i(vec2u(x, y)), i32(c)); }
   workgroupBarrier();
   fftLines(i, false);
-  for (var k = 0u; k < 4u; k++) { let x = 4u * i + k; lineR[65536u * c + 256u * x + y] = la[x]; }
+  for (var k = 0u; k < 4u; k++) { let x = 4u * i + k; lineR[65536u * c + 256u * x + y] = vec2u(pack2x16float(la[x].xy), pack2x16float(la[x].zw)); }
 }

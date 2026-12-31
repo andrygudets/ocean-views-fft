@@ -1,5 +1,5 @@
 /* The passes of the ripples (common/scene/ripples.js): the FFT of the three tiles and of the carrier of the capillaries, a layer each, then the picture of the ripples with sharp crests */
-const ripH0 = gpuTexture('ripple spectrum', 'rgba32float', { size: [3 * RIP_SIDE, RIP_SIDE], use: 'sample store' }), ripLine = gpuBuffer('lineR', 4 * RIP_SIDE * RIP_SIDE * 16, 'storage');
+const ripH0 = gpuTexture('ripple spectrum', 'rgba16float', { size: [3 * RIP_SIDE, RIP_SIDE], use: 'sample store' }), ripLine = gpuBuffer('lineR', 4 * RIP_SIDE * RIP_SIDE * 8, 'storage');
 const ripField = gpuTexture('ripple fields', 'rgba16float', { size: RIP_SIDE, layers: 4, use: 'sample store' }), ripTex = gpuTexture('ripples', STORES.RIP_STORE, { size: 2 * RIP_SIDE, layers: 4, mips: true, use: 'sample store' });
 gpuMipsFor(ripTex.format);
 gpuThings.ripMT = ripTex;

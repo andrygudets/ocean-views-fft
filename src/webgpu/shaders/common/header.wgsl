@@ -48,7 +48,7 @@ fn ripE(i: i32) -> f32 { return sea.ripE[i >> 2][i & 3]; }
 @group(0) @binding(AUTO) var plumeT: texture_2d<f32>;     /* plumes: R — density, G — age, s */
 @group(0) @binding(AUTO) var ripMT: texture_2d_array<f32>;   /* the ripples of the frame, a layer per tile, and their capillaries */
 @group(0) @binding(AUTO) var noiseT: texture_2d<f32>;
-@group(0) @binding(AUTO) var mistT: texture_3d<f32>;      /* vnoise3 laid ready, a texel per cell (mistNoise, common/noise.wgsl) */
+@group(0) @binding(AUTO) var mistT: texture_3d<f32>;      /* noise in space laid ready, a texel per cell (mistNoise, common/noise.wgsl) */
 @group(0) @binding(AUTO) var cloudT: texture_2d<f32>;
 @group(0) @binding(AUTO) var skyMapT: texture_2d<f32>;
 @group(0) @binding(AUTO) var floorAT: texture_2d_array<f32>;

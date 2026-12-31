@@ -123,21 +123,10 @@ fn hash31(p: vec3f) -> f32 {
   let q = vec3u(vec3i(p)) * vec3u(HK1, HK2, HK3);
   return f32((((q.x ^ q.y) ^ q.z) * HK1) >> 8u) / 16777216.0;
 }
-fn hashQ3(x: u32, y: u32, z: u32) -> f32 { return f32((((x ^ y) ^ z) * HK1) >> 8u) / 16777216.0; }
-fn vnoise3(p: vec3f) -> f32 {
-  let i = floor(p); var f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  let q = vec3u(vec3i(i)) * vec3u(HK1, HK2, HK3); let r = q + vec3u(HK1, HK2, HK3);
-  let a = hashQ3(q.x, q.y, q.z); let b = hashQ3(r.x, q.y, q.z);
-  let c = hashQ3(q.x, r.y, q.z); let d = hashQ3(r.x, r.y, q.z);
-  let e = hashQ3(q.x, q.y, r.z); let g = hashQ3(r.x, q.y, r.z);
-  let h = hashQ3(q.x, r.y, r.z); let k = hashQ3(r.x, r.y, r.z);
-  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
-}
 /* Gradient noise with its gradient from a tile, one fetch in place of the hashes: xyz — value, −1…1, slope over p; l — mip level. It repeats after 64 cells */
 /* The tile of gradient noise and its gradient (scene/noisetile.wgsl). 1 — it is read from the layer over the ripples, where a copy of it lies: the water over the screen saves a sampler so (webgl/scene/programs.js) */
 
-/* vnoise3 from its values laid ready (mistT, scene/frame.js): one fetch in place of eight hashes, for what goes along a ray step by step. It repeats after 64 cells. The filter of the card mixes the corners, the weights stay smooth */
+/* 3D value noise, 0…1, from the values at the corners of its cells, laid ready (mistT, scene/frame.js): one fetch in place of eight hashes. It repeats after 64 cells. The filter of the card mixes the corners, the weights stay smooth */
 fn mistNoise(p: vec3f) -> f32 {
   let i = floor(p); let f = p - i; let n = f32(textureDimensions(mistT).x);
   return textureSampleLevel(mistT, wrapS, (i - n * floor(i / n) + f * f * (3.0 - 2.0 * f) + 0.5) / n, 0.0).r;

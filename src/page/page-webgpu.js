@@ -3,7 +3,7 @@ I18N.title = ['Ocean — WebGPU FFT demo', 'Океан — WebGPU FFT демо']
 document.title = L(...I18N.title);
 
 /* What the ocean asks of the graphics card. FEATURES — taken where they are; LIMITS — more than WebGPU promises everywhere */
-const FEATURES = ['float32-filterable', 'texture-formats-tier1', 'shader-f16', 'indirect-first-instance', 'texture-compression-bc', 'timestamp-query'];
+const FEATURES = ['float32-filterable', 'texture-formats-tier1', 'rg11b10ufloat-renderable', 'shader-f16', 'indirect-first-instance', 'texture-compression-bc', 'timestamp-query'];
 const LIMITS = {};   /* what the ocean needs beyond what every card gives */
 async function askDevice(){
   const no = (en, ru) => { showError(L(en, ru)); throw new Error('WebGPU'); };

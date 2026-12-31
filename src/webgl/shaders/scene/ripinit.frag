@@ -1,4 +1,4 @@
-/* Initial spectrum of the ripples: random waves of the measured spectrum in three tiles side by side (webgl/scene/ripples.js). rg — h0(K), ba — conjugate of h0(−K) */
+/* Initial spectrum of the ripples: random waves of the measured spectrum in three tiles side by side (webgl/scene/ripples.js). rg — h0(K)·k², ba — conjugate of h0(−K)·k²: the amplitudes of the shortest waves, 1e-7 m, are beyond numbers of 16 bits (webgl/scene/ripples.js, webgpu/scene/ripples.js) */
 uniform vec3 uRipT, uRipLo, uRipHi;   /* of a tile: side, m; wave numbers of its waves, 1/m */
 uniform vec3 uRipTurn;                /* angle of the tile to the wind */
 uniform vec2 uRipTail;                /* of the waves above 0.8 m: slope variance per unit of ln k, and what cuts it at the peak */
@@ -24,7 +24,7 @@ float energy(vec2 K, int c){
   if (cos(a) <= 0.0) return 0.0;
   a = atan(sin(a), cos(a));
   if (c == 2) e *= uRipStorm;
-  return e * smoothstep(-0.15, 0.95, cos(0.55 * a)) / 0.9666 / (0.5 * TAU) / (k * k * k * k);
+  return e * smoothstep(-0.15, 0.95, cos(0.55 * a)) / 0.9666 / (0.5 * TAU);
 }
 void main(){
   ivec2 p = ivec2(gl_FragCoord.xy);

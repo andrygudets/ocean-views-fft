@@ -381,7 +381,7 @@ function skyPart(F){
   if (F.wire) return null;
   const { v, env } = F;
   return { name: 'sky', prog: progSky, state: { depth: true, depthMask: false, depthRange: [1, 1] },
-    tex: { uWaterline: wlTex, uCloudTex: cloudTex, uShaft: F.shaftTex },
+    tex: { uWaterline: wlTex, uCloudTex: cloudTex, uShaft: F.shaftTex, uMistT: mistTex },
     uni: { ...F.uni, uF: v.Fw, uR: F.camR, uU: F.camU, uCam: v.eye, uPixAng: 2 * v.th / v.H,
       uMoon: env.sky.moon, uMoonAx: env.sky.moonAx, uMoonC: env.sky.moonC, uMoonPh: env.sky.moonPh, uMoonQ: env.sky.moonQ, uMoonG: env.sky.moonG,
       uStarK: env.sky.stars, uEqX: env.sky.eq[0], uEqY: env.sky.eq[1], uEqZ: env.sky.eq[2] } };

@@ -14,7 +14,8 @@ vec4 wave(ivec2 ij, int col){
   int c = min(col, 2);
   vec4 h0 = texelFetch(uH0, ivec2(c * RN + ij.x, ij.y), 0);
   vec2 mk = vec2(ij) - vec2(greaterThan(ij, ivec2(RN / 2))) * float(RN), K = mk * (TAU / uRipT[c]);
-  float k = max(length(K), 1e-6), w = sqrt(9.81 * k + 7.4e-5 * k * k * k);   /* gravity and surface tension */
+  float k = max(length(K), 1e-6); h0 /= k * k;   /* scene/ripinit.frag */
+  float w = sqrt(9.81 * k + 7.4e-5 * k * k * k);   /* gravity and surface tension */
   /* A wave is carried along the wind at its own speed and not across its crest: by the wind that is the frequency times the cosine of the angle between them. Real waves run across their crests, but then those with
      the crest along the wind run in lines across it, and the eye catches on them */
   w *= abs(K.x * cos(uRipTurn[c]) - K.y * sin(uRipTurn[c])) / k;

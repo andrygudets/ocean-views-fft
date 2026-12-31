@@ -121,18 +121,7 @@ float hash31(vec3 p){
   uvec3 q = uvec3(ivec3(p)) * uvec3(HK1, HK2, HK3);
   return float(((q.x ^ q.y ^ q.z) * HK1) >> 8u) / 16777216.0;
 }
-mediump float hashQ3(uint x, uint y, uint z){ return float(((x ^ y ^ z) * HK1) >> 8u) / 16777216.0; }
-mediump float vnoise3(vec3 p){
-  vec3 i = floor(p); mediump vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  uvec3 q = uvec3(ivec3(i)) * uvec3(HK1, HK2, HK3), r = q + uvec3(HK1, HK2, HK3);
-  mediump float a = hashQ3(q.x, q.y, q.z), b = hashQ3(r.x, q.y, q.z);
-  mediump float c = hashQ3(q.x, r.y, q.z), d = hashQ3(r.x, r.y, q.z);
-  mediump float e = hashQ3(q.x, q.y, r.z), g = hashQ3(r.x, q.y, r.z);
-  mediump float h = hashQ3(q.x, r.y, r.z), k = hashQ3(r.x, r.y, r.z);
-  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
-}
-/* vnoise3 from its values laid ready (webgl/scene/programs.js): one fetch in place of eight hashes, for what goes along a ray step by step. It repeats after 64 cells. The filter of the card mixes the corners, the weights stay smooth */
+/* 3D value noise, 0…1, from the values at the corners of its cells, laid ready (webgl/scene/programs.js): one fetch in place of eight hashes. It repeats after 64 cells. The filter of the card mixes the corners, the weights stay smooth */
 uniform mediump sampler3D uMistT;
 float mistNoise(vec3 p){
   vec3 i = floor(p), f = p - i;

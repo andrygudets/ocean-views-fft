@@ -1,6 +1,6 @@
-/* Initial spectrum of the ripples: random waves of the measured spectrum in three tiles side by side (webgl/scene/ripples.js). rg — h0(K), ba — conjugate of h0(−K) */
+/* Initial spectrum of the ripples: random waves of the measured spectrum in three tiles side by side (webgl/scene/ripples.js). rg — h0(K)·k², ba — conjugate of h0(−K)·k²: the amplitudes of the shortest waves, 1e-7 m, are beyond numbers of 16 bits (webgl/scene/ripples.js, webgpu/scene/ripples.js) */
 
-@group(0) @binding(AUTO) var h0Out: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(AUTO) var h0Out: texture_storage_2d<rgba16float, write>;
 const RN: i32 = 256;
 const TAU: f32 = 6.283185307179586;
 fn gauss(ij: vec2i, c: i32) -> vec2f {
@@ -20,7 +20,7 @@ fn energy(K: vec2f, c: i32) -> f32 {
   if (cos(a) <= 0.0) { return 0.0; }
   a = atan2(sin(a), cos(a));
   if (c == 2) { e *= sea.ripStorm; }
-  return e * smoothstep(-0.15, 0.95, cos(0.55 * a)) / 0.9666 / (0.5 * TAU) / (k * k * k * k);
+  return e * smoothstep(-0.15, 0.95, cos(0.55 * a)) / 0.9666 / (0.5 * TAU);
 }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) q: vec3u) {
   let p = vec2i(q.xy);

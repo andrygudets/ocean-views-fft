@@ -40,7 +40,7 @@ fn paint() {
   }
   if (wet) { col = underFog(col, dir, dist); }   /* the ray starts under water: water body instead of the haze */
   else { col = airFog(col, cam.eye, vWorld, dir, dist); }
-  frag = vec4f(tone(col), 1.0);
+  frag = vec4f(frameStep(tone(col), pixel.xy), 1.0);
 }
 /* First only where it is seen, together with the water and the things (scene/place.wgsl); then its light, at the very same depth */
 @fragment fn fsPlace(q: Ground) -> @location(0) vec2u { return vec2u(0u); }

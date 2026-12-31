@@ -80,6 +80,7 @@ const API = {
   objectsPart,   /* (F, { plan: { rect }, color, depth }) — the solid objects of the host as a part of the frame: for its first use, before the first dive */
   soft: { get rate(){ return softRate; }, most: SOFT_COARSE, get through(){ return throughCoarse; },   /* fine detail of a thing s metres away keeps exp(−rate·s) of its contrast: a texture of it may be read so many times coarser, up to most; for an eye in the air, that sees it through the waves, — through times coarser */
     on: softOn, late: SOFT_LATE, steps: SOFT_STEPS, size: softSize, part: softPart },
+  mist: { tex: mistTex, n: MIST_N, cells: mistCells },   /* the noise in space, a texture in space of n³ bytes, and what lies in it: for an engine that cannot take such a texture from outside */
   edges: progAA.src,   /* shaders of the last pass, which smooths the edges of the finished frame (scene/aa.frag) */
   draw(view, P, time, lamps = [], target = null){ return sceneDraw(scenePrepare(view, env, P, time, lamps), target); },   /* returns F; F.names — names of the pictures of the debug view (P.debug) */
   debug: debugPart,       /* (F, objects) — the same for a host that draws itself: { part, names } (webgl/scene/debug.js) */

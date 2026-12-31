@@ -40,12 +40,12 @@ const cascades = [
    computes all at once. The initial spectrum and two ping-pong buffers (two textures each: 8 fields in 4
    complex ones). */
 const simTex32 = () => gpuTex(simKey, { filter: 'nearest', size: [3 * N, N] });   /* FFT: precision */
-const simH0 = simTex32();
-const simFBH0 = gpuTarget([simH0], 3 * N, N);
 /* B (slopes and Jacobian) — 16 bits: slope ≤ 4·10⁻⁴, Jacobian ≤ 6·10⁻⁴ (numpy); A (displacements) — 32 bits:
    with 16 bits the surface near the camera would jitter by 3–13 mm. */
 const simTex16 = () => gpuTex(gpu.formats.rgba16f.render ? 'rgba16f' : simKey, { filter: 'nearest', size: [3 * N, N] });
 const simA = [simTex32(), simTex32()], simB = [simTex16(), simTex16()];
+/* The initial spectrum: 16 bits make each wave 0.02 % higher or lower, the same in every frame: nothing trembles */
+const simH0 = simTex16(), simFBH0 = gpuTarget([simH0], 3 * N, N);
 /* Rows of the atlas that hold waves: a cascade has none with |m| above kmax·L/2π (init.frag), so the X passes compute only the two bands around m = 0
    of each cascade — about half of the atlas. */
 const simRows = (() => {

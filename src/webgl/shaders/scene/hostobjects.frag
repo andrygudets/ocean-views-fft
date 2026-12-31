@@ -29,5 +29,5 @@ void main(){
 #endif
     col = underFog(col, d, dist);
   } else col = airFog(col, uCam, p, d, dist);   /* in the air as three.js has lit it: a lamp in the water lights an object from below, and from here its other sides are seen, on which lampsReal would dim the light of the sky */
-  frag = vec4(tone(col), 1.0);
+  frag = vec4(frameStep(tone(col), gl_FragCoord.xy), 1.0);
 }

@@ -1,5 +1,5 @@
 /* Random waves by the spectrum of the wind and of the swell, once for a set of settings: a cascade beside a cascade, 3 N × N. rg — h0(K), ba — conjugate of h0(−K) */
-@group(0) @binding(AUTO) var h0Out: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(AUTO) var h0Out: texture_storage_2d<rgba16float, write>;
 var<private> cas: i32;    /* the cascade */
 var<private> seed: u32;
 

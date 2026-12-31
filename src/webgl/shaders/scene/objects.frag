@@ -58,7 +58,7 @@ void main(){
   col += lampsOnThing(o, vWorld, -d, wet ? max(deep, 1e-3) : min(-vWorld.y, -1e-3));
 #endif
   col = wet ? underFog(col, d, dist) : airFog(col, uCam, vWorld, d, dist);
-  frag = vec4(tone(col), 1.0);
+  frag = vec4(frameStep(tone(col), gl_FragCoord.xy), 1.0);
 #else
   /* The colour in the light of the air: the water takes from it, by one law for all that lies in it, what is lost down there (scene/water.frag). The light of the lamps and the own light do not come from above: they are given as many times more */
   bool below = uSide.w > 0.5;

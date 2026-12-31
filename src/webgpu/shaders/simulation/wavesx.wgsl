@@ -1,8 +1,10 @@
 /* The waves of the frame, first half: the spectrum turned on by the time and its inverse FFT along X. Only the lines with waves are counted: rows holds the cascade and the row of each (webgpu/ocean/targets.js), the others stay at zero */
 @group(0) @binding(AUTO) var h0T: texture_2d<f32>;
 @group(0) @binding(AUTO) var<storage, read> rows: array<vec2u>;
-@group(0) @binding(AUTO) var<storage, read_write> lineA: array<vec4f>;
-@group(0) @binding(AUTO) var<storage, read_write> lineB: array<vec4f>;
+@group(0) @binding(AUTO) var<storage, read_write> lineA: array<vec2u>;   /* whole numbers of 16 bits, shares of the largest number of the line, */
+@group(0) @binding(AUTO) var<storage, read_write> lineS: array<f32>;     /* which stands here */
+@group(0) @binding(AUTO) var<storage, read_write> lineB: array<vec2u>;   /* halves */
+var<workgroup> span: atomic<u32>;   /* of numbers above 0 the larger has the larger bits */
 struct Packed { a: vec4f, b: vec4f }
 /* One wave at the time of the frame, eight real fields packed by twos into four complex numbers: height and the shift along x; the shift along z and λJxz; the two slopes; λJxx and λJzz.
    Waves travel with the wind: exp(−iωt) for h0(K). The phase is whole numbers: the frequency in 2π/4096 rad/s, the time in 1/4096 s, modulo 2^24, so it is as exact after hours as in the first second. The current carries the waves
@@ -33,5 +35,13 @@ fn timePack(h0: vec4f, ij: vec2i, c: i32) -> Packed {
   }
   workgroupBarrier();
   fftLines(i, true);
-  for (var k = 0u; k < 4u; k++) { let x = 4u * i + k; let o = 65536u * c + 256u * x + y; lineA[o] = la[x]; lineB[o] = lb[x]; }
+  var most = vec4f(1e-20);
+  for (var k = 0u; k < 4u; k++) { most = max(most, abs(la[4u * i + k])); }
+  atomicMax(&span, bitcast<u32>(max(max(most.x, most.y), max(most.z, most.w))));
+  workgroupBarrier();
+  let s = bitcast<f32>(atomicLoad(&span)); if (i == 0u) { lineS[256u * c + y] = s; }
+  for (var k = 0u; k < 4u; k++) {
+    let x = 4u * i + k; let o = 65536u * c + 256u * x + y; let a = la[x] / s;
+    lineA[o] = vec2u(pack2x16snorm(a.xy), pack2x16snorm(a.zw)); lineB[o] = vec2u(pack2x16float(lb[x].xy), pack2x16float(lb[x].zw));
+  }
 }

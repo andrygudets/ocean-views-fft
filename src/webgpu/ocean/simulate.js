@@ -21,8 +21,8 @@ function simulateRun({ spectrum, foams, plumes }){
   if (simFresh){ for (const t of [...foamTex, ...sprayTex, ...plumeTex]) gpuClear(t); simFresh = false; foamLive = plumeLive = false; }
   if (spectrum) gpuRun('spectrum', [{ prog: progInit, bind: { h0Out: simH0 }, size: [3 * N / 8, N / 8, 1] }]);
   gpuRun('waves', [
-    { prog: progWavesX, bind: { h0T: simH0, rows: simRows, lineA: simLines[0], lineB: simLines[1] }, size: [simRows.bytes / 8, 1, 1] },
-    { prog: progWavesZ, bind: { lineA: simLines[0], lineB: simLines[1], dispOut: dispTex, wavesOut: waveTex, heightsOut: heightTex }, size: [N, 3, 1] }]);
+    { prog: progWavesX, bind: { h0T: simH0, rows: simRows, lineA: simLines[0], lineB: simLines[1], lineS: simSpans }, size: [simRows.bytes / 8, 1, 1] },
+    { prog: progWavesZ, bind: { lineA: simLines[0], lineB: simLines[1], lineS: simSpans, dispOut: dispTex, wavesOut: waveTex, heightsOut: heightTex }, size: [N, 3, 1] }]);
   gpuMips(dispTex, waveTex, heightTex);
   gpuRun('jacobian', [{ prog: progJac, bind: { jacOut: jacTex }, size: [N / 8, N / 8, 1] }]);
   gpuMips(jacTex);

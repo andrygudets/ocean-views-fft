@@ -49,6 +49,6 @@ const seaNumbers = gpuParams(SEA, 'sea'), camNumbers = gpuBuffer('camera', CAM.b
 /* What stands before every shader that reads them */
 const NUMBERS = SEA.wgsl + CAM.wgsl + HEAD;
 Object.assign(gpuThings, { sea: seaNumbers, cam: camNumbers, wrapS: gpuSampler(), clampS: gpuSampler({ wrap: false }), grazeS: gpuSampler({ grazing: 8 }) });
-const FRAME_FORMAT = 'rgba16float', blank = gpuTexture('blank', 'rgba8unorm', { size: 1 });   /* of the frame before its last pass: linear brightness, for the glow of a lamp is added to what stands there and must not be cut off at white; in place of a texture that is not made yet */
+const FRAME_FORMAT = device.features.has('rg11b10ufloat-renderable') ? 'rg11b10ufloat' : 'rgba16float', blank = gpuTexture('blank', 'rgba8unorm', { size: 1 });   /* of the frame before its last pass: linear brightness, for the glow of a lamp is added to what stands there and must not be cut off at white; in place of a texture that is not made yet */
 /* A program that draws, twice: dark — as it is, lit — with the light of the lamps (LAMPS, common/header.wgsl); the second one takes the place of the first while some lamp shines */
 const gpuRenderBoth = (label, code, how) => ({ dark: gpuRender(label, code, how), lit: gpuRender(label + ', lamps', code, { ...how, constants: { ...how.constants, LAMPS: true } }) });

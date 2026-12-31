@@ -29,8 +29,14 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
   const textures = new WeakMap();
   function textureOf(t){
     if (t.isTexture) return t;
-    if (!textures.has(t)) textures.set(t, new THREE.ExternalTexture(t));
+    if (!textures.has(t)) textures.set(t, core.mist.tex === t ? cubeOf(core.mist) : new THREE.ExternalTexture(t));
     return textures.get(t);
+  }
+  /* ExternalTexture serves flat textures and arrays, not those in space: the noise in space goes to three.js as a texture of its own, a copy of 256 KB */
+  function cubeOf({ cells, n }){
+    const t = new THREE.Data3DTexture(cells, n, n, n);
+    t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true;
+    return t;
   }
   /* The core wraps values whose type a number or an array does not tell (int, matrix, array of vectors): { t, v }; three.js takes the type from the shader */
   const valueOf = v => typeof v === 'object' && 'v' in v ? v.v : v;
@@ -462,7 +468,7 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
       renderer.autoClear = clear;
       if (soft) softDraw(target);
     },
-    /* The frame is linear brightness, with highlights far above 1: render the scene into a target of HalfFloatType with a depthTexture, then
+    /* The frame is linear brightness, with highlights far above 1: render the scene into a target with a depthTexture, RGBFormat of UnsignedInt101111Type (the shaders of the ocean round to its steps, frameStep) or HalfFloatType, then
        smoothEdges(target) writes it to the current target with smooth edges, renderer.toneMapping and the colour space. A host with passes of its own
        takes the target into them instead */
     /* The debug view (webgl/scene/debug.js) over the finished frame, into the current target; returns the names of its pictures */
@@ -489,7 +495,7 @@ function* createThreeOceanSteps(THREE, renderer, host = {}){
       for (const light of [beam, dome, ...bulbs.values()]) light.dispose();
       for (const n in pool) for (const o of pool[n]) o.dispose();
       for (const { uniforms, ...kinds } of materials.values()){
-        for (const n in uniforms){ const t = uniforms[n].value; if (t && t.isExternalTexture) t.dispose(); }   /* only the wrapper: the texture itself is deleted by the core */
+        for (const n in uniforms){ const t = uniforms[n].value; if (t && (t.isExternalTexture || t.isData3DTexture)) t.dispose(); }   /* only the wrapper: the texture itself is deleted by the core; the noise in space is its own */
         for (const k in kinds) kinds[k].dispose();
       }
       for (const kinds of geometries.values()) for (const k in kinds) kinds[k].dispose();

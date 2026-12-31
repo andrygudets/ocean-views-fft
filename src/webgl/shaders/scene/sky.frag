@@ -41,8 +41,8 @@ vec3 starSky(vec3 d){
   vec3 col = starLayer(q, 48.0, 0.5, 0.012, 0u, tw) + starLayer(q, 130.0, 0.6, 0.005, 7u, tw) * (0.5 + 1.8 * band);
   if (band > 0.01){
     vec3 x = q * 5.0 + 20.0;
-    float n = 0.5 * vnoise3(x) + 0.27 * vnoise3(x * 2.1 + 3.0) + 0.15 * vnoise3(x * 4.4 + 7.0) + 0.08 * vnoise3(x * 9.0 + 11.0);
-    float dn = 0.6 * vnoise3(x * 1.7 + 31.0) + 0.4 * vnoise3(x * 4.1 + 17.0), rs = (sb + 0.015) / (0.35 * wB);
+    float n = 0.5 * mistNoise(x) + 0.27 * mistNoise(x * 2.1 + 3.0) + 0.15 * mistNoise(x * 4.4 + 7.0) + 0.08 * mistNoise(x * 9.0 + 11.0);
+    float dn = 0.6 * mistNoise(x * 1.7 + 31.0) + 0.4 * mistNoise(x * 4.1 + 17.0), rs = (sb + 0.015) / (0.35 * wB);
     float dust = 0.8 * exp(-rs * rs) * smoothstep(0.36, 0.62, dn);
     col += 0.034 * band * (0.22 + 0.78 * core * core) * (0.35 + 1.3 * n) * (1.0 - dust)
          * mix(vec3(0.75, 0.87, 1.1), vec3(1.1, 0.92, 0.76), core * core * core);
@@ -56,7 +56,7 @@ void main(){
     underInit(1e4);
     /* right at the line of the water a ray up is out of it at once and has gathered no light: a black line. There the water is shown as it is seen level */
     vec3 b = uNearSurf > 0.5 ? normalize(vec3(d.x + 1e-4, min(d.y, 0.0), d.z)) : d;
-    frag = vec4(toneNoise(underBody(b, uCamDepth), (hash21(gl_FragCoord.xy) - 0.5) / 255.0), 1.0);
+    frag = vec4(frameStep(toneNoise(underBody(b, uCamDepth), (hash21(gl_FragCoord.xy) - 0.5) / 255.0), gl_FragCoord.xy), 1.0);
     return;
   }   /* the ray starts under water: the background is the water body */
   vec3 dU = vec3(d.x, max(d.y, 0.0), d.z);
@@ -89,5 +89,5 @@ void main(){
      A narrow band at the horizon stays sky: there the water mesh ends at the far radius. */
   if (d.y < -0.03) c = mix(c, underBody(d, uCamDepth), smoothstep(0.03, 0.08, -d.y));   /* above that the weight is 0 */
   /* ±half a level of noise: the dark night gradient takes few 8-bit levels and would show as bands */
-  frag = vec4(toneNoise(c, (hash21(gl_FragCoord.xy) - 0.5) / 255.0), 1.0);
+  frag = vec4(frameStep(toneNoise(c, (hash21(gl_FragCoord.xy) - 0.5) / 255.0), gl_FragCoord.xy), 1.0);
 }

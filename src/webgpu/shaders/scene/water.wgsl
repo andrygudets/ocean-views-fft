@@ -240,6 +240,6 @@ fn paint() {
     col = mix(col, edge, exp(-aH * sea.softEdge) * smoothstep(0.03, 0.3, farK));
   }
 
-  frag = vec4f(tone(col), 1.0);
+  frag = vec4f(frameStep(tone(col), pixel.xy), 1.0);
 }
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f { pixel = at; paint(); return frag; }

@@ -77,7 +77,7 @@ fn lampsOnThing(o: Own, p: vec3f, v: vec3f, z: f32) -> vec3f {
   if (wet) { col = underLit(col, q.world, deep, FLOOR_BLUR_K * dist, 1.0); }
   col += o.glow; if (LAMPS) { col += lampsOnThing(o, q.world, -d, select(min(-q.world.y, -1e-3), max(deep, 1e-3), wet)); }
   if (wet) { col = underFog(col, d, dist); } else { col = airFog(col, cam.eye, q.world, d, dist); }
-  return vec4f(tone(col), 1.0);
+  return vec4f(frameStep(tone(col), pixel.xy), 1.0);
 }
 /* Where a thing is seen in the frame: drawn once more at the very same depth */
 @fragment fn fsMask(q: Corner) -> @location(0) vec4f { return vec4f(1.0); }

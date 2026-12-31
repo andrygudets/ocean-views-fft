@@ -2,25 +2,25 @@
    Instead of haze — the water body. Where the lens stands in the surface itself, scene/water.wgsl draws the rest of the frame: the pixels whose rays start in the air. The surface itself — scene/watersurface.wgsl */
 var<private> frag: vec4f;
 
-/* The sky seen from under water through a surface whose slopes are spread by sig on each axis around the normal N (up): a mean over 8 facets, two rings of
-   Gauss quadrature; the edge of Snell's window of each facet is as wide as the gap between them, so the copies merge. body — what total reflection shows */
+/* The sky seen from under water through a surface whose slopes are spread by sig on each axis around the normal N (up). body — what total reflection shows. The facets of a pixel either let the sky through or, beyond the critical angle (its cosine is 0.6593), mirror the water:
+   open is the share of the light that comes through all of them, and the sky is read once, by the ray of the mean facet of those that are open. Both are fitted to the integral over a normal distribution of the slopes, for sig up to 0.35: the share within 0.006 on the mean; the colours of
+   the screen within 1.7 of 255 on the mean, with eight facets in place of the integral within 3.2 and with four within 5. x — soft steps over the critical angle: of the share, of the mean facet */
 fn skyThrough(I: vec3f, N: vec3f, sig: f32, body: vec3f) -> vec3f {
-  var c = vec3f(0.0);
-  for (var k = 0; k < 8; k++){
-    let a = 1.5707963 * f32(k) + (select(0.7853982, 0.0, k < 4)); let r = sig * (select(2.613, 1.082, k < 4));
-    let n = normalize(N + r * vec3f(cos(a), 0.0, sin(a)));
-    let ci = max(dot(I, n), 0.0); let c2 = 1.0 - 1.7689 * (1.0 - ci * ci); let e = 1.2 * sig + 0.01; let ct = sqrt(max(c2, 0.0));
-    var open = smoothstep(-e, e, c2);
-    if (open > 0.0){
-      var d = 1.33 * I + (ct - 1.33 * ci) * n;
-      d = normalize(vec3f(d.x, max(d.y, 0.01), d.z));
-      let x = 1.0 - ct; let x2 = x * x;
-      let kW = skyAt(d);
-      open *= 0.98 - 0.98 * x2 * x2 * x;
-      c += (select(0.0366, 0.2134, k < 4)) * open * (addSun(kW.rgb, d, sea.sun, 0.0, kW.a) * 1.7689 - body);
-    }
-  }
-  return body + c;
+  let c0 = clamp(dot(I, N), 0.0, 1.0); let s0 = sqrt(max(1.0 - c0 * c0, 1e-8));
+  let w = vec2f(1.0, 2.632) * (sig * s0) + vec2f(0.0114, 0.0066); let x = (c0 - 0.6593) / w; let y = x * vec2f(2.77, 2.544);
+  let ci = min(0.6593 + w * vec2f(0.5363, 0.393) * (max(y, vec2f(0.0)) + log(1.0 + exp(-abs(y)))), vec2f(1.0)); let ct = sqrt(max(1.0 - 1.7689 * (1.0 - ci * ci), vec2f(0.0)));
+  let q = 1.0 - ct.x; let q2 = q * q; let open = (0.98 - 0.98 * q2 * q2 * q) / (1.0 + exp(-1.377 * x.x));
+  if (open < 0.002) { return body; }
+  /* the mean facet stands in the plane of I and N, turned from N toward I: c — the cosine of the angle at which I meets it */
+  let c = max(ci.y, c0); let k = sqrt(max(1.0 - c * c, 0.0)) / s0; let turn = ct.y - 1.33 * c;
+  var d = 1.33 * I + turn * ((c - c0 * k) * I + k * N);
+  d = normalize(vec3f(d.x, max(d.y, 0.01), d.z));
+  let kW = skyOf(d); var sky = kW.rgb;
+  /* the glow around the sun, as addSun gives it, is as sharp as the disc: the spread of the rays makes it wider and weaker */
+  let e = discOff(d, sea.sun, sea.discQ.y);
+  let t2 = dot(e, e); let r2 = 2.2 * sea.discQ.x * sea.discQ.x; let wide = 2.0 * sig * sig * turn * turn;
+  if (sea.discQ.z + sea.haloC.r > 0.0) { sky += sea.glareC * (pow(1.0 + t2 / (r2 + wide), -1.3) * r2 / (r2 + wide) * exp(-3.2 * kW.a)) + sea.haloC * (exp(-20.0 * t2) * kW.a * (1.0 - kW.a) * 1.2); }
+  return body + open * (sky * 1.7689 - body);
 }
 /* What a ray d meets that the surface throws down again: the water and the floor, by its mean colour, for the picture is torn by the waves. What stands there is laid over it below, by their picture */
 fn mirrored(d: vec3f) -> vec3f {
@@ -93,6 +93,6 @@ fn paint() {
   cU = mix(cU, lit * vec3f(0.75, 0.9, 0.93), (1.0 - exp(-14.0 * sea.bub.x * fb.g)) * sea.foamK);
   cU = mix(cU, (lit + lampF) * 0.6, 0.85 * smoothstep(0.15, 0.8, sea.foamAmt * fb.r) * sea.foamK);
   cU += bioL;
-  frag = vec4f(tone(underFog(cU, I, dist)), 1.0);
+  frag = vec4f(frameStep(tone(underFog(cU, I, dist)), pixel.xy), 1.0);
 }
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f { pixel = at; paint(); return frag; }

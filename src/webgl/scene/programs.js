@@ -88,9 +88,9 @@ const noiseTex = gpuTexTile('rgb10a2', 512);
 const progNoise = program('noisetile', FS_VS, NOISETILE_FS);
 gpuPass({ prog: progNoise, target: gpuTarget([noiseTex], 512, 512) });
 gpuMips(noiseTex);
-/* The values of vnoise3 (common/noise.glsl) at the corners of its cells, 64 to a side, then they repeat, 256 KB: the flying spray and the plankton along the rays read them ready (mistNoise) */
-const MIST_N = 64, mistTex = (() => {
+/* The values of a noise in space at the corners of its cells, 64 to a side, then they repeat, 256 KB: the flying spray, the plankton along the rays and the Milky Way read them (mistNoise, common/noise.glsl) */
+const MIST_N = 64, mistCells = (() => {
   const cells = new Uint8Array(MIST_N ** 3), k1 = 1597334673, k2 = 3812015801, k3 = 2798796415;
   for (let z = 0, i = 0; z < MIST_N; z++) for (let y = 0; y < MIST_N; y++) for (let x = 0; x < MIST_N; x++) cells[i++] = Math.imul(Math.imul(x, k1) ^ Math.imul(y, k2) ^ Math.imul(z, k3), k1) >>> 24;
-  return gpuTexCube(MIST_N, cells);
-})();
+  return cells;
+})(), mistTex = gpuTexCube(MIST_N, mistCells);

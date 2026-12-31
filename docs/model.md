@@ -677,7 +677,14 @@ the breaking shift), the underwater view is switched on:
   and at 5 and 15 m green and blue agree with it within a factor of 1.4. The glow is added to the frame. Before an object that hides the lamp the water stays dark. A lamp gets no glow where even its brightest ray would
   not be noticed by the rule of §4.7 (`raysOf`, `common/scene/lamps.js`); a strong one at night is seen from afar.
 - The surface from below. In a cone of about 97° overhead (Snell's window) the sky is seen through refraction, its radiance n² = 1.77 times
-  higher; the sun is refracted by the rough surface (Walter et al. [44]). Outside the cone, total internal reflection shows the water body and
+  higher; the sun is refracted by the rough surface (Walter et al. [44]). Of the facets that a pixel does not show some let the sky through, others mirror the water. The share `s` of the light that comes through them all is a formula fitted to the integral over a normal
+  distribution of the slopes, within 0.006 on the mean (`skyThrough`, `scene/waterbelow.frag`):
+
+  ```
+  s = 0.98·(1 − (1 − √(1 − 1.7689·(1 − c₁²)))⁵) / (1 + e^(−1.377·u)),     u = (c − 0.6593)/w,     w = σ·√(1 − c²) + 0.0114,     c₁ = 0.6593 + 0.536·w·ln(1 + e^(2.77·u))
+  ```
+
+  where `c` is the cosine between the ray and the normal, 0.6593 that of the critical angle and `σ` the spread of the slopes on an axis. The sky itself is read once, by the ray of the mean facet of those that let it through. Outside the cone, total internal reflection shows the water body and
   the floor. Crests glow against the sun, foam and bubbles let diffuse light through.
   The picture of the waves blurs with distance by the turbidity. Sharp stays the light that is not scattered or turns by less than half the angle of a detail 1 m large (`imageKeep`, `common/lighting.glsl`, by the
   function of Fournier and Forand for the particles of Petzold [72]), times `exp(−(path/25 m)²)`: this factor is beyond nature, by eye, for a soft

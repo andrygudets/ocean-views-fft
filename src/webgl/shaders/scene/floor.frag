@@ -55,6 +55,6 @@ void main(){
   }
   if (wet) col = underFog(col, dir, dist);   /* the ray starts under water: water body instead of the haze */
   else col = airFog(col, uCam, vWorld, dir, dist);
-  frag = vec4(tone(col), 1.0);
+  frag = vec4(frameStep(tone(col), gl_FragCoord.xy), 1.0);
 }
 #endif
