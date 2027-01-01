@@ -19,11 +19,11 @@
   }
 }
 /* The second half of mainOrbit (wavesx.wgsl) */
-@group(0) @binding(AUTO) var<storage, read> orbitLines: array<vec2f>;
-@group(0) @binding(AUTO) var<storage, read_write> orbitOut: array<vec2f>;
+@group(0) @binding(AUTO) var<storage, read> orbitLines: array<vec2u>;
+@group(0) @binding(AUTO) var<storage, read> orbitWin: array<vec4i>;
+@group(0) @binding(AUTO) var<storage, read_write> orbitOut: array<vec2u>;
 @compute @workgroup_size(64) fn mainOrbit(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) g: vec3u) {
-  let o = 65536u * g.y;
-  for (var k = 0u; k < 4u; k++) { let y = 4u * i + k; la[rev4(y)] = vec4f(orbitLines[o + 256u * g.x + y], 0.0, 0.0); }
+  for (var k = 0u; k < 4u; k++) { let y = 4u * i + k; let v = orbitLines[8192u * g.y + 32u * y + g.x]; la[rev4(y)] = vec4f(unpack2x16float(v.x), unpack2x16float(v.y)); }
   workgroupBarrier(); fftLines(i, false);
-  for (var k = 0u; k < 4u; k++) { let y = 4u * i + k; orbitOut[o + 256u * y + g.x] = la[y].xy; }
+  if (i < 32u) { let v = la[u32(orbitWin[g.y / 6u].y + i32(i)) & 255u]; orbitOut[1024u * g.y + 32u * i + g.x] = vec2u(pack2x16float(v.xy), pack2x16float(v.zw)); }
 }

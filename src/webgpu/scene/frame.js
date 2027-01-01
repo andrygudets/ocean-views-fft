@@ -194,7 +194,7 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
   const sees = surfaceMaySee(view, th, hs);   /* scene/seen.js */
   if (sees) rippleRun(rip); else if (rip.spectrum) rippleSpectrum();
   bodiesRun(P);
-  flowRun(P, sees, eye, time);   /* the water around a body (scene/flow.js) */
+  flowRun(P, sees, eye, time, pixelNow);   /* the water around a body (scene/flow.js) */
   camTell.ask({ ox: world.ox, oz: world.oz });
   probesAsk(P, time, ftKind);
   const looks_ = bottom && mayDry;   /* the water looks for the floor */

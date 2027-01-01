@@ -54,17 +54,22 @@ fn timePack(h0: vec4f, ij: vec2i, c: i32) -> Packed {
 /* For the water around a body (scene/flow.wgsl): the motion of the sea at some depths, each wave with its own way of fading. g.x — a row of a cascade, g.y — 3 × depth + what: 0 — shift aside along x and z, 1 — shift up and its speed, 2 — speed aside; two real fields in one complex number.
    A particle of linear waves goes round its rest place: cosh k(D − z) / sinh kD aside, sinh k(D − z) / sinh kD up and down. The shift aside is that of the drawn surface at the top. All are divided by what the cubic spline that reads them keeps of a wave */
 const DEEPS = array<f32, 4>(0.0, 0.3, 0.8, 1.6);   /* m, as in scene/flow.wgsl */
-@group(0) @binding(AUTO) var<storage, read_write> orbitLine: array<vec2f>;
+@group(0) @binding(AUTO) var<storage, read_write> orbitLine: array<vec2u>;   /* halves */
+@group(0) @binding(AUTO) var<storage, read> orbitWin: array<vec4i>;   /* only 32 × 32 points of every tile are wanted, those around the body: the first of them (mainPlace, scene/flow.wgsl) */
+/* m — 3 × depth + what; two of them go through the transform together */
+fn orbitOf(m: u32, h: vec2f, rise: vec2f, to: vec2f, k: f32) -> vec2f {
+  let D = sea.depth; let z = min(DEEPS[m / 3u], D); let what = m % 3u; let e = exp(-k * z); let a = exp(-2.0 * k * (D - z)); let a0 = exp(-2.0 * k * D);
+  if (what == 0u) { let s = imul(h) * (sea.chop * e * (1.0 + a) / (1.0 + a0)); return s * to.x + imul(s * to.y); }
+  if (what == 2u) { let s = imul(rise) * (e * (1.0 + a) / max(1.0 - a0, 1e-5)); return s * to.x + imul(s * to.y); }
+  let up = e * (1.0 - a) / max(1.0 - a0, 1e-5); return h * up + imul(rise * up);
+}
 @compute @workgroup_size(64) fn mainOrbit(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) g: vec3u) {
-  let c = rows[g.x].x; let y = rows[g.x].y; let what = g.y % 3u; let D = sea.depth; let z = min(DEEPS[g.y / 3u], D);
+  let c = rows[g.x].x; let y = rows[g.x].y;
   for (var n = 0u; n < 4u; n++) {
     let x = 4u * i + n; let ij = vec2i(vec2u(x, y)); let K = kvecT(ij, sea.tiles[c].xy); let k = length(K); let two = turned(textureLoad(h0T, vec2u(256u * c + x, y), 0), ij, i32(c), k);
     let h = two.xy + two.zw; let rise = omega(k) * imul(two.zw - two.xy); let to = K / max(k, 1e-6);
-    let e = exp(-k * z); let a = exp(-2.0 * k * (D - z)); let a0 = exp(-2.0 * k * D); let up = e * (1.0 - a) / max(1.0 - a0, 1e-5); var o = h * up + imul(rise * up);
-    if (what == 0u) { let s = imul(h) * (sea.chop * e * (1.0 + a) / (1.0 + a0)); o = s * to.x + imul(s * to.y); }
-    if (what == 2u) { let s = imul(rise) * (e * (1.0 + a) / max(1.0 - a0, 1e-5)); o = s * to.x + imul(s * to.y); }
-    if (k < 1e-6) { o = vec2f(0.0); } la[rev4(x)] = vec4f(o * splineGain(select(ij - N, ij, ij < vec2i(N / 2)), i32(c)), 0.0, 0.0);
+    var o = vec4f(orbitOf(2u * g.y, h, rise, to, k), orbitOf(2u * g.y + 1u, h, rise, to, k)); if (k < 1e-6) { o = vec4f(0.0); } la[rev4(x)] = o * splineGain(select(ij - N, ij, ij < vec2i(N / 2)), i32(c));
   }
   workgroupBarrier(); fftLines(i, false);
-  for (var n = 0u; n < 4u; n++) { let x = 4u * i + n; orbitLine[65536u * (3u * g.y + c) + 256u * x + y] = la[x].xy; }
+  if (i < 32u) { let v = la[u32(orbitWin[c].x + i32(i)) & 255u]; orbitLine[8192u * (6u * c + g.y) + 32u * y + i] = vec2u(pack2x16float(v.xy), pack2x16float(v.zw)); }
 }
