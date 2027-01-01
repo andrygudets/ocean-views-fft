@@ -1,14 +1,14 @@
 /* Parameters of a frame, in the units of the passes, from a complete description of a scene D (sceneOf, scenes.js) and view — how to look at it, which is not a part
-   of the world: { wire, debug, debugBig }, debugBig — the enlarged picture of the debug view (webgl/scene/debug.js). The spectrum recomputes itself when the wind, the fetch,
+   of the world: { wire, debug, debugBig, bare }, bare — nothing that grows up from the floor is shown, so the waves may be higher; debugBig — the enlarged picture of the debug view (webgl/scene/debug.js). The spectrum recomputes itself when the wind, the fetch,
    the direction, the swell or the depth change (common/ocean/simulate.js). */
+/* The most of this sea: { wind, m/s, fetch, km, swell, m }, for the description D; bare — nothing that grows up from the floor is shown. How high the waves get is another question: the depth answers it (fetchOn, SHALLOW, BARE, spectrum.js), and it does not follow them */
+const seaMost = ({ air, waves }, bare = false) => ({ wind: bare ? air.windBare : air.windMost, fetch: waves.fetchMost, swell: waves.swellMost });
 function frameParams(D, view = {}){
-  const { place, time, air, sky, water, waves, foam, life, floor } = D, { look, map } = floorOf(floor.kind), sea = [air.wind, waves.fetch * 1000, waves.swell];
-  const depth = floor.on ? floorDepthAt(...sea, floor.depth) : 2000;
+  const { place, time, air, sky, water, waves, foam, life, floor } = D, { look, map } = floorOf(floor.kind), most = seaMost(D, view.bare), [blown, all] = (view.bare ? BARE : SHALLOW).map(s => s * (floor.on ? floor.depth : 2000)), depth = floor.on ? floor.depth : 2000, U = Math.min(air.wind, most.wind), F = fetchOn(U, 1000 * Math.min(waves.fetch, most.fetch), depth, blown);
+  const swell = Math.min(waves.swell, most.swell, Math.sqrt(Math.max(all * all - hsAt(U, F, depth) ** 2, 0)));   /* the wind and the swell together are no higher than the depth allows */
   return {
-    U: air.wind,                              /* wind, m/s */
-    F: waves.fetch * 1000,                    /* fetch, m */
-    swell: waves.swell,                       /* swell height, m */
-    swellT: swellPeriod(waves.swellT, waves.swell), swellDir: waves.swellDir * Math.PI / 180,
+    U, F, swell,                              /* wind, m/s; fetch, m, as far as the depth lets the waves grow; height of the swell, m */
+    swellT: swellPeriod(waves.swellT, swell), swellDir: waves.swellDir * Math.PI / 180,
     chop: waves.chop,
     wind: air.dir * Math.PI / 180,            /* wind direction, rad */
     foam: foam.amount,
@@ -26,9 +26,9 @@ function frameParams(D, view = {}){
     type: water.type, clar: water.secchi, held: water.holds,   /* Jerlov type; Secchi depth, m; the plankton it was measured with, [chlorophyll, chalk] (sceneOf) */
     rho: waterDensity(water.salt, water.temp),   /* density of the water, kg/m³ (medium.js) */
     current: [Math.cos, Math.sin].map(f => water.current * f(water.currentDir * Math.PI / 180)),   /* own current of the sea at the surface, [vx, vz], m/s, without the drift by the wind (medium.js) */
-    /* kind — name of the floor, look — what lies there (src/floors); depth — of the sea itself, the one above is the depth the waves are computed for; map — place of its map of heights, m, more — the other places, each with a map of its own form, [{ at, form }], and top, the limit of the
+    /* kind — name of the floor, look — what lies there (src/floors); depth — of the sea; map — place of its map of heights, m, more — the other places, each with a map of its own form, [{ at, form }], and top, the limit of the
        ground under the waves, m over that depth of the waves; null — the floor has no map */
-    floor: { kind: floor.kind, look, depth: floor.depth, map: map ? { at: map.at, side: map.side, more: map.more, low: map.low, high: map.high, top: depth + floorTopAt(...sea) } : null }, silt: floor.silt,
+    floor: { kind: floor.kind, look, depth: floor.depth, map: map ? { at: map.at, side: map.side, more: map.more, low: map.low, high: map.high, top: depth - 0.9 * all - 0.4 } : null }, silt: floor.silt,
     moon: { mode: sky.moon, h: sky.moonH, lit: sky.moonPh },
     hour: time.hour, day: time.day,           /* local solar time: sun, moon and stars (common/scene/celestial.js) */
     cloud: air.cloud, mist: air.mist,

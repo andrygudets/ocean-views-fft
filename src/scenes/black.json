@@ -8,7 +8,7 @@
 
   "place": { "lat": 43.5, "doy": 200 },
   "time": { "hour": 16.5, "day": 0 },
-  "air": { "wind": 5.5, "dir": 94, "cloud": 0.15, "mist": 0.2, "visibility": 23 },
+  "air": { "wind": 5.5, "windMost": 100, "windBare": 100, "dir": 94, "cloud": 0.15, "mist": 0.2, "visibility": 23 },
   "sky": {
     "zenith": [0.05, 0.15, 0.45], "horizon": [0.45, 0.62, 0.85], "sunset": [0.95, 0.5, 0.3],
     "night": 1,
@@ -21,8 +21,8 @@
     "scat": 1, "rays": 0, "snow": 1
   },
   "waves": {
-    "fetch": 150,
-    "swell": 0.2, "swellT": 5, "swellDir": 64,
+    "fetch": 150, "fetchMost": 800,
+    "swell": 0.2, "swellMost": 5, "swellT": 5, "swellDir": 64,
     "chop": 1.25, "brk": 0.35, "glint": 1,
     "glow": 1, "glowFrom": 0.7
   },

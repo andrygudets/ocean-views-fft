@@ -3,7 +3,7 @@ uniform vec3  uSun;
 uniform vec2  uOrg;   /* origin of the local coordinates in the world, m (common/scene/world.js): for what does not repeat with the tile of the waves */
 
 /* Floor height. Water at rest is at y = 0. The floor is entirely under water: around −uFloorDepth, no beach and no rocks.
-   uFloorDrop lowers it further when waves are higher than ~20 m, so that troughs do not reach the sand. */
+   uFloorDrop — how much lower it is drawn than the depth of the sea: 0, the depth does not follow the waves. */
 uniform float uFloorDrop;
 uniform float uFloorDepth;   /* floor depth of the selected sea, m */
 uniform vec3 uFloorLook;     /* what lies there (look, src/floors/floor.schema.json): strength of the ridges of the relief, strength of the fine sand ripples, seagrass meadows 0…1 */

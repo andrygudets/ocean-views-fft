@@ -1,12 +1,12 @@
 /* The buoy on an anchor for the page of WebGPU: its forms are those of buoy.js, its physics runs on the card (physics.wgsl), so it stands on the water of the very frame. The sunken one does not move and stays as it is.
    A leaf of the tree gets pose: { body, index, bones } — it stands in that pose of the body, or bends along so many of them (common/objects/sea.js); a lamp gets pose: { body, index, at — in its axes } */
 const buoyText = () => {
-  const { N, R, DRAFT, HULL, AREA, EYE, MASS, SAIL, ROPE, EA, GIVE, RING, HAUL, GLIDE } = BuoyPhysics, f = v => Number.isInteger(v) ? v.toFixed(1) : String(v);
-  const numbers = { R, DRAFT, HULL, AREA, EYE, MASS, SAIL, ROPE_R: ROPE.r, ROPE_LEN: ROPE.len, ROPE_AWAY: ROPE.away, ROPE_RHO: ROPE.rho, EA, GIVE, HAUL, GLIDE };
+  const { N, EYE, SAIL, ROPE, EA, GIVE, RING } = BuoyPhysics, f = v => Number.isInteger(v) ? v.toFixed(1) : String(v);
+  const numbers = { EYE, SAIL, ROPE_R: ROPE.r, ROPE_LEN: ROPE.len, ROPE_AWAY: ROPE.away, ROPE_RHO: ROPE.rho, EA, GIVE };
   return `const ROPE_N: i32 = ${N}; const ROPE_K: i32 = ${BuoyRope.K}; const RING: vec2f = vec2f(${RING.map(f)});\n` + Object.entries(numbers).map(([n, v]) => `const ${n}: f32 = ${f(v)};\n`).join('') + kit.shaders.PHYSICS;
 };
 function afloat(object, params){
-  const { THREE, core } = kit, [tree] = object.trees, [hull, rope, anchor] = tree.parts, lens = hull.parts[2], { S, K } = BuoyRope, rings = BuoyPhysics.N * K, body = core.bodies(buoyText(), { states: 8 + 2 * (BuoyPhysics.N + 1), poses: 3 + rings + 1 });
+  const { THREE, core } = kit, [tree] = object.trees, [hull, rope, anchor] = tree.parts, lens = hull.parts[2], { S, K } = BuoyRope, rings = BuoyPhysics.N * K, body = core.bodies(buoyText(), { states: 8 + 2 * (BuoyPhysics.N + 1), poses: 3 + rings + 1, hull: SHAPE });
   const lantern = new Lantern({ ...params, state: params.lantern }), L = rings / rope.parts.length;
   let glass = null;
   lens.object.traverse(o => { if (o.isMesh) glass = o.material; });

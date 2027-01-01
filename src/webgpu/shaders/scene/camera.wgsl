@@ -133,7 +133,7 @@ fn waterSeen(eye: vec3f, F: vec3f, R: vec3f, U: vec3f, t: vec2f, far: f32) -> bo
   var ground = -1e4;
   if (floored) { ground = groundUnder(eye.xz); eye.y = max(eye.y, ground + GROUND_CLEAR); }
   let R = normalize(cross(F, up)); let U = cross(R, F); let t = vec2f(sea.th * sea.asp, sea.th);
-  let surf = waterHeightAt(eye.xz, sea.windD); let under = eye.y < surf; let depth = max(surf - eye.y, 0.0);
+  let surf = waterDrawnAt(eye.xz, sea.windD); let under = eye.y < surf; let depth = max(surf - eye.y, 0.0);
   /* the near plane may touch the water: then each pixel is asked on which side its ray starts */
   let near = abs(eye.y - surf) < sea.nearZ * (abs(F.y) + t.x * abs(R.y) + t.y * abs(U.y)) + 0.2 + 0.05 * sea.hs; let wet = under || near; let dry = !under || near;
   footprint(eye, F, R, U, surf, near, under);

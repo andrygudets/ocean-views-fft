@@ -11,6 +11,8 @@ var<private> vFloorY: f32;   /* floor height under the vertex (water.wgsl): init
 
 fn nodeP(a: vec2i, k: i32) -> vec4f { return nodes[4 * (a.y * i32(cam.nodesW) + a.x) + k]; }   /* scene/nodes.wgsl */
 var<private> gFoamy: bool;   /* may there be foam, a breaking crest or bubbles in the cells of this triangle (scene/cells.wgsl) */
+var<private> gWaked: bool;   /* may a body change the water there */
+var<private> gStirred: f32;   /* how much it stirs it, 0…1 */
 var<private> gEx: bool; var<private> gEy: bool; var<private> gX: vec2f; var<private> gY: vec2f;
 var<private> gNode: u32;      /* the place in the even mesh of the screen, two halves of 16 bits: it waits through the waves and the ripples, where every register counts */
 /* What changes slowly stands at the nodes of that mesh: between the four around the point. Called when it is wanted, after the waves and the ripples: there the shader is the fullest, and these ten numbers would wait through them */
@@ -35,7 +37,7 @@ fn fromMesh(px: vec2f) -> bool {
   let at = vec2i(px); slowPx = px;
   let g4 = textureLoad(placeT, at, 0).rg;
   if (g4.r < 0x8000u) { return false; }
-  gFoamy = (g4.g & 0x4000u) != 0u;
+  gFoamy = (g4.g & 0x4000u) != 0u; gWaked = (g4.g & 0x2000u) != 0u;
   let t = waterReady[triOf(g4)]; let n = px - vec2f(vec2u(t.mid & 0xFFFFu, t.mid >> 16u));
   /* the shares of its corners where the ray of the pixel meets its plane, and at the next pixels. Over the edge of a crest the plane may run away to the horizon: the step is held then */
   let sX = vec3f(t.k[3], t.k[4], t.k[5]); let sY = vec3f(t.k[6], t.k[7], t.k[8]); let k0 = vec3f(t.k[0], t.k[1], t.k[2]) + n.x * sX + n.y * sY; let whole = max(k0.x + k0.y + k0.z, 1e-9);

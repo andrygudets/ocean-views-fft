@@ -3,7 +3,7 @@ const API = {
   /* scene(d) — complete description of a scene, new and free to edit: d — its name or a description of the host's own, { from: 'carib', air: { wind: 20 }, floor: null } (common/ocean/scenes.js),
      null — the scene has none of it: there stand the values that switch it off, and lacks(D, part, field) says true, for the field and for every field of an absent part.
      params(D, view) — frame parameters P of a description D, view — { wire, debug, debugBig } (common/ocean/settings.js). P goes to every call below */
-  scene: sceneOf, lacks: sceneLacks, params: frameParams,
+  scene: sceneOf, lacks: sceneLacks, most: seaMost, params: frameParams,
   scenes: sceneList(),   /* the scenes to choose from, in the order of the list: [{ name, title: [en, ru] }]; those that only serve as a base for others are not here */
   places: placesOf,      /* (D) — the named places of its floor, worth a visit: [{ at: [x, z], m, title: [en, ru] }] */
   floors: Object.keys(FLOORS),   /* names of the floors in the page, for floor.kind of a description of the host's own: those that its scenes name (src/floors) */

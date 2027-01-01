@@ -1,5 +1,5 @@
 /* Floor height. Water at rest is at y = 0. The floor is entirely under water: around −sea.floorDepth, no beach and no rocks.
-   sea.floorDrop lowers it further when waves are higher than ~20 m, so that troughs do not reach the sand. */
+   sea.floorDrop — how much lower it is drawn than the depth of the sea: 0, the depth does not follow the waves. */
 
 /* The map of heights of the floor (map in src/floors/floor.schema.json, webgl/scene/floortex.js). sea.floorMap: its middle in the world, m; 1 / its sides, 1/m. sea.floorMapH: height of its lowest place over the depth of the
    sea, m; from there to its highest one, m; the limit under the waves, m over that depth as well, above which no ground stands; 1 — there is a map, 0 — none, and all the rest is 0 too */

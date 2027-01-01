@@ -139,7 +139,7 @@ function create({ sea, per, deep, clear }, id){
       swayStep(P, time, dt, water);
       sway.skinSoft.value.set(core.soft.rate, core.soft.most, core.soft.through);
     },
-    ready: () => full,
+    ready: () => full, grows: true,
     feet([x, , z], far){
       const out = [];
       for (let j = Math.round((z - far) / TILE); j <= Math.round((z + far) / TILE); j++) for (let i = Math.round((x - far) / TILE); i <= Math.round((x + far) / TILE); i++) for (const { solid: s } of tiles.get(i + ',' + j)?.list || [])

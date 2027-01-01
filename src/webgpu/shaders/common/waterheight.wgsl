@@ -38,12 +38,16 @@ fn lipAtQ(q: vec2f, wd: vec2f) -> vec2f {
    wave displacement and the breaking shift bring to P — three steps q = P − displacement(q).xz − shift(q) (one step
    is not enough on a steep crest, where displacement changes by metres); height — wave displacement minus the drop
    of the leaning top, as in water.wgsl. Fetches without derivatives only: can be called in a branch. */
-fn waterHeightAt(P: vec2f, wd: vec2f) -> f32 {
+fn restUnder(P: vec2f, wd: vec2f) -> vec2f {
   var q = P;
   for (var i = 0; i < 3; i++){
     let d = dispAt(q);
     q = P - d.xz - lipAtQ(q, wd);
   }
+  return q;
+}
+fn waterHeightAt(P: vec2f, wd: vec2f) -> f32 {
+  let q = restUnder(P, wd);
   let d = dispAt(q);
   let hB = breakH(disp1T, disp2T, q, sea.l1);
   return d.y - 0.25 * breakLam(jacT, q / sea.l1, hB, sea.brk, sea.hs) * max(hB / (0.5 * sea.hs + 0.3), 0.0);

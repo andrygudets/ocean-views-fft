@@ -34,7 +34,7 @@ function frame(now){
     const to = camEye(), at = body.at = sceneObjects.walk(body.at || to, to, BODY_R);
     if (Math.hypot(...sub(at, to)) > 1e-4) camTo(at);
   }
-  const P = ocean.params(readSettings(), { wire: ui.wire.checked });
+  const P = ocean.params(readSettings(), { wire: ui.wire.checked, bare: !sceneObjects.grown() });
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
     if (!stillStep(P, W, H) && !loading.up && !(P.wire && ocean.waits)) return;

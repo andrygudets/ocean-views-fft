@@ -160,7 +160,6 @@ function sceneEnv(P, time, deep, dt){
     haze: P.haze,     /* extinction of clear air, 1/m */
     bottom: P.bottom ? 1 : 0,
     floor: P.floor, floorMean: floorMean(P.floor.look), floorDepth: P.floor.depth,
-    /* the floor is lowered to the depth the waves are computed for (floorDepthAt, common/ocean/spectrum.js) */
     floorDrop,
     waterA: wIOP.a, waterBp: wIOP.bp, waterBw: WATER_BW,   /* with the silt at the camera, without the plankton */
     silt, siltWaves: waves,   /* that silt, 1/m; what gives it at another place (seas.js) */

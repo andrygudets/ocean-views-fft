@@ -6,7 +6,7 @@ scene.add(sea.object, sea.lights);
 /* What the scene lists in its objects (common/objects/stage.js): the ocean draws it itself, three.js only holds the geometry and counts the matrices (common/objects/sea.js). Its lines in the panel (page/objectspanel.js). changed: on pause the frame is drawn anew (page/main.js) */
 const things = seaForObjects(THREE, sea.core), stage = new SeaStage(THREE, things, new THREE.Scene(), modules, { fail: showError, changed(){ still.view = 'changed'; } }), objectLines = objectsPanel(stage, modules);
 /* The same as in page-ready.js: make(list) — by steps what the objects of a scene need; choose(list) — they are those of the scene now; ready() — they stand where they should; walk(a, b, r) — the way of the camera among them */
-const sceneObjects = { *make(list){ const g = stage.make(list); for (let r; !(r = sea.ours(() => g.next())).done;) yield r.value; }, choose: list => sea.ours(() => objectLines.choose(list)), ready: () => stage.ready(), walk: (a, b, r) => stage.walk(a, b, r) };
+const sceneObjects = { *make(list){ const g = stage.make(list); for (let r; !(r = sea.ours(() => g.next())).done;) yield r.value; }, choose: list => sea.ours(() => objectLines.choose(list)), grown: () => stage.grown, ready: () => stage.ready(), walk: (a, b, r) => stage.walk(a, b, r) };
 camera3.matrixAutoUpdate = false;
 
 /* The frame: linear brightness, 11, 11 and 10 bits, and depth. The tone mapping is our own curve, so that both pages show the same colours (toneCurve, webgl/shaders/common/tone.glsl);

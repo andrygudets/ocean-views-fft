@@ -532,8 +532,8 @@ fn wavesRest(ripples: bool) {
   slowTake(); gMass = pack2x16float(vec2f(slowM.w, slowL)); w1 = Cascade(mix(w1.n, slow1, slowL), mix(w1.c, slowM.x, slowL)); w2 = Cascade(mix(w2.n, slow2, slowS), mix(w2.c, slowM.y, slowS));
   n1 = w1.n; let n2 = w2.n; let n3 = w3.n; let c1 = w1.c; let c2 = w2.c; let c3 = w3.c;
   let c = c1 + c2 + c3;
-  sx = n1.x + n2.x + n3.x; sz = n1.y + n2.y + n3.y;
-  let a = n1.z + n2.z + n3.z; let b = n1.w + n2.w + n3.w;
+  sx = n1.x + n2.x + n3.x; sz = n1.y + n2.y + n3.y; var a = n1.z + n2.z + n3.z; var b = n1.w + n2.w + n3.w;
+  if (gWaked) { let v = wakeWave(rest, fpx); sx += v.x; sz += v.y; gStirred = v.z; }   /* what a body changes in them */
   let J = (1.0 - a) * (1.0 - b) - c * c;
   aPx = abs(dQx.x * dQy.y - dQx.y * dQy.x);   /* area of the pixel footprint on the water, m² */
   /* slope variance of the FFT waves finer than the pixel */
@@ -582,7 +582,7 @@ fn wavesRest(ripples: bool) {
     }
     gust *= min(exp(RIP_MOD * ahead - 0.455 * RIP_MOD * RIP_MOD * max(lostVar(15) - lostF, 0.0)), 4.0);
     var lnP = slowP; if (slowS < 1.0) { lnP = mix(patchLn(qB, fpx), lnP, slowS); }
-    gust *= exp(lnP);
+    gust *= exp(lnP); if (gWaked) { gust *= 1.0 - 0.6 * gStirred; }
     {
       gTwo = pack2x16float(vec2f(min(dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12), 6e4), lm));
       var orbR: vec3f;

@@ -83,10 +83,10 @@ function siltWaves({ speed, amount }, P){
     for (let i = 0; i < 40; i++) k = 0.5 * (k + k0 / Math.tanh(k * P.depth));
     return [H * w / 2.828, k];
   };
-  return { waves: [...of(hsAt(P.U, P.F), peakOmega(P.U, P.F)), ...(P.swell > 0 ? of(P.swell, 2 * Math.PI / P.swellT) : [0, 1])], speed, amount: P.silt * amount };
+  return { waves: [...of(hsAt(P.U, P.F, P.depth), peakOmega(P.U, P.F)), ...(P.swell > 0 ? of(P.swell, 2 * Math.PI / P.swellT) : [0, 1])], speed, amount: P.silt * amount };
 }
 function siltAt({ waves: [a1, k1, a2, k2], speed, amount }, h){
-  const at = (a, k) => a / Math.sinh(Math.min(k * Math.max(h, 0.5), 50));   /* the ground lies deeper than 0.5 m everywhere (floorTopAt): only against a division by 0 */
+  const at = (a, k) => a / Math.sinh(Math.min(k * Math.max(h, 0.5), 50));   /* the ground lies deeper than 0.5 m everywhere (map.top, settings.js): only against a division by 0 */
   const x = Math.max(Math.pow(Math.hypot(at(a1, k1), at(a2, k2)) / speed, 2) - 1, 0);
   return amount * x / (1 + x / 12);
 }

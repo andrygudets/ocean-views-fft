@@ -8,7 +8,7 @@
 
   "place": { "lat": 9.4, "doy": 60 },
   "time": { "hour": 16.5, "day": 0 },
-  "air": { "wind": 4.3, "dir": 135, "cloud": 0.2, "mist": 0.2, "visibility": 23 },
+  "air": { "wind": 4.3, "windMost": 25, "windBare": 40, "dir": 135, "cloud": 0.2, "mist": 0.2, "visibility": 23 },
   "sky": {
     "zenith": [0.05, 0.15, 0.45], "horizon": [0.45, 0.62, 0.85], "sunset": [0.95, 0.5, 0.3],
     "night": 1,
@@ -21,8 +21,8 @@
     "scat": 1, "rays": 0, "snow": 1
   },
   "waves": {
-    "fetch": 60,
-    "swell": 0.4, "swellT": 11.4, "swellDir": -38,
+    "fetch": 60, "fetchMost": 800,
+    "swell": 0.4, "swellMost": 2.5, "swellT": 11.4, "swellDir": -38,
     "chop": 1.1, "brk": 0.25, "glint": 1,
     "glow": 1, "glowFrom": 0.7
   },
@@ -36,6 +36,8 @@
   "sources": {
     "place.doy": "The height of the season, 1 March: dry weather before the storms. All the means below are for 20 February – 10 March or for these two months.",
     "air.wind": "Mean of the ERA5 reanalysis for 2020–2024 at 9.5° N, 97.75° E.",
+    "air.windMost": "An estimate: the squalls of the south-western monsoon.",
+    "air.windBare": "An estimate: a cyclone that passes there once in many years.",
     "air.dir": "Mean vector of the ERA5 reanalysis for 2020–2024 at the same point: from the north-east, the monsoon of the dry season.",
     "air.cloud": "Taken lower than the 0.47 of the ERA5 reanalysis: 0.43 of it are thin high clouds.",
     "water.type": "By the attenuation at 490 nm in the clearest weeks, 0.034–0.036 1/m, near the type IB; at this clarity nearly all that is in the water is its plankton, so the type changes little.",
@@ -44,6 +46,8 @@
     "water.temp": "29.2 °C on the mean by Open-Meteo Marine, 20 February – 10 March 2022–2025.",
     "water.current": "0: no measurements found for such a place, with tidal currents that turn.",
     "waves.fetch": "The way of the north-eastern wind from the mainland, 50–60 km.",
+    "waves.fetchMost": "The open Andaman Sea to the west and south-west; over the reef the depth sets the limit (fetchOn, common/ocean/spectrum.js).",
+    "waves.swellMost": "An estimate.",
     "waves.swell": "The height that brings the whole sea to its mean height there, 0.63 m.",
     "waves.swellT": "Mean of the wave model of Open-Meteo for the same weeks of 2022–2025; the peak period is 1.2 of the mean one.",
     "waves.swellDir": "Mean of the wave model of Open-Meteo for the same weeks of 2022–2025.",

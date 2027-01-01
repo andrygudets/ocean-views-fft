@@ -66,6 +66,9 @@ function buoyAnchor(THREE, paint){
   return o;
 }
 
+/* The shape of the hull, the only one: sections from below, [height over the waterline, radius], m; two at one height — a step (common/objects/hull.js). It is drawn by them, and by them the card counts its buoyancy and where the water stands on it.
+   The weight that keeps it upright, a cone, the can, its shoulder; the mast and the top mark */
+const SHAPE = [[-1.9, 0.14], [-1.15, 0.14], [-1.15, 0.5], [-0.8, BuoyPhysics.R], [0.5, BuoyPhysics.R], [0.65, 0.62], [0.65, 0.42], [2.15, 0.16], [2.15, 0.3], [2.6, 0]];
 /* The buoy as an object in the water: its shapes, its tree of parts, and what moves them; its lines in the panel — the state of the lantern and, while it is not off, the reach of its lamp (common/scene/lamps.js) */
 function create(params, id){
   const { THREE, SeaObject, core } = kit, { medium } = core;
@@ -74,11 +77,9 @@ function create(params, id){
   /* a can with a mast and a top mark; zero of the hull is the waterline */
   const can = group('can'), mast = group('mast'), lens = group('lens'), hull = group('hull');
   const drum = (o, r0, r1, h, y, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 32), m); c.position.y = y; o.add(c); };
-  drum(can, R, R, 1.3, -0.15, coat); drum(can, 0.62, R, 0.15, 0.575, coat); drum(can, R, 0.5, 0.35, -0.975, coat);
+  SHAPE.forEach(([y, r], i) => { const [a, q] = SHAPE[i - 1] || [y]; if (y > a) drum(y > 0.65 ? mast : can, r, q, y - a, (a + y) / 2, i > 1 ? coat : steel); });
   drum(can, R + 0.015, R + 0.015, 0.16, 0.3, white);
-  drum(can, 0.14, 0.14, 0.8, -1.5, steel);                 /* weight that keeps it upright */
-  drum(mast, 0.16, 0.42, 1.5, 1.4, coat); drum(mast, 0.27, 0.32, 0.3, 1.45, white);
-  drum(mast, 0.0, 0.3, 0.45, 2.37, coat);
+  drum(mast, 0.27, 0.32, 0.3, 1.45, white);
   drum(mast, 0.03, 0.03, 0.18, 2.585, steel);              /* stem of the lens */
   const hue = new THREE.Color().setRGB(...params.color), glass = Object.assign(paint(hue.clone().multiplyScalar(0.1), 0.15), { emissive: hue, emissiveIntensity: 0 });   /* unlit it is dark glass of the colour of its light */
   drum(lens, 0.09, 0.09, 0.16, LENS_Y, glass);

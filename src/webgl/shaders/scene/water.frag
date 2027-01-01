@@ -142,16 +142,17 @@ void main(){
   float sigV = sqrt(0.5 * varU);   /* spread of the slopes that the pixel does not show, along one axis. From here on varU and alpha2 come from it: one number waits in place of three */
   /* What lies in the water: the floor and the objects of a host stand in one picture as they are seen through flat water (webgl/scene/ground.js), and the ray turned by the waves takes its point from it. The water adds the rest: the light that is
      left at that depth with the veins of the waves, and what it takes and gives on the way to the eye, by the same law as underFog (common/underwater.glsl). On the way out into the air the radiance drops by n² = 1.7689, like that of the
-     body (Linf already has it). vSee — what the eye notices of the floor there (scene/nodes.frag); where an object may be met, the floor beside it is never faded */
+     body (Linf already has it). vSee — what the eye notices of the floor there (scene/nodes.frag); the floor fades by it alike everywhere, also where an object may be met: what stands higher than the floor there does not (show) */
   bool things = uObjOn > 0.5 && vLook.z < vLook.w, floorHere = hFloor > 0.0 && vSee > 0.0;
   if (!hid && (floorHere || things)){
     /* len — the way to the floor by the nodes, near — the nearest place where the ray may meet anything: a thing (scene/nodemarks.frag) or the floor */
-    float ty = max(-T.y, 0.1), sO = 0.0, show = things ? 1.0 : vSee, len = hFloor > 0.0 ? hFloor / ty : 1e5, near = things ? min(vLook.z, len) : len;
+    float ty = max(-T.y, 0.1), sO = 0.0, len = hFloor > 0.0 ? hFloor / ty : 1e5, near = things ? min(vLook.z, len) : len;
     gHit = 0;
     vec4 ob = uGround < 0.5 && !things ? vec4(0.0) : objMeet(vWorld, T, vec2(0.0, uBottom > 0.5 ? (vWorld.y + floorDeep() + 1.0) / ty : min(vLook.w, seenEnd(ty))), near,
                       vec2(fpx, max(fpx / dist, (1.0 - 0.75 * clamp(dot(N, V), 0.0, 1.0) / ty) * sigV)), true, false, sO);
     /* where the ray has met nothing for sure, the floor lies as deep as the nodes say; nothing is nearer than near. By the guess of objMeet alone far sand comes up to the surface and shines through */
     if (hFloor > 0.0) sO = gHit > 1 || (gHit > 0 && !things) ? len : things ? max(sO, near) : sO;
+    float show = !things ? vSee : hFloor > 0.0 ? mix(vSee, 1.0, smoothstep(0.3, 1.2, (len - sO) * ty)) : 1.0;   /* by how high over the floor the ray has ended, m */
     if (floorHere && ob.a < 0.99){   /* beyond the picture: the mean colour of the floor */
       vec3 p = vWorld + T * len;
       under = mix(Linf, floorColorFar(p, S) / 1.7689 * exp(-cT * len) + Linf * (1.0 - exp(-(cT + uKdT * -T.y) * len)), vSee);

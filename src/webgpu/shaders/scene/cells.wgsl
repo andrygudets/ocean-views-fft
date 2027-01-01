@@ -1,6 +1,6 @@
 /* What is known of a cell of the even mesh of the screen before the water is drawn, a word a cell; a triangle of the water takes what is known of all the cells under it (scene/split.wgsl).
    Bit 3 — there may be foam or a breaking crest in it: only in such cells the foam pass counts anything (scene/waterfoam.wgsl). Bit 1 — the light of lamps may be
-   seen there, bit 2 — a reflected ray may meet a thing, bit 4 — the floor or a thing may be seen in the water: which program of the water draws it (scene/kinds.wgsl) */
+   seen there, bit 2 — a reflected ray may meet a thing, bit 4 — the floor or a thing may be seen in the water: which program of the water draws it (scene/kinds.wgsl); bit 5 — a body changes the water there (common/wakeat.wgsl) */
 @group(0) @binding(AUTO) var<storage, read_write> cellsOut: array<u32>;
 fn nodeAt(p: vec2u, k: u32) -> vec4f { return nodes[4u * (p.y * u32(cam.nodesW) + p.x) + k]; }
 /* The corners and the middle, by a level of the fields as coarse as the cell */
@@ -38,5 +38,6 @@ fn thingAt(p: vec2i) -> bool {
   if (mod1(sea.marks, 2.0) > 0.5 && lampAt(vec2i(p))) { w |= 2u; }
   if (sea.marks > 1.5 && thingAt(vec2i(p))) { w |= 4u; }
   for (var k = 0u; k < 4u; k++) { let c = p + vec2u(k & 1u, k >> 1u); let look = nodeAt(c, 2u); if (nodeAt(c, 3u).w > 0.0 || (sea.objOn > 0.5 && look.z < look.w)) { w |= 16u; } }
+  let a = nodeAt(p, 1u).xy; let b = nodeAt(p + 1u, 1u).xy; if (waveNear(0.5 * (a + b), distance(a, b))) { w |= 32u; }
   cellsOut[p.y * n.x + p.x] = w;
 }

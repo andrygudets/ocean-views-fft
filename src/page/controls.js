@@ -248,6 +248,11 @@ function valueText(k){
   const x = parseFloat(ui[k].value), v = SCALES[k] ? SCALES[k][0](x) : x / (k === 'foam' ? 0.015 : 1);
   return String(+v.toFixed(2)) + (k === 'speed' ? '×' : '');
 }
+/* The sliders of the waves go no farther than this sea does (seaMost, common/ocean/settings.js), with the corals shown or without; a slider that stands beyond its new end goes back to it by itself. In every frame, by readSettings: the corals are switched elsewhere */
+function limitLines(D){
+  const most = ocean.most(D, !sceneObjects.grown());
+  for (const [k, name] of [['amp', 'wind'], ['fetch', 'fetch'], ['swell', 'swell']]) if (+ui[k].max !== most[name]){ ui[k].max = most[name]; document.getElementById(labels[k]).textContent = valueText(k); }
+}
 function refreshLabels(){
   for (const k in labels) document.getElementById(labels[k]).textContent = valueText(k);
   showLines();
@@ -256,6 +261,7 @@ function refreshLabels(){
 }
 /* The description of the sea with the values of the panel and the clock written into it — the only thing the ocean knows about the panel. What the scene lacks stays as the description has it */
 function readSettings(){
+  limitLines(seaNow);
   for (const k in FIELDS){
     if (absent(k)) continue;
     const e = ui[k], [part, field] = FIELDS[k], v = e.type === 'checkbox' ? e.checked : e.type === 'range' ? parseFloat(e.value) : e.value;
@@ -269,6 +275,7 @@ function readSettings(){
 function applySea(){
   seaNow = ocean.scene(ui.sea.value);
   clock.hour = seaNow.time.hour; clock.day = seaNow.time.day;
+  limitLines(seaNow);   /* before the values: under the limits of the sea before they would be cut */
   fill({ ...panelOf(seaNow), ...PAGE_SETTINGS, hour: clock.hour }, ['sea']);
   Object.assign(cam, CAM_START); Object.assign(boatCam, BOAT_START);
   const c = skyNow();

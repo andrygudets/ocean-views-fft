@@ -8,7 +8,7 @@
 
   "place": { "lat": 19.5, "doy": 105 },
   "time": { "hour": 16.5, "day": 0 },
-  "air": { "wind": 5.5, "dir": 175, "cloud": 0.2, "mist": 0.2, "visibility": 23 },
+  "air": { "wind": 5.5, "windMost": 30, "windBare": 60, "dir": 175, "cloud": 0.2, "mist": 0.2, "visibility": 23 },
   "sky": {
     "zenith": [0.05, 0.15, 0.45], "horizon": [0.45, 0.62, 0.85], "sunset": [0.95, 0.5, 0.3],
     "night": 1,
@@ -21,14 +21,14 @@
     "scat": 1, "rays": 0, "snow": 1
   },
   "waves": {
-    "fetch": 50,
-    "swell": 0.9, "swellT": 6.8, "swellDir": -155,
+    "fetch": 50, "fetchMost": 800,
+    "swell": 0.9, "swellMost": 2.5, "swellT": 6.8, "swellDir": -155,
     "chop": 1.2, "brk": 0.4, "glint": 1,
     "glow": 1, "glowFrom": 0.7
   },
   "foam": { "amount": 0.015, "texture": 0.6, "breakup": 0.5, "decay": 0.7, "spray": 0.15 },
   "life": { "chl": 0.07, "patches": 1, "chalk": 0, "glow": 0.2, "sparks": 0.8 },
-  "floor": { "on": true, "kind": "bank", "depth": 8, "silt": 1 },
+  "floor": { "on": true, "kind": "bank", "depth": 11, "silt": 1 },
   "objects": [
     {
       "id": "buoy", "use": "buoy",
@@ -129,6 +129,8 @@
   "sources": {
     "place.doy": "The middle of April: the dry season, before the hurricanes, the calmest and clearest of the dry months there. All the means below are for April.",
     "air.wind": "Mean of the ERA5 reanalysis for 2020–2024 at 19.5° N, 81° W, south of Grand Cayman.",
+    "air.windMost": "An estimate: a tropical storm.",
+    "air.windBare": "An estimate: a strong hurricane. The corals would not bear it.",
     "air.dir": "Mean vector of the ERA5 reanalysis for 2020–2024 at the same point: the trade from the east.",
     "air.cloud": "Taken a little lower than the 0.28 of the ERA5 reanalysis: 0.16 of it are thin high clouds.",
     "water.type": "Plankton-poor blue waters (Kd(490) from 0.03 m⁻¹, NOAA, Zhao et al. 2013); the turquoise comes from the shallow carbonate sand.",
@@ -138,12 +140,15 @@
     "water.current": "0: weak there and turning with the eddies, 0.16 m/s on the mean of April 2014–2018 (OSCAR, currents by satellite).",
     "water.currentDir": "No steady direction, see water.current.",
     "waves.fetch": "An estimate.",
+    "waves.fetchMost": "The open sea to the east; over the bank the depth sets the limit (fetchOn, common/ocean/spectrum.js).",
+    "waves.swellMost": "An estimate.",
     "waves.swell": "The mean height of the swell itself there.",
     "waves.swellT": "Mean of the wave model of Open-Meteo for the same month of 2022–2025; the peak period is 1.2 of the mean one.",
     "waves.swellDir": "Mean of the wave model of Open-Meteo for the same month of 2022–2025.",
     "waves.chop": "An estimate.",
     "waves.brk": "An estimate.",
     "foam": "An estimate.",
+    "floor.depth": "An estimate, as the shape of the bank is.",
     "floor.kind": "The sand is that of coral reefs, measured; the shape of the bank, with its shoals, its channels and its slope, is made up, not surveyed (src/floors/bank).",
     "life.chl": "Median of April 2010–2020 by satellite, 0.060–0.075 by the years (MODIS-Aqua), south of Grand Cayman.",
     "life.glow": "As the open Sargasso Sea in summer, 600–1200 flashes per m³ (Van Keuren et al. 1990); a bay with Pyrodinium is about 160."

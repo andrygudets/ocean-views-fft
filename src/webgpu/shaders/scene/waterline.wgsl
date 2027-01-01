@@ -3,5 +3,5 @@
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) q: vec3u) {
   if (any(q.xy >= textureDimensions(lineOut))) { return; }
   let ndc = (vec2f(q.xy) + 0.5) / vec2f(textureDimensions(lineOut)) * 2.0 - 1.0; let p = cam.eye + cam.nearZ * (cam.fwd + ndc.x * cam.right + ndc.y * cam.up);
-  textureStore(lineOut, q.xy, vec4f(p.y - waterHeightAt(p.xz, sea.windD), 0.0, 0.0, 0.0));
+  textureStore(lineOut, q.xy, vec4f(p.y - waterDrawnAt(p.xz, sea.windD), 0.0, 0.0, 0.0));
 }

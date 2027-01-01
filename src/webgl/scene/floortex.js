@@ -14,8 +14,8 @@
    which writes the heights and their slopes into FT_N x FT_N cells.
    The drawn floor is more than the tile: floorRelief reads it at three scales, floorGround adds the map and floorHc the depth of the sea. What only estimates where the floor lies takes it 2 m above the depth of the sea,
    which holds for a tile with a mean relief of about FT_HM = 0.6 m; with a map — between its low and its high above that (floorSpan here, uFloorMapH in the shaders).
-   The waves do not know the map: they are computed for the depth of the sea. So that their troughs do not lay the ground bare, it bends under a limit there, P.floor.map.top, m over the depth of the waves
-   (floorTopAt, common/ocean/spectrum.js). It follows the waves: whoever keeps a height of the floor keeps it for the waves of that frame.
+   The waves do not know the map: they are computed for the depth of the sea. So that their troughs do not lay the ground bare, it bends under a limit there, P.floor.map.top, m over the depth of the sea
+   (common/ocean/settings.js). It goes by the highest waves that the sea may have, not by those of now: the floor stands still.
 
    Floor tile: one repeating FT_N x FT_N texture per FT_T m period (common/config.js).
    Drawn once — when the floor is enabled and when it becomes another floor, then mip levels; moving the camera costs it nothing.

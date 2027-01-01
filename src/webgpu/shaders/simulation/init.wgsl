@@ -14,6 +14,8 @@ fn dwdk(k: f32) -> f32 {
   let t = tanh(min(kh, 20.0));
   return G * (t + min(kh, 1e4) * (1.0 - t * t)) / (2.0 * max(omega(k), 1e-6));
 }
+/* What the depth leaves of a wind wave: a copy of shallowKeep (common/ocean/spectrum.js) */
+fn shallowKeep(k: f32) -> f32 { let x = min(k * sea.depth, 20.0); let t = tanh(x); return t * t / (1.0 + 2.0 * x / sinh(2.0 * x)); }
 fn spectrum(K: vec2f) -> f32 {
   let k = length(K);
   if (k < max(sea.tiles[cas].z, 1e-6) || k >= sea.tiles[cas].w) { return 0.0; }
@@ -28,7 +30,7 @@ fn spectrum(K: vec2f) -> f32 {
      the total energy is the same as that of the former 0.1/(2π) over the whole circle). Against the wind there are no waves at all.
      The same distribution — in spectrumJS (common/ocean/spectrum.js). */
   let D = select(0.0, 0.1 / PI + 0.9 * (2.0 / PI) * c * c, (c > 0.0));
-  return S * D * dwdk(k) / k;
+  return S * D * shallowKeep(k) * dwdk(k) / k;
 }
 /* The same spectrum as swellJS (common/ocean/spectrum.js) */
 fn swell(K: vec2f) -> f32 {

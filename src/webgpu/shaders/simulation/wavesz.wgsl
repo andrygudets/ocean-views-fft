@@ -18,3 +18,12 @@
     textureStore(heightsOut, at, g.y, vec4f(d.w, d.y, 0.0, 0.0));
   }
 }
+/* The second half of mainOrbit (wavesx.wgsl) */
+@group(0) @binding(AUTO) var<storage, read> orbitLines: array<vec2f>;
+@group(0) @binding(AUTO) var<storage, read_write> orbitOut: array<vec2f>;
+@compute @workgroup_size(64) fn mainOrbit(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) g: vec3u) {
+  let o = 65536u * g.y;
+  for (var k = 0u; k < 4u; k++) { let y = 4u * i + k; la[rev4(y)] = vec4f(orbitLines[o + 256u * g.x + y], 0.0, 0.0); }
+  workgroupBarrier(); fftLines(i, false);
+  for (var k = 0u; k < 4u; k++) { let y = 4u * i + k; orbitOut[o + 256u * y + g.x] = la[y].xy; }
+}

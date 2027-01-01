@@ -80,7 +80,8 @@ fn surfaceAt(p: vec2f) -> vec4f {
   if (l.y < 1.0) { b = mix(splineFast(disp2T, u2), b, smoothstep(0.5, 1.0, l.y)); }
   if (l.z < 1.0) { c = mix(splineFast(disp3T, u3), c, smoothstep(0.5, 1.0, l.z)); }
   let lip = lipAt(p);
-  return vec4f(vec3f(p.x, 0.0, p.y) + a.xyz + b.xyz + c.xyz + lip, bitcast<f32>(pack2x16float(lip.xz)));
+  let own = vec3f(0.0, wakeLift(p, sf), 0.0);   /* what a body changes */
+  return vec4f(vec3f(p.x, 0.0, p.y) + own + a.xyz + b.xyz + c.xyz + lip, bitcast<f32>(pack2x16float(lip.xz)));
 }
 /* The worth of the middle p of a side 2h long: by how many pixels at most the waves leave a straight side there, over what is allowed */
 fn worth(p: vec2f, h: f32) -> f32 {
@@ -94,6 +95,7 @@ fn worth(p: vec2f, h: f32) -> f32 {
     let k = 2.0 * soft / array<f32, 3>(max(sea.farWave.x, 25.0), 25.0, 7.0)[c]; let left = 1.0 / (1.0 + k * k);   /* what the smoothing leaves of the longest waves of the cascade */
     miss += min(0.5 * h * h * a, 2.0 * b.x) * left; crest = max(crest, b.y);
   }
+  if (waveNear(p, R)) { let b = wakeBend(p, R); let k = 0.7 * soft; miss += 2.0 * min(0.5 * h * h * b.x, 2.0 * b.y) / (1.0 + k * k); }   /* what a body changes: looked at from near by */
   let need = miss * clamp((d + R) / r, 0.35, 1.0) * (1.0 + SPLIT_CREST * crest) / (sea.split * bitcast<f32>(atomicLoad(&count[4])));
   let long = 2.0 * h / r; let seen = long / sea.pixAng;   /* the side: a share of the way to it; pixels, if it stood across the view */
   return max(min(need / (r * sea.pixAng), seen / SPLIT_LEAST), max(long / SPLIT_DEEP, seen / SPLIT_WIDE * sqrt(up / r)));

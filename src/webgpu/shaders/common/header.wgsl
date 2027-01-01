@@ -90,5 +90,5 @@ const SPLIT_UNIT: f32 = TILE1_M / 32768.0;
 fn restOf(p: vec2i) -> vec2f { return (vec2f(p) + 64.0) * SPLIT_UNIT; }   /* the values of the cascade stand in the middles of its cells */
 /* The rest points of the corners */
 fn restsOf(at: vec4i) -> array<vec2f, 3> { let m = at.xy + at.zw; let e = vec2i(-at.w, at.z); return array<vec2f, 3>(restOf(m + e), restOf(m - e), restOf(at.xy)); }
-fn triOf(g: vec2u) -> u32 { return (g.r & 0x7FFFu) | ((g.g & 0x3FFFu) << 15u); }   /* number of the triangle by placeT, in waterReady */
+fn triOf(g: vec2u) -> u32 { return (g.r & 0x7FFFu) | ((g.g & 0x1FFFu) << 15u); }   /* number of the triangle by placeT, in waterReady */
 @group(0) @binding(AUTO) var<storage, read> lampMarks: array<u32>;   /* at which nodes the light of lamps may be seen (scene/lampmark.wgsl) */

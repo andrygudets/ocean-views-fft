@@ -14,23 +14,31 @@ function rippleRide(U){ return 0.16 * Math.min(Math.max((U - 2) / 7, 0), 1.4) * 
 function shortShare(k){ const t = Math.min(Math.max((k - 1.9635) / 1.1781, 0), 1); return t * t * (3 - 2 * t); }
 /* Slope variance of the wind waves per unit of ln k in the tail of the spectrum: the level, and the peak frequency that cuts it */
 function tailOf(U, F){ return [0.038 * Math.pow(U * U / (F * G), 0.22), peakOmega(U, F)]; }
-/* Depth the floor is drawn at and the waves are computed for, m: the depth of the sea, lowered at high waves so that troughs do
-   not reach the sand (margin 9 m). One depth for both: with the waves computed for the 8 m of the Caribbean and Hs 16 m
-   they were too short and steep, and the surface folded over itself. */
-function floorDepthAt(U, F, swell, depth){ return Math.max(depth, 1.3 * Math.hypot(hsAt(U, F), swell) + 9); }
-/* The highest place the ground of a floor with a map of heights may have, m from the mean level of the water: its banks stand above that depth, and the troughs must not lay them bare either (margin 2 m) */
-function floorTopAt(U, F, swell){ return -(1.3 * Math.hypot(hsAt(U, F), swell) + 2); }
-/* Hs from the integral of the JONSWAP spectrum over frequency, m: it does not depend on the depth (within 1 % of the grid at a
-   fetch of 100 km, 6 % lower at 800 km and 100 m/s). */
-function hsAt(U, F){
+/* What a sea kh deep, in wave numbers, leaves of the energy of a wind wave: 1 over deep water, less where the wave feels the ground (the spectrum TMA, Bouws et al. 1985, by Kitaigorodskii). Copies: simulation/init.frag, simulation/init.wgsl */
+function shallowKeep(kh){ const x = Math.min(kh, 20), t = Math.tanh(x); return t * t / (1 + 2 * x / Math.sinh(2 * x)); }
+/* Hs from the integral of the spectrum over frequency, m, in a sea h metres deep (within 1 % of the grid at a fetch of 100 km, 6 % lower at 800 km and 100 m/s over deep water) */
+function hsAt(U, F, h){
   const wp = peakOmega(U, F), alpha = 0.076 * Math.pow(U * U / (F * G), 0.22);
   let m0 = 0;
   for (let w = 0.4 * wp; w < 12 * wp; w *= 1.02){
     const sg = w <= wp ? 0.07 : 0.09;
     m0 += alpha * G * G / Math.pow(w, 5) * Math.exp(-1.25 * Math.pow(wp / w, 4))
-        * Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp))) * w * 0.02;
+        * Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp))) * w * 0.02 * shallowKeep(w * w * h / G / Math.sqrt(Math.tanh(w * w * h / G)));   /* kh by Eckart, within 5 % */
   }
   return 4 * Math.sqrt(m0);
+}
+/* How high waves get in a shallow sea, in shares of its depth: [those of the wind, together with the swell]. SHALLOW — with something that grows up from the floor, as corals: no trough may bare it; BARE — over the ground alone, as high as waves get there at all before they break. Higher ones lose at the ground what the wind gives them, and break. By Young and Verhagen 1996 a lake 10 m deep has 0.25 at 25 m/s and 0.35 at 40 */
+const SHALLOW = [0.28, 0.3], BARE = [0.47, 0.5];
+/* The fetch, m, from which on the waves of the wind U do not grow any more in a sea h metres deep, where they get no higher than most, m; F where they still do. The last answer is kept: it is asked for in every frame */
+const fetchLast = { key: '', F: 0 };
+function fetchOn(U, F, h, most){
+  const key = [U, F, h, most].join();
+  if (key !== fetchLast.key){
+    let lo = Math.min(1e4, F), hi = F;
+    if (hsAt(U, hi, h) > most){ for (let i = 0; i < 12; i++){ const m = Math.sqrt(lo * hi); if (hsAt(U, m, h) > most) hi = m; else lo = m; } hi = lo; }
+    Object.assign(fetchLast, { key, F: hi });
+  }
+  return fetchLast.F;
 }
 function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
   const k = Math.hypot(kx, kz);
@@ -39,7 +47,7 @@ function spectrumJS(kx, kz, U, F, wang, kmin, kmax, h){
   const alpha = 0.076 * Math.pow(U * U / (F * G), 0.22);
   let S = alpha * G * G / Math.pow(w, 5) * Math.exp(-1.25 * Math.pow(wp / w, 4));
   const sg = w <= wp ? 0.07 : 0.09;
-  S *= Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp)));
+  S *= Math.pow(3.3, Math.exp(-(w - wp) * (w - wp) / (2 * sg * sg * wp * wp))) * shallowKeep(k * h);
   const c = Math.cos(Math.atan2(kz, kx) - wang);
   /* the same angular distribution as in simulation/init.frag: 90 % cos² and 10 % exactly within the half-plane ±90°
      from the wind (0,1/π); there is no energy against the wind */

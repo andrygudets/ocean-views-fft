@@ -24,6 +24,7 @@
      solid([x, y, z]) — optional: about how far it is from this place in the world to its nearest surface, m, below 0 inside: the camera does not go through it (walk);
      feet([x, y, z], far) — optional: where dead coral lies thick in the sand, around the things that stand there, those within far m of this place at least: [{ at — [x, z], the middle, axis — [cos, −sin] of its turn around the vertical, half — [a, b],
        half its extents along its own axes }], world, m. The floor shows it where its look has rubble (src/floors/floor.schema.json);
+     grows — optional, true: it grows up from the floor, as corals do, so high waves would bare it: while it is shown the sea is not rougher than its scene allows;
      free() — optional: the object is not needed any more; it lets go of what it holds besides trees and sets: probes, targets, textures of its own. After it the stage disposes of all geometries and materials under
        trees and sets. One that other objects of the module share may be disposed of too: three.js puts it on the graphics card again when it is next drawn;
      rows — its lines in the panel under its checkbox (page/objectspanel.js), [] — none: [{ key — name of the line, that of the param it changes, if it changes one; type — 'checkbox' or 'range', min, max, step — of a
@@ -85,6 +86,8 @@ class SeaStage {
     }
     return p;
   }
+  /* Does anything stand in the water that grows up from the floor? The waves leave it room (bare, common/ocean/settings.js) */
+  get grown(){ return this.items.some(q => q.on && q.object.grows); }
   /* Is everything that is switched on in its place? */
   ready(){ return this.items.every(q => !q.on || !q.object.ready || q.object.ready()); }
   #item({ id, use, params }){

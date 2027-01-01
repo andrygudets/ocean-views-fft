@@ -33,12 +33,12 @@ gpuMipsDrawnFor(noiseTex.format);
 const progClouds = gpuRender('clouds', NUMBERS + NOISE + FULL_VS + CLOUDS_FS, { targets: ['r8unorm'] }), SKY = NUMBERS + NOISE + SCENE + TONE + KEEP + LIGHTING;
 const progSkyMap = gpuRender('sky map', SKY + FULL_VS + SKYMAP_FS, { targets: ['rgba16float'] });
 yield;
-const progCamera = gpuCompute('camera', NUMBERS + NOISE + SCENE + SPECTRUM + CUBIC + BREAKFIELD + WATERHEIGHT + FAN + CAMERA_CS), progLine = gpuCompute('waterline', NUMBERS + CUBIC + BREAKFIELD + WATERHEIGHT + WATERLINE_CS), progNodes = gpuCompute('nodes', NUMBERS + NOISE + SCENE + CUBIC + BREAKFIELD + SKYAT + NODELOOK + PLANKTON + FAN + FANREST + NODES_CS);
+const progCamera = gpuCompute('camera', NUMBERS + NOISE + SCENE + SPECTRUM + CUBIC + BREAKFIELD + WATERHEIGHT + WAKE_AT + FAN + CAMERA_CS), progLine = gpuCompute('waterline', NUMBERS + CUBIC + BREAKFIELD + WATERHEIGHT + WAKE_AT + WATERLINE_CS), progNodes = gpuCompute('nodes', NUMBERS + NOISE + SCENE + CUBIC + BREAKFIELD + SKYAT + NODELOOK + PLANKTON + FAN + FANREST + NODES_CS);
 const progWaterMap = gpuRender('water in the frame', SKY + PLANKTON + WATERMASS + BREAKFIELD + FAN + FANREST + FULL_VS + WATERMAP_FS, { targets: Array(4).fill('rgba16float') });
 /* The surface of the water (scene/split.wgsl): room for so many triangles, all that come up while they divide; SPLIT_MISS — see sea.split. The estimate is from above: what is drawn misses by about a tenth of it. SPLIT_STEPS — 23 halvings from the first triangles to the smallest, and one step more in which those stay */
 /* A halved triangle leaves the list for two others, so no more than half of all stay, and half of the first ones (2 · 88 · 88, mainBase) */
 const TRIS_MOST = 300000, TRIS_STAY = TRIS_MOST / 2 + 88 * 88, SPLIT_MISS = 10, SPLIT_STEPS = 24, SPLIT_DEEPER = 2, LEVEL = gpuStruct('Level', { l: 'u32' }), levels = [1, 2, 3, 4, 5, 6, 7, 8].map(l => { const p = gpuParams(LEVEL); p.set({ l }); return { l, p }; });
-const progSplit = Object.fromEntries(['Lip', 'Field', 'Most', 'Start', 'Rows', 'Base', 'Next', 'Split', 'End', 'Stay'].map(n => [n, gpuCompute('surface, ' + n, NUMBERS + LEVEL.wgsl + NOISE + SCENE + CUBIC + BREAKFIELD + FAN + FANREST + NODES_CS + HALVING + SPLIT_CS.replace(/struct Level [^}]*}/, ''), 'main' + n)]));
+const progSplit = Object.fromEntries(['Lip', 'Field', 'Most', 'Start', 'Rows', 'Base', 'Next', 'Split', 'End', 'Stay'].map(n => [n, gpuCompute('surface, ' + n, NUMBERS + LEVEL.wgsl + NOISE + SCENE + CUBIC + BREAKFIELD + FAN + FANREST + NODES_CS + HALVING + WAKE_AT + SPLIT_CS.replace(/struct Level [^}]*}/, ''), 'main' + n)]));
 const splitCount = gpuBuffer('surface, count', 24, 'storage from'), splitCall = gpuBuffer('surface, calls', 16, 'storage indirect'), splitField = gpuBuffer('surface, field', 3 * 87381 * 8, 'storage'), splitView = gpuBuffer('surface, view', 640, 'storage'), splitLip = gpuBuffer('surface, lip', 256 * 256 * 16, 'storage'), splitTold = { all: 0, seen: 0 };
 const splitTell = gpuTell(splitCount, got => { [splitTold.all, splitTold.seen] = new Uint32Array(got); });
 gpuThings.waterTris = gpuBuffer('surface, triangles', 64 * TRIS_MOST, 'storage'); gpuThings.waterSeen = gpuBuffer('surface, those that stay', 4 * TRIS_STAY, 'storage'); gpuThings.waterReady = gpuBuffer('surface, ready for the pixels', 88 * TRIS_STAY, 'storage');
@@ -53,8 +53,8 @@ function splitRun(){
 }
 const progSeen = gpuCompute('floor, seen', NUMBERS + NOISE + SCENE + TONE + SKYAT + FAN + WATERMAP + PLUME_COMMON + SPRAY_COMMON + KEEP + NOTICED + BEND + LAMPS_NOW + LAMPS_COMMON + FLOORSEEN_CS);
 const progLampMark = gpuCompute('lamps, marks', NUMBERS + TONE + NOTICED + BEND + LAMPS_NOW + LAMPS_COMMON + WATERMAP + LAMPMARK_CS);
-const progCells = gpuCompute('cells', NUMBERS + CELLS_CS), progNodesPack = gpuCompute('nodes, packed', NUMBERS + CELLS_CS, 'mainPack'), progPlace = gpuRender('water, place', NUMBERS + PLACE, { targets: ['rg16uint'], depth: { compare: 'less' } });
-const WATER = SKY + PLANKTON + WATERMASS + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + SKYAT + BEND + LAMPS_NOW + LAMPS_COMMON + WATERSURFACE + WATERMESH;
+const progCells = gpuCompute('cells', NUMBERS + WAKE_AT + CELLS_CS), progNodesPack = gpuCompute('nodes, packed', NUMBERS + WAKE_AT + CELLS_CS, 'mainPack'), progPlace = gpuRender('water, place', NUMBERS + PLACE, { targets: ['rg16uint'], depth: { compare: 'less' } });
+const WATER = SKY + PLANKTON + WATERMASS + UNDERWATER + WATERLINE + CUBIC + BREAKFIELD + SKYAT + BEND + LAMPS_NOW + LAMPS_COMMON + WAKE_AT + WATERSURFACE + WATERMESH;
 yield;
 const SLOW_FORMAT = 'rgba16float', progSlow = gpuRender('water, slow', WATER + FULL_VS + SLOW_FS, { targets: Array(4).fill(SLOW_FORMAT), fs: 'fsSlow' });
 yield;
@@ -194,6 +194,7 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
   const sees = surfaceMaySee(view, th, hs);   /* scene/seen.js */
   if (sees) rippleRun(rip); else if (rip.spectrum) rippleSpectrum();
   bodiesRun(P);
+  flowRun(P, sees, eye, time);   /* the water around a body (scene/flow.js) */
   camTell.ask({ ox: world.ox, oz: world.oz });
   probesAsk(P, time, ftKind);
   const looks_ = bottom && mayDry;   /* the water looks for the floor */

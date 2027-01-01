@@ -1,7 +1,7 @@
 /* What createOceanSteps returns: the whole of the ocean for a host. Nothing else of the core is seen from outside. The parts that are the same as in the WebGL page are described in webgl/api.js */
 await gpuBuilt();
 const API = {
-  scene: sceneOf, lacks: sceneLacks, params: (D, view) => frameParams(D, view),   /* view — { wire }: the wire mode */
+  scene: sceneOf, lacks: sceneLacks, most: seaMost, params: (D, view) => frameParams(D, view),   /* view — { wire, bare }: the wire mode; nothing that grows up from the floor is shown (common/ocean/settings.js) */
   scenes: sceneList(), places: placesOf,
   sky(D){
     const c = placeMoon(celestial(D.place.lat, D.place.doy, D.time.day, D.time.hour), { mode: D.sky.moon, h: D.sky.moonH, lit: D.sky.moonPh });

@@ -87,7 +87,7 @@ function frame(now){
 
   if (!flight.step(dtCam)) travel(dtCam);
 
-  const P = ocean.params(readSettings(), { wire: ui.wire.checked, debug: ui.debug.checked, debugBig: dbgBig });
+  const P = ocean.params(readSettings(), { wire: ui.wire.checked, bare: !sceneObjects.grown(), debug: ui.debug.checked, debugBig: dbgBig });
   if (paused){
     if (fpsT !== 0){ fpsEl.textContent = L('paused', 'пауза'); fpsT = 0; }
     if (!stillStep(P, W, H) && !loading.up){ requestAnimationFrame(frame); return; }
