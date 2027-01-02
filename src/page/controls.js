@@ -158,8 +158,11 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 const ui = {};
-['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','hints','bottom','auto','wire','debug'].forEach(id => ui[id] = document.getElementById(id));
-const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio' };
+['amp','fetch','swell','chop','wind','foam','sprayAmt','ftex','foamDecay','foamBreakup','glint','brk','sea','clar','silt','scat','glow','glowFrom','hour','speed','cloud','mist','moon','moonH','moonPh','rays','snow','plk','plkVar','cocco','bio','boat','hints','bottom','auto','wire','debug','wake','wakeShow','wakeSize','wakeDies','wakeRipple','wakeFar'].forEach(id => ui[id] = document.getElementById(id));
+const labels = { amp:'vAmp', fetch:'vFetch', swell:'vSwell', chop:'vChop', wind:'vWind', foam:'vFoam', sprayAmt:'vSprayAmt', ftex:'vFtex', foamDecay:'vFoamDecay', foamBreakup:'vFoamBreakup', glint:'vGlint', brk:'vBrk', clar:'vClar', silt:'vSilt', scat:'vScat', glow:'vGlow', glowFrom:'vGlowFrom', hour:'vHour', speed:'vSpeed', cloud:'vCloud', mist:'vMist', moonH:'vMoonH', moonPh:'vMoonPh', rays:'vRays', snow:'vSnow', plk:'vPlk', plkVar:'vPlkVar', cocco:'vCocco', bio:'vBio', wakeSize:'vWakeSize', wakeDies:'vWakeDies', wakeRipple:'vWakeRipple', wakeFar:'vWakeFar' };
+/* The waves of the bodies (flowSet, webgpu/scene/flow.js): a control and the field that it sets. wake switches all of them, wakeShow the lines where they are counted; the others show and set the numbers of the body whose water is counted now, each has its own (wake in the params of its module). The ocean on WebGL has none of them */
+const WAKES = { wake: 'on', wakeShow: 'show', wakeSize: 'size', wakeDies: 'dies', wakeRipple: 'ripple', wakeFar: 'far' };
+let wakesNow = null;   /* the numbers that the lines show; null — no body makes waves, and there are no lines */
 /* Which field of the description of a scene (common/ocean/scenes.js) a control of the panel shows; the time is in clock */
 const FIELDS = {
   amp: ['air', 'wind'], wind: ['air', 'dir'], cloud: ['air', 'cloud'], mist: ['air', 'mist'],
@@ -177,6 +180,7 @@ function absent(k){ return ocean.lacks(seaNow, ...FIELDS[k]) || (k in PART_OF &&
 /* The lines of what the sea has; the silt only while the floor is on */
 function showLines(){
   for (const k in FIELDS) ui[k].closest('.row').style.display = absent(k) || (k === 'silt' && !ui.bottom.checked) ? 'none' : '';
+  for (const k in WAKES) ui[k].closest('.row').style.display = wakesNow && (k === 'wake' || ui.wake.checked) ? '' : 'none';
   ui.hints.closest('.row').style.display = ocean.places({ ...seaNow, floor: { ...seaNow.floor, on: true } }).length ? '' : 'none';   /* also while the floor is switched off */
   showGroups();
 }
@@ -262,6 +266,7 @@ function refreshLabels(){
 /* The description of the sea with the values of the panel and the clock written into it — the only thing the ocean knows about the panel. What the scene lacks stays as the description has it */
 function readSettings(){
   limitLines(seaNow);
+  if (ocean.wakes && wakesNow !== ocean.wakes.now) showWakes();
   for (const k in FIELDS){
     if (absent(k)) continue;
     const e = ui[k], [part, field] = FIELDS[k], v = e.type === 'checkbox' ? e.checked : e.type === 'range' ? parseFloat(e.value) : e.value;
@@ -293,6 +298,18 @@ ui.sea.addEventListener('change', () => {   /* under the cover: what stands in t
 });
 ui.hour.addEventListener('input', () => { clock.hour = Math.min(parseFloat(ui.hour.value), 23.999); });
 for (const k of ['moonH', 'moonPh']) ui[k].addEventListener('input', () => { ui.moon.value = 'manual'; });   /* before refreshLabels: by the calendar it would take the value back */
+function showWakes(){
+  wakesNow = ocean.wakes.now;
+  if (wakesNow) for (const k in WAKES) if (ui[k].type !== 'checkbox') ui[k].value = wakesNow[WAKES[k]];
+  refreshLabels();
+}
+if (ocean.wakes){
+  for (const k in WAKES) if (ui[k].type === 'checkbox') ui[k].checked = ocean.wakes[WAKES[k]];
+  for (const k in WAKES) ui[k].addEventListener('input', () => {
+    if (ui[k].type === 'checkbox') ocean.wakes[WAKES[k]] = ui[k].checked; else if (wakesNow) wakesNow[WAKES[k]] = +ui[k].value;
+    still.view = 'changed';   /* on pause the frame is drawn anew (page/main-webgpu.js) */
+  });
+}
 Object.values(ui).forEach(el => el.addEventListener('input', refreshLabels));
 refreshLabels();
 applySea();

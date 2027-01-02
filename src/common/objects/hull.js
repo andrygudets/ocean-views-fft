@@ -17,8 +17,11 @@ function hullOf(sections){
   };
   /* the rim of the deck: the highest section that is as wide as the widest */
   const rim = cuts.filter(([, r]) => Math.max(...r) > 0.97 * widest).pop()[0];
+  /* what stands in the wind while it floats upright: its height over the waterline and its mean width, m */
+  let high = 0, face = 0;
+  for (let i = 1; i < cuts.length; i++){ const [a, p] = cuts[i - 1], [b, q] = cuts[i]; if (b <= 0) continue; const t = Math.max(-a, 0) / (b - a || 1), R = Math.max(...p), Q = Math.max(...q), from = R + (Q - R) * t; face += (b - Math.max(a, 0)) * (from + Q); high = b; }
   const numbers = new Float32Array(8 + 20 * cuts.length);
   numbers.set([cuts.length, widest, rim, volume(0)]);
   cuts.forEach(([y, r], i) => { numbers[8 + 20 * i] = y; numbers.set(r, 12 + 20 * i); });
-  return { numbers, widest, volume };
+  return { numbers, widest, volume, above: { high, wide: high > 0 ? face / high : 0 } };
 }

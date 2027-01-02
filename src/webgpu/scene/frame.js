@@ -64,13 +64,25 @@ yield;
    things — with the search for things by the reflected rays too; lit — with all that and the light of the lamps. From the air each draws the cells of its kind (webgpu/shaders/scene/kinds.wgsl); alone — that with foam, where there is no floor, no thing and no lamp. From below one of
    them draws all */
 const WATER_KINDS = { plain: { WATER_FOAM: false }, foam: {}, floor: { WATER_SEES: true }, things: { WATER_SEES: true, WATER_OBJECTS: true }, lit: { WATER_SEES: true, WATER_OBJECTS: true, LAMPS: true } }, FARTHER = { write: false, compare: 'greater' };   /* FARTHER — only where the place pass has left something nearer than the far end */
-const waterPrograms = (label, more) => ({ alone: gpuRender(label + ', alone', WATER + FARTHEST_VS + WATER_FS, { targets: [FRAME_FORMAT], depth: FARTHER, constants: { WATER_SKEW: false, ...more } }),
-  ...Object.fromEntries(Object.entries(WATER_KINDS).map(([n, own], k) => [n, gpuRender(`${label}, ${n}`, WATER + KINDS + WATER_FS, { targets: [FRAME_FORMAT], depth: { format: 'depth16unorm', write: false, compare: 'equal' }, vs: 'vsKind', constants: { WATER_SKEW: false, ...more, ...own, WATER_KIND: k + 1 } })])) });
+const waterKinds = (label, more, first = 1) => Object.entries(WATER_KINDS).map(([n, own], k) => gpuRender(`${label}, ${n}`, WATER + KINDS + WATER_FS, { targets: [FRAME_FORMAT], depth: { format: 'depth16unorm', write: false, compare: 'equal' }, vs: 'vsKind', constants: { WATER_SKEW: false, ...more, ...own, WATER_KIND: k + first } }));
+const waterNames = list => Object.fromEntries(Object.keys(WATER_KINDS).map((n, k) => [n, list[k]]));
+const waterPrograms = (label, more) => ({ alone: gpuRender(label + ', alone', WATER + FARTHEST_VS + WATER_FS, { targets: [FRAME_FORMAT], depth: FARTHER, constants: { WATER_SKEW: false, ...more } }), ...waterNames(waterKinds(label, more)) });
 const progWater = waterPrograms('water', {});
 yield;
 const progWaterGlow = waterPrograms('water, glow', { WATER_GLOW: true });
 yield;
-const progBelow = Object.fromEntries(['plain', 'things', 'lit'].map(n => [n, gpuRender('water, from below, ' + n, WATER + FARTHEST_VS + WATERBELOW_FS, { targets: [FRAME_FORMAT], depth: FARTHER, constants: { ...WATER_KINDS[n], WATER_FOAM: true } })]));
+const BELOW = ['plain', 'things', 'lit'], belowPrograms = (label, more) => BELOW.map(n => gpuRender(`${label}, from below, ${n}`, WATER + FARTHEST_VS + WATERBELOW_FS, { targets: [FRAME_FORMAT], depth: FARTHER, constants: { ...more, ...WATER_KINDS[n], WATER_FOAM: true } }));
+const progBelow = Object.fromEntries(belowPrograms('water', {}).map((p, k) => [BELOW[k], p]));
+/* The same near a body that makes waves (scene/flow.js): only the triangles there are drawn by them, and the others hold nothing for it. Made when such a body first comes near. own — with its ripples, glow — with the night glow of the plankton: that of the other time of the day is made in advance.
+   Returns { kinds, below, foam }, null until they are built */
+const wakePrograms = new Map(), wakeLater = (key, make) => { if (!wakePrograms.has(key)) wakePrograms.set(key, gpuLater(make)); const all = wakePrograms.get(key)(); return all.every(p => p.pipeline) ? all : null; };
+function wakeWater(own, glow){
+  const more = { WATER_WAKE: true, WATER_OWN: own }, kinds = g => wakeLater(`kinds ${own} ${g}`, () => waterKinds('water at a body' + (g ? ', glow' : ''), { ...more, WATER_GLOW: g }, 6));
+  const rest = wakeLater(`rest ${own}`, () => [...belowPrograms('water at a body', more), gpuRender('water at a body, foam', WATER + FULL_VS + WATERFOAM_FS, { targets: ['r32uint'], constants: more })]), now = kinds(glow);
+  if (!rest || !now) return null;
+  kinds(!glow);
+  return { kinds: waterNames(now), below: Object.fromEntries(BELOW.map((n, k) => [n, rest[k]])), foam: rest[BELOW.length] };
+}
 const progKinds = gpuRender('water, kinds', NUMBERS + FULL_VS + KINDS, { depth: { format: 'depth16unorm', compare: 'always' }, fs: 'fsKind' });
 yield;
 const progSky = gpuRender('sky', SKY + UNDERWATER + WATERLINE + FARTHEST_VS + SKY_FS, { targets: [FRAME_FORMAT], depth: { write: false, compare: 'equal' } });
@@ -78,6 +90,8 @@ const progFog = gpuRender('spray', SKY + WATERLINE + PLUME_COMMON + SPRAY_COMMON
 const progEdges = [false, true].map(SPRAY_LAST => gpuRender('edges' + (SPRAY_LAST ? ', spray' : ''), NUMBERS + TONE + FULL_VS + AA_FS, { targets: [host.format], constants: { SPRAY_LAST } }));
 
 /* The wire mode (P.wire): the triangles of the water, of the floor and of the things that this frame would show, straight, without refraction. Everything is found as for the picture; only the light is not counted */
+const ZONE = gpuStruct('Zone', { fore: 'f32', long: 'f32', wide: 'f32' }), zoneNumbers = gpuParams(ZONE, 'zones');
+const waterZones = gpuLater(() => [gpuRender('water at a body, zones', WATER + EGG + ZONE.wgsl + FULL_VS + ZONES_FS, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }] })]);
 const waterWire = gpuLater(() => [gpuRender('water, wire', NUMBERS + TONE + WIRE_COMMON + PLACE, { targets: [{ format: FRAME_FORMAT, blend: 'premul' }], depth: { write: false, compare: 'equal' }, vs: 'vsWire', fs: 'fsWire' })]);
 const WIRE_BACK = [0.000803, 0.001821, 0.004694, 1];   /* behind the lines: 5, 8, 13 of 255 on the screen */
 /* First what is solid, with a depth of its own, for it is seen through the water; over it the water */
@@ -194,7 +208,7 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
   const sees = surfaceMaySee(view, th, hs);   /* scene/seen.js */
   if (sees) rippleRun(rip); else if (rip.spectrum) rippleSpectrum();
   bodiesRun(P);
-  flowRun(P, sees, eye, time, pixelNow);   /* the water around a body (scene/flow.js) */
+  const waked = flowRun(P, view, (at, R) => sees && placeMaySee(view, th, hs, at, 1.3 * R + 2), time, own => wakeWater(own, env.bio > 0));   /* the water around a body (scene/flow.js) */
   camTell.ask({ ox: world.ox, oz: world.oz });
   probesAsk(P, time, ftKind);
   const looks_ = bottom && mayDry;   /* the water looks for the floor */
@@ -221,27 +235,35 @@ function frameDraw(target, view, P, time, dt, dtCam, still){
   if (spray && !wire){ fogRoom(); whole('spray', T.fogT, progFog, CALL.air); }
   gpuPass('water, place', { targets: [{ to: T.placeT, clear: none }], depth: { to: T.depthT, clear: true }, draws: [...(sees ? [{ prog: progPlace, from: { buffer: splitCall } }] : []), ...(things ? thingDraws(0, false, 'place') : []), ...(bottom && mayWet ? floorDraws(env, 0, progFloorPlace) : [])] });
   const last = SPRAY => gpuPass('edges', { targets: [{ to: gpuOutside(target), clear: [0, 0, 0, 1] }], draws: [{ prog: progEdges[SPRAY], bind: { fogT: T.fogT || blank } }] });
+  /* where the water around a body is counted, over the finished picture, in the wire mode too */
+  const zones = () => {
+    if (!waked || !sees || !flowSet.show) return;
+    const [prog] = waterZones(); if (!prog.pipeline) return;
+    zoneNumbers.set(flowNow.drawnAs);
+    gpuPass('zones', { targets: [T.frameT], draws: [{ prog, bind: { zone: zoneNumbers } }] });
+  };
   if (wire){
     wireDraw(env, { things, floors: [...(bottom && mayWet ? [0] : []), ...(looks_ ? [1] : [])], water: waterWire()[0] });
-    last(0); gpuEnd();
+    zones(); last(0); gpuEnd();
     return;
   }
   gpuPass('water, slow', { targets: [0, 1, 2, 3].map(k => ({ to: gpuView(T.slowT, 0, k), clear: k < 3 ? none : [-100, 0, 0, 0] })), draws: [{ prog: progSlow, from: CALL.surface }] });
   if (P.foam > 0 && foamLive && mayDry){
-    gpuPass('water, foam', { targets: [T.foamDrawnT], viewport: [0, 0, W, H], draws: [{ prog: progFoamDraw, from: CALL.top }] });
+    gpuPass('water, foam', { targets: [T.foamDrawnT], viewport: [0, 0, W, H], draws: [progFoamDraw, ...(waked ? [waked.foam] : [])].map(prog => ({ prog, from: CALL.top })) });
     if (hsWind > 0) gpuPass('water, bubbles', { targets: [T.foamDrawnT], viewport: [0, H, T.foamDrawnT.w, T.foamDrawnT.h - H], draws: [{ prog: progBubbles, from: CALL.top }] });
   }
-  const water = env.bio > 0 ? progWaterGlow : progWater, kinds = mayDry && (looks_ || things || lit) ? ['plain', ...(P.foam > 0 && foamLive ? ['foam'] : []), 'floor', ...(things ? ['things'] : []), ...(lit ? ['lit'] : [])] : null;
+  const water = env.bio > 0 ? progWaterGlow : progWater, kinds = mayDry && (looks_ || things || lit || waked) ? ['plain', ...(P.foam > 0 && foamLive ? ['foam'] : []), 'floor', ...(things ? ['things'] : []), ...(lit ? ['lit'] : [])] : null;
   if (kinds){
     room.kinds = room.kinds || gpuTexture('water, kinds', 'depth16unorm', { size: [W, H], use: 'target' });
     gpuPass('water, kinds', { depth: { to: room.kinds, clear: true }, draws: [{ prog: progKinds, from: CALL.top }] });
-    gpuPass('water', { targets: [{ to: T.frameT, clear: [0, 0, 0, 1] }], depth: room.kinds, draws: kinds.map(n => ({ prog: water[n], from: CALL.top })) });
+    gpuPass('water', { targets: [{ to: T.frameT, clear: [0, 0, 0, 1] }], depth: room.kinds, draws: [water, ...(waked ? [waked.kinds] : [])].flatMap(w => kinds.map(n => ({ prog: w[n], from: CALL.top }))) });
   }
-  gpuPass('frame', { targets: [kinds ? T.frameT : { to: T.frameT, clear: [0, 0, 0, 1] }], depth: T.depthT, draws: [...(mayDry && !kinds ? [{ prog: water.alone, from: CALL.top }] : []), ...(mayWet ? [{ prog: progBelow[lit ? 'lit' : things ? 'things' : 'plain'], from: CALL.below }, ...(bottom ? floorDraws(env, 0, progFloor[light]) : [])] : []), ...(things ? thingDraws(0, lit) : []), { prog: progSky }] });
+  gpuPass('frame', { targets: [kinds ? T.frameT : { to: T.frameT, clear: [0, 0, 0, 1] }], depth: T.depthT, draws: [...(mayDry && !kinds ? [{ prog: water.alone, from: CALL.top }] : []), ...(mayWet ? [...[progBelow, ...(waked ? [waked.below] : [])].map(w => ({ prog: w[lit ? 'lit' : things ? 'things' : 'plain'], from: CALL.below })), ...(bottom ? floorDraws(env, 0, progFloor[light]) : [])] : []), ...(things ? thingDraws(0, lit) : []), { prog: progSky }] });
   if (mayWet) underSoft(CALL.water);
   if (spray && mayWet) gpuPass('spray, laid', { targets: [T.frameT], draws: [{ prog: progFogComp, from: CALL.air }] });
   if (mayWet && (P.snow > 0 || env.bio > 0)) gpuPass('particles', { targets: [T.frameT], depth: T.depthT, draws: [{ prog: progSnow[light], from: CALL.specks }] });
   if (mayWet) underGlowLaid(rays, CALL.water, things ? thingDraws(0, false, 'mask') : []);
+  zones();
   last(spray && !mayWet ? 1 : 0);
   gpuEnd();
 }

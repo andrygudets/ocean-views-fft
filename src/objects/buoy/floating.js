@@ -6,7 +6,7 @@ const buoyText = () => {
   return `const ROPE_N: i32 = ${N}; const ROPE_K: i32 = ${BuoyRope.K}; const RING: vec2f = vec2f(${RING.map(f)});\n` + Object.entries(numbers).map(([n, v]) => `const ${n}: f32 = ${f(v)};\n`).join('') + kit.shaders.PHYSICS;
 };
 function afloat(object, params){
-  const { THREE, core } = kit, [tree] = object.trees, [hull, rope, anchor] = tree.parts, lens = hull.parts[2], { S, K } = BuoyRope, rings = BuoyPhysics.N * K, body = core.bodies(buoyText(), { states: 8 + 2 * (BuoyPhysics.N + 1), poses: 3 + rings + 1, hull: SHAPE });
+  const { THREE, core } = kit, [tree] = object.trees, [hull, rope, anchor] = tree.parts, lens = hull.parts[2], { S, K } = BuoyRope, rings = BuoyPhysics.N * K, body = core.bodies(buoyText(), { states: 8 + 2 * (BuoyPhysics.N + 1), poses: 3 + rings + 1, hull: SHAPE, wake: params.wake });
   const lantern = new Lantern({ ...params, state: params.lantern }), L = rings / rope.parts.length;
   let glass = null;
   lens.object.traverse(o => { if (o.isMesh) glass = o.material; });

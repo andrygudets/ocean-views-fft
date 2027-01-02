@@ -21,6 +21,8 @@ const FOAM_SHADE: f32 = 2.5;      /* the largest shade of the foam in its pass (
 override WATER_SEES: bool = false;      /* true — with the look into the water, at the floor and at the things that lie there */
 override WATER_FOAM: bool = true;       /* false — for the cells without any foam (scene/cells.wgsl) */
 override WATER_SKEW: bool = true;       /* false — without the skew of the waves, λJxz, where it is not ready from the blocks of 4 × 4: for the water seen from the air. Nobody sees that it is missing, and it costs a fetch of the heights for every cascade */
+override WATER_WAKE: bool = false;      /* true — for the triangles near a body that makes waves (common/wakeat.wgsl): the others know nothing of them */
+override WATER_OWN: bool = false;       /* true — with the ripples that such a body makes */
 override WATER_OBJECTS: bool = false;   /* true — the program with the search for things of the host by the reflected rays */
 
 /* 1 — with the light of the lamps of a host; the chunk common/lamps.glsl then stands right here (webgl/scene/programs.js) */
@@ -77,6 +79,23 @@ fn ripLayer(l: i32, u: vec2f, gx: vec2f, gy: vec2f, wB: f32) -> vec3f {
   }
   return vec3f(12.0 * (a.xy - 0.5), 8.0 * a.z - 4.0);
 }
+/* The ripples that a body makes, slopes along x and z: those of the sea of 2–14 cm in their own size, or they would run too fast, turned in steps of 30° so that they run where the waves of the body do and drawn out along their crests; the two nearest steps are mixed. Each step stands still in the water, so nothing is torn where the waves turn.
+   p — a rest point, dx, dy — its steps to the next pixels */
+const OWN_TURN: f32 = 6.2831853 / 12.0; const OWN_ALONG: f32 = 0.45;
+fn ownTile(p: vec2f, way: vec2f) -> vec2f { let q = vec2f(dot(p, way), OWN_ALONG * dot(p, vec2f(-way.y, way.x))); let t = vec2f(cos(sea.ripTurn[2]), sin(sea.ripTurn[2])); return vec2f(q.x * t.x + q.y * t.y, q.y * t.x - q.x * t.y) / sea.ripT[2]; }
+fn wakeRipples(p: vec2f, dx: vec2f, dy: vec2f) -> vec2f {
+  gOwnLost = 0.0; if (!waveNear(p, 0.0)) { return vec2f(0.0); } let m = p - flowSeen.from_; let w = textureSampleLevel(flowT, wrapS, m / FLOW_SIDE, 0.0); let own = (flowSeen.on - 1.0) * w.w; if (own < 1e-4) { return vec2f(0.0); }
+  let e = 0.5 * (dot(dx, dx) + dot(dy, dy)); let ar = abs(dx.x * dy.y - dx.y * dy.x); let M = sqrt(e + sqrt(max(e * e - ar * ar, 0.0))); let l = max(ar / max(M, 1e-9), M / sea.aniso);
+  let k1 = ripKeep(15.4 * l, 15.4 * M); let k2 = ripKeep(41.8 * l, 41.8 * M); let K = sea.ripB[2].y * k1.x / k1.y + sea.ripB[2].z * k2.x / k2.y; gOwnLost = own * (1.0 - K); if (K < 0.02) { return vec2f(0.0); }
+  let turn = atan2(w.z, w.y) / OWN_TURN; let b = floor(turn); let t = smoothstep(0.2, 0.8, turn - b); var o = vec2f(0.0);
+  for (var n = 0; n < 2; n++) {
+    let much = sqrt(select(1.0 - t, t, n == 1)); if (much > 0.0) {
+      let a = (b + f32(n)) * OWN_TURN; let way = vec2f(cos(a), sin(a)); let g = 12.0 * (textureSampleGrad(ripMT, grazeS, ownTile(m, way), 2, ownTile(dx, way), ownTile(dy, way)).rg - 0.5); let c = cos(sea.ripTurn[2]); let s = sin(sea.ripTurn[2]);
+      o += much * (way * (g.x * c - g.y * s) + OWN_ALONG * vec2f(-way.y, way.x) * (g.x * s + g.y * c));
+    }
+  }
+  return sqrt(own) * o;
+}
 /* Slope of the capillaries that run before the crests of steep waves of 3.5–9 cm, at the same speed: ten to a wave, 4–9 mm long, strongest right before the crest and fading down the front.
    Their steepness by that of the wave — measured in a channel (Fedorov, Melville, Rozenberg 1998, fig. 5–7): 0.02 at a·k = 0.16, 0.06 at 0.2, none below 0.1. So the wind decides where they are:
    almost none at 3 m/s, on an eighth of the surface at 5, a quarter at 7 and half at 14, many of them faint. t — the fourth layer, gust — gustK, px — steps per pixel: seen only from a few metres */
@@ -110,7 +129,8 @@ fn rippleG(p0: vec2f, dx: vec2f, dy: vec2f, gust: f32, crest0: f32, orb: ptr<fun
     let s = select(select(15.2, 2.67, b == 1), 0.557, b == 0);                              /* 8·s — wave number of the middle of the band */
     /* the four levels of the band, by two points of its middle */
     let q = select(select(vec2f(15.4, 41.8), vec2f(3.06, 6.43), b == 1), vec2f(0.616, 1.4), b == 0); let k1 = ripKeep(q.x * m, q.x * M); let k2 = ripKeep(q.y * m, q.y * M);
-    let K = (sea.ripB[b].y * k1.x * k2.y + sea.ripB[b].z * k2.x * k1.y) / (k1.y * k2.y); var wB0 = sea.ripB[b].x;
+    let calm = select(select(unpack2x16float(gCalm).y, unpack2x16float(gCalm).x, b == 1), 1.0, b == 0);   /* by a body near by */
+    let K = (sea.ripB[b].y * k1.x * k2.y + sea.ripB[b].z * k2.x * k1.y) / (k1.y * k2.y); var wB0 = calm * sea.ripB[b].x;
     let wT = smoothstep(0.01, 0.04, K);
     if (wT <= 0.0) { break; }                                        /* the finer band is even less visible */
     let wA = wT * pow(K, -0.5 * sea.ripGrain); var wB = 0.0;
@@ -121,13 +141,13 @@ fn rippleG(p0: vec2f, dx: vec2f, dy: vec2f, gust: f32, crest0: f32, orb: ptr<fun
       wB = 1.0 - smoothstep(0.5, 1.0, M * L.z * RIP_SIDE);
       { let v = K * wA * wA * wB0 * wB0; (*vis) += v; (*far) += v * (1.0 - wB); }   /* before the map is read: less waits beside its spline */
       let t = ripLayer(l, A * p, A * dx, A * dy, wB);
-      if (b == 2) { wB0 = sea.ripB[2].x * clamp(1.0 + 0.3 * cA, 0.3, 1.8); }   /* fine ripples are steeper on the crests of the longer ones */
+      if (b == 2) { wB0 = calm * sea.ripB[2].x * clamp(1.0 + 0.3 * cA, 0.3, 1.8); }   /* fine ripples are steeper on the crests of the longer ones */
       else { cA += 0.7 * t.z; }
       /* the ripples below 62 cm ride on the crests of the waves of 0.62–7 m: the backs are smooth. The mean of their variance stays */
       if (b == 0) { crest = exp(sea.shape.x * (clamp(crest + 0.6 * t.z, -3.0, 2.5) - sea.shape.x)); } else { wB0 *= crest; }
       let gl = wA * wB0 * (L.xy * t.x + vec2f(-L.y, L.x) * t.y);
       g += gl;
-      if (b == 2 && sea.ripCap > 0.0 && M < 0.004) { (*cap) = sea.ripCap * capillaries(textureSampleLevel(ripMT, wrapS, A * p, 3, 0.0).rgb * vec3f(12.0, 12.0, 8.0) - vec3f(6.0, 6.0, 4.0), gust, dx, dy); }   /* a smooth phase: one fetch is enough */
+      if (b == 2 && sea.ripCap > 0.0 && M < 0.004) { (*cap) = calm * sea.ripCap * capillaries(textureSampleLevel(ripMT, wrapS, A * p, 3, 0.0).rgb * vec3f(12.0, 12.0, 8.0) - vec3f(6.0, 6.0, 4.0), gust, dx, dy); }   /* a smooth phase: one fetch is enough */
       (*orb) += wT * sea.ripB[b].w * vec3f(gl / (8.0 * s), wB0 * t.z);        /* 8·s ≈ 2π·s·1.6: wave number of the second level */
     }
   }
@@ -533,7 +553,7 @@ fn wavesRest(ripples: bool) {
   n1 = w1.n; let n2 = w2.n; let n3 = w3.n; let c1 = w1.c; let c2 = w2.c; let c3 = w3.c;
   let c = c1 + c2 + c3;
   sx = n1.x + n2.x + n3.x; sz = n1.y + n2.y + n3.y; var a = n1.z + n2.z + n3.z; var b = n1.w + n2.w + n3.w;
-  if (gWaked) { let v = wakeWave(rest, fpx); sx += v.x; sz += v.y; gStirred = v.z; }   /* what a body changes in them */
+  if (WATER_WAKE) { let v = wakeWave(rest, fpx); var own = vec2f(0.0); if (WATER_OWN) { own = wakeRipples(rest, dQx, dQy); } sx += v.x + own.x; sz += v.y + own.y; gCalm = pack2x16float(sqrt(clamp(1.0 - v.zw, vec2f(0.0), vec2f(1.0)))); }   /* what a body changes in them */
   let J = (1.0 - a) * (1.0 - b) - c * c;
   aPx = abs(dQx.x * dQy.y - dQx.y * dQy.x);   /* area of the pixel footprint on the water, m² */
   /* slope variance of the FFT waves finer than the pixel */
@@ -582,7 +602,7 @@ fn wavesRest(ripples: bool) {
     }
     gust *= min(exp(RIP_MOD * ahead - 0.455 * RIP_MOD * RIP_MOD * max(lostVar(15) - lostF, 0.0)), 4.0);
     var lnP = slowP; if (slowS < 1.0) { lnP = mix(patchLn(qB, fpx), lnP, slowS); }
-    gust *= exp(lnP); if (gWaked) { gust *= 1.0 - 0.6 * gStirred; }
+    gust *= exp(lnP);
     {
       gTwo = pack2x16float(vec2f(min(dot(dQy, dQy) / max(dot(dQx, dQx), 1e-12), 6e4), lm));
       var orbR: vec3f;
@@ -598,6 +618,7 @@ fn wavesRest(ripples: bool) {
          changes by the mean squared stretch of H⁻¹. */
       ripS = gR * sea.ripAmp * sqrt(gust) + cap;
       ripVar = gust * sea.ripAmp * sea.ripAmp * visR * stretch;
+      if (WATER_WAKE) { let still = 1.0 - unpack2x16float(gCalm) * unpack2x16float(gCalm); ripVar += gust * sea.ripAmp * sea.ripAmp * (still.x * sea.ripB[1].x * sea.ripB[1].x + still.y * sea.ripB[2].x * sea.ripB[2].x); }   /* what a body has calmed is not roughness either */
       /* Foam rocks on the ripples: Gerstner orbital displacement (orbit radius equals ripple height), surface
          compression J = 1 + div displacement, within 0.5–2 (steep ripples would compress stronger).
          The displacement oscillates around zero and is centimetres: foam does not drift away, it moves
@@ -629,7 +650,7 @@ fn roughAt(dNx: vec2f, dNy: vec2f) {
   /* on the top of a crest the next pixel is already behind it: its normal says nothing about this one, and dark dashes ran along the crest */
   nvL = max(0.35 * abs(V.y), 0.02);
   let rim = smoothstep(0.5, 3.0, abs(dot(N, V)) / nvL);
-  varU = lostF + sea.ripFar.x * min(lm / 3.0, 1.0) + gust * sea.ripFar.y + max(gust * (sea.ripR - sea.ripFar.x - sea.ripFar.y) - ripVar, 0.0) + rim * inPix * (dot(dNx, dNx) + dot(dNy, dNy)) / 12.0;
+  varU = gOwnLost + lostF + sea.ripFar.x * min(lm / 3.0, 1.0) + gust * sea.ripFar.y + max(gust * (sea.ripR - sea.ripFar.x - sea.ripFar.y) - ripVar, 0.0) + rim * inPix * (dot(dNx, dNx) + dot(dNy, dNy)) / 12.0;
   alpha2 = roughOf(varU);
 }
 /* Is it the front slope of the large wave, where it breaks, 0…1 */
@@ -685,6 +706,7 @@ fn towardEye() {
 fn surfaceHere(under: bool) {
   fourNow();
   if (!fromMesh(pixel.xy)) { discard; }
+  if (gWaked != WATER_WAKE) { discard; }   /* it belongs to the other program: near a body or not */
   /* With the lens in the surface each shader draws its own side. A pixel of the other one is counted on up to the last derivative if its quad of 2 × 2 has a pixel of this side */
   let mine = pixelStartsUnder(sea.pxS) == under;
   if (cam.nearSurf > 0.5) { var own = f32(mine); own += abs(dpdx(own)); own += abs(dpdy(own)); if (own < 0.5) { discard; } }

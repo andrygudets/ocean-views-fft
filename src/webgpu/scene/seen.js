@@ -5,3 +5,10 @@ function surfaceMaySee({ boat, eye, look }, th, hs){
   const steep = Math.asin(Math.min(Math.max(look[1] / Math.hypot(...look), -1), 1)), wide = Math.atan(th * Math.hypot(1, room.w / room.h)) + 0.05;   /* the angle from the middle of the frame to its corner */
   return eye[1] > 0 ? steep - wide < 0 : steep + wide > 0;
 }
+/* May anything within R metres of this place in the world be in the frame? Also from above: the frame is taken as a cone through its corners, and the boat may stand higher or lower than the eye here by a wave */
+function placeMaySee({ boat, eye, look }, th, hs, at, R){
+  const d = at.map((v, k) => v - eye[k]), away = Math.hypot(...d), r = R + (boat ? 2 * hs + 1 : 0);
+  if (away <= r) return true;
+  const turn = Math.acos(Math.min(Math.max(d.reduce((s, v, k) => s + v * look[k], 0) / (away * Math.hypot(...look)), -1), 1));
+  return turn - Math.asin(r / away) < Math.atan(th * Math.hypot(1, room.w / room.h)) + 0.05;
+}

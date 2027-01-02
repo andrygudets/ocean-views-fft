@@ -12,7 +12,8 @@ var<private> vFloorY: f32;   /* floor height under the vertex (water.wgsl): init
 fn nodeP(a: vec2i, k: i32) -> vec4f { return nodes[4 * (a.y * i32(cam.nodesW) + a.x) + k]; }   /* scene/nodes.wgsl */
 var<private> gFoamy: bool;   /* may there be foam, a breaking crest or bubbles in the cells of this triangle (scene/cells.wgsl) */
 var<private> gWaked: bool;   /* may a body change the water there */
-var<private> gStirred: f32;   /* how much it stirs it, 0…1 */
+var<private> gCalm: u32 = 0x3C003C00u;   /* what it leaves of the slope of the ripples of the sea, two halves: 14–62 cm and shorter */
+var<private> gOwnLost: f32;   /* variance of its own ripples that the pixel does not show */
 var<private> gEx: bool; var<private> gEy: bool; var<private> gX: vec2f; var<private> gY: vec2f;
 var<private> gNode: u32;      /* the place in the even mesh of the screen, two halves of 16 bits: it waits through the waves and the ripples, where every register counts */
 /* What changes slowly stands at the nodes of that mesh: between the four around the point. Called when it is wanted, after the waves and the ripples: there the shader is the fullest, and these ten numbers would wait through them */

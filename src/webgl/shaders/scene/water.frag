@@ -212,7 +212,7 @@ void main(){
   col += uSunB * glintOf(S, V, N, roughOf(hidden), hidden, aPx, skin, S.y > -0.05 && !hid, uStorm, false, true);
 #if WATER_LAMPS
   /* Not before the floor, the objects and the foam: a card reserves its registers for the fullest place of a shader, and the count of the sparkles with all of that at hand made the whole water with lamps 8–14 % slower */
-  if (!hid) col += lampsOn(vWorld, V, N, false, hidden, aPx, skin, lampF);
+  col += lampsOn(vWorld, V, N, false, hidden, aPx, skin, lampF);   /* under the densest foam too: it is lit by them (lampF) */
 #endif
 
   /* Foam, drawn before the water (scene/waterfoam.frag): how much of it is here and how white. The light falls on it here.

@@ -90,8 +90,9 @@ class SeaStage {
   get grown(){ return this.items.some(q => q.on && q.object.grows); }
   /* Is everything that is switched on in its place? */
   ready(){ return this.items.every(q => !q.on || !q.object.ready || q.object.ready()); }
+  /* A param that is an object keeps the fields that the scene does not name */
   #item({ id, use, params }){
-    const module = this.modules[use], own = structuredClone({ ...module.params, ...params }), key = JSON.stringify([id, use, own]);
+    const module = this.modules[use], whole = v => v && typeof v === 'object' && !Array.isArray(v), own = structuredClone({ ...module.params, ...params, ...Object.fromEntries(Object.entries(params || {}).filter(([k, v]) => whole(v) && whole(module.params[k])).map(([k, v]) => [k, { ...module.params[k], ...v }])) }), key = JSON.stringify([id, use, own]);
     if (!this.made.has(key)){
       if (!this.makers.has(use)) this.makers.set(use, module.make({ ...this.kit, shaders: module.shaders, assets: this.#assets(use) }));
       const object = this.makers.get(use)(own, id);

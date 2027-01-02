@@ -192,7 +192,7 @@ fn paint() {
   /* Sun glint. Irradiance of the direct beam — sea.sunB, one light that enters the water body (waterEd) and lights foam: one light unit for the whole shader */
   let hidden = 2.0 * sigV * sigV;   /* varU */
   col += sea.sunB * glintOf(S, V, N, roughOf(hidden), hidden, aPx, skin, S.y > -0.05 && !hid, sea.storm, false, true);
-  if (LAMPS && !hid) { col += lampsOn(vWorld, V, N, false, hidden, aPx, skin, &lampF); }
+  if (LAMPS) { col += lampsOn(vWorld, V, N, false, hidden, aPx, skin, &lampF); }   /* under the densest foam too: it is lit by them (lampF) */
 
   /* Foam, drawn before the water (scene/waterfoam.wgsl): how much of it is here and how white. The light falls on it here.
      Matte foam: scatters light almost equally across the visible range, no specular glint. Colour = albedo × irradiance, almost colourless (slightly cooler).

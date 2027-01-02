@@ -226,6 +226,7 @@ fn paint() {
   frag = 0u;
   if ((textureLoad(placeT, vec2i(pixel.xy), 0).g & 0x4000u) == 0u) { return; }   /* no foam in the whole cell (scene/waterplace.vert) */
   if (!fromMesh(pixel.xy)) { return; }
+  if (gWaked != WATER_WAKE) { discard; return; }   /* it belongs to the other program: near a body or not */
   /* A first look, a little beside the exact point: neither foam nor a breaking crest about. Most of the sea leaves here, or below: what comes after costs ten times more */
   let fp0 = length(abs(gX) + abs(gY));
   if (sea.foamAmt * textureSampleLevel(foamT, wrapS, vRest / TILE1_M, max(log2(fp0) + 0.5, 1.5)).r < 0.004 && !(sea.brk > 0.0 && textureSampleLevel(jacT, wrapS, vRest / TILE1_M, max(log2(fp0 / 3.9) + 1.0, 2.0)).a > max(sea.brkLow, 0.001)) && sea.jacMip > 0.5) { return; }

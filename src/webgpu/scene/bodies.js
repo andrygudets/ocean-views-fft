@@ -3,20 +3,20 @@
 const BODY = gpuStruct('Body', { home: 'vec2f', current: 'vec2f', dt: 'f32', rho: 'f32', air: 'f32', gravity: 'f32', depth: 'f32', first: 'u32', born: 'u32' });
 const bodies = new Set(), bodyPrograms = new Map(), POSE_BYTES = 48, AFLOAT_BYTES = 944;   /* of Pose and Afloat in the shaders */
 let poseRoom = 64, bodyBorn = 0;
-gpuThings.poses = gpuBuffer('poses', POSE_BYTES * poseRoom, 'storage');
-/* A body. text — its shader with the entry main; states — how many vec4f it remembers; poses — how many it writes; hull — null or its shape, sections from below (common/objects/hull.js): its shader reads there how much of it is under the water (hullWet), and the water around it, where its line stands on it (afloat; webgpu/shaders/common/hull.wgsl, webgpu/scene/wake.js). step({ home: [x, z] in the world, P, dt }) — once a frame while it is in the water; stop() — it is taken out: next time it begins
+gpuThings.poses = gpuBuffer('poses', POSE_BYTES * poseRoom, 'storage from');
+/* A body. text — its shader with the entry main; states — how many vec4f it remembers; poses — how many it writes; hull — null or its shape, sections from below (common/objects/hull.js): its shader reads there how much of it is under the water (hullWet), and the water around it, where its line stands on it (afloat; webgpu/shaders/common/hull.wgsl, webgpu/scene/flow.js); wake — what its waves are like, only what differs from WAKE_USUAL there. step({ home: [x, z] in the world, P, dt }) — once a frame while it is in the water; stop() — it is taken out: next time it begins
    anew; first — number of its first pose */
-function bodyNew(text, { states, poses, hull = null }){
+function bodyNew(text, { states, poses, hull = null, wake = {} }){
   if (!bodyPrograms.has(text)){ bodyPrograms.set(text, gpuCompute('a body', NUMBERS + NOISE + SCENE + CUBIC + BREAKFIELD + WATERHEIGHT + BODIES + HULLS + text)); gpuBuilt(); }
   /* the first free row of poses */
   const taken = [...bodies].sort((a, b) => a.first - b.first);
   let first = 0;
   for (const b of taken){ if (b.first - first >= poses) break; first = b.first + b.poses; }
   while (first + poses > poseRoom) poseRoom *= 2;
-  if (POSE_BYTES * poseRoom > gpuThings.poses.bytes){ gpuDrop(gpuThings.poses); gpuThings.poses = gpuBuffer('poses', POSE_BYTES * poseRoom, 'storage'); }
+  if (POSE_BYTES * poseRoom > gpuThings.poses.bytes){ gpuDrop(gpuThings.poses); gpuThings.poses = gpuBuffer('poses', POSE_BYTES * poseRoom, 'storage from'); }
   const shape = hull && hullOf(hull);
-  const b = { first, poses, prog: bodyPrograms.get(text), now: null, born: 0, state: gpuBuffer('state of a body', 16 * states, 'storage'), numbers: gpuParams(BODY, 'body'),
-    hull: shape && gpuBuffer('hull', shape.numbers, 'storage'), widest: shape && shape.widest, afloat: shape && gpuBuffer('afloat', AFLOAT_BYTES, 'storage'),
+  const b = { first, poses, wake: { ...WAKE_USUAL, ...wake }, prog: bodyPrograms.get(text), now: null, born: 0, state: gpuBuffer('state of a body', 16 * states, 'storage'), numbers: gpuParams(BODY, 'body'),
+    hull: shape && gpuBuffer('hull', shape.numbers, 'storage'), widest: shape && shape.widest, above: shape && shape.above, afloat: shape && gpuBuffer('afloat', AFLOAT_BYTES, 'storage'),
     step(now){ if (!b.born) b.born = ++bodyBorn; b.now = now; },
     stop(){ b.born = 0; b.now = null; },
     free(){ bodies.delete(b); gpuDrop(b.state); gpuDrop(b.numbers); if (shape){ gpuDrop(b.hull); gpuDrop(b.afloat); } } };
